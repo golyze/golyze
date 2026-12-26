@@ -29,7 +29,7 @@ func publishedConfig(corpusDir string) (string, error) {
 func publishedTools(w Workdir, tools []linter, config string) ([]linter, error) {
 	var out []linter
 	for _, t := range tools {
-		if t.name != "golyze" && t.name != "golyze-base" {
+		if !isGolyze(t) {
 			continue
 		}
 		env := "GOLYZE_BENCH_" + envName(t.name) + "_PUBLISHED"

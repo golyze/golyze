@@ -1,0 +1,76 @@
+# Why golyze does not report the same as go vet and staticcheck in the
+# comparison of `go run ./bench diff`. Every night the comparison runs over the
+# benchmark repositories, and an issue stays open for a difference that no entry
+# covers (see CONTRIBUTING.md, "The comparison with go vet and staticcheck").
+#
+#   differences:
+#     - rule: staticcheck/SA1019   # golyze's ID
+#       only: staticcheck          # who reports it: golyze, go vet or staticcheck
+#       repo: cobra                # its name in corpus.json
+#       file: command.go
+#       text: deprecated           # a part of the message
+#       reason: Why this is right.
+#
+# rule and reason are required, and a field that is left out stands for any
+# value. Findings in generated files need no entry: golyze reports none there.
+
+differences:
+  - rule: govet/framepointer
+    only: go vet
+    repo: arrow-go
+    reason: >-
+      golyze shows findings in Go files and go.mod only, and leaves out what
+      framepointer and asmdecl report in assembly files.
+  - rule: staticcheck/ST1016
+    only: staticcheck
+    repo: nats-server
+    file: server/filestore.go
+    text: (seen 1x "cfs",
+    reason: >-
+      golyze checks a package once, together with its tests, and staticcheck also
+      without them. The same finding then counts fewer methods.
+  - rule: staticcheck/ST1016
+    only: staticcheck
+    repo: nats-server
+    file: server/server.go
+    text: (seen 1x "srv",
+    reason: As for server/filestore.go.
+  - rule: staticcheck/ST1023
+    only: staticcheck
+    repo: vault
+    file: command/server/pki_health_check.go
+    reason: >-
+      The rule skips a package that imports syscall, and only a test of this one
+      does. golyze checks a package once, together with its tests, and
+      staticcheck also without them.
+  - rule: staticcheck/ST1023
+    only: staticcheck
+    repo: tailscale
+    file: ipn/ipnlocal/serve.go
+    reason: >-
+      As for vault: only serve_unix_linux_test.go imports what makes the rule skip
+      the package.
+  - rule: unused/unused-object
+    repo: hcl
+    file: hclsyntax/scan_string_lit.go
+    reason: &line >-
+      Ragel's //line directives name this file, one line off. For unused, golyze
+      gives the line in the file as it is written, and staticcheck the one that
+      the directive says.
+  - rule: unused/unused-object
+    repo: hcl
+    file: hclsyntax/scan_tokens.go
+    reason: *line
+  - rule: unused/unused-object
+    only: golyze
+    repo: loki
+    file: pkg/logql/log/pattern/lexer.rl.go
+    reason: &path >-
+      Ragel's //line directives name this file by a path from the root of the
+      repository, which staticcheck appends to the directory of the file. golyze
+      gives the path as it is.
+  - rule: unused/unused-object
+    only: staticcheck
+    repo: loki
+    file: pkg/logql/log/pattern/pkg/logql/log/pattern/lexer.rl.go
+    reason: *path

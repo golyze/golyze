@@ -116,8 +116,7 @@ func (u *upstreamState) issue() scheduled.Issue {
 		if why := u.incomparable(); why != "" {
 			line("**The findings could not be compared**, so they may differ: %s.", why)
 		} else {
-			line("golangci-lint ran %s with every rule on, once with %s and once with %s of the module.\n\n%s",
-				code(strings.Join(u.Linters, ", ")), code(u.oldest()), code(u.Latest.Version), scheduled.FindingsMark)
+			line("Every rule of the module that golyze has ran without golyze, once with %s and once with %s.\n\n%s", code(u.oldest()), code(u.Latest.Version), scheduled.FindingsMark)
 		}
 	}
 	u.done(line)

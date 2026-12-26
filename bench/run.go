@@ -17,7 +17,7 @@ import (
 
 // Usage is what one child process cost. CPU and peak memory include the
 // descendants it waited for, which covers `go list` and the compiler under
-// golangci-lint.
+// go vet.
 type Usage struct {
 	Wall   time.Duration
 	User   time.Duration

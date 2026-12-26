@@ -401,7 +401,7 @@ func TestCopyCheck(t *testing.T) {
 			for _, c := range comparisons {
 				if c.Module == up {
 					compared = c.From + " " + c.To
-					if c.ID != issue.Findings || !slices.Equal(c.Linters, []string{"alpha"}) || !strings.Contains(issue.Body, scheduled.FindingsMark) {
+					if c.ID != issue.Findings || !strings.Contains(issue.Body, scheduled.FindingsMark) {
 						t.Errorf("the comparison is %+v, and the issue names %q", c, issue.Findings)
 					}
 				}

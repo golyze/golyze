@@ -1,11 +1,11 @@
-# golyze's equivalent of golangci-default.yaml: the default checks of govet,
-# staticcheck and unused in golangci-lint, and golyze/foreign-suppression.
+# The rules that go vet and staticcheck run without a configuration, so that the
+# tools can be timed next to each other: go vet and staticcheck with their own
+# part of these rules, golyze with all of them.
 #
 # Not golyze:recommended: golyze-base has to read this file too, and to run the
 # same rules for its time to mean something. It exits with 2 on a rule that is
 # newer than it.
 rules:
-  golyze/foreign-suppression: error
   govet/appends: error
   govet/asmdecl: error
   govet/assign: error
@@ -22,7 +22,6 @@ rules:
   govet/hostport: error
   govet/httpresponse: error
   govet/ifaceassert: error
-  govet/inline: error
   govet/loopclosure: error
   govet/lostcancel: error
   govet/nilfunc: error
@@ -42,18 +41,6 @@ rules:
   govet/unsafeptr: error
   govet/unusedresult: error
   govet/waitgroup: error
-  staticcheck/QF1001: error
-  staticcheck/QF1002: error
-  staticcheck/QF1003: error
-  staticcheck/QF1004: error
-  staticcheck/QF1005: error
-  staticcheck/QF1006: error
-  staticcheck/QF1007: error
-  staticcheck/QF1008: error
-  staticcheck/QF1009: error
-  staticcheck/QF1010: error
-  staticcheck/QF1011: error
-  staticcheck/QF1012: error
   staticcheck/S1000: error
   staticcheck/S1001: error
   staticcheck/S1002: error
@@ -176,7 +163,6 @@ rules:
   staticcheck/SA6006: error
   staticcheck/SA9001: error
   staticcheck/SA9002: error
-  staticcheck/SA9003: error
   staticcheck/SA9004: error
   staticcheck/SA9005: error
   staticcheck/SA9006: error
@@ -195,5 +181,4 @@ rules:
   staticcheck/ST1017: error
   staticcheck/ST1018: error
   staticcheck/ST1019: error
-  staticcheck/ST1023: error
   unused/unused-object: error

@@ -1,17 +1,17 @@
 # Benchmark corpus
 
-Real Go repositories, pinned to commits, that golyze is measured against during development. [`corpus.json`](corpus.json) pins everything a run depends on: each repository with its commit, groups, and the reason it is in the corpus; the Go version and environment; the golangci-lint and guff revisions; and the input shapes the corpus must cover.
+Real Go repositories, pinned to commits, that golyze is measured against during development. [`corpus.json`](corpus.json) pins everything a run depends on: each repository with its commit, groups, and the reason it is in the corpus; the Go version and environment; and the input shapes the corpus must cover. The tools it is compared with, go vet and staticcheck, have the versions of the pinned Go release and of golyze's `go.mod`.
 
 ```sh
-go run ./bench tools                          # build golangci-lint and guff at the pinned revisions
 go run ./bench fetch  -group speed-short      # clone and download modules
 go run ./bench admit  -group speed,diag       # check the admission rules
 go run ./bench shapes                         # check shape coverage
 go run ./bench measure -group speed-short     # time the tools; prints Markdown tables
 go run ./bench report -run .bench/results/measure-<timestamp>
+go run ./bench diff -group speed-short        # compare the findings with go vet's and staticcheck's
 ```
 
-Clones, caches, tool builds, and results go to `.bench/` (or `$GOLYZE_BENCH_DIR`), which is not version-controlled. `GOLYZE_BENCH_GOLANGCI_LINT` and `GOLYZE_BENCH_GUFF` point at prebuilt binaries instead of the ones `tools` builds.
+Clones, caches, tool builds, and results go to `.bench/` (or `$GOLYZE_BENCH_DIR`), which is not version-controlled. Every command builds the tools that it runs. `GOLYZE_BENCH_GOLYZE`, `GOLYZE_BENCH_STATICCHECK` and the like point at prebuilt binaries instead.
 
 ## Development loop
 
@@ -21,10 +21,10 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 |---|---|---|
 | Every change to the core | golyze only, `speed-short`, `dev-cold`, `warm`, and `edit-append`, all cores, 3 samples | about 1 minute |
 | Before a design decision or a target change | golyze only, `speed`, every scenario, all cores and 2 cores | minutes |
-| When a pin changes (corpus, Go, golangci-lint, guff) | `admit`, `shapes`, and the golangci-lint and guff baseline | once per change |
+| When a pin changes (corpus, Go) | `admit` and `shapes` | once per change |
+| After a change to how golyze loads code or runs the linters | `diff` on `speed-short` | about 1 minute |
 
-- golangci-lint and guff are measured once per pinned revision and machine, and their results are kept as the baseline. Re-measuring them on every change would spend most of the loop on numbers that cannot move.
-- `admit` remembers what each result depended on (the repository pin and settings, the Go version and environment, the golangci-lint revision, the fixed rules) and rechecks only repositories where one of those changed. It checks repositories in parallel, since it judges correctness and not speed. `-force` rechecks everything.
+- `admit` remembers what each result depended on (the repository pin and settings, the Go version and environment) and rechecks only repositories where one of those changed. It checks repositories in parallel, since it judges correctness and not speed. `-force` rechecks everything.
 - Timing runs stay serial: two timed runs at once would measure each other.
 - To compare two golyze builds, add `golyze-base` to `-tools` and point `GOLYZE_BENCH_GOLYZE_BASE` at the other binary. Its samples are interleaved with golyze's, so drift in the machine's speed during a run, which separate runs minutes apart do not cancel, falls on both alike.
 
@@ -35,19 +35,19 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 | `speed-short` | Speed, small enough to run on every change | Every change to the core |
 | `speed` | Speed, the full set that decisions rest on | Before a design decision or a target change |
 | `stretch` | Speed at kubernetes scale | By hand |
-| `diag` | What golyze finds on `main` before and after an update of a linter | Every night by the Nightly findings workflow |
+| `diag` | What golyze finds, next to go vet and staticcheck, and on `main` before and after an update of a linter | Every night by the Nightly differences and Nightly findings workflows |
 | `updates` | What golyze finds before and after an update of a linter | By the Linter updates check, or by hand with `go run ./bench findings` |
 
-Speed groups use the fixed rule set in [`golangci-default.yaml`](golangci-default.yaml) (`govet`, `staticcheck` and `unused` with golangci-lint's default checks, tests included), the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. [`golyze-default.yaml`](golyze-default.yaml) lists the same rules by ID, so that golyze-base, which reads it too, runs the same ones. Until 2026-12-26 the set had `errcheck` and `ineffassign` too, which golyze no longer has built in: baselines from before then are not comparable.
+Speed groups use the fixed rule set in [`golyze-default.yaml`](golyze-default.yaml): the rules that go vet and staticcheck run without a configuration, tests included. It is the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The set changed twice on 2026-12-26, so baselines from before then are not comparable: it had `errcheck` and `ineffassign`, which golyze no longer has built in, and rules that golangci-lint turns on.
 
 ## Admission
 
 A repository stays in a group only while `admit` shows that:
 
 - `go list -deps -test` reports no package errors under the pinned toolchain and environment;
-- golangci-lint with the fixed rule set exits cleanly and reports no type errors, so the run is not a single type-check failure that measures nothing.
+- `go vet` type-checks every package, so the run is not a single type-check failure that measures nothing.
 
-A repository that fails moves to `excluded` in `corpus.json` with the reason `admit` reported.
+A repository that fails moves to `excluded` in `corpus.json` with the reason that `admit` or `diff` reported.
 
 `without` of a repository names linters that `findings` leaves out there, because they fail in it, each with the reason.
 
@@ -73,14 +73,15 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 - The edits are saved as Claude Code and many editors save: written to a temporary file in the same directory and renamed over the original. The rename changes the directory's modification time, which an in-place write does not. Before golyze checked a changed directory's names, such a save made golyze run `go list` again (lazygit: 239ms against 80ms locally).
 
-- Cold is split in two because golangci-lint asks `go list` for export data, which compiles every dependency when the Go build cache is empty. The two differ by an order of magnitude for golangci-lint and hardly at all for a tool that type-checks from source.
+- Cold is split in two because go vet and staticcheck need export data, for which the go command compiles every dependency when the Go build cache is empty. golyze type-checks from source, so the two hardly differ for it.
+- go vet keeps its results in the Go build cache, next to the compiled dependencies. To empty only its results, the harness gives `-printf.funcs` a name that no code has, another one each time. go vet then checks again and compiles nothing.
 - A warm Go build cache holds what `go list -deps -test -export` leaves in it: export data, and the output of cgo's step for the C compiler of the environment. Warming without `-export` left cgo's output out, and golyze then ran the cgo tool in every dev-cold sample (go-sqlite3 0.73s instead of 0.27s, fyne 6.0s instead of 1.0s).
 - `-export` is left out when only golyze is measured on a repository without cgo, because golyze reads no export data. That saves 10 to 45 seconds per repository on GitHub's runners. In 426 A/A comparisons of `edit-append` each way, on the eight `speed-short` repositories without cgo, 14 rows were flagged with `-export` and 10 without (Fisher's exact test, p = 0.54).
 - Module downloads are never timed: `fetch` downloads them and measurements run with `GOPROXY=off`.
 - The OS page cache is not dropped between samples (that needs root on macOS). Every scenario reads source files from memory.
-- `-procs 2` limits both tools to two cores (`GOMAXPROCS`, `-j`, and `RAYON_NUM_THREADS` for guff). It approximates a small CI runner; it does not reproduce one.
+- `-procs 2` limits the tools to two cores (`GOMAXPROCS`, `-j`, and `-p` for go vet). It approximates a small CI runner; it does not reproduce one.
 - Each table shows the median with a 95% bootstrap interval and a noise figure: the difference between the medians of odd and even samples, as a fraction of the median (an A/A' estimate). A difference smaller than the noise is not a result.
-- The speedup over golangci-lint is a result to report, not a pass/fail gate.
+- The time next to go vet and staticcheck is a result to report, not a pass/fail gate.
 
 ## Published analyzers
 
@@ -101,26 +102,31 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - With `-replay-base`, golyze-base (`GOLYZE_BENCH_GOLYZE_BASE`) is timed on the same edits with a cache of its own, the two alternating which goes first, and the tables add its p50 and p95 and golyze's over them. Only one machine's times compare: runners of separate jobs differ in CPU model. In the Bench tools workflow, the `base` input builds golyze-base.
 - The Bench tools workflow runs it with `mode: replay`.
 
-## Versions of the linters
+## Comparison with go vet and staticcheck
 
-The versions of the linters move with updates of `go.mod` in golyze, and with the pin in golangci-lint. A change between two versions of a linter would look like a bug in golyze. `diff` therefore builds golangci-lint at the pinned revision with the versions in golyze's `go.mod`, before every comparison. For a linter that golyze copies, that is the upstream release the copy was made from, without golyze's changes.
+golyze runs the analyzers of go vet and staticcheck in its own way: it loads and type-checks the code itself, shares work between analyzers, and changes some of them for speed. `diff` checks that they still find the same. For every rule that golyze shares with one of the two, also those that are off by default, it compares:
 
-The commands that time golangci-lint, and `admit`, use the pinned one as it is. When the pinned golangci-lint does not build with golyze's versions, its pin has to move first; `go run ./bench aligned -out error.txt` checks that, as the [daily check of golangci-lint](../CONTRIBUTING.md#the-daily-check-of-golangci-lint) does. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLANGCI_LINT_ALIGNED`.
+- golyze's findings, all of them and not one per line
+- those of staticcheck as released, at the version in `go.mod`
+- those of go vet with [`vettool`](vettool), a program with the `golang.org/x/tools` analyzers at the version in `go.mod`. The ones that ship with Go can be older, and a difference between two versions would look like a bug in golyze.
 
-`versions` shows what a new version of a linter changes, before golyze has it. It builds golangci-lint twice, with the linter's module at `-from` and at `-to`, and writes the findings that only one of the two has. The linters run with every rule on, as [`golangci-all.yaml`](golangci-all.yaml) says:
+A finding has to agree in rule, file, line and text. The comparison knows how the output of the tools differs:
+
+- **Generated files:** golyze reports nothing in them, nor in a template that a `//line` directive names. `ST1000`, for one, differed only there. The table counts what the others find there.
+- **`QF` rules:** the `staticcheck` command runs them only with `-debug.run-quickfix-analyzers`, a flag for its developers. `diff` sets it.
+- **Related information:** golyze reports a place that a finding refers to as a finding of its own, for example the other import of `ST1019`. The others put it into the finding, and `diff` takes it out. When the place is in another file, golyze gives the line of the finding.
+- **Comments:** staticcheck honors `//lint:ignore` and golyze does not. `diff` changes these comments in the clone while the tools run, since staticcheck has no option that shows all they hide.
+
+Any other difference is a bug, or needs a reason in [`differences.yaml`](differences.yaml). The [nightly comparison](../CONTRIBUTING.md#the-comparison-with-go-vet-and-staticcheck) runs `diff` on the groups `speed` and `diag`.
+
+`versions` shows what a new version of the rules changes, before golyze has it. It builds staticcheck or `vettool` twice, with the module at `-from` and at `-to`, and writes the findings that only one of the two has:
 
 ```sh
-go run ./bench versions -group speed-short -module honnef.co/go/tools \
-  -from v0.8.1 -to v0.8.2 -linters staticcheck,unused -out findings.json
+go run ./bench versions -group speed-short -module golang.org/x/tools \
+  -from v0.53.0 -to v0.54.0 -out findings.json
 ```
 
-The [daily check of the copies](../CONTRIBUTING.md#the-daily-check-of-the-copies) uses it.
-
-## Comments of other tools
-
-golangci-lint honors comments such as `//nolint` and `#nosec`, and golyze does not. To compare what the analyzers find, `diff` builds golyze with the tag `golyze_honor_foreign`. That golyze honors them as golangci-lint does and leaves out `golyze/foreign-suppression`, also when it is built again with a repository's Go rules. The tag is for these comparisons only: the commands that time golyze build it without, as it is released. To use a binary of your own for the comparisons, set `GOLYZE_BENCH_GOLYZE_HONORING`.
-
-The condition that golyze agrees with golangci-lint holds with the comments honored, for `diff` with the default configuration.
+The [daily check of the copies](../CONTRIBUTING.md#the-daily-check-of-the-copies) uses it. A version that cannot read what the pinned Go release compiles, such as staticcheck v0.8.1, gives an error instead.
 
 ## CI
 
@@ -184,30 +190,21 @@ A/A runs on 2026-12-20, `speed-short`, all four scenarios, 10 samples, three run
 
 Hardware counters (`perf stat -e instructions:u`) are not available on the Linux runners ("event is not supported"), so CI measures wall and CPU time only.
 
-### golyze against guff and golangci-lint
+### golyze next to go vet and staticcheck
 
-The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze against guff and golangci-lint, a series separate from the darwin-arm64 baselines in [baseline](baseline). It runs on manual dispatch and on pull requests that change it.
+The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze, go vet and staticcheck for the numbers in [docs/benchmarks.md](../docs/benchmarks.md). go vet and staticcheck each run their own part of the fixed rule set, and golyze runs both parts at once. It runs on manual dispatch and on pull requests that change it. No other pull request waits for it.
 
-- Only the pairs the Goals compare: ci-cold with golyze and golangci-lint (3 samples), dev-cold with golyze and guff (7 samples). Each repository runs in its own job with the tools interleaved; the summary prints `bench goals` and `bench ratios`, the median of golyze / tool over samples that ran next to each other, with the runner's CPU model.
-- golyze alone on `warm`, `edit-append`, `edit-shift` and `edit-api` (20 samples), since the Goals bound its own time there; the summary prints `bench latency`, the p50, p95 and maximum per repository with the p95 judged against the bound, and per CPU model the worst p95 over its bound. Each job also keeps the runner's `lscpu` and `lscpu -e`.
+- Each repository runs in its own job with the tools interleaved: `dev-cold` with 5 samples, and `warm`, `edit-append`, `edit-shift` and `edit-api` with 20. golyze alone runs the same with the [published analyzers](#published-analyzers), 20 samples.
+- The dependencies are compiled before every measurement, as they are where someone works on the code. `ci-cold` would measure mostly the compiler for go vet and staticcheck.
+- The summary prints `bench times`, the median of each tool in seconds, and `bench latency`, golyze's p50, p95 and maximum with the p95 judged against [the Goals](../docs/design.md#goals), and per CPU model the worst p95 over its bound. Each job also keeps the runner's `lscpu` and `lscpu -e`.
+- Jobs get runners with different CPU models, so compare the tools within a row and not the rows with each other.
 - The `cpus` input runs every measured process under `taskset -c`, as a smaller machine would. The runners have four logical CPUs on two cores, so `0,1` is one core with both of its threads if `lscpu -e` lists them on one core.
-- Time: the longest job, tailscale, spends 24 minutes on golangci-lint's three ci-cold samples. With every pair and 7 samples it took 72 minutes.
-- Issue counts: golyze and golangci-lint report the same count on all 19 `speed` repositories. Six repositories report more on linux than on darwin, for all three tools alike (sys 88 to 135, containerd 1182 to 1599): files that build only for linux.
 
-The ratio depends on the runner's CPU model. Three runs of the same commit on `speed-short` (2026-12-20):
-
-| Pair | Spread of the ratio across three runs (median over 9 repositories, worst) |
-|---|---|
-| ci-cold, golangci-lint | 7.7%, 12.7% |
-| dev-cold, guff | 15.7%, 26.3% |
-
-The two cells that ran twice on one model agreed within 2% (sys on AMD EPYC 7763: 0.847 and 0.840 against guff; text on AMD EPYC 9V74: 1.332 and 1.349). Intel Xeon Platinum 8573C gave golyze its best ratios against guff and AMD EPYC 7763 and 9V74 its worst; seven models turned up in four runs. A ratio is therefore compared only with ratios from the same model. A 100ms delay added to golyze moved the ratio by the expected amount on the same model (cobra +37% for +35% expected, lazygit +4% for +5%, text 0% for +3%, protobuf-go −1% for +6%) and not across models (lo: +11%, 0% and −1% for +18%).
-
-The runner's 4 cores also move the dev-cold ratio against guff, which spends less CPU time than golyze (golyze / guff CPU time 1.2 to 2.2). On the darwin-arm64 machine, limiting both tools to 4 cores raised golyze / guff from 1.04 to 1.30 on containerd, 0.94 to 1.23 on lazygit and 0.99 to 1.30 on opentelemetry-go, about half of the gap between that machine's ratios and the runners'.
+Until 2026-12-26 the workflow timed golyze against guff and golangci-lint. [The performance log](../docs/performance-log.md) and [baseline](baseline) keep those results.
 
 ### Profiles and PGO
 
-Bench tools in profile mode (`gh workflow run bench-tools.yaml -f mode=profile`, with `-f profile_scenario=ci-cold` for ci-cold) runs `bench profile` on each repository: golyze's phase timings and what each rule costs (`-v -timing`), a CPU profile and an execution trace, each from its own run, with golyze and guff timed alternately at all of the runner's cores. The summary job merges the CPU profiles and prints their top functions; the artifacts keep each repository's files.
+Bench tools in profile mode (`gh workflow run bench-tools.yaml -f mode=profile`, with `-f profile_scenario=ci-cold` for ci-cold) runs `bench profile` on each repository: golyze's phase timings and what each rule costs (`-v -timing`), a CPU profile and an execution trace, each from its own run, and times golyze without a profiler, at all of the runner's cores. The summary job merges the CPU profiles and prints their top functions; the artifacts keep each repository's files.
 
 `cmd/golyze/default.pgo` is that merged profile, which `go build` reads for profile-guided optimization. To refresh it after golyze's hot paths change, dispatch profile mode on dev-cold, download the `tools-*` artifacts and merge their profiles:
 

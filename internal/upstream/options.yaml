@@ -36,8 +36,8 @@
 #                 the module has them. The test cannot tell when upstream changes
 #                 one of these.
 #
-# Settings that golangci-lint fixes are under golangci-lint.fixed in linters.yaml
-# and need no entry here.
+# Settings whose default golyze changes are under defaults in linters.yaml and need
+# no entry here.
 #
 # max-unreviewed is the number of items under unreviewed, of all modules. It
 # only goes down, when one is judged or its linter is removed: something new

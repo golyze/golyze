@@ -30,13 +30,12 @@ type CopyCheck struct {
 	Untagged bool
 }
 
-// Comparison asks what linters find with a module at From and at To. It runs the
+// Comparison asks what the rules of a module find at From and at To. It runs the
 // code of To, which nobody has read, so it belongs in a job of its own.
 type Comparison struct {
 	ID       string // names the result, see scheduled.Issue.Findings
 	Module   string
 	From, To string
-	Linters  []string
 }
 
 // Run looks at every upstream that golyze copies from. It returns an error only
@@ -96,7 +95,7 @@ func (k CopyCheck) report(extractor *Extractor, facts codeFacts) (*scheduled.Rep
 			issue := u.issue()
 			if u.changed() && u.incomparable() == "" {
 				issue.Findings = strings.ReplaceAll(m, "/", "-")
-				comparisons = append(comparisons, Comparison{ID: issue.Findings, Module: m, From: u.oldest(), To: u.Latest.Version, Linters: u.Linters})
+				comparisons = append(comparisons, Comparison{ID: issue.Findings, Module: m, From: u.oldest(), To: u.Latest.Version})
 			}
 			report.Issues = append(report.Issues, issue)
 		case skipped && err == nil:

@@ -22,39 +22,26 @@ type Admission struct {
 	Checked  time.Time `json:"checked"`
 	Shape    *Shape    `json:"shape,omitempty"`
 	ListErrs []string  `json:"listErrors,omitempty"`
-	Fixed    *Outcome  `json:"fixed,omitempty"`
+	Vet      *Outcome  `json:"vet,omitempty"`
 	Problems []string  `json:"problems,omitempty"`
 }
 
-// Outcome is one golangci-lint run with the corpus's fixed rule set.
+// Outcome is one run of go vet, which fails when a package does not compile.
 type Outcome struct {
-	Config   string         `json:"config"`
-	WallSec  float64        `json:"wallSec"`
-	Issues   map[string]int `json:"issues,omitempty"`
-	Timings  []string       `json:"timings,omitempty"`
-	Error    string         `json:"error,omitempty"`
-	TypeErrs []string       `json:"typeErrors,omitempty"`
+	WallSec float64 `json:"wallSec"`
+	Issues  int     `json:"issues"`
+	Error   string  `json:"error,omitempty"`
 }
-
-func (o *Outcome) ok() bool { return o != nil && o.Error == "" && len(o.TypeErrs) == 0 }
 
 // admit checks repositories in parallel: it judges correctness, not speed, so
 // the wall times it records are only a rough guide for tiering.
-func admit(c *Corpus, w Workdir, corpusDir string, repos []Repo, gcl linter, force bool, parallel int) error {
+func admit(c *Corpus, w Workdir, repos []Repo, vet linter, force bool, parallel int) error {
 	path := filepath.Join(w.results(), "admission.json")
 	all := map[string]Admission{}
 	if fileExists(path) {
 		if err := readJSON(path, &all); err != nil {
 			return err
 		}
-	}
-	fixed, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
-	if err != nil {
-		return err
-	}
-	fixedRules, err := os.ReadFile(fixed)
-	if err != nil {
-		return err
 	}
 	var (
 		mu       sync.Mutex
@@ -63,7 +50,7 @@ func admit(c *Corpus, w Workdir, corpusDir string, repos []Repo, gcl linter, for
 		slots    = make(chan struct{}, max(parallel, 1))
 	)
 	for _, r := range repos {
-		key := admissionKey(c, r, fixedRules)
+		key := admissionKey(c, r)
 		if prev, ok := all[r.Name]; ok && prev.Key == key && !force {
 			continue // nothing the result depends on has changed
 		}
@@ -75,7 +62,7 @@ func admit(c *Corpus, w Workdir, corpusDir string, repos []Repo, gcl linter, for
 				return
 			}
 			logf("admit %s", r.Name)
-			a := admitOne(c, w, r, gcl, fixed)
+			a := admitOne(c, w, r, vet)
 			w.dropGocaches(r)
 			if !slices.ContainsFunc(a.Problems, isTransient) {
 				a.Key = key // a fetch failure (network, disk) must be retried, not remembered
@@ -98,20 +85,18 @@ func admit(c *Corpus, w Workdir, corpusDir string, repos []Repo, gcl linter, for
 }
 
 // admissionKey covers every input an admission result depends on, so a rerun
-// checks only repositories whose pin, settings, toolchain, or rules changed.
-func admissionKey(c *Corpus, r Repo, fixedRules []byte) string {
+// checks only repositories whose pin, settings, or toolchain changed.
+func admissionKey(c *Corpus, r Repo) string {
 	b, _ := json.Marshal(struct {
-		Repo  Repo
-		Go    string
-		Env   map[string]string
-		Tool  Tool
-		Rules []byte
-	}{r, c.Go, c.Env, c.Tools["golangci-lint"], fixedRules})
+		Repo Repo
+		Go   string
+		Env  map[string]string
+	}{r, c.Go, c.Env})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:8])
 }
 
-func admitOne(c *Corpus, w Workdir, r Repo, gcl linter, fixedConfig string) Admission {
+func admitOne(c *Corpus, w Workdir, r Repo, vet linter) Admission {
 	a := Admission{Repo: r.Name, Rev: r.Rev, Checked: time.Now().UTC()}
 	if err := fetchOne(c, w, r); err != nil {
 		a.Problems = append(a.Problems, "fetch: "+firstLine(err.Error()))
@@ -134,52 +119,26 @@ func admitOne(c *Corpus, w Workdir, r Repo, gcl linter, fixedConfig string) Admi
 		a.Problems = append(a.Problems, fmt.Sprintf("go list: %d package errors, first: %s", len(a.ListErrs), a.ListErrs[0]))
 	}
 
-	a.Fixed = runOutcome(c, w, r, gcl, fixedConfig)
-	if !a.Fixed.ok() {
-		a.Problems = append(a.Problems, "fixed rules: "+a.Fixed.summary())
+	a.Vet = runOutcome(c, w, r, vet)
+	if a.Vet.Error != "" {
+		a.Problems = append(a.Problems, a.Vet.Error)
 	}
 	return a
 }
 
-func runOutcome(c *Corpus, w Workdir, r Repo, gcl linter, config string) *Outcome {
+func runOutcome(c *Corpus, w Workdir, r Repo, vet linter) *Outcome {
 	cache, err := os.MkdirTemp("", "golyze-bench-admit-")
 	if err != nil {
-		return &Outcome{Config: config, Error: err.Error()}
+		return &Outcome{Error: err.Error()}
 	}
 	defer func() { _ = os.RemoveAll(cache) }()
-	o := &Outcome{Config: relTo(w.repo(r), config)}
-	res, err := lint(c, w, gcl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", r), verbose: true})
-	o.WallSec = res.Usage.Wall.Seconds()
-	for line := range strings.SplitSeq(res.Stderr, "\n") {
-		if strings.Contains(line, " took ") {
-			o.Timings = append(o.Timings, strings.TrimSpace(line))
-		}
-	}
+	res, err := lint(c, w, vet, r, runOpts{cache: cache, gocache: w.gocache("warm", r)})
+	o := &Outcome{WallSec: res.Usage.Wall.Seconds(), Issues: res.Found}
 	if err != nil {
-		o.Error = firstLine(err.Error())
-		return o
-	}
-	o.Issues = res.Report.byLinter()
-	for _, is := range res.Report.Issues {
-		if is.FromLinter == "typecheck" {
-			o.TypeErrs = append(o.TypeErrs, fmt.Sprintf("%s:%d: %s", is.Pos.Filename, is.Pos.Line, is.Text))
-		}
+		// go vet names the package on the first line and the error below it.
+		o.Error = strings.Join(strings.Fields(firstLines(err.Error(), 3)), " ")
 	}
 	return o
-}
-
-func (o *Outcome) summary() string {
-	if o.Error != "" {
-		return o.Error
-	}
-	return fmt.Sprintf("%d type errors, first: %s", len(o.TypeErrs), o.TypeErrs[0])
-}
-
-func relTo(base, path string) string {
-	if rel, err := filepath.Rel(base, path); err == nil && !strings.HasPrefix(rel, "..") {
-		return rel
-	}
-	return path
 }
 
 func firstLine(s string) string {

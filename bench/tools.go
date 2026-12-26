@@ -4,130 +4,125 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"syscall"
 
 	"golang.org/x/mod/modfile"
 )
 
-// buildTools builds the compared linters at the revisions the corpus pins.
-func buildTools(c *Corpus, w Workdir) error {
-	for name, t := range c.Tools {
-		src := filepath.Join(string(w), "src", name)
-		logf("build %s at %s", name, t.Rev)
-		if err := checkout(src, t.Source, t.Rev); err != nil {
+const (
+	staticcheckModule = "honnef.co/go/tools"
+	xtoolsModule      = "golang.org/x/tools"
+)
+
+// buildTool builds one of the programs that golyze is compared with, in the
+// versions of the linters that golyze has: a difference between two versions
+// would look like a bug in golyze.
+func buildTool(c *Corpus, w Workdir, name string) error {
+	switch name {
+	case staticcheckTool:
+		version, err := requiredVersion("go.mod", staticcheckModule)
+		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(w.bin(name)), 0o755); err != nil {
-			return err
-		}
-		var args []string
-		switch name {
-		case "golangci-lint":
-			args = []string{"go", "build", "-o", w.bin(name), "./cmd/golangci-lint"}
-		case "guff":
-			args = []string{"cargo", "build", "--release", "--locked", "-p", "guff-lint", "--target-dir", filepath.Join(src, "target")}
-		default:
-			return fmt.Errorf("no build recipe for tool %q", name)
-		}
-		env := c.env(w, Repo{}, nil)
-		if err := mustRun(src, env, args...); err != nil {
-			return err
-		}
-		if name == "guff" {
-			if err := copyFile(filepath.Join(src, "target", "release", "guff"), w.bin(name)); err != nil {
-				return err
-			}
-		}
+		return buildStaticcheck(c, w, w.bin(name), version)
+	case vetTool:
+		return buildVetTool(c, w, w.bin(name), "")
+	case compareTool:
+		return buildHere(c, w, w.bin(name), "./internal/upstream/compare")
+	case "golyze":
+		return buildHere(c, w, w.bin(name), "./cmd/golyze")
 	}
-	return nil
+	return fmt.Errorf("no build recipe for tool %q", name)
 }
 
-// buildGolangci builds golangci-lint at the revision the corpus pins as bin,
-// with golyze's versions of the linters, or those in other, by module.
-func buildGolangci(c *Corpus, w Workdir, bin string, other map[string]string) error {
-	t := c.Tools["golangci-lint"]
-	src := filepath.Join(string(w), "src", "golangci-lint")
-	if err := os.MkdirAll(filepath.Dir(src), 0o755); err != nil {
-		return err
-	}
-	// Several differential runs may start at once. The lock goes with the file
-	// descriptor, also when the process is killed.
-	lock, err := os.Create(filepath.Join(string(w), "src", golangciAligned+".lock"))
+// buildHere builds a package of the working tree with the pinned toolchain, so
+// every measurement uses the code as it is now.
+func buildHere(c *Corpus, w Workdir, bin, pkg string, flags ...string) error {
+	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = lock.Close() }()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	if err := checkout(src, t.Source, t.Rev); err != nil {
-		return err
-	}
-	golyze, err := os.ReadFile("go.mod")
-	if err != nil {
-		return err
-	}
-	golangci, err := os.ReadFile(filepath.Join(src, "go.mod"))
-	if err != nil {
-		return err
-	}
-	aligned, err := alignVersions(golangci, golyze, other)
-	if err != nil {
-		return err
-	}
-	// Outside the checkout, which would otherwise count as modified. The go
-	// command keeps the sums in a file of the same name.
-	mod := filepath.Join(string(w), "src", golangciAligned+".mod")
-	if err := os.WriteFile(mod, aligned, 0o644); err != nil {
-		return err
-	}
-	if err := copyFile(filepath.Join(src, "go.sum"), strings.TrimSuffix(mod, ".mod")+".sum"); err != nil {
-		return err
-	}
-	logf("build golangci-lint at %s with golyze's versions of the linters", t.Rev)
-	if err := mustRun(src, c.env(w, Repo{}, nil), "go", "build", "-mod=mod", "-modfile="+mod, "-o", bin, "./cmd/golangci-lint"); err != nil {
-		return fmt.Errorf("golangci-lint at %s does not build with golyze's versions of the linters; a newer revision in corpus.json may: %w", t.Rev, err)
-	}
-	return nil
+	env := c.env(w, Repo{}, map[string]string{"GOCACHE": filepath.Join(string(w), "gocache", "golyze-build")})
+	args := append([]string{"go", "build", "-o", bin}, flags...)
+	return mustRun(root, env, append(args, pkg)...)
 }
 
-// writeAligned writes why the pinned golangci-lint does not build with golyze's
-// versions of the linters to a file, or nothing when it does. The check of
-// golangci-lint tells a revision that is too old from another error.
-func writeAligned(c *Corpus, w Workdir, out string) error {
-	text := ""
-	if err := buildGolangci(c, w, w.bin(golangciAligned), nil); err != nil {
-		logf("aligned: %v", err)
-		text = strings.ReplaceAll(err.Error(), string(w), ".bench") + "\n"
+// buildStaticcheck builds the released staticcheck, without golyze's changes of
+// its copy.
+func buildStaticcheck(c *Corpus, w Workdir, bin, version string) error {
+	logf("build staticcheck %s", version)
+	// go install names the program itself, and each version gets another bin.
+	dir, err := os.MkdirTemp("", "golyze-bench-staticcheck-")
+	if err != nil {
+		return err
 	}
-	return os.WriteFile(out, []byte(text), 0o644)
+	defer func() { _ = os.RemoveAll(dir) }()
+	env := c.env(w, Repo{}, map[string]string{"GOBIN": dir, "GOCACHE": filepath.Join(string(w), "gocache", "golyze-build")})
+	if err := mustRun(dir, env, "go", "install", staticcheckModule+"/cmd/staticcheck@"+version); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		return err
+	}
+	return copyFile(filepath.Join(dir, "staticcheck"), bin)
 }
 
-// alignVersions replaces every module golyze requires with golyze's version of
-// it in golangci-lint's go.mod. A requirement would only be a lower bound. A
-// copied linter gets the upstream version that golyze's go.mod names.
-// other has versions, by module, that go before golyze's.
-func alignVersions(golangci, golyze []byte, other map[string]string) ([]byte, error) {
-	to, err := modfile.Parse("golangci-lint/go.mod", golangci, nil)
+// buildVetTool builds bench/vettool, with x/tools at the version if there is one.
+func buildVetTool(c *Corpus, w Workdir, bin, xtools string) error {
+	if xtools == "" {
+		return buildHere(c, w, bin, "./bench/vettool")
+	}
+	logf("build the vet tool with %s %s", xtoolsModule, xtools)
+	data, err := os.ReadFile("go.mod")
+	if err != nil {
+		return err
+	}
+	if data, err = replaceVersion(data, xtoolsModule, xtools); err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "golyze-bench-vettool-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	// The go command keeps the sums in a file of the same name.
+	mod := filepath.Join(dir, "vettool.mod")
+	if err := os.WriteFile(mod, data, 0o644); err != nil {
+		return err
+	}
+	if err := copyFile("go.sum", filepath.Join(dir, "vettool.sum")); err != nil {
+		return err
+	}
+	return buildHere(c, w, bin, "./bench/vettool", "-mod=mod", "-modfile="+mod)
+}
+
+// replaceVersion returns a go.mod that builds with the version of a module. A
+// requirement would only be a lower bound.
+func replaceVersion(data []byte, path, version string) ([]byte, error) {
+	mod, err := modfile.Parse("go.mod", data, nil)
 	if err != nil {
 		return nil, err
 	}
-	from, err := modfile.Parse("go.mod", golyze, nil)
-	if err != nil {
+	if err := mod.AddReplace(path, "", path, version); err != nil {
 		return nil, err
 	}
-	for _, r := range from.Require {
-		if err := to.AddReplace(r.Mod.Path, "", r.Mod.Path, r.Mod.Version); err != nil {
-			return nil, err
+	return mod.Format()
+}
+
+func requiredVersion(name, path string) (string, error) {
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return "", err
+	}
+	mod, err := modfile.Parse(name, data, nil)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range mod.Require {
+		if r.Mod.Path == path {
+			return r.Mod.Version, nil
 		}
 	}
-	for path, version := range other {
-		if err := to.AddReplace(path, "", path, version); err != nil {
-			return nil, err
-		}
-	}
-	return to.Format()
+	return "", fmt.Errorf("%s does not require %s", name, path)
 }
 
 func copyFile(from, to string) error {
@@ -135,21 +130,9 @@ func copyFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, b, 0o755)
-}
-
-// buildGolyze builds golyze from the working tree with the pinned toolchain,
-// so every measurement uses the code as it is now. name is golyze or
-// golyzeHonoring.
-func buildGolyze(c *Corpus, w Workdir, name string) error {
-	root, err := os.Getwd()
-	if err != nil {
+	// A program that is replaced in place would keep its signature on macOS.
+	if err := removeAll(to); err != nil {
 		return err
 	}
-	env := c.env(w, Repo{}, map[string]string{"GOCACHE": filepath.Join(string(w), "gocache", "golyze-build")})
-	args := []string{"go", "build", "-o", w.bin(name)}
-	if name == golyzeHonoring {
-		args = append(args, "-tags", "golyze_honor_foreign")
-	}
-	return mustRun(root, env, append(args, "./cmd/golyze")...)
+	return os.WriteFile(to, b, 0o755)
 }

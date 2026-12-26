@@ -1,6 +1,6 @@
 // Command bench fetches the pinned benchmark corpus, checks which repositories
-// can be admitted, and measures golangci-lint and guff on them. See
-// bench/README.md for the protocol.
+// can be admitted, and measures golyze on them, alone and next to go vet and
+// staticcheck. See bench/README.md for the protocol.
 package main
 
 import (
@@ -25,7 +25,6 @@ func main() {
 const usage = `usage: go run ./bench <command> [flags]
 
 commands:
-  tools     build golangci-lint and guff at the pinned revisions
   fetch     clone repositories and download their modules
   admit     check repositories against the admission rules
   shapes    check that every required input shape has a repository
@@ -35,16 +34,15 @@ commands:
   report    print Markdown tables for a measure run
   benchfmt  write a measure run's samples for benchstat, one file per tool
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
-  ratios    print golyze's time over guff's and golangci-lint's in a run that measured all three
+  times     print how long each tool took in each repository, for each scenario (needs -run)
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   slower    read benchstat.csv in a run and print the scenarios in which -repo got slower in wall time, comma-separated
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
-  goals     print golyze's status against the Goals (needs -run)
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
-  diff      compare golyze's diagnostics with golangci-lint's
-  versions  compare what golangci-lint finds with two versions of a linter's module, with every rule on
-  aligned   check that golangci-lint at the pinned revision builds with golyze's versions of the linters
+  diff      compare golyze's findings with go vet's and staticcheck's, into the directory -run
+  differences  print what diff wrote to -run for the repositories, and write the report for the issue to -out
+  versions  compare what go vet or staticcheck finds with two versions of the module with its rules
   typediff  compare golyze's type checking with the compiler's export data
   findings  lint with internal/upstream/compare built from two commits, for its command report
 `
@@ -60,7 +58,8 @@ func run(args []string) error {
 	workdir := fs.String("workdir", envOr("GOLYZE_BENCH_DIR", ".bench"), "clones, caches, tool builds, and results")
 	groups := fs.String("group", "", "comma-separated groups (default: all)")
 	names := fs.String("repo", "", "comma-separated repository names")
-	toolNames := fs.String("tools", "golangci-lint,guff", "tools to measure")
+	shard := fs.String("shard", "", "take only a part of the selected repositories: 2/12 is the second of twelve")
+	toolNames := fs.String("tools", "golyze,"+goVetTool+","+staticcheckTool, "tools to measure")
 	scenarios := fs.String("scenario", strings.Join(allScenarios, ","), "scenarios to measure; also "+strings.Join(publishedScenarios, ", "))
 	procs := fs.String("procs", "0,2", "core limits; 0 means no limit")
 	samples := fs.Int("samples", 5, "samples per tool, scenario, and core limit")
@@ -68,14 +67,14 @@ func run(args []string) error {
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
 	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
-	linterNames := fs.String("linters", "", "diff: compare only these linters, each with its default settings; findings: run every rule of these; versions: run these")
+	linterNames := fs.String("linters", "", "findings: run every rule of these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	replayCommits := fs.Int("replay-commits", 20, "replay: newest single-file commits replayed per repository")
 	replayBase := fs.Bool("replay-base", false, "replay: also time golyze-base (GOLYZE_BENCH_GOLYZE_BASE) on the same edits")
-	module := fs.String("module", "", "versions: the linter's module")
+	module := fs.String("module", "", "versions: "+xtoolsModule+" or "+staticcheckModule)
 	from := fs.String("from", "", "versions: the version of the module to compare with")
 	to := fs.String("to", "", "versions: the version of the module that may find something else")
-	out := fs.String("out", "", "versions: the JSON file to write; aligned: the file for the error, empty when it builds; published: the directory to write")
+	out := fs.String("out", "", "versions, differences: the JSON file to write; published: the directory to write")
 	withPublished := fs.Bool("published", false, "cachecheck, replay: run golyze with the analyzers of bench/published as Go rules")
 	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
 	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
@@ -94,17 +93,21 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "ratios" && cmd != "goals" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "times" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
 	}
 	corpusDir := filepath.Dir(*corpusPath)
-	selected := func() ([]Repo, error) { return c.selectRepos(split(*groups), split(*names)) }
+	selected := func() ([]Repo, error) {
+		repos, err := c.selectRepos(split(*groups), split(*names))
+		if err != nil || *shard == "" {
+			return repos, err
+		}
+		return shardOf(repos, *shard)
+	}
 
 	switch cmd {
-	case "tools":
-		return buildTools(c, w)
 	case "fetch":
 		repos, err := selected()
 		if err != nil {
@@ -116,11 +119,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golangci-lint"})
+		ts, err := linters(c, w, []string{goVetTool})
 		if err != nil {
 			return err
 		}
-		return admit(c, w, corpusDir, repos, ts[0], *force, *parallel)
+		return admit(c, w, repos, ts[0], *force, *parallel)
 	case "shapes":
 		all := map[string]Admission{}
 		if err := readJSON(filepath.Join(w.results(), "admission.json"), &all); err != nil {
@@ -158,10 +161,6 @@ func run(args []string) error {
 		if out == "" {
 			out = filepath.Join(w.results(), "measure-"+time.Now().Format("20060102-150405"))
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
-		if err != nil {
-			return err
-		}
 		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
 		if err != nil {
 			return err
@@ -171,7 +170,7 @@ func run(args []string) error {
 			return err
 		}
 		logf("results in %s", out)
-		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, config: config, golyze: golyze, published: published, out: out, complete: *complete}); err != nil {
+		if err := measure(c, w, repos, ts, measureOpts{scenarios: split(*scenarios), procs: ps, samples: *samples, golyze: golyze, published: published, out: out, complete: *complete}); err != nil {
 			return err
 		}
 		return report(out, os.Stdout)
@@ -198,29 +197,40 @@ func run(args []string) error {
 			return err
 		}
 		return buildTimes(ts, config, *samples, os.Stdout)
-	case "diff":
+	case "diff", "differences":
 		repos, err := selected()
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{golyzeHonoring, golangciAligned})
+		known, err := loadKnown(filepath.Join(corpusDir, "differences.yaml"))
 		if err != nil {
 			return err
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
-		if err != nil {
-			return err
+		dir := *runDir
+		if dir == "" {
+			dir = filepath.Join(w.results(), "diff")
 		}
-		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
-		if err != nil {
-			return err
-		}
-		if *linterNames != "" {
-			if config, golyze, err = linterConfigs(w, golyze, split(*linterNames)); err != nil {
+		if cmd == "diff" {
+			ts, err := linters(c, w, []string{compareTool, staticcheckTool, vetTool})
+			if err != nil {
 				return err
 			}
+			all, err := diffRepos(c, w, repos, diffTools{golyze: ts[0], staticcheck: ts[1], vettool: ts[2]}, dir)
+			if err != nil {
+				return err
+			}
+			writeDiffs(os.Stdout, all, known)
+			return nil
 		}
-		return diffRepos(c, w, repos, ts[0], ts[1], config, golyze, os.Stdout)
+		if *out == "" {
+			return fmt.Errorf("differences needs -out")
+		}
+		all, err := readDiffs(dir, repos)
+		if err != nil {
+			return err
+		}
+		writeDiffs(os.Stdout, all, known)
+		return differencesReport(all, known).Write(*out)
 	case "findings":
 		o := findingsOpts{base: *baseBin, head: *headBin, linters: *linterNames, plan: *planDir, out: *runDir, timeout: *timeout}
 		if o.linters == "" || o.out == "" {
@@ -243,23 +253,14 @@ func run(args []string) error {
 		}
 		return lintBoth(c, w, repos, o)
 	case "versions":
-		if *module == "" || *from == "" || *to == "" || *linterNames == "" || *out == "" {
-			return fmt.Errorf("versions needs -module, -from, -to, -linters and -out")
+		if *module == "" || *from == "" || *to == "" || *out == "" {
+			return fmt.Errorf("versions needs -module, -from, -to and -out")
 		}
 		repos, err := selected()
 		if err != nil {
 			return err
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-all.yaml"))
-		if err != nil {
-			return err
-		}
-		return writeVersions(c, w, repos, versionsOpts{module: *module, from: *from, to: *to, linters: split(*linterNames), config: config, out: *out})
-	case "aligned":
-		if *out == "" {
-			return fmt.Errorf("aligned needs -out")
-		}
-		return writeAligned(c, w, *out)
+		return writeVersions(c, w, repos, versionsOpts{module: *module, from: *from, to: *to, out: *out})
 	case "listcost":
 		repos, err := selected()
 		if err != nil {
@@ -338,15 +339,6 @@ func run(args []string) error {
 		}
 		logf("results in %s", out)
 		return replay(c, w, repos, ts, replayOpts{commits: *replayCommits, golyze: golyze, out: out}, os.Stdout)
-	case "goals":
-		if *runDir == "" {
-			return fmt.Errorf("goals needs -run (a golyze measure run)")
-		}
-		base, err := filepath.Glob(filepath.Join(string(w), "results", "baseline-*"))
-		if err != nil {
-			return err
-		}
-		return goalsTable(*runDir, base, os.Stdout)
 	case "report":
 		if *runDir == "" {
 			return fmt.Errorf("report needs -run")
@@ -362,7 +354,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		ts, err := linters(c, w, []string{"golyze", "guff"})
+		ts, err := linters(c, w, []string{"golyze"})
 		if err != nil {
 			return err
 		}
@@ -377,10 +369,6 @@ func run(args []string) error {
 		if scenario != scenarioDevCold && scenario != scenarioCICold {
 			return fmt.Errorf("profile takes -scenario %s or %s", scenarioDevCold, scenarioCICold)
 		}
-		config, err := filepath.Abs(filepath.Join(corpusDir, "golangci-default.yaml"))
-		if err != nil {
-			return err
-		}
 		golyze, err := filepath.Abs(filepath.Join(corpusDir, "golyze-default.yaml"))
 		if err != nil {
 			return err
@@ -393,17 +381,17 @@ func run(args []string) error {
 			return err
 		}
 		logf("results in %s", out)
-		return profile(c, w, repos, ts[0], ts[1], profileOpts{procs: ps[0], samples: *samples, scenario: scenario, config: config, golyze: golyze, out: out})
+		return profile(c, w, repos, ts[0], profileOpts{procs: ps[0], samples: *samples, scenario: scenario, golyze: golyze, out: out})
 	case "latency":
 		if *runDir == "" {
 			return fmt.Errorf("latency needs -run")
 		}
 		return latencyCmd(*runDir, os.Stdout)
-	case "ratios":
+	case "times":
 		if *runDir == "" {
-			return fmt.Errorf("ratios needs -run")
+			return fmt.Errorf("times needs -run")
 		}
-		return ratiosCmd(*runDir, os.Stdout)
+		return timesCmd(*runDir, os.Stdout)
 	case "judge", "slower":
 		if *runDir == "" {
 			return fmt.Errorf("%s needs -run", cmd)

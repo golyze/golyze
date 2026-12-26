@@ -1,7 +1,6 @@
 package upstream
 
 import (
-	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -106,29 +105,6 @@ func TestUpstreamCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	report(t, problems)
-
-	var corpus struct {
-		Tools map[string]struct{ Rev string }
-	}
-	data, err := os.ReadFile(filepath.Join(root, "bench", "corpus.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &corpus); err != nil {
-		t.Fatal(err)
-	}
-	report(t, r.CheckGolangciLint(sources[r.GolangciLint], corpus.Tools["golangci-lint"].Rev))
-
-	golangci := map[string]*Golangci{}
-	for m, src := range sources {
-		if m.Module != r.GolangciLint.Module {
-			continue
-		}
-		if golangci[m.Version], err = ReadGolangci(src); err != nil {
-			t.Fatal(err)
-		}
-	}
-	report(t, r.CheckGolangciItems(golangci))
 }
 
 // want fails the test unless problems are exactly those that contain each of
@@ -159,8 +135,8 @@ func TestCheckLinters(t *testing.T) {
 		return &Records{
 			Libraries: map[string]string{lib: "The framework."},
 			Linters: map[string]Linter{
-				"alpha": {Modules: []string{mod}, GolangciLint: GolangciLint{Defaults: map[string]string{"max": "3; alpha has 1", "tests": "true; alpha has false"}}},
-				"beta":  {GolangciLint: GolangciLint{Files: []string{"beta.go"}}},
+				"alpha": {Modules: []string{mod}, Defaults: map[string]string{"max": "3; alpha has 1", "tests": "true; alpha has false"}},
+				"beta":  {Own: "golyze's own."},
 			},
 			Copies: map[string]Copy{"alpha": {Module: Module{Module: mod}}},
 		}
@@ -213,17 +189,8 @@ func TestCheckLinters(t *testing.T) {
 		},
 		{
 			name: "removed option",
-			edit: func(r *Records, _ *Code) { r.Linters["alpha"].GolangciLint.Defaults["min"] = "1" },
+			edit: func(r *Records, _ *Code) { r.Linters["alpha"].Defaults["min"] = "1" },
 			want: []string{"linters.alpha: the linter has no option or flag min"},
-		},
-		{
-			name: "fixed setting",
-			edit: func(r *Records, _ *Code) {
-				delete(r.Linters["alpha"].GolangciLint.Defaults, "tests")
-				l := r.Linters["alpha"]
-				l.GolangciLint.Fixed = map[string]string{"tests": "true; alpha has false", "generated": "true; alpha has false"}
-				r.Linters["alpha"] = l
-			},
 		},
 		{
 			name: "import without a linter",
@@ -518,23 +485,4 @@ func run(pass *analysis.Pass) (any, error) { return Result{}, nil }
 			want(t, problems, tt.want...)
 		})
 	}
-}
-
-func TestCheckGolangciLint(t *testing.T) {
-	const commit = "a6dc024d78db02da42e6ded2fe2ec910e88322c4"
-	src := Source{Path: "example.com/golangci-lint", Version: "v2.0.1-0.20261215225338-a6dc024d78db", Dir: t.TempDir()}
-	writeFiles(t, src.Dir, map[string]string{"pkg/alpha.go": "alpha"})
-	r := &Records{Linters: map[string]Linter{"alpha": {GolangciLint: GolangciLint{Files: []string{"pkg/alpha.go"}}}}}
-	want(t, r.CheckGolangciLint(src, commit))
-	want(t, r.CheckGolangciLint(src, strings.Repeat("0", 40)), "bench/corpus.json pins 0000")
-	src.Origin.Hash = strings.Repeat("0", 40)
-	want(t, r.CheckGolangciLint(src, commit), `commit "0000`)
-
-	src.Origin.Hash = commit
-	r.Linters["beta"] = Linter{GolangciLint: GolangciLint{Files: []string{"pkg/beta.go"}}}
-	want(t, r.CheckGolangciLint(src, commit), "linters.beta: golangci-lint v2.0.1-0.20261215225338-a6dc024d78db has no file pkg/beta.go")
-
-	delete(r.Linters, "beta")
-	r.GolangciFiles = map[string]string{"pkg/alpha.go": "", "pkg/gone.go": "Quotes code."}
-	want(t, r.CheckGolangciLint(src, commit), "golangci-lint.files: golangci-lint v2.0.1-0.20261215225338-a6dc024d78db has no file pkg/gone.go", "does not say what golyze has of pkg/alpha.go")
 }

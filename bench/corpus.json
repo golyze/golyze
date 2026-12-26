@@ -3,16 +3,6 @@
   "env": {
     "CGO_ENABLED": "0"
   },
-  "tools": {
-    "golangci-lint": {
-      "source": "https://github.com/golangci/golangci-lint",
-      "rev": "a37ed4eea9f3a48224fb452d3b0342769e785945"
-    },
-    "guff": {
-      "source": "https://github.com/dakimura/guff",
-      "rev": "e41112eac6d207690728bf0f5d432d58bf52a89c"
-    }
-  },
   "shapes": [
     {
       "name": "generics",
@@ -161,7 +151,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "kubebuilder",
@@ -170,7 +160,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "etcd",
@@ -180,7 +170,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "workspace": true
     },
     {
@@ -190,7 +180,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "containerd",
@@ -220,7 +210,7 @@
         "speed",
         "diag"
       ],
-      "reason": "Large application with a committed go.work and its own golangci-lint config.",
+      "reason": "Large application with a committed go.work.",
       "workspace": true
     },
     {
@@ -230,7 +220,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "vitess",
@@ -239,7 +229,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "contextcheck": "contextcheck v1.1.6 needs 10 GB of memory, and the comparison runs golyze twice at once.",
         "godot": "godot v1.5.6 panics."
@@ -252,7 +242,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "contextcheck": "contextcheck v1.1.6 needs 14 GB of memory, and the comparison runs golyze twice at once.",
         "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and needs more memory than a runner has."
@@ -266,7 +256,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "hcl",
@@ -275,7 +265,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "vault",
@@ -284,7 +274,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "workspace": true
     },
     {
@@ -295,7 +285,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "nomad",
@@ -304,7 +294,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "traefik",
@@ -313,7 +303,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and did not end within 40 minutes."
       }
@@ -325,7 +315,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "pflag",
@@ -334,7 +324,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "lo",
@@ -366,7 +356,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-ethereum",
@@ -375,7 +365,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "tailscale",
@@ -393,7 +383,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "nats-server",
@@ -402,7 +392,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "protobuf-go",
@@ -432,7 +422,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "golangci-lint",
@@ -474,7 +464,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "lazygit",
@@ -508,7 +498,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "ebiten",
@@ -540,7 +530,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "bubbletea",
@@ -549,7 +539,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "lipgloss",
@@ -558,7 +548,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "urfave-cli",
@@ -567,7 +557,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "logrus",
@@ -576,7 +566,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "zap",
@@ -588,7 +578,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Small, widely used logging library with its own golangci-lint config."
+      "reason": "Small, widely used logging library."
     },
     {
       "name": "echo",
@@ -598,7 +588,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "gin",
@@ -608,7 +598,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "fiber",
@@ -618,7 +608,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "fasthttp",
@@ -627,7 +617,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "webrtc",
@@ -636,7 +626,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "quic-go",
@@ -645,7 +635,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-libp2p",
@@ -654,7 +644,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "helm",
@@ -664,7 +654,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "cosign",
@@ -673,7 +663,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "goreleaser",
@@ -682,7 +672,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-containerregistry",
@@ -691,7 +681,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "victoriametrics",
@@ -700,7 +690,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "pgx",
@@ -709,7 +699,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "clickhouse-go",
@@ -718,7 +708,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "arrow-go",
@@ -727,7 +717,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "circl",
@@ -736,7 +726,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "kafka-go",
@@ -745,7 +735,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "crossplane",
@@ -754,7 +744,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "stripe-go",
@@ -763,7 +753,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-control-plane",
@@ -772,7 +762,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-json",
@@ -781,7 +771,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "buf",
@@ -790,7 +780,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "godoclint": "It reads .godoclint.yaml of the repository by itself, which enables a rule that no release has."
       }
@@ -802,7 +792,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "opa",
@@ -811,7 +801,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "fx",
@@ -820,7 +810,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "goldmark",
@@ -829,7 +819,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "chroma",
@@ -838,7 +828,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "river",
@@ -847,7 +837,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "workspace": true,
       "allModules": true
     },
@@ -858,7 +848,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "openfga",
@@ -867,7 +857,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "kratos",
@@ -876,7 +866,79 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "node_exporter",
+      "url": "https://github.com/prometheus/node_exporter",
+      "rev": "84e12f95bc6028fc87526b4e23087ae0c9d91309",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "loki",
+      "url": "https://github.com/grafana/loki",
+      "rev": "4e431083a6db00ccaadeb6f6bb7aaf74538b8594",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "aws-sdk-go-v2",
+      "url": "https://github.com/aws/aws-sdk-go-v2",
+      "rev": "1f2d1c43ff57449db87a022447f4e9adc5859158",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "dagger",
+      "url": "https://github.com/dagger/dagger",
+      "rev": "972ab2964c528a8df6f004ef32c073ec3daeb575",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "kubo",
+      "url": "https://github.com/ipfs/kubo",
+      "rev": "8d5e17c3c12149831a3936ea711a51f54f3afead",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "argo-cd",
+      "url": "https://github.com/argoproj/argo-cd",
+      "rev": "2b6260dad93ac7ac7b007c7a77c92e705b1efaf8",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "kong",
+      "url": "https://github.com/alecthomas/kong",
+      "rev": "68a3a28788250160acb966139013c643359b6e7d",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
+    },
+    {
+      "name": "dgraph",
+      "url": "https://github.com/dgraph-io/dgraph",
+      "rev": "90a08441bb18cbea9564df99ea18e8f44e0d317b",
+      "groups": [
+        "diag"
+      ],
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "sentry-go",
@@ -896,133 +958,85 @@
       "name": "kustomize",
       "url": "https://github.com/kubernetes-sigs/kustomize",
       "rev": "452b07df167e933434cf359b606946076f2b8746",
-      "reason": "go list: 1 package errors, first: ./...: pattern ./...: directory prefix . does not contain modules listed in go.work or their selected dependencies"
+      "reason": "It has no Go module at its root, so ./... names no package."
     },
     {
       "name": "docker-cli",
       "url": "https://github.com/docker/cli",
       "rev": "9c9704fb147369d830af882b781928936bfd94ad",
-      "reason": "go list: 198 package errors, first: github.com/docker/cli/cli-plugins/metadata: no required module provides package github.com/docker/cli/cli-plugins/metadata; to add it:"
+      "reason": "It has no Go module at its root, so ./... names no package."
     },
     {
       "name": "moby",
       "url": "https://github.com/moby/moby",
       "rev": "a59bf47e8f118800c6bb0b71b5e7872f64f5da6b",
-      "reason": "fixed rules: 1 type errors, first: moby/daemon/volume/local/local.go:1: : # github.com/moby/moby/v2/daemon/volume/local [github.com/moby/moby/v2/daemon/volume/local.test] daemon/volume/local/local_..."
-    },
-    {
-      "name": "node_exporter",
-      "url": "https://github.com/prometheus/node_exporter",
-      "rev": "84e12f95bc6028fc87526b4e23087ae0c9d91309",
-      "reason": "fixed rules: 1 type errors, first: node_exporter/collector/boot_time_bsd.go:1: : # github.com/prometheus/node_exporter/collector [github.com/prometheus/node_exporter/collector.test] collector/files..."
+      "reason": "10 files do not type-check, such as daemon/graphdriver/btrfs/btrfs_test.go"
     },
     {
       "name": "tidb",
       "url": "https://github.com/pingcap/tidb",
       "rev": "41476dd45104d5557c29c4fec6299b9ff1059bef",
-      "reason": "fixed rules: 1 type errors, first: tidb/pkg/infoschema/validatorapi/interface.go:17: could not import github.com/tikv/client-go/v2/txnkv/transaction (github.com/tikv/client-go/v2@v2.0.8-0.202612100..."
-    },
-    {
-      "name": "loki",
-      "url": "https://github.com/grafana/loki",
-      "rev": "4e431083a6db00ccaadeb6f6bb7aaf74538b8594",
-      "reason": "own config: 1 type errors, first: pkg/ruler/storage/util/unregisterer.go:9: could not import github.com/prometheus/client_golang/prometheus (-: # github.com/prometheus/client_golang/prometheus vend..."
+      "reason": "staticcheck takes over 30 minutes with every check."
     },
     {
       "name": "istio",
       "url": "https://github.com/istio/istio",
       "rev": "02d5fa2b4ee0c871c5debb8c7a10891de0b127cc",
-      "reason": "fixed rules: 1 type errors, first: istio/tools/istio-nftables/pkg/builder/nftables_api.go:19: could not import sigs.k8s.io/knftables (sigs.k8s.io/knftables@v0.0.22/netlink.go:23:12: could not impor..."
+      "reason": "66 files do not type-check: undefined: setup in cni/pkg/iptables/iptables_test.go"
     },
     {
       "name": "syncthing",
       "url": "https://github.com/syncthing/syncthing",
       "rev": "718c411a53ccb84819905cf9afa52e5c1e324bad",
-      "reason": "fixed rules: 1 type errors, first: syncthing/lib/api/auto/auto_test.go:1: : # github.com/syncthing/syncthing/lib/api/auto_test [github.com/syncthing/syncthing/lib/api/auto.test] lib/api/auto/auto_t..."
+      "reason": "16 files do not type-check: undefined: auto.Assets, which a build step generates"
     },
     {
       "name": "azure-sdk-for-go",
       "url": "https://github.com/Azure/azure-sdk-for-go",
       "rev": "324d18fa88bcc91bdfebe2502b019e73cc1e2561",
-      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
+      "reason": "It has no Go module at its root, so ./... names no package."
     },
     {
       "name": "opentelemetry-collector",
       "url": "https://github.com/open-telemetry/opentelemetry-collector",
       "rev": "a0b7f4f5859d1744a987c216d51757ce743ee57b",
-      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
-    },
-    {
-      "name": "aws-sdk-go-v2",
-      "url": "https://github.com/aws/aws-sdk-go-v2",
-      "rev": "1f2d1c43ff57449db87a022447f4e9adc5859158",
-      "reason": "own config: golangci-lint exit 3: Error: can't load config: unsupported version of the configuration: \"\" See https://golangci-lint.run/docs/product/migration-guide for migration instructions"
+      "reason": "The module at its root has no packages, so ./... matches none."
     },
     {
       "name": "temporal",
       "url": "https://github.com/temporalio/temporal",
       "rev": "498fe258b86612f1001b8aebc0567997ab634265",
-      "reason": "fixed rules: 1 type errors, first: temporal/tests/activity_driver.go:1: : # go.temporal.io/server/tests [go.temporal.io/server/tests.test] tests/chasm_test.go:1510:42: undefined: tests.Retention"
-    },
-    {
-      "name": "dagger",
-      "url": "https://github.com/dagger/dagger",
-      "rev": "972ab2964c528a8df6f004ef32c073ec3daeb575",
-      "reason": "go list: 2 package errors, first: github.com/containerd/containerd/v2/plugins/snapshots/overlay: build constraints exclude all Go files in github.com/containerd/containerd/v2@v2.2.10/plugins/snapsh..."
-    },
-    {
-      "name": "kubo",
-      "url": "https://github.com/ipfs/kubo",
-      "rev": "8d5e17c3c12149831a3936ea711a51f54f3afead",
-      "reason": "own config: golangci-lint exit 3: Error: can't load config: unsupported version of the configuration: \"\" See https://golangci-lint.run/docs/product/migration-guide for migration instructions"
-    },
-    {
-      "name": "argo-cd",
-      "url": "https://github.com/argoproj/argo-cd",
-      "rev": "2b6260dad93ac7ac7b007c7a77c92e705b1efaf8",
-      "reason": "fixed rules: 1 type errors, first: argo-cd/util/workloadidentity/workloadidentity.go:1: : # github.com/argoproj/argo-cd/v3/util/workloadidentity [github.com/argoproj/argo-cd/v3/util/workloadidentit..."
+      "reason": "146 files do not type-check: undefined: tests.Retention in tests/chasm_test.go"
     },
     {
       "name": "cilium",
       "url": "https://github.com/cilium/cilium",
       "rev": "c654121f77d16598b823da51910ba7219ab9a1de",
-      "reason": "go list: 1 package errors, first: github.com/cilium/cilium/bpf: pattern *.o: no matching files found"
+      "reason": "go list: github.com/cilium/cilium/bpf: pattern *.o: no matching files found"
     },
     {
       "name": "incus",
       "url": "https://github.com/lxc/incus",
       "rev": "f80a0049f2831fc3c93f03e9730c34b762b9c3eb",
-      "reason": "go list: 5 package errors, first: github.com/lxc/incus/v7/internal/eagain: build constraints exclude all Go files in incus/internal/eagain"
+      "reason": "go list: 5 package errors, first: github.com/lxc/incus/v7/internal/eagain: build constraints exclude all Go files"
     },
     {
       "name": "pulumi",
       "url": "https://github.com/pulumi/pulumi",
       "rev": "a430c03c182eb527a4925c497a77ebf04abbdb1b",
-      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
+      "reason": "It has no Go module at its root, so ./... names no package."
     },
     {
       "name": "wails",
       "url": "https://github.com/wailsapp/wails",
       "rev": "9992d6a55a6fffb1030c47f3aafa26d8877e148b",
-      "reason": "fixed rules: golangci-lint exit 5: Running error: context loading failed: no go files to analyze: running `go mod tidy` may solve the problem\""
-    },
-    {
-      "name": "kong",
-      "url": "https://github.com/alecthomas/kong",
-      "rev": "68a3a28788250160acb966139013c643359b6e7d",
-      "reason": "own config: golangci-lint exit 3: Error: can't load config: unsupported version of the configuration: \"\" See https://golangci-lint.run/docs/product/migration-guide for migration instructions"
+      "reason": "It has no Go module at its root, so ./... names no package."
     },
     {
       "name": "spire",
       "url": "https://github.com/spiffe/spire",
       "rev": "a6acbaedf02548df635375a63dc1ab60d8fc9542",
-      "reason": "fixed rules: 1 type errors, first: spire/pkg/server/datastore/sqlstorev2/attested_node.go:1: : # github.com/spiffe/spire/pkg/server/datastore/sqlstorev2 [github.com/spiffe/spire/pkg/server/datastor..."
-    },
-    {
-      "name": "dgraph",
-      "url": "https://github.com/dgraph-io/dgraph",
-      "rev": "90a08441bb18cbea9564df99ea18e8f44e0d317b",
-      "reason": "own config: 1 type errors, first: ../../systest/plugin/integration_test.go:1: : # github.com/dgraph-io/dgraph/v25/systest/plugin [github.com/dgraph-io/dgraph/v25/systest/plugin.test] systest/plugin..."
+      "reason": "23 files do not type-check: undefined: configure in pkg/server/datastore/sqlstorev2"
     }
   ]
 }

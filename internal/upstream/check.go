@@ -13,12 +13,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
-	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 )
-
-// ruleDefaults is the key of GolangciLint.Defaults for which rules are on.
-const ruleDefaults = "rules"
 
 // problems collects what is wrong, each a sentence that names the record or
 // the file and says what to change.
@@ -92,7 +88,7 @@ func (r *Records) suggestion(c LinterCode) string {
 		}
 	}
 	if len(from) == 0 {
-		return "its upstream in modules, the files it follows in golangci-lint, or own when it is golyze's own"
+		return "its upstream in modules, or own when it is golyze's own"
 	}
 	return "modules: [" + strings.Join(from, ", ") + "]"
 }
@@ -100,10 +96,10 @@ func (r *Records) suggestion(c LinterCode) string {
 func (r *Records) checkLinter(p *problems, name string, c LinterCode) {
 	l := r.Linters[name]
 	at := fmt.Sprintf("%s: linters.%s", LintersFile, name)
-	switch follows := len(l.Modules) > 0 || len(l.GolangciLint.Files) > 0; {
-	case !follows && l.Own == "":
+	switch {
+	case len(l.Modules) == 0 && l.Own == "":
 		p.add("%s names no upstream: add %s", at, r.suggestion(c))
-	case l.Own != "" && (follows || len(l.GolangciLint.Defaults) > 0 || len(l.GolangciLint.Fixed) > 0):
+	case l.Own != "" && (len(l.Modules) > 0 || len(l.Defaults) > 0):
 		p.add("%s has own and an upstream: remove own, or the upstream if the linter is golyze's own", at)
 	}
 	for _, m := range c.Modules {
@@ -116,68 +112,24 @@ func (r *Records) checkLinter(p *problems, name string, c LinterCode) {
 			p.add("%s names %s, which the linter does not use: remove it from modules", at, m)
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(l.GolangciLint.Defaults)) {
-		if key != ruleDefaults && !slices.Contains(c.Options, key) && !slices.Contains(c.Flags, key) {
+	for _, key := range slices.Sorted(maps.Keys(l.Defaults)) {
+		if !slices.Contains(c.Options, key) && !slices.Contains(c.Flags, key) {
 			p.add("%s: the linter has no option or flag %s: remove it from defaults", at, key)
 		}
-		if l.GolangciLint.Defaults[key] == "" {
+		if l.Defaults[key] == "" {
 			p.add("%s: the default of %s does not say what it is and what the linter has", at, key)
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(l.GolangciLint.Fixed)) {
-		if l.GolangciLint.Fixed[key] == "" {
-			p.add("%s: fixed.%s does not say what golangci-lint sets and what the linter has", at, key)
-		}
-	}
 	for _, flag := range c.Changed {
-		if l.GolangciLint.Defaults[flag] == "" && l.GolangciLint.Fixed[flag] == "" {
-			p.add("%s: golyze sets the linter's flag %s to another default: add it to golangci-lint.defaults, or to fixed when golangci-lint has no option for it, with both values", at, flag)
+		if _, ok := l.Defaults[flag]; !ok {
+			p.add("%s: golyze sets the linter's flag %s to another default: add it to defaults, with both values", at, flag)
 		}
 	}
 }
 
-// CheckGolangciLint compares the records with golangci-lint's code at the
-// recorded version. pinned is the commit that bench/corpus.json compares
-// golyze with.
-func (r *Records) CheckGolangciLint(src Source, pinned string) []string {
-	var p problems
-	commit := src.Origin.Hash
-	if commit == "" {
-		commit, _ = module.PseudoVersionRev(src.Version)
-	}
-	if commit == "" || !strings.HasPrefix(pinned, commit) {
-		p.add("%s: golangci-lint is recorded at %s, commit %q, and bench/corpus.json pins %s: record the version of the pinned commit, which `go list -m %s@%s` prints",
-			LintersFile, src.Version, commit, pinned, src.Path, pinned)
-	}
-	checkFiles := func(at string, files []string) {
-		for _, f := range files {
-			if info, err := os.Stat(filepath.Join(src.Dir, filepath.FromSlash(f))); err != nil || !info.Mode().IsRegular() {
-				p.add("%s: %s: golangci-lint %s has no file %s: correct the path or remove it", LintersFile, at, src.Version, f)
-			}
-		}
-	}
-	shared := slices.Sorted(maps.Keys(r.GolangciFiles))
-	checkFiles("golangci-lint.files", shared)
-	for _, f := range shared {
-		if r.GolangciFiles[f] == "" {
-			p.add("%s: golangci-lint.files does not say what golyze has of %s", LintersFile, f)
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(r.Linters)) {
-		checkFiles("linters."+name, r.Linters[name].GolangciLint.Files)
-	}
-	return p
-}
-
-// Modules lists what CheckCopies, CheckGolangciLint and CheckGolangciItems need
-// of Fetch.
+// Modules lists what CheckCopies needs of Fetch.
 func (r *Records) Modules() []Module {
-	set := map[Module]bool{r.GolangciLint: true}
-	for _, e := range r.GolangciExceptions {
-		if semver.IsValid(e.Version) { // CheckGolangciItems says so otherwise
-			set[Module{r.GolangciLint.Module, e.Version}] = true
-		}
-	}
+	set := map[Module]bool{}
 	for _, c := range r.Copies {
 		set[c.Module] = true
 	}

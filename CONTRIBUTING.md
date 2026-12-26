@@ -41,7 +41,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | Path | Contents |
 |---|---|
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
-| `bench` | The benchmark corpus and the harness that measures golyze, golangci-lint and guff on it ([README](bench/README.md)) |
+| `bench` | The benchmark corpus and the harness that measures golyze on it, and compares it with go vet and staticcheck ([README](bench/README.md)) |
 | `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
 
@@ -86,7 +86,7 @@ go run ./internal/cachetest/generate -run 'm/embed/'  # only the edits whose nam
 
 golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. These files record where each comes from and what golyze does not take, so that a change upstream can be noticed:
 
-- [`internal/upstream/linters.yaml`](internal/upstream/linters.yaml): the modules of each linter, and what golyze takes from golangci-lint
+- [`internal/upstream/linters.yaml`](internal/upstream/linters.yaml): the modules of each linter, and the defaults that golyze changes
 - [`internal/upstream/options.yaml`](internal/upstream/options.yaml): the options, flags and rules of the linters that golyze offers under another name or not at all
 - [`internal/upstream/copies.yaml`](internal/upstream/copies.yaml): the upstream module, version and files of each copy
 - [`internal/upstream/findings.yaml`](internal/upstream/findings.yaml): why the findings of rules changed with an update
@@ -101,7 +101,7 @@ go test ./internal/upstream
 
 A rule gets into the core when it meets [the bar](docs/design.md#what-the-core-holds). Any other analyzer works as a [Go rule](docs/custom-rules.md#analyzers) of the repository that wants it.
 
-Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record under `golangci-lint` of the linter when golyze has its own version of code in golangci-lint, or follows a value that golangci-lint sets in place of the linter's default. The test cannot find every missing entry there, so compare golangci-lint's `pkg/golinters/<linter>`, the helpers it calls, and the defaults in `pkg/config/linters_settings.go`. A helper that several linters use goes under `files` of `golangci-lint` at the top of the file.
+Add its record to `linters.yaml` or remove it. List a module under `modules` of the linter when golyze takes rules or options from it, and under `libraries` when the linter only uses it. Record a default that golyze sets in place of the linter's own under `defaults`.
 
 ### Record an option, flag or rule that golyze does not offer
 
@@ -173,7 +173,7 @@ gh workflow run linter-updates.yaml --ref <branch> -f base=<commit>
 
 ### The nightly comparison
 
-Eleven repositories do not show every change, so [another workflow](.github/workflows/nightly-findings.yaml) repeats the comparison on `main` every night with the `diag` group of the corpus, 69 repositories. It lints only when a module or copy of a linter was updated since the last commit without an open difference.
+Eleven repositories do not show every change, so [another workflow](.github/workflows/nightly-findings.yaml) repeats the comparison on `main` every night with the `diag` group of the corpus. It lints only when a module or copy of a linter was updated since the last commit without an open difference.
 
 When findings changed without a record, or a rule lost all of its findings, it opens an issue with the rules and the lines to fill in. The issue closes by itself once `findings.yaml` explains them, or golyze finds the same as before again. Until then every night compares with the same commit, so only the lines of `findings.yaml` that are newer than that commit count. Add them in a pull request that updates no linter: the Linter updates check refuses a record of an earlier update.
 
@@ -227,26 +227,21 @@ What could not be checked is listed in an issue of its own. To see what the chec
 go run ./internal/upstream/copies -out /tmp/copies
 ```
 
-### The daily check of golangci-lint
+### The comparison with go vet and staticcheck
 
-For the linters that golyze shares with golangci-lint, it has the names of their settings and their defaults. It does not have to match golangci-lint in everything, but each difference is meant to be a decision. [A workflow](.github/workflows/upstream-golangci-lint.yaml) compares golangci-lint's `main` branch each day with the revision that golyze was last reviewed against, which `linters.yaml` and [`bench/corpus.json`](bench/corpus.json) pin. Settings show up there before a release has them. It keeps one issue open that lists, since that revision:
+For the rules it shares with go vet and staticcheck, golyze is meant to report what they report. [A workflow](.github/workflows/nightly-differences.yaml) runs the three with the same versions of the rules every night, over the repositories of the corpus, and keeps an issue open while something differs without a recorded reason. [The benchmark's README](bench/README.md#comparison-with-go-vet-and-staticcheck) says what is compared.
 
-- the linters that were added, removed, renamed or deprecated, or are on by default now or no longer
-- the settings that were added, removed or renamed, or have another type, default or set of values
-- the changed code that passes defaults to a linter, or that golyze has its own version of, as the `files` in `linters.yaml` say, and new files beside the list of linters
+Each difference is settled in one of two ways, and the issue then closes by itself:
 
-It reads all of this from golangci-lint's code, so a new linter or setting needs no change here. New versions of the linters, formatters and the settings of plugins do not count.
+- **golyze is wrong.** Fix it.
+- **The difference is right.** Say why in [`bench/differences.yaml`](bench/differences.yaml), with the rule and as many of the other fields as it takes to cover nothing else. The summary of each run names the entries that cover nothing any more.
 
-Each change is settled in one of two ways, and the issue then closes by itself:
+A repository that could not be compared is listed in an issue of its own. The reasons are mostly those of [the nightly comparison](#the-nightly-comparison) of two versions of golyze.
 
-- **golyze follows it.** Once every change in the list is settled, move the reviewed revision, `golangci-lint.version` in `linters.yaml`, and in the same pull request the pin, `rev` of golangci-lint in `bench/corpus.json`. `go test ./internal/upstream` fails when the two differ.
-- **A record says why golyze does not follow it.** Add it to the `exceptions` of `golangci-lint` in `linters.yaml`, by the name in the issue, with the version you looked at and the reason. An exception of a linter covers its settings and code too. A change after that version is reported again.
-
-The issue also opens when the pinned revision no longer builds with golyze's versions of the linters, because the [comparisons with golangci-lint](bench/README.md#versions-of-the-linters) need it. To see what the check would write, without writing it, for `main` or for another version, branch or commit:
+To compare one repository on your machine:
 
 ```sh
-go run ./internal/upstream/golangci -out /tmp/golangci
-go run ./internal/upstream/golangci -to v2.16.0 -out /tmp/golangci
+go run ./bench diff -repo cobra
 ```
 
 ### Add a scheduled check

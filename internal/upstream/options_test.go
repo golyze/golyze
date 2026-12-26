@@ -10,7 +10,7 @@ func TestCheckOptions(t *testing.T) {
 	const m = "example.com/up"
 	recorded := func() *Records {
 		return &Records{
-			Linters: map[string]Linter{"alpha": {Modules: []string{m}, GolangciLint: GolangciLint{Fixed: map[string]string{"generated": "true"}}}},
+			Linters: map[string]Linter{"alpha": {Modules: []string{m}, Defaults: map[string]string{"generated": "true"}}},
 			Options: map[string]Options{m: {
 				LeaveOut:   map[string]string{"tools": "Generates code."},
 				OfferedAs:  map[Item]string{"flag l": "max-lines"},

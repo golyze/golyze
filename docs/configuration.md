@@ -48,7 +48,7 @@ The value is a level, or a level with options, [`fix`](#fixes), [`premise`](#pre
 
 golyze reports one issue per line, of the highest level there. Issues at `shadow` are not part of this: they hide no other issue, and `json` has all of them.
 
-Options have the names of golangci-lint's settings. Two rules have one more, which lists code to leave out:
+Options are named after the linters' own flags and settings. Two rules have one more, which lists code to leave out:
 
 | Rule | Option | Entries | Example |
 |---|---|---|---|

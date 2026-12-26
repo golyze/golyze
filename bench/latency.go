@@ -19,9 +19,15 @@ var latencyBounds = map[string]float64{
 	scenarioWarm:       0.1,
 	scenarioEditAppend: 0.3,
 	scenarioEditShift:  0.3,
+
+	publishedPrefix + scenarioWarm:       0.1,
+	publishedPrefix + scenarioEditAppend: 0.3,
+	publishedPrefix + scenarioEditShift:  0.3,
+	publishedPrefix + scenarioEditAPI:    0.3,
 }
 
-var latencyScenarios = []string{scenarioWarm, scenarioEditAppend, scenarioEditShift, scenarioEditAPI}
+var latencyScenarios = []string{scenarioWarm, scenarioEditAppend, scenarioEditShift, scenarioEditAPI,
+	publishedPrefix + scenarioWarm, publishedPrefix + scenarioEditAppend, publishedPrefix + scenarioEditShift, publishedPrefix + scenarioEditAPI}
 
 // percentile is the nearest-rank percentile p (0 to 100) of xs.
 func percentile(xs []float64, p float64) float64 {
@@ -82,13 +88,7 @@ func latencyCells(dir string) ([]latencyCell, error) {
 	for _, k := range keys {
 		c := latencyCell{Repo: k.repo, Scenario: k.scenario, Procs: k.procs, N: len(walls[k]), Errors: errs[k],
 			P50: percentile(walls[k], 50), P95: percentile(walls[k], 95), Max: percentile(walls[k], 100)}
-		for _, name := range []string{"meta-" + k.repo + ".json", "meta.json"} {
-			var m struct{ Host map[string]string }
-			if readJSON(filepath.Join(dir, name), &m) == nil {
-				c.CPU = m.Host["cpu"]
-				break
-			}
-		}
+		c.CPU = machine(dir, k.repo)
 		out = append(out, c)
 	}
 	slices.SortFunc(out, func(a, b latencyCell) int {
@@ -160,4 +160,11 @@ func latencyCmd(dir string, out io.Writer) error {
 		fmt.Fprintf(out, "| %s | %s | %d/%d | %.2f |\n", k[0], k[1], a.pass, a.n, a.worst)
 	}
 	return nil
+}
+
+func dur(sec float64) string {
+	if sec < 1 {
+		return fmt.Sprintf("%.0fms", sec*1000)
+	}
+	return fmt.Sprintf("%.2fs", sec)
 }

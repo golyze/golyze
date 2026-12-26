@@ -1,0 +1,98 @@
+name: Nightly differences
+
+# Runs golyze, go vet and staticcheck with the same rules in the same versions
+# over the benchmark repositories every night, and keeps an issue open while they
+# do not report the same and bench/differences.yaml does not say why (see
+# CONTRIBUTING.md, "The comparison with go vet and staticcheck"). A pull request
+# that changes the comparison runs it on a few repositories, without the issue.
+on:
+  schedule:
+    - cron: "7 17 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly-differences.yaml
+      - bench/diff.go
+      - bench/differences.go
+      - bench/differences.yaml
+      - bench/found.go
+      - bench/tools.go
+      - bench/vettool/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GROUPS_COMPARED: ${{ github.event_name == 'pull_request' && 'speed-short' || 'speed,diag' }}
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '["1/2","2/2"]' || '["1/14","2/14","3/14","4/14","5/14","6/14","7/14","8/14","9/14","10/14","11/14","12/14","13/14","14/14"]') }}
+    name: compare (${{ matrix.shard }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      SHARD: ${{ matrix.shard }}
+      GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
+      GOLYZE_BENCH_MIN_FREE_GB: "5"
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # For fyne and ebiten, in one of the shards.
+      - uses: $/.github/actions/cgo-headers
+        if: github.event_name != 'pull_request'
+      - run: go run ./bench diff -group "$GROUPS_COMPARED" -shard "$SHARD" -run "$RUNNER_TEMP/diff" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: differences-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/diff
+          if-no-files-found: ignore
+
+  report:
+    needs: compare
+    # Also when a job did not finish, which the report then says.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: differences-*
+          path: ${{ runner.temp }}/diff
+          merge-multiple: true
+      - run: go run ./bench differences -group "$GROUPS_COMPARED" -run "$RUNNER_TEMP/diff" -out "$RUNNER_TEMP/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: report
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+
+  issues:
+    needs: report
+    if: always() && needs.report.result == 'success'
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/scheduled-issues.yaml
+    with:
+      report: report
