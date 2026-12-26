@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -14,12 +15,15 @@ import (
 // library is linted when it is a target, although golyze ships its facts, and
 // that its findings do not depend on them.
 func TestStandardTargetsWithShippedFacts(t *testing.T) {
-	useGoRules(t, ssaRule("ssa"))
+	useGoRules(t, ssaRule("ssa"), callRule("call", "make"))
 	// golyze reads the shipped facts when a rule needs them, as SA1019 does.
-	const everyFunc = "rules:\n  staticcheck/SA1019: error\n  govet/findcall: { level: error, options: { name: make } }\n"
+	// It uses none when an option is set on an analyzer with facts, so the
+	// rule that reports calls is a Go rule without facts.
+	const rules = "rules:\n  staticcheck/SA1019: error\n  local/call: error\n"
+	usedShipped := regexp.MustCompile(`standard library facts "[^"]*": true`)
 	for _, tc := range []struct{ name, config string }{
-		{"known facts", everyFunc},
-		{"a Go rule with facts", everyFunc + "  local/ssa: error\n"},
+		{"known facts", rules},
+		{"a Go rule with facts", rules + "  local/ssa: error\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -28,9 +32,10 @@ func TestStandardTargetsWithShippedFacts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var log strings.Builder
 			lint := func(cacheDir, target string) []string {
 				t.Helper()
-				res, err := Run(Options{Dir: dir, Patterns: []string{target}, Config: cfg, CacheDir: cacheDir})
+				res, err := Run(Options{Dir: dir, Patterns: []string{target}, Config: cfg, CacheDir: cacheDir, Log: &log})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -57,10 +62,15 @@ func TestStandardTargetsWithShippedFacts(t *testing.T) {
 				}
 				t.Setenv("GOLYZE_STDFACTS", "on")
 				cacheDir := t.TempDir()
+				log.Reset()
 				for _, run := range []string{"first", "cached"} {
 					if got := lint(cacheDir, target.path); !slices.Equal(got, want) {
 						t.Errorf("%s, %s run with shipped facts: %q\nwithout: %q", target.path, run, got, want)
 					}
+				}
+				// Equal findings show nothing about runs that compute the facts.
+				if !usedShipped.MatchString(log.String()) {
+					t.Errorf("%s did not run with shipped facts:\n%s", target.path, &log)
 				}
 			}
 		})
