@@ -43,9 +43,7 @@ type targets struct {
 	whole []string
 	// files are the named Go files to report on.
 	files []namedFile
-	// skipped are the directories of the named files that are never linted,
-	// and unlinted says why each of them is not.
-	skipped  []string
+	// unlinted are the named files that are never linted, with why.
 	unlinted []report.Unlinted
 	// narrowed is set when a file was named, even one that is skipped.
 	narrowed bool
@@ -82,7 +80,6 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 		if reason, err := skipReason(dir, l, file); err != nil {
 			return nil, err
 		} else if reason != "" {
-			t.skipped = append(t.skipped, filepath.Dir(file))
 			// The reason stands behind the file's name.
 			why, ok := strings.CutPrefix(reason, "it ")
 			if !ok {

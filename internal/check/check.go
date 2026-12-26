@@ -47,8 +47,6 @@ type Unit struct {
 	// GoErrors are what the go command refuses the package for and go/types
 	// accepts. The types are complete all the same.
 	GoErrors []types.Error
-	// UnbuiltImports is set when the package imports one that go cannot build.
-	UnbuiltImports bool
 	// DepErrors is set when an imported package failed to parse or check.
 	DepErrors bool
 	// DepTypeErrors is set when an imported package, also an indirect one,

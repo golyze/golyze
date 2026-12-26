@@ -12,8 +12,6 @@ import (
 type Sources struct {
 	mu sync.Mutex
 	m  map[string]source
-	// overlay holds contents to take instead of those on disk.
-	overlay map[string][]byte
 }
 
 type source struct {
@@ -22,18 +20,6 @@ type source struct {
 	// stat taken before b was read: a stamp from after the read could
 	// pair an edit's time with the contents from before it.
 	info fs.FileInfo
-}
-
-// Overlaid returns the sources with the contents of some files replaced.
-func (s *Sources) Overlaid(files map[string][]byte) *Sources {
-	if len(files) == 0 {
-		return s
-	}
-	if s == nil {
-		s = &Sources{m: map[string]source{}}
-	}
-	s.overlay = files
-	return s
 }
 
 func (s *Sources) put(name string, b []byte, info fs.FileInfo) {
@@ -46,9 +32,6 @@ func (s *Sources) put(name string, b []byte, info fs.FileInfo) {
 // reads a file again reads it from disk.
 func (s *Sources) ReadFile(name string) ([]byte, error) {
 	if s != nil {
-		if b, ok := s.overlay[name]; ok {
-			return b, nil
-		}
 		s.mu.Lock()
 		src, ok := s.m[name]
 		delete(s.m, name)
@@ -71,14 +54,4 @@ func (s *Sources) Stamped(name string) (b []byte, info fs.FileInfo, ok bool) {
 	src, ok := s.m[name]
 	s.mu.Unlock()
 	return src.b, src.info, ok
-}
-
-// Drop releases the contents held.
-func (s *Sources) Drop() {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.m = map[string]source{}
-	s.mu.Unlock()
 }

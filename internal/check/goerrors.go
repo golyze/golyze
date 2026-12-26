@@ -28,7 +28,6 @@ func (u *Unit) addGoReasons(fset *token.FileSet) {
 			if why == "" {
 				continue
 			}
-			u.UnbuiltImports = true
 			u.TypeErrors = slices.DeleteFunc(u.TypeErrors, func(e types.Error) bool {
 				return strings.HasPrefix(e.Msg, "could not import "+path+" (")
 			})

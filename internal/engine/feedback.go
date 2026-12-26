@@ -163,7 +163,7 @@ func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) Ru
 		}
 		dirs = append(dirs, dir)
 	}
-	for _, m := range goModules(dirs) {
+	for _, m := range GoModules(dirs) {
 		if slices.Contains(rr.homes[id], m) {
 			out.Detects = rr.goRules(m)
 		}

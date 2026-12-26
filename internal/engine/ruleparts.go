@@ -70,7 +70,7 @@ func (rr *RuleReader) once(key string, hash func() string) string {
 
 // goRules returns the hash of the Go rules in a directory, or "" without any.
 func (rr *RuleReader) goRules(dir string) string {
-	if len(goModules([]string{dir})) == 0 {
+	if len(GoModules([]string{dir})) == 0 {
 		return ""
 	}
 	return rr.once(dir, func() string {
@@ -121,7 +121,7 @@ func (rr *RuleReader) partsOf(from string, c *config.Config) []rulePart {
 	for _, dir := range c.RuleDirs {
 		dirs = append(dirs, abs(dir))
 	}
-	mods := goModules(dirs)
+	mods := GoModules(dirs)
 	var out []rulePart
 	for _, id := range requiredRules(c) {
 		homes := slices.DeleteFunc(slices.Clone(mods), func(m string) bool { return !slices.Contains(rr.homes[id], m) })
