@@ -1,6 +1,6 @@
 # golyze documentation
 
-golyze is where a repository adopts analyzers step by step, on the way to a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file) and for what such a file leaves out. The [README](../README.md#adopt-an-analyzer) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
+golyze is a Go linter for AI coding agents. A repository adopts analyzers while old violations remain, then moves them into `go test` through a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). The [README](../README.md#adopt-an-analyzer) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
 
 ## Using golyze
 

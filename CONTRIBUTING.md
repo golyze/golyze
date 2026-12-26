@@ -1,6 +1,6 @@
 # Contributing
 
-Bug reports and issues are welcome. golyze is where a repository [adopts analyzers step by step](README.md#why-golyze), on the way to a `go.vet` file and for what such a file leaves out. It has few built-in rules on purpose: `golyze rule add` takes any other analyzer, so a request for a new built-in linter needs a reason why that is not enough.
+Bug reports and issues are welcome. golyze is a Go linter for AI coding agents, with which a repository [adopts analyzers gradually](README.md#why-golyze) and then moves them into `go test`. It has few built-in rules on purpose: `golyze rule add` takes any other analyzer, so a request for a new built-in linter needs a reason why that is not enough.
 
 The design still changes often. Before a large pull request, open an issue so that we can agree on the direction first. Small fixes can go straight to a pull request.
 
