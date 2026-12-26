@@ -47,6 +47,11 @@ var sharedTree = map[string]string{
 	"two/golyze.yaml": "rules:\n  govet/printf: warning\n",
 	"two/svc/go.mod":  "module example.com/svc\n\ngo 1.27\n",
 	"two/svc/a.go":    "package svc\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
+	// The code before a change that raised the go line, and where it is now.
+	"old/go.mod":      "module example.com/old\n\ngo 1.21\n",
+	"old/a.go":        "package old\n\nimport \"os\"\n\nfunc F(xs []string, use func(func())) {\n\tfor _, x := range xs {\n\t\tx := x\n\t\tuse(func() { _ = os.Remove(x) })\n\t}\n}\n",
+	"now/go.mod":      "module example.com/old\n\ngo 1.24\n",
+	"now/golyze.yaml": "rules:\n  modernize/forvar: error\n  local/r: {level: error, premise: {go: \">=1.24\"}}\n",
 }
 
 // sharedRun is a run on the same files as the others, with one thing changed.
@@ -68,6 +73,7 @@ type sharedRun struct {
 // TestCachedEdits in internal/cli does this for edits of the files. Here it is what
 // the user or the caller asks for, which the key of a run or of a package has to hold.
 func TestRunsShareACache(t *testing.T) {
+	useGoRules(t, callRule("r", "os.Remove"))
 	out, err := exec.Command("go", "env", "GOCACHE").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -149,6 +155,21 @@ func TestRunsShareACache(t *testing.T) {
 		nearest(o)
 		o.Rules = []string{"govet/unusedresult"}
 	}
+	before := func(set func(*Options)) func(*Options) {
+		return func(o *Options) {
+			o.Dir = filepath.Join(root, "old")
+			o.Config, o.Configs = nil, config.Nearest(Presets).For(func(d string, _ bool) string {
+				if d == o.Dir {
+					return filepath.Join(root, "now")
+				}
+				return d
+			}, "now")
+			set(o)
+		}
+	}
+	raisedTo := func(version string) func(*Options) {
+		return before(func(o *Options) { o.RaiseGo = map[string]string{"example.com/old": version} })
+	}
 	runs := []sharedRun{
 		{name: "first"},
 		{name: "in a", set: in(filepath.Join(dir, "a"))},
@@ -194,6 +215,10 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "fresh", set: func(o *Options) { o.Fresh = true }, same: "it lints again"},
 		{name: "fixes", set: func(o *Options) { o.Fixes = true }, same: "Issues have the fixes apart"},
 		{name: "timing", set: func(o *Options) { o.Timing = true }, same: "it is about the run"},
+		{name: "before", set: before(func(*Options) {})},
+		{name: "old go", from: "before", set: before(func(o *Options) { o.OldGo = true })},
+		{name: "raised go", from: "before", set: raisedTo("1.24")},
+		{name: "go raised less", from: "raised go", set: raisedTo("1.21.1")},
 		{name: "tags in GOFLAGS", env: map[string]string{"GOFLAGS": "-tags=special"}},
 		{name: "tags in go env -w", env: map[string]string{"HOME": filepath.Join(root, "home", "tagged")}},
 		{name: "GOOS", env: map[string]string{"GOOS": "plan9"}},

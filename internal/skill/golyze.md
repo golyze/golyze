@@ -40,6 +40,7 @@ These lines are no findings:
 - `recorded:` lists the rules of which your change recorded more old findings. Tell the user.
 - `weaker:` lists what you changed that makes golyze check less, such as a lower level or a glob in `ignores`. Undo it unless the user agreed to it. For `the code of the Go rules changed`, check that no older rule in `.golyze/rules` detects less, and undo only what makes one detect less. The line also appears when a rule was only added.
 - `new suppression:` lists a comment that you added.
+- `go.mod:3: go went from 1.21 to 1.27, which shows 2 findings in code from before this change`: the raised `go` line shows them, not your code. Do not edit that code for them. Run `golyze baseline update` to record them, and tell the user. When `go test` fails on one, fix that one.
 
 ## When a finding cannot be fixed
 

@@ -50,6 +50,8 @@ type scope struct {
 	// retired are the rules that a root reports nothing of, as their premise
 	// does not hold in its module.
 	retired map[*load.Package]map[*linters.Check]bool
+	// oldGo is Options.OldGo.
+	oldGo bool
 	// premiseFiles are the go.mod files that premises were read from or looked
 	// for in. Those of the run on the code before a change, and of nested
 	// modules, are no files of its packages.
@@ -80,7 +82,7 @@ type aside struct {
 
 // newScope finds the configurations of the roots.
 func newScope(o Options, lookup *config.Lookup, roots []*load.Package) (*scope, error) {
-	s := &scope{lookup: lookup, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}, selected: map[*load.Package]map[*linters.Check]bool{}}
+	s := &scope{lookup: lookup, oldGo: o.OldGo, files: map[*load.Package]*config.Config{}, goMods: map[*load.Package]*config.Config{}, elsewhere: map[*config.Config][]string{}, selected: map[*load.Package]map[*linters.Check]bool{}}
 	var failed []string
 	errs := map[string]error{}
 	in := func(path string) *config.Config {

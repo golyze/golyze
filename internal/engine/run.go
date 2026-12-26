@@ -237,6 +237,8 @@ func Run(o Options) (*Result, error) {
 		}
 		lopts.Tags, lopts.Tests = build.tags, build.tests
 	}
+	// Also after Reload, whose graph is that of the go.mod files.
+	g.RaiseGo(o.RaiseGo)
 	if err := moduleNeedsNewer(g); err != nil {
 		return nil, err
 	}
@@ -909,7 +911,7 @@ func Run(o Options) (*Result, error) {
 	if o.Fewer && !o.Part && len(res.Errors) == 0 {
 		res.OfBaseline.Fewer = records.fewer(whole, see)
 	}
-	res.Tags, res.GoBuild = lopts.Tags, goBuild(g, lopts.Tags)
+	res.Tags, res.GoBuild, res.Toolchain = lopts.Tags, goBuild(g, lopts.Tags), g.Toolchain
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
 	res.Untyped, res.Configs = untyped, full.paths()
@@ -1289,7 +1291,11 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
+	h.Int(int64(len(o.RaiseGo)))
+	for _, module := range slices.Sorted(maps.Keys(o.RaiseGo)) {
+		h.String(module).String(o.RaiseGo[module])
+	}
 	h.String(o.lookup().Key())
 	h.Int(int64(len(o.Rules)))
 	for _, id := range o.Rules {

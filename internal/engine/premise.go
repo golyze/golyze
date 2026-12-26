@@ -174,7 +174,8 @@ func (s *scope) retire(roots []*load.Package) (notNeeded func() []report.NotNeed
 	replaced := map[key][]report.RuleEntry{}
 	// stillHeld are the entries that a module of the run needs.
 	stillHeld := map[report.RuleEntry]bool{}
-	files := map[string]*modfile.File{}
+	type goMod struct{ path, module string }
+	files := map[goMod]*modfile.File{}
 	goMods := map[string]string{} // by package directory
 	s.retired = map[*load.Package]map[*linters.Check]bool{}
 	rules := map[*config.Config][]conditional{}
@@ -193,10 +194,14 @@ func (s *scope) retire(roots []*load.Package) (notNeeded func() []report.NotNeed
 				path = s.goModNow(c, p.Dir)
 				goMods[p.Dir] = path
 			}
-			f, read := files[path]
+			f, read := files[goMod{path, dir}]
 			if !read {
-				f = moduleFile(filepath.Dir(path))
-				files[path] = f
+				if f = moduleFile(filepath.Dir(path)); f != nil && s.oldGo {
+					if here := moduleFile(dir); here != nil {
+						f.Go = here.Go
+					}
+				}
+				files[goMod{path, dir}] = f
 			}
 			if f == nil {
 				continue

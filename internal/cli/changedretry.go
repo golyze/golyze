@@ -29,10 +29,19 @@ func withoutBreaking(before *findings, tree *changed.Tree, lint func(without []s
 	// there goes by their names. What a message says of them is already as
 	// the working tree has it.
 	eachString(reflect.ValueOf(found), func(s string) string { return tree.FromOther(other, s) })
+	if before.OldGo != nil && found.OldGo != nil {
+		found.OldGo = withoutBroken(before.OldGo, found.OldGo)
+	}
+	return withoutBroken(before, found), nil
+}
+
+// withoutBroken returns found, but what before has for the packages that do not
+// type-check in found.
+func withoutBroken(before, found *findings) *findings {
 	after := *found
 	broken, wasBroken := dirsOf(after.Untyped), dirsOf(before.Untyped)
 	if !slices.ContainsFunc(after.Untyped, func(f string) bool { return !wasBroken[filepath.Dir(f)] }) {
-		return &after, nil
+		return &after
 	}
 	inBroken := func(file string) bool { return broken[filepath.Dir(file)] }
 	notInBroken := func(file string) bool { return !broken[filepath.Dir(file)] }
@@ -44,7 +53,7 @@ func withoutBreaking(before *findings, tree *changed.Tree, lint func(without []s
 	report.Sort(merged.Issues)
 	merged.Untyped = slices.DeleteFunc(slices.Clone(before.Untyped), notInBroken)
 	merged.Errors = before.Errors
-	return &merged, nil
+	return &merged
 }
 
 // eachString replaces every string that v holds with what f returns for it, so

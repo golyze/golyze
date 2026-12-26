@@ -54,10 +54,28 @@ func (b *changedBaseline) divide(added []report.Issue, edits *changed.Edits) (le
 	return left, recorded
 }
 
+// unrecorded returns those of the old findings in some for which the baseline has no
+// room. What the change added is not counted against it, since a new finding does not
+// make a recorded one unrecorded.
+func (b *changedBaseline) unrecorded(some, old []report.Issue) []report.Issue {
+	above := (&engine.Result{Kept: engine.Kept{Issues: old, ModuleDirs: b.now.ModuleDirs}}).Entries()
+	for module, record := range b.records {
+		above[module] = record.Above(above[module])
+	}
+	return slices.DeleteFunc(some, func(is report.Issue) bool {
+		module, e, ok := b.now.EntryOf(is)
+		if !ok || above[module][e] == 0 {
+			return true
+		}
+		above[module][e]--
+		return false
+	})
+}
+
 // grown lists the rules of which the record has more violations than before, in the
 // modules with one of dirs. A record in a form of before counts as none, and is not
 // compared.
-func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, moduleBefore func(string) (string, error), renamed *renamedRules, dirs, only []string) ([]report.Recorded, error) {
+func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, moduleBefore func(string) (string, error), renamed *renamedRules, dirs, only []string) ([]report.RuleCount, error) {
 	more := map[string]int{}
 	for module, record := range b.records {
 		if !slices.Contains(dirs, module) {
@@ -87,10 +105,10 @@ func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, modul
 			more[rule] -= n
 		}
 	}
-	var out []report.Recorded
+	var out []report.RuleCount
 	for _, rule := range slices.Sorted(maps.Keys(more)) {
 		if more[rule] > 0 && (only == nil || slices.Contains(only, rule)) {
-			out = append(out, report.Recorded{Rule: rule, Count: more[rule]})
+			out = append(out, report.RuleCount{Rule: rule, Count: more[rule]})
 		}
 	}
 	return out, nil
