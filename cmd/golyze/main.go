@@ -1,5 +1,5 @@
 // Command golyze is a Go linter with which a repository adopts analyzers step by
-// step, next to go vet and inside the edit loop of a coding agent.
+// step, on the way to a go.vet file and for what such a file leaves out.
 package main
 
 import (

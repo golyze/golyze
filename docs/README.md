@@ -1,6 +1,6 @@
 # golyze documentation
 
-golyze is where a repository adopts analyzers step by step, next to `go vet` and inside the edit loop of a coding agent. The [README](../README.md#adopt-an-analyzer) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
+golyze is where a repository adopts analyzers step by step, on the way to a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file) and for what such a file leaves out. The [README](../README.md#adopt-an-analyzer) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
 
 ## Using golyze
 
