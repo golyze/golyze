@@ -41,6 +41,14 @@ var (
 		"golyze check less",
 		"golyze rules of this repository",
 	}
+
+	// argumentTakers have subcommands and take arguments too. They are listed
+	// here so that their last subcommand, once removed, is not read as an
+	// argument.
+	argumentTakers = []string{"baseline"}
+
+	// pathRest is what follows a word that starts a path or the name of a file.
+	pathRest = regexp.MustCompile(`^(?:/|\.\w)`)
 )
 
 // wrongMentions returns where text names a command that golyze does not have,
@@ -61,15 +69,16 @@ func wrongMentions(text string) [][2]int {
 		// The second word can be golyze again.
 		at = m[3]
 		words := []string{text[m[2]:m[3]]}
-		if m[4] >= 0 {
+		if m[4] >= 0 && !pathRest.MatchString(text[m[5]:]) {
 			words = append(words, text[m[4]:m[5]])
 		}
 		call := strings.Count(text[:start], "`")%2 == 1
 		excused := func(word string) bool { return !call && slices.Contains(prose, word) }
-		if slices.ContainsFunc(phrases, func(p string) bool { return !call && strings.HasPrefix(text[start:], p) }) {
+		if slices.ContainsFunc(phrases, func(p string) bool { return strings.HasPrefix(text[start:], p) }) {
 			continue
 		}
-		var isCommand, isGroup bool
+		var isCommand bool
+		isGroup := slices.Contains(argumentTakers, words[0])
 		var subcommands []string
 		for _, c := range commands {
 			first, rest, _ := strings.Cut(c.name, " ")
@@ -273,22 +282,24 @@ func TestMessagesNameCommands(t *testing.T) {
 
 func TestWrongMentions(t *testing.T) {
 	for text, want := range map[string]string{
-		"run golyze baseline update":                  "",
-		"golyze does not lint the standard library":   "",
-		"golyze baseline lists the recorded findings": "",
-		"usage: golyze rule <command>":                "",
-		"golyze rule %s and `golyze run --new`":       "",
-		"golyze.yaml, golyze/typecheck, .golyze/x":    "",
-		"the golyze rules of this repository":         "",
-		"run golyze rules":                            "golyze rules",
-		"golyze frobnicate, then":                     "golyze frobnicate",
-		"start with `golyze rule lists`":              "golyze rule lists",
-		"golyze baseline record":                      "golyze baseline record",
-		"golyze skill show golyze":                    "golyze skill show",
-		"`golyze does` it":                            "golyze does",
-		"```sh\ngolyze for\n```":                      "golyze for",
-		"makes golyze check less, and":                "",
-		"golyze and golyze frobnicate":                "golyze frobnicate",
+		"run golyze baseline update":                            "",
+		"golyze does not lint the standard library":             "",
+		"golyze baseline lists the recorded findings":           "",
+		"usage: golyze rule <command>":                          "",
+		"golyze rule %s and `golyze run --new`":                 "",
+		"golyze.yaml, golyze/typecheck, .golyze/x":              "",
+		"the golyze rules of this repository":                   "",
+		"run golyze rules":                                      "golyze rules",
+		"golyze frobnicate, then":                               "golyze frobnicate",
+		"start with `golyze rule lists`":                        "golyze rule lists",
+		"golyze baseline record":                                "golyze baseline record",
+		"golyze baseline record.":                               "golyze baseline record",
+		"golyze baseline internal/db or `golyze baseline x.go`": "",
+		"golyze skill show golyze":                              "golyze skill show",
+		"`golyze does` it":                                      "golyze does",
+		"```sh\ngolyze for\n```":                                "golyze for",
+		"makes golyze check less, and":                          "",
+		"golyze and golyze frobnicate":                          "golyze frobnicate",
 	} {
 		var got []string
 		for _, m := range wrongMentions(text) {
