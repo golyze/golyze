@@ -87,8 +87,8 @@ func TestStandardLibraryIsNoTarget(t *testing.T) {
 		{"work", ""},
 		{filepath.Join(src, "errors"), ""},
 	} {
+		// Not in parallel: the options of a linter are those of the process.
 		t.Run(tc.patterns, func(t *testing.T) {
-			t.Parallel()
 			err := lint(in, strings.Fields(tc.patterns)...)
 			_, usage := errors.AsType[*UsageError](err)
 			if got := text(err); got != tc.want || usage != (tc.want != "") {
