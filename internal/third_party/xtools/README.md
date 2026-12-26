@@ -1,8 +1,9 @@
 # xtools
 
-Copies of four `golang.org/x/tools` analyzers (BSD-3-Clause, see
+Copies of five `golang.org/x/tools` analyzers (BSD-3-Clause, see
 LICENSE): `go/analysis/passes/directive`, `go/analysis/passes/buildtag`,
-`go/analysis/passes/stdversion` and `go/analysis/passes/printf`. directive and buildtag have two changes
+`go/analysis/passes/stdversion`, `go/analysis/passes/printf` and
+`go/analysis/passes/nilness`. directive and buildtag have two changes
 each. The Go files the build ignores come from the `ignoredfiles` analyzer,
 which parses them once and in parallel, instead of each analyzer parsing
 every one of them again in turn. On `golang.org/x/sys/unix`, with hundreds
@@ -45,6 +46,17 @@ name `*printf.isWrapper`, under which gob reads the standard library's
 embedded facts. `TestUpstream` runs upstream's test data through it, and
 fails when the walk never runs.
 
+`nilness` differs in one function: `slice2ArrayPtrLen` goes by the type set
+of the conversion's result and of what it points to, where upstream v0.54.0
+asserts an unnamed pointer to an array and panics on `P(s)` with
+`type P *[4]byte`, and on a conversion to a type parameter. Its
+documentation comes from the upstream analyzer. `TestUpstream` runs
+upstream's test data through it. Once a release of golang.org/x/tools has the
+fix, drop the copy: update `go.mod`, import the upstream analyzer in
+`internal/linters/standard.go` again, and remove `nilness`,
+`internal/astutil/comment.go`, `internal/moreiters` and their records in
+copies.yaml.
+
 `stdsymbols` is golyze's own code: it asks `internal/stdlib` which package
 exports some names, for the imports that `golyze run --fix` adds.
 
@@ -54,4 +66,5 @@ copies need: whole files where a package is copied as is, and in
 they call.
 
 Update by copying the upstream files again and reapplying the changes around
-`ignoredfiles` and `header`, stdversion's memo and printf's guard.
+`ignoredfiles` and `header`, stdversion's memo, printf's guard and
+nilness's function.

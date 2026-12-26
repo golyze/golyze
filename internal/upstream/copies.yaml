@@ -242,8 +242,12 @@ copies:
       internal/analyzerutil/version.go:
         from: [internal/analysis/analyzerutil/version.go, internal/packagepath/packagepath.go]
         change: Holds only MaybeStdPackage of packagepath.go, unexported.
+      internal/astutil/comment.go:
+        change: Holds only Directives.
       internal/astutil/util.go:
         change: Holds only EnclosingFile, Format and Range.
+      internal/moreiters/iters.go:
+        change: Holds only Every.
       internal/stdlib/manifest.go:
         change: Builds PackageSymbols on first use.
       internal/stdlib/stdlib.go:
@@ -253,6 +257,12 @@ copies:
       internal/typesinternal/typesinternal.go:
         from: [internal/typesinternal/isnamed.go, internal/typesinternal/types.go]
         change: Holds only IsTypeNamed and IsPackageLevel.
+      nilness/nilness.go:
+        from: [go/analysis/passes/nilness/nilness.go]
+        change: >-
+          Does not panic on a conversion of a slice to a named array pointer type or to a type
+          parameter, takes the documentation from the upstream analyzer, and imports the copies of
+          the internal packages.
       printf/printf.go:
         from: [go/analysis/passes/printf/printf.go]
         change: Finds the implementations of interface methods only when a wrapper needs them.
@@ -271,6 +281,8 @@ copies:
       directive/header_test.go: Compares reading a file's start with reading all of it.
       header/header.go: Reads the start of a file.
       ignoredfiles/ignoredfiles.go: Parses the files that a build ignores, once.
+      nilness/nilness_test.go: Runs upstream's test data through the copy, and its own on which upstream panics.
+      nilness/testdata/src/a/a.go: Converts slices to named array pointer types and type parameters.
       printf/printf_test.go: Runs upstream's test data through the copy.
       stdsymbols/stdsymbols.go: Finds the packages that export some names, for the imports that fixes add and names a package from its path.
       stdversion/memo.go: Keeps the symbols that are too new for the run.
