@@ -315,15 +315,6 @@ func goListArgs(o Options) []string {
 
 // Load runs `go list -deps` and returns the package graph.
 func Load(o Options) (*Graph, error) {
-	args := goListArgs(o)
-	if len(o.Edited) > 0 {
-		overlay, err := listEdited(o.TempDir, o.Edited)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = os.Remove(overlay) }()
-		args = slices.Insert(args, 1, "-overlay="+overlay)
-	}
 	var ownFallback string
 	buildCache := hasBuildCache(o)
 	goEnv := make(chan map[string]string, 1)
@@ -367,6 +358,22 @@ func Load(o Options) (*Graph, error) {
 	}
 	if u, ok := quick.(*unsupported); ok {
 		ownFallback = u.reason
+	}
+	listOptions := o
+	var err error
+	if listOptions.Patterns, err = expandSkipped(o); err != nil {
+		(<-specs).stop()
+		return nil, err
+	}
+	args := goListArgs(listOptions)
+	if len(o.Edited) > 0 {
+		overlay, err := listEdited(o.TempDir, o.Edited)
+		if err != nil {
+			(<-specs).stop()
+			return nil, err
+		}
+		defer func() { _ = os.Remove(overlay) }()
+		args = slices.Insert(args, 1, "-overlay="+overlay)
 	}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = o.Dir
@@ -434,6 +441,10 @@ func unmatched(stderr string) []string {
 // Without -buildvcs=false, go would run git or hg, with the repository's hooks,
 // for each main package.
 func Dirs(o Options) ([]string, error) {
+	var err error
+	if o.Patterns, err = expandSkipped(o); err != nil {
+		return nil, err
+	}
 	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{.Dir}}"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
@@ -466,20 +477,44 @@ func Dirs(o Options) ([]string, error) {
 // that o's patterns match, or none when go cannot list them. A package that go
 // only reports an error for is not among them, unlike in Dirs.
 func Listed(o Options) []string {
+	patterns, err := expandSkipped(o)
+	if err != nil {
+		return nil
+	}
+	o.Patterns = patterns
+	dirs, err := listedDirs(o, o.Tests)
+	if err != nil {
+		return nil
+	}
+	return dirs
+}
+
+// listedDirs is Listed for patterns that go list takes as they are.
+func listedDirs(o Options, tests bool) ([]string, error) {
 	files := ".GoFiles .CgoFiles .InvalidGoFiles"
-	if o.Tests {
+	if tests {
 		files += " .TestGoFiles .XTestGoFiles"
 	}
 	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{if or " + files + "}}{{.Dir}}{{end}}"}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
+	if len(o.Edited) > 0 {
+		overlay, err := listEdited(o.TempDir, o.Edited)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = os.Remove(overlay) }()
+		args = append(args, "-overlay="+overlay)
+	}
 	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	var dirs []string
 	for line := range strings.Lines(string(out)) {
@@ -487,7 +522,7 @@ func Listed(o Options) []string {
 			dirs = append(dirs, line)
 		}
 	}
-	return dirs
+	return dirs, nil
 }
 
 // Excluded returns the Go files that the build leaves out, by their build

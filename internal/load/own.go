@@ -351,20 +351,7 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		if root == nil {
 			return nil, decline("pattern %s outside the main modules", pat)
 		}
-		err := filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if !d.IsDir() {
-				return nil
-			}
-			if ignored(root, p) || p != start && (SkippedDir(d.Name()) || IsModuleRoot(p)) {
-				return filepath.SkipDir
-			}
-			add(p)
-			return nil
-		})
-		if err != nil {
+		if err := walkPattern(start, func(d string) bool { return ignored(root, d) }, add); err != nil {
 			return nil, decline("walking %s: %v", start, err)
 		}
 	}
