@@ -53,7 +53,6 @@ type measureOpts struct {
 	scenarios []string
 	procs     []int
 	samples   int
-	config    string
 	golyze    string
 	published string // the configuration of publishedScenarios
 	out       string
@@ -90,7 +89,7 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 		m := repoMeasurer{c: c, w: w, r: r, tools: tools, o: o}
 		p := m
 		p.tools, p.o.golyze = published, o.published
-		if slices.ContainsFunc(tools, func(t linter) bool { return t.name == "golangci-lint" }) {
+		if slices.ContainsFunc(tools, func(t linter) bool { return !isGolyze(t) }) {
 			defer w.dropGocaches(r) // export data for big repos runs to gigabytes
 		}
 		// ci-cold empties the Go build cache before every run, so it would
@@ -169,7 +168,7 @@ func (m repoMeasurer) warmBuildCache() error {
 // as long in dev-cold. Without cgo, the export data takes 10 to 45 seconds and
 // changes nothing.
 func (m repoMeasurer) needsExportData() (bool, error) {
-	if slices.ContainsFunc(m.tools, func(t linter) bool { return t.name != "golyze" && t.name != "golyze-base" }) {
+	if slices.ContainsFunc(m.tools, func(t linter) bool { return !isGolyze(t) }) {
 		return true, nil
 	}
 	pkgs, err := goList(m.c, m.w, m.r)
@@ -187,7 +186,7 @@ func (m repoMeasurer) primeTools() error {
 		if err := removeAll(cache); err != nil {
 			return err
 		}
-		if _, err := lint(m.c, m.w, t, m.r, runOpts{config: m.o.config, golyze: m.o.golyze, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
+		if _, err := lint(m.c, m.w, t, m.r, runOpts{golyze: m.o.golyze, cache: cache, gocache: m.w.gocache("warm", m.r)}); err != nil {
 			return err
 		}
 		if err := removeAll(cache); err != nil {
@@ -220,7 +219,7 @@ func (m repoMeasurer) scenario(sc string, procs int) (out []Sample, err error) {
 		}()
 	}
 	opts := func(t linter, gocache string) runOpts {
-		return runOpts{config: m.o.config, golyze: m.o.golyze, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
+		return runOpts{golyze: m.o.golyze, procs: procs, cache: m.w.toolcache(t.name, m.r), gocache: gocache}
 	}
 	if sc == scenarioWarm || target != "" {
 		for _, t := range m.tools {
@@ -269,7 +268,7 @@ func (m repoMeasurer) scenario(sc string, procs int) (out []Sample, err error) {
 			if err != nil {
 				s.Error = firstLine(err.Error())
 			} else {
-				s.Issues = len(res.Report.Issues)
+				s.Issues = res.Found
 			}
 			out = append(out, s)
 		}
@@ -281,7 +280,6 @@ type meta struct {
 	Started   time.Time         `json:"started"`
 	Host      map[string]string `json:"host"`
 	Go        string            `json:"go"`
-	Tools     map[string]Tool   `json:"tools"`
 	Env       map[string]string `json:"env"`
 	Scenarios []string          `json:"scenarios"`
 	Procs     []int             `json:"procs"`
@@ -308,6 +306,6 @@ func runMeta(c *Corpus, w Workdir, tools []linter, o measureOpts) meta {
 			host[t.name] = firstLine(string(b))
 		}
 	}
-	return meta{Started: time.Now().UTC(), Host: host, Go: c.Go, Tools: c.Tools, Env: c.Env,
+	return meta{Started: time.Now().UTC(), Host: host, Go: c.Go, Env: c.Env,
 		Scenarios: o.scenarios, Procs: o.procs, Samples: o.samples}
 }

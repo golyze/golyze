@@ -3,16 +3,6 @@
   "env": {
     "CGO_ENABLED": "0"
   },
-  "tools": {
-    "golangci-lint": {
-      "source": "https://github.com/golangci/golangci-lint",
-      "rev": "a37ed4eea9f3a48224fb452d3b0342769e785945"
-    },
-    "guff": {
-      "source": "https://github.com/dakimura/guff",
-      "rev": "e41112eac6d207690728bf0f5d432d58bf52a89c"
-    }
-  },
   "shapes": [
     {
       "name": "generics",
@@ -161,7 +151,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "kubebuilder",
@@ -170,7 +160,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "etcd",
@@ -180,7 +170,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "workspace": true
     },
     {
@@ -190,7 +180,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "containerd",
@@ -220,7 +210,7 @@
         "speed",
         "diag"
       ],
-      "reason": "Large application with a committed go.work and its own golangci-lint config.",
+      "reason": "Large application with a committed go.work.",
       "workspace": true
     },
     {
@@ -230,7 +220,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "vitess",
@@ -239,7 +229,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "contextcheck": "contextcheck v1.1.6 needs 10 GB of memory, and the comparison runs golyze twice at once.",
         "godot": "godot v1.5.6 panics."
@@ -252,7 +242,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "contextcheck": "contextcheck v1.1.6 needs 14 GB of memory, and the comparison runs golyze twice at once.",
         "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and needs more memory than a runner has."
@@ -266,7 +256,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "hcl",
@@ -275,7 +265,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "vault",
@@ -284,7 +274,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "workspace": true
     },
     {
@@ -295,7 +285,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "nomad",
@@ -304,7 +294,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "traefik",
@@ -313,7 +303,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "wastedassign": "wastedassign v2.1.0 builds an SSA program of all dependencies for every package, and did not end within 40 minutes."
       }
@@ -325,7 +315,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "pflag",
@@ -334,7 +324,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "lo",
@@ -366,7 +356,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-ethereum",
@@ -375,7 +365,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "tailscale",
@@ -393,7 +383,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "nats-server",
@@ -402,7 +392,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "protobuf-go",
@@ -432,7 +422,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "golangci-lint",
@@ -474,7 +464,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "lazygit",
@@ -508,7 +498,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "ebiten",
@@ -540,7 +530,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "bubbletea",
@@ -549,7 +539,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "lipgloss",
@@ -558,7 +548,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "urfave-cli",
@@ -567,7 +557,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "logrus",
@@ -576,7 +566,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "zap",
@@ -588,7 +578,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Small, widely used logging library with its own golangci-lint config."
+      "reason": "Small, widely used logging library."
     },
     {
       "name": "echo",
@@ -598,7 +588,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "gin",
@@ -608,7 +598,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "fiber",
@@ -618,7 +608,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "fasthttp",
@@ -627,7 +617,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "webrtc",
@@ -636,7 +626,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "quic-go",
@@ -645,7 +635,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-libp2p",
@@ -654,7 +644,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "helm",
@@ -664,7 +654,7 @@
         "diag",
         "updates"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "cosign",
@@ -673,7 +663,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "goreleaser",
@@ -682,7 +672,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-containerregistry",
@@ -691,7 +681,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "victoriametrics",
@@ -700,7 +690,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "pgx",
@@ -709,7 +699,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "clickhouse-go",
@@ -718,7 +708,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "arrow-go",
@@ -727,7 +717,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "circl",
@@ -736,7 +726,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "kafka-go",
@@ -745,7 +735,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "crossplane",
@@ -754,7 +744,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "stripe-go",
@@ -763,7 +753,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-control-plane",
@@ -772,7 +762,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "go-json",
@@ -781,7 +771,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "buf",
@@ -790,7 +780,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "without": {
         "godoclint": "It reads .godoclint.yaml of the repository by itself, which enables a rule that no release has."
       }
@@ -802,7 +792,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "opa",
@@ -811,7 +801,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "fx",
@@ -820,7 +810,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "goldmark",
@@ -829,7 +819,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "chroma",
@@ -838,7 +828,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "river",
@@ -847,7 +837,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined).",
+      "reason": "A widely used project whose code the findings are compared on.",
       "workspace": true,
       "allModules": true
     },
@@ -858,7 +848,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "openfga",
@@ -867,7 +857,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "kratos",
@@ -876,7 +866,7 @@
       "groups": [
         "diag"
       ],
-      "reason": "Has its own golangci-lint config (undefined)."
+      "reason": "A widely used project whose code the findings are compared on."
     },
     {
       "name": "sentry-go",

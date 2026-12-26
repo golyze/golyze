@@ -15,10 +15,6 @@
         devShells.default = pkgs.mkShell {
           packages = with pkgs; [
             go
-            # guff, which the bench compares golyze with, is a Rust project
-            # that `go run ./bench tools` builds with cargo.
-            cargo
-            rustc
             just
             arbitre
             # arbitre checks the scripts of `run:` steps with shellcheck, and

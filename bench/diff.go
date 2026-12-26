@@ -1,291 +1,211 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
+	"encoding/json"
 	"fmt"
-	"io"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
+	"time"
 
-	"gopkg.in/yaml.v3"
+	"github.com/golyze/golyze/internal/upstream/findings"
 )
 
-// An oracle report is golangci-lint's output for one repository and
-// configuration. It changes only when an input of its key changes, so it is
-// computed once and reused by every differential run.
-func oracleReport(c *Corpus, w Workdir, r Repo, gl linter, config string) (*Report, error) {
-	cfg, err := os.ReadFile(config)
-	if err != nil {
+// comparedLinters are the linters of golyze whose rules go vet and staticcheck
+// run too.
+const comparedLinters = "govet,modernize,staticcheck,unused"
+
+// repoDiff compares golyze with go vet and staticcheck on one repository.
+type repoDiff struct {
+	Repo string `json:"repo"`
+	// Error says why the repository could not be compared.
+	Error string `json:"error,omitempty"`
+	// Same is the number of findings that both sides have.
+	Same int `json:"same"`
+	// Generated is the number of findings of the other tools in generated files,
+	// in which golyze reports nothing.
+	Generated   int          `json:"generated"`
+	Differences []difference `json:"differences,omitempty"`
+}
+
+// difference is a finding that only one side has.
+type difference struct {
+	Repo string `json:"repo"`
+	// Only is who has it: golyze, go vet or staticcheck.
+	Only string `json:"only"`
+	findings.Finding
+}
+
+// diffTools are the programs that a comparison runs.
+type diffTools struct{ golyze, staticcheck, vettool linter }
+
+// diffRepos compares golyze with go vet and staticcheck on each repository, with
+// every rule that they share, and writes a repoDiff for each to dir. What keeps
+// a repository from being compared is a result.
+func diffRepos(c *Corpus, w Workdir, repos []Repo, t diffTools, dir string) ([]repoDiff, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	bin, err := os.ReadFile(gl.bin)
-	if err != nil {
-		return nil, err
+	var all []repoDiff
+	for _, r := range repos {
+		start := time.Now()
+		d, err := diffRepo(c, w, r, t)
+		if err != nil {
+			d = repoDiff{Error: strings.ReplaceAll(err.Error(), string(w), ".bench")}
+		}
+		d.Repo = r.Name
+		for i := range d.Differences {
+			d.Differences[i].Repo = r.Name
+		}
+		if err := writeJSON(filepath.Join(dir, r.Name+".json"), d); err != nil {
+			return nil, err
+		}
+		w.dropGocaches(r)
+		logf("diff %s: %d the same, %d only on one side, %d in generated files, in %s %s",
+			r.Name, d.Same, len(d.Differences), d.Generated, time.Since(start).Round(time.Second), d.Error)
+		all = append(all, d)
 	}
-	h := sha256.New()
-	// The binary stands for its revision and its versions of the linters.
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%x\x00%v\x00%v\x00", r.Name, r.Rev, c.Go, sha256.Sum256(bin), c.Env, r.Env)
-	h.Write(cfg)
-	key := hex.EncodeToString(h.Sum(nil))[:16]
-	path := filepath.Join(w.results(), "oracle", r.Name+"-"+key+".json")
-	var rep Report
-	if err := readJSON(path, &rep); err == nil {
-		return &rep, nil
+	return all, nil
+}
+
+func diffRepo(c *Corpus, w Workdir, r Repo, t diffTools) (repoDiff, error) {
+	if err := checkFreeSpace(w); err != nil {
+		return repoDiff{}, err
 	}
-	logf("oracle %s: running golangci-lint", r.Name)
-	// Several differential runs may compute oracles at once.
-	cache, err := tempCache(w.toolcache("golangci-lint", r) + "-oracle")
+	if err := fetchOne(c, w, r); err != nil {
+		return repoDiff{}, fmt.Errorf("fetch: %w", err)
+	}
+	dir, err := filepath.EvalSymlinks(w.repo(r)) // as the tools print it
 	if err != nil {
-		return nil, err
+		return repoDiff{}, err
+	}
+	cache, err := os.MkdirTemp("", "golyze-bench-diff-")
+	if err != nil {
+		return repoDiff{}, err
 	}
 	defer func() { _ = os.RemoveAll(cache) }()
-	res, err := lint(c, w, gl, r, runOpts{config: config, cache: cache, gocache: w.gocache("warm", r)})
+	run := func(exit int, args ...string) ([]byte, error) { return runTool(c, w, r, cache, exit, args...) }
+
+	out, err := run(0, t.golyze.bin, "lint", "-rules", comparedLinters)
 	if err != nil {
-		return nil, err
+		return repoDiff{}, err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
+	var golyze findings.Output
+	if err := json.Unmarshal(out, &golyze); err != nil {
+		return repoDiff{}, fmt.Errorf("golyze: unreadable JSON: %w", err)
 	}
-	return res.Report, writeJSON(path, res.Report)
+	if len(golyze.Untyped) > 0 {
+		return repoDiff{}, fmt.Errorf("golyze could not type-check the packages of %d files, such as %s", len(golyze.Untyped), golyze.Untyped[0])
+	}
+	if out, err = run(1, append([]string{t.staticcheck.bin}, staticcheckAll...)...); err != nil {
+		return repoDiff{}, err
+	}
+	sc, err := readStaticcheck(out)
+	if err != nil {
+		return repoDiff{}, err
+	}
+	if out, err = run(0, "go", "vet", "-vettool="+t.vettool.bin, "-json"); err != nil {
+		return repoDiff{}, err
+	}
+	vet, err := readVet(out)
+	if err != nil {
+		return repoDiff{}, err
+	}
+	return compare(dir, golyze, map[string][]findings.Finding{"go vet": vet, "staticcheck": sc}), nil
 }
 
-type issueKey struct {
-	File   string
-	Line   int
-	Linter string
-	Text   string
+// staticcheckAll are the arguments for every check. staticcheck runs its quick
+// fixes, which editors show, only when asked to. golyze does not read
+// staticcheck's comments, so staticcheck has to show what they hide.
+var staticcheckAll = []string{"-f", "json", "-checks", "all", "-show-ignored", "-debug.run-quickfix-analyzers"}
+
+// runTool runs a program on the packages of a repository and returns what it
+// printed. exit is the exit code with which it says that it found something.
+func runTool(c *Corpus, w Workdir, r Repo, cache string, exit int, args ...string) ([]byte, error) {
+	dir := w.repo(r)
+	var stdout, stderr bytes.Buffer
+	env := c.env(w, r, map[string]string{"GOPROXY": "off", "STATICCHECK_CACHE": cache})
+	u, err := command{dir: dir, env: env, args: append(args, r.patterns(dir)...), stdout: &stdout, stderr: &stderr, timeout: 30 * time.Minute}.run()
+	if err == nil && u.Exit != 0 && u.Exit != exit {
+		err = fmt.Errorf("%s: exit %d: %s", filepath.Base(args[0]), u.Exit, errorLines(stderr.String()))
+	}
+	return stdout.Bytes(), err
 }
 
-type fileLine struct {
-	file string
-	line int
-}
-
-// RepoDiff compares golyze with the oracle on one repository.
-type RepoDiff struct {
-	Repo       string
-	Matched    int
-	OnlyGolyze []issueKey
-	OnlyOracl  []issueKey
-	// Collisions are differences on a line where both tools reported
-	// something: golangci-lint keeps one issue per line, and which one
-	// survives depends on its run order, not on the analysis.
-	Collisions int
-	ByLinter   map[string][3]int // matched, only golyze, only oracle
-}
-
-// keys normalizes paths to the repository root. golangci-lint prints paths
-// relative to its configuration file, golyze prints absolute ones.
-func keys(rep *Report, dir, configDir string) []issueKey {
-	out := make([]issueKey, 0, len(rep.Issues))
-	for _, is := range rep.Issues {
-		f := is.Pos.Filename
-		if !filepath.IsAbs(f) && !fileExists(filepath.Join(dir, f)) {
-			f = filepath.Join(configDir, f)
+// compare returns what only golyze or only another tool reports in dir. Every
+// tool reports the findings of a package again for its tests, so the number of
+// the same finding does not count.
+func compare(dir string, golyze findings.Output, tools map[string][]findings.Finding) repoDiff {
+	// go vet knows the analyzers and not the linters that they belong to.
+	analyzers := map[string]string{}
+	for _, rule := range golyze.Rules {
+		if linter, name, _ := strings.Cut(rule, "/"); linter != "staticcheck" && linter != "unused" {
+			analyzers[name] = rule
 		}
-		if filepath.IsAbs(f) {
-			if r, err := filepath.Rel(dir, f); err == nil {
-				f = r
+	}
+	ours, theirs := map[findings.Finding]bool{}, map[findings.Finding]string{}
+	for _, f := range golyze.Findings {
+		f.Text = plainText(f)
+		ours[f] = true
+	}
+	var d repoDiff
+	generated := map[string]bool{}
+	inGenerated := map[findings.Finding]bool{}
+	for _, tool := range slices.Sorted(maps.Keys(tools)) {
+		for _, f := range tools[tool] {
+			if rule := analyzers[f.Rule]; rule != "" {
+				f.Rule = rule
+			}
+			file := f.File
+			if rel, err := filepath.Rel(dir, file); err == nil {
+				f.File = filepath.ToSlash(rel)
+			}
+			if _, ok := generated[file]; !ok {
+				// The files that cgo writes are in the build cache, outside dir.
+				generated[file] = !filepath.IsLocal(f.File) || isGenerated(file)
+			}
+			if generated[file] {
+				inGenerated[f] = true
+			} else {
+				theirs[f] = tool
 			}
 		}
-		out = append(out, issueKey{File: filepath.ToSlash(f), Line: is.Pos.Line, Linter: is.FromLinter, Text: is.Text})
 	}
-	return out
-}
-
-func compare(name string, golyze, oracle []issueKey) RepoDiff {
-	d := RepoDiff{Repo: name, ByLinter: map[string][3]int{}}
-	count := func(ks []issueKey) map[issueKey]int {
-		m := map[issueKey]int{}
-		for _, k := range ks {
-			m[k]++
-		}
-		return m
-	}
-	g, o := count(golyze), count(oracle)
-	lines := func(ks []issueKey) map[fileLine]bool {
-		m := map[fileLine]bool{}
-		for _, k := range ks {
-			m[fileLine{k.File, k.Line}] = true
-		}
-		return m
-	}
-	gl, ol := lines(golyze), lines(oracle)
-	add := func(linter string, i int) {
-		v := d.ByLinter[linter]
-		v[i]++
-		d.ByLinter[linter] = v
-	}
-	for k, n := range g {
-		m := min(n, o[k])
-		d.Matched += m
-		for range m {
-			add(k.Linter, 0)
-		}
-		for range n - m {
-			if ol[fileLine{k.File, k.Line}] {
-				d.Collisions++
-				continue
-			}
-			d.OnlyGolyze = append(d.OnlyGolyze, k)
-			add(k.Linter, 1)
+	d.Generated = len(inGenerated)
+	for f := range ours {
+		if theirs[f] != "" {
+			d.Same++
+		} else {
+			d.Differences = append(d.Differences, difference{Only: "golyze", Finding: f})
 		}
 	}
-	for k, n := range o {
-		for range n - min(n, g[k]) {
-			if gl[fileLine{k.File, k.Line}] {
-				d.Collisions++
-				continue
-			}
-			d.OnlyOracl = append(d.OnlyOracl, k)
-			add(k.Linter, 2)
+	for f, tool := range theirs {
+		if !ours[f] {
+			d.Differences = append(d.Differences, difference{Only: tool, Finding: f})
 		}
 	}
-	sortKeys(d.OnlyGolyze)
-	sortKeys(d.OnlyOracl)
+	slices.SortFunc(d.Differences, compareDifferences)
 	return d
 }
 
-func sortKeys(ks []issueKey) {
-	sort.Slice(ks, func(i, j int) bool {
-		a, b := ks[i], ks[j]
-		if a.File != b.File {
-			return a.File < b.File
-		}
-		if a.Line != b.Line {
-			return a.Line < b.Line
-		}
-		return a.Text < b.Text
-	})
+// plainText returns the text of a finding of golyze as the analyzer has it:
+// golyze puts the name of the check in front.
+func plainText(f findings.Finding) string {
+	text := strings.TrimSpace(f.Text)
+	_, name, _ := strings.Cut(f.Rule, "/")
+	if t, ok := strings.CutPrefix(text, name+"(related information): "); ok {
+		return related + t
+	}
+	return strings.TrimPrefix(text, name+": ")
 }
 
-// diffRepos runs golyze on each repository and compares it with the oracle.
-func diffRepos(c *Corpus, w Workdir, repos []Repo, golyze, gl linter, config, golyzeConfig string, out io.Writer) error {
-	dir := filepath.Join(w.results(), "diff")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	var all []RepoDiff
-	for _, r := range repos {
-		if err := fetchOne(c, w, r); err != nil {
-			return fmt.Errorf("%s: %w", r.Name, err)
-		}
-		oracle, err := oracleReport(c, w, r, gl, config)
-		if err != nil {
-			return fmt.Errorf("%s: oracle: %w", r.Name, err)
-		}
-		cache, err := tempCache(w.toolcache("golyze", r) + "-diff")
-		if err != nil {
-			return err
-		}
-		res, err := lint(c, w, golyze, r, runOpts{golyze: golyzeConfig, cache: cache, gocache: w.gocache("warm", r)})
-		_ = os.RemoveAll(cache)
-		if err != nil {
-			return fmt.Errorf("%s: golyze: %w", r.Name, err)
-		}
-		d := compare(r.Name, keys(res.Report, w.repo(r), filepath.Dir(config)), keys(oracle, w.repo(r), filepath.Dir(config)))
-		if err := writeJSON(filepath.Join(dir, r.Name+".json"), d); err != nil {
-			return err
-		}
-		all = append(all, d)
-		logf("diff %s: matched %d, only golyze %d, only golangci-lint %d, collisions %d (%.2fs)",
-			r.Name, d.Matched, len(d.OnlyGolyze), len(d.OnlyOracl), d.Collisions, res.Usage.Wall.Seconds())
-	}
-	writeDiffTable(out, all)
-	return nil
-}
-
-func writeDiffTable(out io.Writer, all []RepoDiff) {
-	fmt.Fprintln(out, "| Repo | Matched | Only golyze | Only golangci-lint | Same-line collisions | Agreement |")
-	fmt.Fprintln(out, "|---|---|---|---|---|---|")
-	var tm, tg, to, tc int
-	byLinter := map[string][3]int{}
-	for _, d := range all {
-		tm, tg, to, tc = tm+d.Matched, tg+len(d.OnlyGolyze), to+len(d.OnlyOracl), tc+d.Collisions
-		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %s |\n", d.Repo, d.Matched, len(d.OnlyGolyze), len(d.OnlyOracl), d.Collisions, agreement(d.Matched, len(d.OnlyGolyze), len(d.OnlyOracl)))
-		for l, v := range d.ByLinter {
-			b := byLinter[l]
-			for i := range v {
-				b[i] += v[i]
-			}
-			byLinter[l] = b
-		}
-	}
-	fmt.Fprintf(out, "| **total** | %d | %d | %d | %d | %s |\n\n", tm, tg, to, tc, agreement(tm, tg, to))
-	fmt.Fprintln(out, "| Linter | Matched | Only golyze | Only golangci-lint | Agreement |")
-	fmt.Fprintln(out, "|---|---|---|---|---|")
-	names := make([]string, 0, len(byLinter))
-	for l := range byLinter {
-		names = append(names, l)
-	}
-	slices.Sort(names)
-	for _, l := range names {
-		v := byLinter[l]
-		fmt.Fprintf(out, "| %s | %d | %d | %d | %s |\n", l, v[0], v[1], v[2], agreement(v[0], v[1], v[2]))
-	}
-}
-
-func agreement(m, g, o int) string {
-	if m+g+o == 0 {
-		return "n/a"
-	}
-	return fmt.Sprintf("%.1f%%", 100*float64(m)/float64(m+g+o))
-}
-
-// linterConfigs writes a golangci-lint configuration that enables only the
-// given linters with their default settings, and the golyze configuration
-// that enables what base, golyze-default.yaml, has of them.
-func linterConfigs(w Workdir, base string, names []string) (string, string, error) {
-	data, err := os.ReadFile(base)
-	if err != nil {
-		return "", "", err
-	}
-	var defaults struct{ Rules map[string]string }
-	if err := yaml.Unmarshal(data, &defaults); err != nil {
-		return "", "", fmt.Errorf("%s: %w", base, err)
-	}
-	slices.Sort(names)
-	key := strings.Join(names, "+")
-	if len(key) > 100 {
-		// A long list would exceed the file system's name limit.
-		key = fmt.Sprintf("%d-linters-%x", len(names), sha256.Sum256([]byte(key)))[:32]
-	}
-	dir := filepath.Join(w.results(), "linter-configs", key)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", "", err
-	}
-	var gl, golyze strings.Builder
-	gl.WriteString("version: \"2\"\nrun:\n  tests: true\nlinters:\n  default: none\n  enable:\n")
-	golyze.WriteString("rules:\n")
-	for _, n := range names {
-		fmt.Fprintf(&gl, "    - %s\n", n)
-		before := golyze.Len()
-		for _, id := range slices.Sorted(maps.Keys(defaults.Rules)) {
-			if strings.HasPrefix(id, n+"/") {
-				fmt.Fprintf(&golyze, "  %s: %s\n", id, defaults.Rules[id])
-			}
-		}
-		if golyze.Len() == before {
-			return "", "", fmt.Errorf("%s has no rule of %s", base, n)
-		}
-	}
-	gl.WriteString("issues:\n  max-issues-per-linter: 0\n  max-same-issues: 0\n")
-	config, golyzeConfig := filepath.Join(dir, "golangci.yml"), filepath.Join(dir, "golyze.yaml")
-	if err := os.WriteFile(config, []byte(gl.String()), 0o644); err != nil {
-		return "", "", err
-	}
-	return config, golyzeConfig, os.WriteFile(golyzeConfig, []byte(golyze.String()), 0o644)
-}
-
-// tempCache makes a fresh cache directory next to prefix.
-func tempCache(prefix string) (string, error) {
-	if err := os.MkdirAll(filepath.Dir(prefix), 0o755); err != nil {
-		return "", err
-	}
-	return os.MkdirTemp(filepath.Dir(prefix), filepath.Base(prefix)+"-")
+func isGenerated(file string) bool {
+	f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly|parser.ParseComments)
+	return err == nil && ast.IsGenerated(f)
 }

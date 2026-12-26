@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/mod/modfile"
-
 	"github.com/golyze/golyze/internal/scheduled"
 )
 
@@ -223,32 +221,43 @@ func TestJudgeAgain(t *testing.T) {
 	}
 }
 
-func TestRatios(t *testing.T) {
-	line := func(tool string, i int, wall, cpu float64, issues int, errText string) string {
-		b, _ := json.Marshal(Sample{Repo: "r", Tool: tool, Scenario: "dev-cold", Index: i, WallSec: wall, UserSec: cpu, Issues: issues, Error: errText})
-		return string(b) + "\n"
-	}
+func TestTimes(t *testing.T) {
+	dir := t.TempDir()
 	var in strings.Builder
-	// The machine slows down by half for sample 1; pairing keeps the ratio.
-	in.WriteString(line("golyze", 0, 1, 2, 7, ""))
-	in.WriteString(line("guff", 0, 2, 2, 9, ""))
-	in.WriteString(line("golyze", 1, 1.5, 3, 7, ""))
-	in.WriteString(line("guff", 1, 3, 3, 9, ""))
-	in.WriteString(line("golyze", 2, 1, 2, 0, "boom"))
-	in.WriteString(line("guff", 2, 2, 2, 9, ""))
-	rs, err := ratios(strings.NewReader(in.String()), []string{"guff", "golangci-lint"})
-	if err != nil {
+	add := func(repo, tool, scenario string, wall float64, errText string) {
+		b, _ := json.Marshal(Sample{Repo: repo, Tool: tool, Scenario: scenario, WallSec: wall, Error: errText})
+		in.Write(append(b, '\n'))
+	}
+	for _, wall := range []float64{0.1, 0.3, 0.2} {
+		add("a", "golyze", scenarioEditAppend, wall, "")
+		add("a", staticcheckTool, scenarioEditAppend, 10*wall, "")
+		add("a", "golyze", publishedPrefix+scenarioEditAppend, 2*wall, "")
+	}
+	add("a", staticcheckTool, scenarioEditAppend, 9, "boom")
+	add("b", "golyze", scenarioEditAppend, 0.4, "")
+	add("b", "golyze", scenarioDevCold, 1.5, "")
+	if err := os.WriteFile(filepath.Join(dir, "samples.jsonl"), []byte(in.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if len(rs) != 1 {
-		t.Fatalf("want one cell (no golangci-lint samples), got %+v", rs)
+	if err := writeJSON(filepath.Join(dir, "meta-a.json"), map[string]any{"host": map[string]string{"cpu": "fast"}}); err != nil {
+		t.Fatal(err)
 	}
-	r := rs[0]
-	if r.Pairs != 2 || r.Failed != 1 || r.Wall != 0.5 || r.WallLo != 0.5 || r.WallHi != 0.5 || r.CPUTime != 1 {
-		t.Fatalf("got %+v", r)
+	var out strings.Builder
+	if err := timesCmd(dir, &out); err != nil {
+		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(r.GolyzeIssues, []int{7}) || !reflect.DeepEqual(r.AgainstIssues, []int{9}) {
-		t.Fatalf("issues: got %v / %v", r.GolyzeIssues, r.AgainstIssues)
+	got := out.String()
+	for _, want := range []string{
+		"| a | 200ms | – | 2.00s (1 failed) | 400ms | fast |",
+		"| b | 400ms | – | – | – |  |",
+		"| **median** | 300ms | – | 2.00s | 400ms | |",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Index(got, scenarioDevCold) > strings.Index(got, scenarioEditAppend) {
+		t.Errorf("the scenarios are out of order:\n%s", got)
 	}
 }
 
@@ -307,7 +316,7 @@ func TestLatencyTable(t *testing.T) {
 		for _, s := range []Sample{
 			{Repo: "r", Tool: "golyze", Scenario: "warm", Index: i, WallSec: w},
 			{Repo: "r", Tool: "golyze", Scenario: "edit-api", Index: i, WallSec: 1},
-			{Repo: "r", Tool: "guff", Scenario: "warm", Index: i, WallSec: 9},
+			{Repo: "r", Tool: staticcheckTool, Scenario: "warm", Index: i, WallSec: 9},
 		} {
 			b, _ := json.Marshal(s)
 			lines = append(lines, string(b))
@@ -360,46 +369,6 @@ func TestSaveFileRenamesOverThePath(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("directory holds %d entries, want 1", len(entries))
-	}
-}
-
-func TestAlignVersionsGivesGolangciGolyzesVersions(t *testing.T) {
-	out, err := alignVersions([]byte(`module golangci-lint
-
-require (
-	example.com/newer v1.3.0
-	example.com/older v1.0.0
-	example.com/unknown v1.0.0
-)
-`), []byte(`module golyze
-
-require (
-	example.com/copied v1.1.0
-	example.com/newer v1.2.0
-	example.com/older v1.1.0 // indirect
-)
-
-replace example.com/copied => ./copied
-`), map[string]string{"example.com/older": "v1.2.0", "example.com/linter": "v1.0.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	mod, err := modfile.Parse("go.mod", out, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, r := range mod.Replace {
-		got[r.Old.String()] = r.New.String()
-	}
-	want := map[string]string{
-		"example.com/copied": "example.com/copied@v1.1.0",
-		"example.com/newer":  "example.com/newer@v1.2.0",
-		"example.com/older":  "example.com/older@v1.2.0",
-		"example.com/linter": "example.com/linter@v1.0.0",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("replaced %v, want %v", got, want)
 	}
 }
 

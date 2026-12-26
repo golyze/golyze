@@ -27,14 +27,6 @@ const (
 
 // Records are the record files.
 type Records struct {
-	GolangciLint Module
-	// GolangciFiles are files of golangci-lint that golyze follows for several
-	// linters or outside them, with what golyze has of each.
-	GolangciFiles map[string]string
-	// GolangciExceptions are what golyze does not take from golangci-lint, by
-	// linter, setting or file: "linter gomodguard", "setting gosec.concurrency"
-	// with a key of Golangci.Settings, or "file pkg/goutil/version.go".
-	GolangciExceptions map[string]Exception
 	// Libraries are modules the linters use without taking a rule or an option
 	// from them, by module path, with what they are used for.
 	Libraries map[string]string
@@ -51,27 +43,13 @@ type Module struct {
 	Version string `yaml:"version"`
 }
 
-// Exception is why golyze does not follow something of golangci-lint.
-type Exception struct {
-	// Version is the one that was looked at: a later change is a new one.
-	Version string `yaml:"version"`
-	Reason  string `yaml:"reason"`
-}
-
-// Linter is where a linter comes from: one of the three fields at least.
+// Linter is where a linter comes from: it has Modules or Own.
 type Linter struct {
-	Modules      []string     `yaml:"modules"`
-	GolangciLint GolangciLint `yaml:"golangci-lint"`
-	Own          string       `yaml:"own"`
-}
-
-// GolangciLint is what a linter takes from golangci-lint.
-type GolangciLint struct {
-	Files []string `yaml:"files"`
-	// Fixed are settings that golangci-lint gives no option for, and Defaults
-	// the defaults of those that have one.
-	Fixed    map[string]string `yaml:"fixed"`
+	Modules []string `yaml:"modules"`
+	// Defaults are those that golyze sets in place of the linter's own, by option
+	// or flag, with both values.
 	Defaults map[string]string `yaml:"defaults"`
+	Own      string            `yaml:"own"`
 }
 
 // Options says what golyze does about the options, flags and rules of a module
@@ -143,11 +121,6 @@ func (c Copy) Upstream(path string) []string {
 // Load reads the records of the repository at root.
 func Load(root string) (*Records, error) {
 	var linters struct {
-		GolangciLint struct {
-			Module     `yaml:",inline"`
-			Files      map[string]string    `yaml:"files"`
-			Exceptions map[string]Exception `yaml:"exceptions"`
-		} `yaml:"golangci-lint"`
 		Libraries map[string]string `yaml:"libraries"`
 		Linters   map[string]Linter `yaml:"linters"`
 	}
@@ -168,14 +141,11 @@ func Load(root string) (*Records, error) {
 		return nil, err
 	}
 	return &Records{
-		GolangciLint:       linters.GolangciLint.Module,
-		GolangciFiles:      linters.GolangciLint.Files,
-		GolangciExceptions: linters.GolangciLint.Exceptions,
-		Libraries:          linters.Libraries,
-		Linters:            linters.Linters,
-		Options:            options.Modules,
-		MaxUnreviewed:      options.MaxUnreviewed,
-		Copies:             copies.Copies,
+		Libraries:     linters.Libraries,
+		Linters:       linters.Linters,
+		Options:       options.Modules,
+		MaxUnreviewed: options.MaxUnreviewed,
+		Copies:        copies.Copies,
 	}, nil
 }
 

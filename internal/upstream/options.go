@@ -109,8 +109,8 @@ type offers struct {
 	// rules and settings are the names, simplified, under which a rule and any
 	// other item count as offered. An option that not every rule of a linter has
 	// is there with its rule only: go-critic's flag enable is not the option
-	// enable of its rule ruleguard. A setting that golangci-lint fixes is there
-	// too, because linters.yaml explains it.
+	// enable of its rule ruleguard. A default that golyze
+	// changes is there too, because linters.yaml explains it.
 	rules, settings map[string]bool
 	// own are golyze's names of its options and rules.
 	own map[string]bool
@@ -144,7 +144,7 @@ func (r *Records) offers(code Code, m string) offers {
 			}
 			return names
 		}
-		for setting := range l.GolangciLint.Fixed {
+		for setting := range l.Defaults {
 			for _, n := range wide(setting) {
 				o.settings[n] = true
 			}

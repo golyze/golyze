@@ -1,9 +1,9 @@
 name: Bench tools
 
-# Times golyze against guff and golangci-lint. Each repository is measured in
-# its own job with the three tools interleaved on that one runner; only the
-# ratios are compared between jobs and runs, since runners differ in CPU
-# model. A separate series from the darwin-arm64 baselines in bench/baseline.
+# Times golyze, go vet and staticcheck with the same rules, for the numbers in
+# docs/benchmarks.md. Each repository is measured in its own job with the tools
+# interleaved on that one runner, since runners differ in CPU model. It holds up
+# no pull request: Bench compares golyze with itself there.
 on:
   pull_request:
     paths:
@@ -11,12 +11,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: measure times the Goals pairs; profile takes golyze's CPU profile, trace and timings; replay replays recent single-file commits as edits.
+        description: measure times the three tools; profile takes golyze's CPU profile, trace and timings; replay replays recent single-file commits as edits.
         type: choice
         options: [measure, profile, replay]
         default: measure
       profile_scenario:
-        description: The scenario profile mode runs, with dev_cold_samples plain runs of golyze and guff.
+        description: The scenario profile mode runs, with dev_cold_samples plain runs.
         type: choice
         options: [dev-cold, ci-cold]
         default: dev-cold
@@ -36,16 +36,12 @@ on:
         description: Comma-separated repositories of the group; empty means all.
         type: string
         default: ""
-      ci_cold_samples:
-        description: Samples of golyze and golangci-lint on ci-cold; 0 skips it.
-        type: string
-        default: "3"
       dev_cold_samples:
-        description: Samples of golyze and guff on dev-cold; 0 skips it.
+        description: Samples of each tool on dev-cold, where the dependencies are built and nothing is cached; 0 skips it.
         type: string
-        default: "7"
-      latency_samples:
-        description: Samples of golyze alone on the no-change and edit scenarios, for their p95; 0 skips them.
+        default: "5"
+      edit_samples:
+        description: Samples of each tool on the no-change and edit scenarios, and of golyze with the published analyzers; 0 skips them.
         type: string
         default: "20"
       cpus:
@@ -102,9 +98,8 @@ jobs:
       REPO: ${{ matrix.repo }}
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ inputs.base }}
-      CI_COLD_SAMPLES: ${{ inputs.ci_cold_samples }}
       DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
-      LATENCY_SAMPLES: ${{ inputs.latency_samples }}
+      EDIT_SAMPLES: ${{ inputs.edit_samples }}
       CPUS: ${{ inputs.cpus }}
       MODE: ${{ inputs.mode || 'measure' }}
       PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
@@ -137,7 +132,7 @@ jobs:
           } >> "$GITHUB_ENV"
           nproc
           grep -m1 'model name' /proc/cpuinfo
-          # Cores, threads per core and caches: the ratios depend on them.
+          # Cores, threads per core and caches: the times depend on them.
           { lscpu; lscpu -e; } | tee "$RUNNER_TEMP/lscpu.txt"
           df -h "$GITHUB_WORKSPACE"
       - name: Build golyze
@@ -151,7 +146,7 @@ jobs:
           fi
       # Only clones and downloaded modules are cached, under the Bench
       # workflow's key: every scenario starts from the Go build cache and
-      # tool caches it defines. Restored before the tools are built, which
+      # tool caches it defines. Restored before the first use of bench, which
       # puts the pinned Go toolchain in the module cache: tar fails on the
       # read-only files it would overwrite.
       - id: cache
@@ -161,22 +156,6 @@ jobs:
             .bench/gomodcache
             .bench/repos/${{ matrix.repo }}
           key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
-      # The compared tools are built at the revisions bench/corpus.json pins,
-      # golangci-lint with the Go release pinned there and guff with the
-      # runner's Rust.
-      - id: tools
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: .bench/bin
-          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}
-      - if: steps.tools.outputs.cache-hit != 'true'
-        name: Build guff and golangci-lint
-        run: go run ./bench tools
-      - if: github.event_name != 'pull_request' && steps.tools.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: .bench/bin
-          key: bench-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}
       - name: Fetch the corpus
         run: go run ./bench fetch -repo "$REPO"
       - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
@@ -186,13 +165,6 @@ jobs:
             .bench/gomodcache
             .bench/repos/${{ matrix.repo }}
           key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ matrix.repo }}
-      # Only the pairs the Goals compare: ci-cold against golangci-lint and
-      # dev-cold against guff. golangci-lint's ci-cold was two thirds of the
-      # time with all pairs; its ratios sat far below the goal's 0.1 with
-      # intervals under 9% wide at 7 samples, so ci-cold takes fewer.
-      # dev-cold goes first: a run with golangci-lint drops the warm Go
-      # build cache when it ends, and the next run would spend 8 minutes
-      # on tailscale filling it again.
       - name: Measure
         run: |
           set -o pipefail
@@ -220,11 +192,9 @@ jobs:
             "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
-          run golyze,guff dev-cold "${DEV_COLD_SAMPLES:-7}"
-          # The Goals bound golyze's own time on these, so golyze runs
-          # alone; before ci-cold, which drops the warm Go build cache.
-          run golyze warm,edit-append,edit-shift,edit-api "${LATENCY_SAMPLES:-20}"
-          run golyze,golangci-lint ci-cold "${CI_COLD_SAMPLES:-3}"
+          run golyze,go-vet,staticcheck dev-cold "${DEV_COLD_SAMPLES:-5}"
+          run golyze,go-vet,staticcheck warm,edit-append,edit-shift,edit-api "${EDIT_SAMPLES:-20}"
+          run golyze published-warm,published-edit-append,published-edit-shift,published-edit-api "${EDIT_SAMPLES:-20}"
           cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
 
       - uses: actions/upload-artifact@v7.0.2
@@ -271,9 +241,9 @@ jobs:
             echo
             echo "golyze at \`$HEAD_REV\`, CPUs: ${CPUS:-all of each runner}."
             echo
-            echo "| Repo | golyze | CPU | guff | CPU | Machine |"
-            echo "|---|---|---|---|---|---|"
-            jq -r '"| \(.repo) | \(.golyzeWall*1000|round)ms | \(.golyzeCPU*100|round/100)s | \(.guffWall*1000|round)ms | \(.guffCPU*100|round/100)s | \(.cpu) |"' "$all/profile.jsonl"
+            echo "| Repo | golyze | CPU | Machine |"
+            echo "|---|---|---|---|"
+            jq -r '"| \(.repo) | \(.golyzeWall*1000|round)ms | \(.golyzeCPU*100|round/100)s | \(.cpu) |"' "$all/profile.jsonl"
             echo
             echo '```'
             go tool pprof -proto "$all"/*.pprof > "$all/merged.pb.gz" 2>/dev/null
@@ -308,7 +278,7 @@ jobs:
           # directory, so the files are found wherever they landed.
           find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
           {
-            echo "## golyze against guff and golangci-lint"
+            echo "## golyze, go vet and staticcheck"
             echo
             echo "golyze at \`$HEAD_REV\`. Each repository ran on its own runner:"
             echo
@@ -316,21 +286,16 @@ jobs:
               echo "- $(head -1 "$(dirname "$m")/samples.jsonl" | jq -r .repo): $(jq -r .host.cpu "$m")"
             done
             echo
-            echo "### Goals"
-            echo
-            go run ./bench goals -run "$all"
-            echo
-            echo "### Ratios"
-            echo
-            go run ./bench ratios -run "$all"
           } >> "$GITHUB_STEP_SUMMARY"
           find "$RUNNER_TEMP/runs" -name meta.json -exec sh -c 'cp "$1" "$2/meta-$(head -1 "$(dirname "$1")/samples.jsonl" | jq -r .repo).json"' _ {} "$all" \;
           {
+            echo "### Times"
             echo
-            echo "### No change and edits"
+            go run ./bench times -run "$all"
+            echo "### The Goals"
             echo
             go run ./bench latency -run "$all"
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee "$all/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && env.ALL != ''
         with:

@@ -15,16 +15,14 @@ import (
 
 type versionsOpts struct {
 	module   string
-	from, to string   // versions of module
-	linters  []string // golangci-lint's names
-	config   string
+	from, to string // versions of module
 	out      string
 }
 
-// writeVersions writes what the linters report on repos with module at o.to and
-// not at o.from, and the other way round. What keeps the two from being compared
-// goes into the file too: a new version that golangci-lint does not build with
-// is a result.
+// writeVersions writes what the rules of o.module report on repos with the
+// module at o.to and not at o.from, and the other way round. What keeps the two
+// from being compared goes into the file too: a new version that golyze's
+// linters do not build with is a result.
 func writeVersions(c *Corpus, w Workdir, repos []Repo, o versionsOpts) error {
 	f, err := versionFindings(c, w, repos, o)
 	if err != nil {
@@ -40,13 +38,31 @@ func writeVersions(c *Corpus, w Workdir, repos []Repo, o versionsOpts) error {
 
 func versionFindings(c *Corpus, w Workdir, repos []Repo, o versionsOpts) (scheduled.Findings, error) {
 	var f scheduled.Findings
-	if len(repos) == 0 || len(o.linters) == 0 {
-		return f, errors.New("no repository or no linter to compare")
+	if len(repos) == 0 {
+		return f, errors.New("no repository to compare")
 	}
+	build, read, exit := buildVetTool, readVet, 0
+	args := func(bin string) []string { return []string{"go", "vet", "-vettool=" + bin, "-json"} }
+	switch o.module {
+	case xtoolsModule:
+	case staticcheckModule:
+		build, read, exit = buildStaticcheck, readStaticcheck, 1
+		args = func(bin string) []string { return append([]string{bin}, staticcheckAll...) }
+	default:
+		return f, fmt.Errorf("no program runs the rules of %s: only those of %s and %s can be compared", o.module, xtoolsModule, staticcheckModule)
+	}
+	cache, err := os.MkdirTemp("", "golyze-bench-versions-")
+	if err != nil {
+		return f, err
+	}
+	defer func() { _ = os.RemoveAll(cache) }()
 	reported := map[string]map[scheduled.Finding]int{}
 	for i, version := range []string{o.from, o.to} {
-		gl := linter{name: "golangci-lint", bin: w.bin([]string{"golangci-lint-from", "golangci-lint-to"}[i])}
-		if err := buildGolangci(c, w, gl.bin, map[string]string{o.module: version}); err != nil {
+		bin, err := filepath.Abs(w.bin([]string{"versions-from", "versions-to"}[i]))
+		if err != nil {
+			return f, err
+		}
+		if err := build(c, w, bin, version); err != nil {
 			return f, err
 		}
 		reported[version] = map[scheduled.Finding]int{}
@@ -54,21 +70,25 @@ func versionFindings(c *Corpus, w Workdir, repos []Repo, o versionsOpts) (schedu
 			if err := fetchOne(c, w, r); err != nil {
 				return f, fmt.Errorf("%s: %w", r.Name, err)
 			}
-			cache, err := tempCache(w.toolcache("golangci-lint", r) + "-findings")
-			if err != nil {
-				return f, err
-			}
-			res, err := lint(c, w, gl, r, runOpts{config: o.config, enable: o.linters, cache: cache, gocache: w.gocache("warm", r)})
-			_ = os.RemoveAll(cache)
+			out, err := runTool(c, w, r, cache, exit, args(bin)...)
 			if err != nil {
 				return f, fmt.Errorf("%s with %s %s: %w", r.Name, o.module, version, err)
 			}
-			logf("versions %s %s: %d", r.Name, version, len(res.Report.Issues))
-			for _, k := range keys(res.Report, w.repo(r), filepath.Dir(o.config)) {
-				if k.Linter == "typecheck" { // the linters skipped the package
-					return f, fmt.Errorf("%s with %s %s: %s:%d: %s", r.Name, o.module, version, k.File, k.Line, k.Text)
+			found, err := read(out)
+			if err != nil {
+				return f, fmt.Errorf("%s with %s %s: %w", r.Name, o.module, version, err)
+			}
+			dir, err := filepath.EvalSymlinks(w.repo(r)) // as the tools print it
+			if err != nil {
+				return f, err
+			}
+			logf("versions %s %s: %d", r.Name, version, len(found))
+			for _, k := range found {
+				file := k.File
+				if rel, err := filepath.Rel(dir, file); err == nil {
+					file = filepath.ToSlash(rel)
 				}
-				reported[version][scheduled.Finding{Repo: r.Name, File: k.File, Line: k.Line, Linter: k.Linter, Text: k.Text}]++
+				reported[version][scheduled.Finding{Repo: r.Name, File: file, Line: k.Line, Linter: k.Rule, Text: k.Text}]++
 			}
 		}
 	}

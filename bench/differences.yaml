@@ -1,0 +1,17 @@
+# Why golyze does not report the same as go vet and staticcheck in the
+# comparison of `go run ./bench diff`. Every night the comparison runs over the
+# benchmark repositories, and an issue stays open for a difference that no entry
+# covers (see CONTRIBUTING.md, "The comparison with go vet and staticcheck").
+#
+#   differences:
+#     - rule: staticcheck/SA1019   # golyze's ID
+#       only: staticcheck          # who reports it: golyze, go vet or staticcheck
+#       repo: cobra                # its name in corpus.json
+#       file: command.go
+#       text: deprecated           # a part of the message
+#       reason: Why this is right.
+#
+# rule and reason are required, and a field that is left out stands for any
+# value. Findings in generated files need no entry: golyze reports none there.
+
+differences: []

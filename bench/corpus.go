@@ -14,17 +14,11 @@ import (
 type Corpus struct {
 	Go       string            `json:"go"`
 	Env      map[string]string `json:"env"`
-	Tools    map[string]Tool   `json:"tools"`
 	Shapes   []ShapeRule       `json:"shapes"`
 	Repos    []Repo            `json:"repos"`
 	Excluded []Exclusion       `json:"excluded"`
 
 	goroot string // the pinned toolchain, resolved by useToolchain
-}
-
-type Tool struct {
-	Source string `json:"source"`
-	Rev    string `json:"rev"`
 }
 
 type Repo struct {
@@ -217,7 +211,7 @@ func (c *Corpus) env(w Workdir, r Repo, extra map[string]string) []string {
 	for k := range merged {
 		controlled[k] = true
 	}
-	for _, k := range []string{"GOCACHE", "GOLANGCI_LINT_CACHE", "GUFF_CACHE", "GOMAXPROCS", "RAYON_NUM_THREADS", "GOROOT", "GOOS", "GOARCH", "CGO_ENABLED", "GOPROXY"} {
+	for _, k := range []string{"GOCACHE", "STATICCHECK_CACHE", "GOMAXPROCS", "GOROOT", "GOOS", "GOARCH", "CGO_ENABLED", "GOPROXY"} {
 		controlled[k] = true
 	}
 	var out []string
@@ -232,4 +226,18 @@ func (c *Corpus) env(w Workdir, r Repo, extra map[string]string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// shardOf returns part i of n, written "i/n", counted from 1. Neighbors in the
+// corpus, which are often of similar size, go to different parts.
+func shardOf(repos []Repo, shard string) ([]Repo, error) {
+	var i, n int
+	if _, err := fmt.Sscanf(shard, "%d/%d", &i, &n); err != nil || i < 1 || i > n {
+		return nil, fmt.Errorf("-shard %q: want a part such as 2/12", shard)
+	}
+	var out []Repo
+	for j := i - 1; j < len(repos); j += n {
+		out = append(out, repos[j])
+	}
+	return out, nil
 }
