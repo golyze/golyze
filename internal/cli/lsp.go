@@ -19,6 +19,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/lsp"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -80,6 +81,9 @@ type lspResult struct {
 
 func (r *lspResult) warning() string { return r.Warning }
 
+// slow is nil: an editor does not show that a check in the background took long.
+func (r *lspResult) slow() *memory.Slow { return nil }
+
 // checkForEditor lints a module in a golyze of its own, because linters and Go
 // rules keep what they found for the whole process, and can hang or crash it.
 func checkForEditor(ctx context.Context, r lsp.Request, fixes bool) (*lspResult, error) {
@@ -100,7 +104,7 @@ func checkForEditor(ctx context.Context, r lsp.Request, fixes bool) (*lspResult,
 	cmd := exec.CommandContext(ctx, exe, lspCheckCommand.name)
 	cmd.Dir = r.Dir
 	// The go command and the C compiler leave their files when they are killed.
-	cmd.Env = append(cmd.Environ(), "TMPDIR="+temp, "GOTMPDIR="+temp)
+	cmd.Env = append(cmd.Environ(), "TMPDIR="+temp, "GOTMPDIR="+temp, memory.Maximum(memory.Limit)) // someone works meanwhile
 	ownGroup(cmd)
 	defer endGroup(cmd)
 	log := &firstBytes{left: 8 << 10}

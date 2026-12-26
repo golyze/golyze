@@ -16,6 +16,7 @@ import (
 
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/lsp"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -75,6 +76,7 @@ type passResult struct {
 	Packages   []engine.Package
 	TypeErrors []engine.TypeError
 	Err        string
+	Slow       *memory.Slow
 }
 
 func (r *passResult) issues() []report.Issue {
@@ -85,6 +87,8 @@ func (r *passResult) issues() []report.Issue {
 }
 
 func (r *passResult) warning() string { return r.Warning }
+
+func (r *passResult) slow() *memory.Slow { return r.Slow }
 
 // readInput reads what another golyze sends this process. When that one no
 // longer waits, it calls gone and ends the process.
@@ -143,6 +147,7 @@ var passCommand = command{
 			if err != nil {
 				res = &passResult{Err: err.Error()}
 			}
+			res.Slow = memory.Report()
 			if err := out.Encode(res); err != nil {
 				printError(inv.stderr, err)
 				return 2

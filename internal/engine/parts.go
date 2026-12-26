@@ -10,6 +10,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -204,6 +205,9 @@ func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
 	if len(whole.elsewhere) == 0 {
 		return whole, nil, nil
 	}
+	if !ps.o.Part {
+		ps.shareMemory(whole, g)
+	}
 	var here []*load.Package
 	var others []*part
 	for _, p := range g.Roots {
@@ -221,6 +225,19 @@ func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
 	g.Roots = here
 	own, err := newScope(ps.o, whole.lookup, here)
 	return own, others, err
+}
+
+// shareMemory divides the memory among the golyzes that will lint at once.
+func (ps *parts) shareMemory(whole *scope, g *load.Graph) {
+	here, others := 0, map[string]bool{}
+	for _, p := range g.Roots {
+		if dirs, elsewhere := whole.elsewhere[whole.files[p]]; elsewhere {
+			others[strings.Join(dirs, "\x00")] = true
+		} else {
+			here = 1 // else it only waits
+		}
+	}
+	memory.Divide(here + min(len(others), cap(ps.slots)))
 }
 
 // collected is what the runs of other golyzes found, besides their findings.

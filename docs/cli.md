@@ -310,7 +310,15 @@ At its end it names up to three rules that cost most, and what turning each off 
 golyze: this run took 2m36s; about the CPU time that turning a rule off saves: local/wastedassign 2m18s, local/contextcheck 55s; golyze run --no-cache --timing shows what each rule costs
 ```
 
-golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule that would save less than 5% is not named. [`--timing`](#what-each-rule-costs) measures the whole run. All of these lines go to stderr, whatever `--format` says, and can change.
+golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule that would save less than 5% is not named. [`--timing`](#what-each-rule-costs) measures the whole run. A run that needs more memory than it may use spends its time freeing it. golyze takes up to half of the memory of the machine, or 75% of the memory limit of the container, and at least 3 GiB. When that is not enough, a run of more than 5 seconds says so:
+
+```text
+golyze: slow: 54% of the CPU time went into freeing memory, because the run needs more than the 6.8 GiB it may use; GOGC=off with GOMEMLIMIT=<n>GiB gives it more
+```
+
+With `GOGC` or `GOMEMLIMIT` set, golyze leaves both as they are and prints no such line.
+
+All of these lines go to stderr, whatever `--format` says, and can change.
 
 ### Targets
 

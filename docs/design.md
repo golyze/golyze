@@ -536,6 +536,24 @@ The constraints on the Go worker path that this showed are:
 
 Release the AST and type information of a package early, once its analysis is done. A linted package keeps them until its result is written and every package that takes facts from its bodies has them. On Kubernetes, with 1,529 linted packages, keeping them until the end of the run filled the 3GiB limit, and collecting garbage took half of a cold run. staticcheck writes the result for each package to disk and drops it from memory. Memory is recorded, not a target (see [Goals](#goals)).
 
+golyze collects garbage only past a limit, since a run keeps most of what it allocates. The limit is 3 GiB at first. A run that needs more would spend most of its time collecting, so golyze raises the limit when that happens ([#683](https://github.com/golyze/golyze/issues/683)):
+
+- **When:** collecting took more than 30% of the CPU time since the collection before, twice in a row, and twice the live heap is above the limit. The new limit is 2.5 times the live heap. The live heap alone does not decide: it raised the limit in ordinary runs too, which then took twice the memory and were no faster.
+- **How far:** half of the memory of the machine, or 75% of the limit of the cgroup when that is lower than the memory of the machine, and never below 3 GiB. Both numbers are provisional. On a machine, an editor and other tools need memory too, and in a container runs mostly the lint job. Golyzes that lint at the same time, each with the Go rules of other modules, divide it.
+- **When that is not enough,** a line on stderr names the reason and the way out.
+- **Measured** on prometheus (032e10b) with `golyze:recommended` and contextcheck, on 4 CPUs and 16 GB, one run each:
+
+  | Limit | Collecting | Wall time | Peak |
+  |---|---|---|---|
+  | 3 GiB | 53% | 52 s | 5.5 GiB |
+  | Raised, to 9.2 GiB | 29% | 23 s | 9.1 GiB |
+  | Raised in a cgroup with 8 GiB, to 6 GiB | 39% | 28 s | 6.1 GiB |
+  | Raised in a cgroup with 6 GiB, to 4.5 GiB | 49% | 43 s | 5.6 GiB |
+
+  The findings are the same. Without contextcheck, the peak stays at 3.0 GiB.
+- Rejected: a higher fixed limit. golyze would be killed in containers in which it finishes today.
+- The checks of the [language server](#editors) keep 3 GiB, since they run in the background while someone works. With `GOGC` or `GOMEMLIMIT` set, golyze changes nothing.
+
 ### Custom rules
 
 Repository rules have IDs of the form `local/<name>`, and a rule runs only when a `golyze.yaml` lists it with a level. They are analyzers in Go, which golyze builds into a copy of itself. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
