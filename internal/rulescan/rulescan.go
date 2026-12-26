@@ -12,6 +12,9 @@
 //
 // Some of what a rule can look at beyond the references of a package can be
 // followed too, when it is known what that is: Follows says it.
+//
+// The scan also finds the rules that keep state between packages, which cannot run
+// on two at once: see Stateful.
 package rulescan
 
 import (
@@ -141,19 +144,28 @@ var byName = map[string]map[string]bool{
 	ssaPath:    set("Package.Const", "Package.Func", "Package.Type", "Package.Var"),
 }
 
-// Scan returns what the rules in the packages o.Patterns name depend on, and
-// why it may be more than the cutoffs can follow, one line for each reason;
-// none means it is not. An error leaves the question open.
-func Scan(o load.Options) (follows Follows, reasons []string, err error) {
+// Result is what the source of rules says about them.
+type Result struct {
+	Follows Follows
+	// Held says why the findings may depend on more than the cutoffs can follow,
+	// one line for each reason; none means they do not.
+	Held []string
+	// Stateful are the rules that keep state between packages.
+	Stateful []Stateful
+}
+
+// Scan reads the rules in the packages that o.Patterns name. An error leaves all
+// questions open.
+func Scan(o load.Options) (res Result, err error) {
 	// A rule that the scan has not foreseen must not end every run.
 	defer func() {
 		if r := recover(); r != nil {
-			follows, reasons, err = Follows{}, nil, fmt.Errorf("the scan of the Go rules failed: %v", r)
+			res, err = Result{}, fmt.Errorf("the scan of the Go rules failed: %v", r)
 		}
 	}()
 	s := &scan{fset: token.NewFileSet(), seen: map[*load.Package]bool{}}
 	if err := s.load(o); err != nil {
-		return Follows{}, nil, err
+		return Result{}, err
 	}
 	slices.Sort(s.reasons)
 	slices.Sort(s.follows.Names)
@@ -162,7 +174,7 @@ func Scan(o load.Options) (follows Follows, reasons []string, err error) {
 		s.follows.imported = false
 		s.follows.Facts = s.follows.Facts || s.follows.Imports || len(s.follows.Names) > 0
 	}
-	return s.follows, slices.Compact(s.reasons), nil
+	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state}, nil
 }
 
 func (s *scan) load(o load.Options) error {
@@ -210,12 +222,14 @@ func (s *scan) load(o load.Options) error {
 			roots = append(roots, u)
 		}
 	}
-	for _, prog := range newSource(scanned).programs(roots) {
+	src := newSource(scanned)
+	for _, prog := range src.programs(roots) {
 		s.flows = newFlows(prog)
 		for _, r := range prog.regions {
 			s.region(r)
 		}
 	}
+	s.stateful(src, roots)
 	return nil
 }
 
@@ -228,6 +242,7 @@ type scan struct {
 	notGo    map[*check.Unit]bool // reported
 	scanned  map[*load.Package]bool
 	reasons  []string
+	state    []Stateful
 }
 
 // reach marks p and what it imports, up to the packages known to be

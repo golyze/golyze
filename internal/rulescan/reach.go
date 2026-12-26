@@ -35,6 +35,7 @@ type program struct {
 
 // source indexes the declarations of the scanned packages.
 type source struct {
+	units   map[*load.Package]*check.Unit
 	decls   map[types.Object][]region // package-level objects and methods
 	methods map[types.Object][]types.Object
 	// packages are those whose source is scanned.
@@ -46,8 +47,8 @@ type source struct {
 	starts []start
 }
 
-// start is an init function, or the calls in the initial value of a variable,
-// with the variables of packages that it can use.
+// start is an init function, or a call in the initial value of a variable, with
+// the variables of packages that it can use.
 type start struct {
 	regions []region
 	uses    []types.Object
@@ -55,7 +56,7 @@ type start struct {
 
 // newSource indexes units.
 func newSource(units map[*load.Package]*check.Unit) *source {
-	s := &source{decls: map[types.Object][]region{}, methods: map[types.Object][]types.Object{}, packages: map[*types.Package]bool{}, embeds: map[types.Object]bool{}}
+	s := &source{units: units, decls: map[types.Object][]region{}, methods: map[types.Object][]types.Object{}, packages: map[*types.Package]bool{}, embeds: map[types.Object]bool{}}
 	var starts [][]region
 	for _, u := range units {
 		s.packages[u.Types] = true
@@ -85,8 +86,10 @@ func newSource(units map[*load.Package]*check.Unit) *source {
 							names = spec.Names
 							if d.Tok == token.VAR {
 								for _, v := range spec.Values {
-									if calls := s.calls(u, v); calls != nil {
-										starts = append(starts, calls)
+									// Apart, since each can only set variables for the others: Analyzers
+									// often calls one function for each rule.
+									for _, call := range s.calls(u, v) {
+										starts = append(starts, []region{call})
 									}
 								}
 							}
@@ -114,12 +117,13 @@ func newSource(units map[*load.Package]*check.Unit) *source {
 	return s
 }
 
-// eachRule returns where each rule of the package u starts, or all its
-// declarations together when its rules are not listed one by one in the
-// variable Analyzers.
-func eachRule(u *check.Unit) [][]region {
+// eachRule returns where each rule of the package u starts, in the order of the
+// variable Analyzers, or all its declarations together when its rules are not listed
+// one by one there.
+func eachRule(u *check.Unit) (starts [][]region, listed bool) {
 	var all []region
 	var each [][]region
+	keyed := false
 	for _, f := range u.Files {
 		for _, d := range f.Decls {
 			g, ok := d.(*ast.GenDecl)
@@ -135,6 +139,9 @@ func eachRule(u *check.Unit) [][]region {
 				}
 				if lit, ok := v.Values[0].(*ast.CompositeLit); ok {
 					for _, e := range lit.Elts {
+						if _, ok := e.(*ast.KeyValueExpr); ok { // out of order
+							keyed = true
+						}
 						each = append(each, []region{{u, e}})
 					}
 				}
@@ -148,10 +155,10 @@ func eachRule(u *check.Unit) [][]region {
 			each = nil
 		}
 	}
-	if each == nil {
-		return [][]region{all}
+	if each == nil || keyed {
+		return [][]region{all}, false
 	}
-	return each
+	return each, true
 }
 
 // programs returns what the rules of roots can run, each rule on its own: what
@@ -160,7 +167,8 @@ func eachRule(u *check.Unit) [][]region {
 func (s *source) programs(roots []*check.Unit) []*program {
 	var starts [][]region
 	for _, u := range roots {
-		starts = append(starts, eachRule(u)...)
+		each, _ := eachRule(u)
+		starts = append(starts, each...)
 	}
 	for {
 		progs := make([]*program, len(starts))

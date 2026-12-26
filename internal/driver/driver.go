@@ -132,6 +132,10 @@ type Options struct {
 	// results too. An analyzer with facts never is: importers and reruns
 	// read the facts of the first run.
 	RerunRequired map[*analysis.Analyzer]bool
+	// Alone lists analyzers that do not run on two packages at once, by a number for
+	// each group that does not either. They keep state in variables, which a group
+	// shares. A process of go vet has one package only.
+	Alone map[*analysis.Analyzer]int
 }
 
 // Selection is a set of analyzers that roots can share.
@@ -195,21 +199,21 @@ type Result struct {
 // NeedsFacts reports whether running analyzers requires running some
 // analyzer on dependencies too.
 func NeedsFacts(analyzers []*analysis.Analyzer) bool {
-	return len(factsAmong(closure(analyzers))) > 0
+	return len(factsAmong(Closure(analyzers))) > 0
 }
 
 // FactAnalyzers lists the analyzers that running analyzers also runs on
 // dependencies: those with facts and what they require.
 func FactAnalyzers(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
-	return closure(factsAmong(closure(analyzers)))
+	return Closure(factsAmong(Closure(analyzers)))
 }
 
-// closure lists analyzers with everything they require, requirements first.
-func closure(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
+// Closure lists analyzers with everything they require, requirements first.
+func Closure(analyzers []*analysis.Analyzer) []*analysis.Analyzer {
 	return closureOf(analyzers, func(_, r *analysis.Analyzer) *analysis.Analyzer { return r })
 }
 
-// closureOf is closure where a takes requirement(a, r) for r.
+// closureOf is Closure where a takes requirement(a, r) for r.
 func closureOf(analyzers []*analysis.Analyzer, requirement func(a, r *analysis.Analyzer) *analysis.Analyzer) []*analysis.Analyzer {
 	var out []*analysis.Analyzer
 	seen := map[*analysis.Analyzer]bool{}
@@ -338,6 +342,7 @@ func Run(g *load.Graph, o Options) *Result {
 		all = withFacts
 	}
 	unknown := exact.unknown(withFacts)
+	alone := aloneGroups(o.Alone, exact, all)
 	registerFacts(withFacts)
 	owners := map[factOwner]*analysis.Analyzer{}
 	for _, a := range withFacts {
@@ -776,9 +781,13 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		tasks = append(tasks, n.parse, n.check)
 		n.actions = map[*analysis.Analyzer]*task{}
+		together := map[[2]int]*task{} // by group and rerun
 		for _, a := range n.run {
-			t := &task{priority: 3 * h}
-			t.run = timed(p, "analyze", func() {
+			rerun := 0
+			if rc := n.reruns[a]; rc != nil {
+				rerun = rc.rerun
+			}
+			run := timed(p, "analyze", func() {
 				diags, err := runAction(o, n, a, &byTypes, enabled, slow)
 				resMu.Lock()
 				res.Diagnostics = append(res.Diagnostics, diags...)
@@ -790,25 +799,35 @@ func Run(g *load.Graph, o Options) *Result {
 					finish(n)
 				}
 			})
-			t.after(n.check)
-			for _, r := range a.Requires {
-				t.after(n.actions[n.requirement(a, r)])
+			group := alone[n.original(a)]
+			t := together[[2]int{group, rerun}]
+			if t == nil {
+				t = &task{priority: 3 * h, run: run, group: group}
+				if group != 0 {
+					// These run one after another, so they start as soon as they can.
+					t.priority += 3 * len(order)
+					together[[2]int{group, rerun}] = t
+				}
+				t.after(n.check)
+				tasks = append(tasks, t)
+				if len(o.Reruns) > 0 {
+					actionTasks[rerun] = append(actionTasks[rerun], t)
+				}
+			} else {
+				t.also(run)
 			}
-			if orig := n.like(a); orig != nil {
+			for _, r := range a.Requires {
+				if before := n.actions[n.requirement(a, r)]; before != t {
+					t.after(before)
+				}
+			}
+			if orig := n.like(a); orig != nil && n.actions[orig] != t {
 				t.after(n.actions[orig])
 			}
 			if len(a.FactTypes) > 0 {
 				t.after(behind.prereqs(p, a)...)
 			}
 			n.actions[a] = t
-			tasks = append(tasks, t)
-			if len(o.Reruns) > 0 {
-				i := 0
-				if rc := n.reruns[a]; rc != nil {
-					i = rc.rerun
-				}
-				actionTasks[i] = append(actionTasks[i], t)
-			}
 		}
 		if n.source != nil {
 			n.bodies.alone = func(printf bool) *node {

@@ -135,7 +135,7 @@ func planDeps(x *exactCopies, withFacts []*analysis.Analyzer) depPlan {
 	if len(decl) == 0 {
 		return depPlan{mode: check.ModeAPI}
 	}
-	p := depPlan{mode: check.ModeDecl, run: closure(decl), bodyOnly: map[*analysis.Analyzer]bool{}}
+	p := depPlan{mode: check.ModeDecl, run: Closure(decl), bodyOnly: map[*analysis.Analyzer]bool{}}
 	var byBody, other []*analysis.Analyzer
 	for _, a := range decl {
 		m, ok := depMarkers[a.Name]
@@ -154,10 +154,10 @@ func planDeps(x *exactCopies, withFacts []*analysis.Analyzer) depPlan {
 			other = append(other, a)
 		}
 	}
-	for _, a := range closure(byBody) {
+	for _, a := range Closure(byBody) {
 		p.bodyOnly[a] = true
 	}
-	for _, a := range closure(other) {
+	for _, a := range Closure(other) {
 		delete(p.bodyOnly, a)
 	}
 	return p

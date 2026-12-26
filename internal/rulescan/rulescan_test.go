@@ -537,10 +537,11 @@ func TestScan(t *testing.T) {
 	for name, r := range rules {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			follows, got, err := Scan(load.Options{Dir: dir, Patterns: []string{"./" + name}, Env: append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")})
+			res, err := Scan(load.Options{Dir: dir, Patterns: []string{"./" + name}, Env: append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")})
 			if err != nil {
 				t.Fatal(err)
 			}
+			follows, got := res.Follows, res.Held
 			if r.want == "" {
 				if len(got) > 0 {
 					t.Errorf("held: %s", strings.Join(got, "\n"))
@@ -573,8 +574,8 @@ func TestScanFails(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "syntax", "bad.go"), []byte("package rule\n\nvar _ = undefined\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, got, err := Scan(load.Options{Dir: dir, Patterns: []string{"./syntax"}, Env: append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")}); err == nil {
-		t.Errorf("no error, reasons %q", got)
+	if got, err := Scan(load.Options{Dir: dir, Patterns: []string{"./syntax"}, Env: append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")}); err == nil {
+		t.Errorf("no error, result %+v", got)
 	}
 }
 
