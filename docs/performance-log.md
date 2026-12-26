@@ -646,8 +646,12 @@ Adopted:
   of an unchanged golyze, a run with every cache in place built the rules
   again and linted every package (cobra: 2.0s instead of 0.04s), as it would
   in a CI job that restores golyze's cache and installs golyze anew. It is now
-  the build ID that the Go linker writes into the executable, and the old form
-  only for an executable without one.
+  the build ID that the go command gives the executable, which ends in a hash
+  of its content, and the old form for an executable without one or with one
+  that the build set itself. A job that restores golyze's cache, installs
+  golyze anew, checks the repository out afresh and has an empty Go build
+  cache takes 0.22s on zap with the 11 analyzers; before, 28.1s unless the
+  installed file kept its modification time.
 
 The findings are the same before and after on the nine repositories of
 `speed-short`, and `bench cachecheck -published` finds cached runs equal to
@@ -693,7 +697,24 @@ Measured and not adopted:
 | `CGO_ENABLED=0`, `GOGC=400` for the compiler, `-p 8` | within 0.5s | |
 | `GOGC=off` with `GOMEMLIMIT=12GiB` for the lint | 0 to 5% of wall time | twice the memory (lazygit 3.0 to 5.5 GB, text 3.1 to 8.6 GB) |
 
-Open, each with what was measured:
+Open, each with what was measured. A review against the users' environments
+and Go's releases shelved the first and the third as they are:
+
+- The seed serves only a job without any cache, the first job after a change
+  of the rules or of golyze, and a first run on a developer's machine, since a
+  job that restores golyze's cache builds nothing. The go command does not
+  check the content of a cache entry that it reads (a changed entry ended up
+  in the binary), so the seed needs a directory of its own and a sum inside
+  golyze, which limits it to the Go releases known at a release of golyze. Go
+  1.27 had a patch release every 22 days; a seed of go1.27.5 gives a build by
+  go1.27.4 nothing (23.6s instead of 3.2s on zap), and neither does one for
+  Go from Nix, whose `time` package differs (18.5s of compiling the standard
+  library again).
+- Facts on demand need the cache entry of a package of the standard library
+  to say whose facts it holds, and the eager form for a pass that lists all
+  facts. They gain only where no fact is read: on 2 CPUs cobra takes 1.36s
+  instead of 1.21s and lazygit the same.
+
 
 - **A seed for the Go build cache.** A Go build cache made with `-trimpath`
   serves the build at other paths and for other rule modules. A prototype

@@ -1268,7 +1268,10 @@ func binaryIDOf(exe string) string {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	if id := goBuildID(exe); id != "" {
+	// Only an ID in the form of the go command, which ends in a hash of the
+	// content: one that a build sets with the linker's -buildid says nothing
+	// about the build, and two builds with the same one would share a cache.
+	if id := goBuildID(exe); strings.Count(id, "/") == 3 && !slices.Contains(strings.Split(id, "/"), "") {
 		return "go build ID " + id
 	}
 	fi, err := os.Stat(exe)
