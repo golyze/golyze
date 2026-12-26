@@ -240,6 +240,56 @@ func TestGoRuleFollows(t *testing.T) {
 	}
 }
 
+// TestGoRuleStandardLibraryPlaces edits a package whose API has methods, fields
+// and parameters that the standard library declares, with a Go rule that has
+// facts and reads what is written at a declaration. The first run checks the
+// standard library from its source, and the next ones take its shipped types,
+// which name files that this machine does not have. No importer may be checked
+// again for that.
+func TestGoRuleStandardLibraryPlaces(t *testing.T) {
+	const a = "package a\n\nimport (\n\t\"context\"\n\t\"strings\"\n)\n\ntype T context.Context\n\ntype R strings.Reader\n\nvar Map = strings.Map\n"
+	files := map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  local/facts: error\n",
+		"a/a.go":      a,
+		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.T }\n\ntype R struct{ F a.R }\n\nvar Map = a.Map\n",
+		"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nvar V b.T\n\nvar R b.R\n\nvar Map = b.Map\n",
+	}
+	rule := sayRule(func(pass *analysis.Pass) string {
+		pass.ExportPackageFact(&codedFact{"seen"})
+		return "seen"
+	})
+	rule.FactTypes = []analysis.Fact{new(codedFact)}
+	t.Cleanup(func() { GoRules, GoRulesFollow, IsWorker = nil, rulescan.Follows{}, false })
+	GoRules, GoRulesFollow, IsWorker = []*analysis.Analyzer{rule}, rulescan.Follows{Positions: true, Files: true}, true
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() string {
+		t.Helper()
+		var log strings.Builder
+		if _, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, Log: &log}); err != nil {
+			t.Fatal(err)
+		}
+		return log.String()
+	}
+	if log := run(); computed(log) <= 3 || !strings.Contains(log, "standard library types: true") {
+		t.Fatalf("the first run did not check the standard library, or golyze ships no types for this toolchain:\n%s", log)
+	}
+	for _, step := range []struct {
+		name, text string
+		computed   int
+	}{{"first edit", a + "\n", 1}, {"undone", a, 0}} {
+		writeTree(t, dir, map[string]string{"a/a.go": step.text})
+		if log := run(); computed(log) != step.computed {
+			t.Errorf("%s: computed %d packages, want %d:\n%s", step.name, computed(log), step.computed, log)
+		}
+	}
+}
+
 // TestGoRuleHeldWaves edits a package at the bottom of a chain of imports with
 // a Go rule that does not pass the scan. All importers have to be checked, and
 // to find that out one import at a time would check each of them on its own.
