@@ -22,7 +22,12 @@ type GoModule struct {
 	// Files and Dirs are what it was read from.
 	Files []File
 	Dirs  []Dir
+	// Embeds are the go:embed patterns of the packages that it was read from.
+	Embeds []Embed
 }
+
+// Embed is a go:embed pattern and the directory of its package.
+type Embed struct{ Dir, Pattern string }
 
 // File is a file as it was read.
 type File struct {
@@ -216,6 +221,7 @@ func (r *reading) pkg(in source, dir string) {
 	names = slices.DeleteFunc(names, func(name string) bool { return strings.HasSuffix(name, "_test.go") })
 	source := len(names)
 	for _, pattern := range p.EmbedPatterns {
+		r.Embeds = append(r.Embeds, Embed{dir, strings.TrimPrefix(pattern, "all:")})
 		r.lookFor(dir, strings.TrimPrefix(pattern, "all:"))
 		embedded, err := load.ResolveEmbed(dir, []string{pattern})
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
@@ -41,21 +42,11 @@ type weakerChange struct {
 
 // find returns the list, and an error when what was there before cannot be read.
 func (w *weakerChange) find() (out []report.Weaker, err error) {
-	var more []string
-	for _, module := range w.b.linted() {
-		for _, path := range w.b.now.ModuleConfigs[module] {
-			c, err := w.o.Configs.File(path)
-			if err != nil {
-				return nil, err
-			}
-			more = append(more, c.Files...)
-			for _, dir := range c.RuleDirs {
-				more = append(more, replacedDirs(dir)...)
-			}
-		}
+	more, err := w.depends()
+	if err != nil {
+		return nil, err
 	}
-	slices.Sort(more)
-	if w.then, err = w.repo.ConfigsAt(w.ref, slices.Compact(more)); w.then == nil || err != nil {
+	if w.then, err = w.repo.ConfigsAt(w.ref, more); w.then == nil || err != nil {
 		return nil, err
 	}
 	defer func() {
@@ -92,23 +83,67 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 	return out, nil
 }
 
-// replacedDirs lists the directories that the go.mod of Go rules takes modules from,
-// apart from those around the rules, of which only the go.mod counts.
-func replacedDirs(rules string) []string {
+// depends lists what the configurations of the run depend on beside the files that
+// have a name that golyze knows: what they extend, and all that their rules are
+// read from.
+func (w *weakerChange) depends() (out changed.Depends, err error) {
+	abs := func(path string) string {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(w.o.Dir, path)
+		}
+		return path
+	}
+	var rules []string
+	for _, module := range w.b.linted() {
+		for _, path := range w.b.now.ModuleConfigs[module] {
+			c, err := w.o.Configs.File(path)
+			if err != nil {
+				return out, err
+			}
+			for _, file := range c.Files {
+				out.Trees = append(out.Trees, abs(file))
+			}
+			for _, dir := range c.RuleDirs {
+				rules = append(rules, abs(dir))
+			}
+		}
+	}
+	slices.Sort(rules)
+	for _, dir := range engine.GoModules(slices.Compact(rules)) {
+		out.Trees = append(out.Trees, dir)
+		replacedDirs(dir, &out)
+		read := detects.ReadGoModule(dir)
+		for _, f := range read.Files {
+			out.Files = append(out.Files, f.Path)
+		}
+		for _, d := range read.Dirs {
+			out.Dirs = append(out.Dirs, d.Path)
+		}
+		for _, e := range read.Embeds {
+			out.Embeds = append(out.Embeds, changed.Embed(e))
+		}
+	}
+	return out, nil
+}
+
+// replacedDirs adds the directories that the go.mod of Go rules takes modules from.
+// Of those around the rules, only what the rules are read from counts, and the
+// links to them.
+func replacedDirs(rules string, out *changed.Depends) {
 	data, err := os.ReadFile(filepath.Join(rules, "go.mod"))
 	if err != nil {
-		return nil
+		return
 	}
-	var out []string
 	for _, dir := range changed.Replaced(data) {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(rules, dir)
 		}
-		if !isBelow(dir, rules) {
-			out = append(out, dir)
+		if isBelow(dir, rules) {
+			out.Links = append(out.Links, dir)
+		} else {
+			out.Trees = append(out.Trees, dir)
 		}
 	}
-	return out
 }
 
 func (w *weakerChange) add(file, text string) {
