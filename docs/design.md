@@ -746,7 +746,7 @@ The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-ove
   - The number is shown with both notes, and never decides alone that a rule is named or lowered.
   - Rejected: counting every finding that is gone. For 100 of 216, the declaration or the file was gone.
 - **Totals ([#163](https://github.com/golyze/golyze/issues/163)):** `golyze rule stats` prints both kinds of numbers, and names the rules with more than 10% of their judged findings not useful.
-  - Two rules of the repository with one ID, in directories of rules that the other's files do not see, have a row each, in the order of the directories ([#851](https://github.com/golyze/golyze/issues/851)). The numbers of `golyze run --new` stay one for the ID, since its log has no directory in its totals.
+  - Two rules of the repository with one ID, in directories of rules that the other's files do not see, have a row each, in the order of the directories, and each names its directory relative to the module root, which the JSON has as `Dir` ([#851](https://github.com/golyze/golyze/issues/851)). No other row has one. The numbers of `golyze run --new` stay one for the ID, since its log has no directory in its totals.
   - The share counts only findings that `golyze rule sample` had picked. Those reported on their own are mostly bad ones and are shown apart.
   - Below 30 judgments it says that there are too few, unless every finding was judged. That needs a finding, and a module that compiles, since findings can be missing otherwise.
   - A judgment counts for as long as it does for `golyze rule sample`, also after its finding was fixed or suppressed. Rejected: only the findings that the code has now. Fixing what is right would leave a rule with what is wrong.

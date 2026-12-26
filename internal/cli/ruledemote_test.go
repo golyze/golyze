@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -352,7 +353,7 @@ func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
 			// Both have one level, findings and no judgment yet, the one in the root
 			// first, as the directories of the rules sort.
 			stats := succeed(t, "rule", "stats")
-			if rows := regexp.MustCompile(`(?m)^local/noprintln +error +(\d+) `).FindAllStringSubmatch(stats, -1); len(rows) != 2 || rows[0][1] != "40" || rows[1][1] != "40" {
+			if rows := regexp.MustCompile(`(?m)^local/noprintln \([^)]+\) +error +(\d+) `).FindAllStringSubmatch(stats, -1); len(rows) != 2 || rows[0][1] != "40" || rows[1][1] != "40" {
 				t.Errorf("stats:\n%s", stats)
 			}
 			for _, place := range regexp.MustCompile(`(?m)^sub/a\.go:\d+`).FindAllString(sample, -1) {
@@ -366,18 +367,29 @@ func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
 				t.Errorf("no %q in:\n%s", want, sample)
 			}
 			for range 3 {
-				wantText(t, "stats", succeed(t, "rule", "stats"), "rule             level  findings  judged  not useful  suppressed  other reports\n"+
-					"local/noprintln  error        40       0     too few           0              0\n"+
-					"local/noprintln  error        40      30   30 (100%)           0              0\n"+
-					"\nlocal/noprintln: 30 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n")
+				wantText(t, "stats", succeed(t, "rule", "stats"), "rule                                 level  findings  judged  not useful  suppressed  other reports\n"+
+					"local/noprintln (.golyze/rules)      error        40       0     too few           0              0\n"+
+					"local/noprintln (sub/.golyze/rules)  error        40      30   30 (100%)           0              0\n"+
+					"\nlocal/noprintln (sub/.golyze/rules): 30 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n")
 				var got ruleStats
 				if err := json.Unmarshal([]byte(succeed(t, "rule", "stats", "--format", "json")), &got); err != nil {
 					t.Fatal(err)
 				}
-				if len(got.Rules) != 2 || got.Rules[0].Rule != "local/noprintln" || got.Rules[1].Rule != "local/noprintln" || got.Rules[0].Judged != 0 || got.Rules[1].Judged != 30 {
+				if len(got.Rules) != 2 || got.Rules[0].Rule != "local/noprintln" || got.Rules[1].Rule != "local/noprintln" || got.Rules[0].Judged != 0 || got.Rules[1].Judged != 30 ||
+					got.Rules[0].Dir != filepath.FromSlash(".golyze/rules") || got.Rules[1].Dir != filepath.FromSlash("sub/.golyze/rules") {
 					t.Errorf("json: %+v", got.Rules)
 				}
 			}
+			// The directories are named from the module root, wherever the run is.
+			text, inJSON := succeed(t, "rule", "stats"), succeed(t, "rule", "stats", "--format", "json")
+			top, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir("sub")
+			wantText(t, "stats from sub", succeed(t, "rule", "stats"), text)
+			wantText(t, "json from sub", succeed(t, "rule", "stats", "--format", "json"), inJSON)
+			t.Chdir(top)
 			wantText(t, "output", demote(t), tc.want)
 		})
 	}
