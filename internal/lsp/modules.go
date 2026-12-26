@@ -87,8 +87,17 @@ func within(dir, path string) bool {
 // configured reports whether a Go file of the module in root has a golyze.yaml in
 // its directory or above.
 func configured(root string) bool {
-	lookup := config.Nearest(nil)
 	found := false
+	eachConfigured(root, config.Nearest(nil), func(string) bool {
+		found = true
+		return false
+	})
+	return found
+}
+
+// eachConfigured calls yield with the golyze.yaml of each Go file of the module in
+// root that has one, until it returns false.
+func eachConfigured(root string, lookup *config.Lookup, yield func(path string) bool) {
 	// With the slash, a root that is a symbolic link is walked too.
 	top := root + string(filepath.Separator)
 	_ = filepath.WalkDir(top, func(path string, d fs.DirEntry, err error) error {
@@ -102,19 +111,84 @@ func configured(root string) bool {
 			if name[0] == '.' || name[0] == '_' || name == "testdata" || name == "vendor" || load.IsModuleRoot(path) {
 				return fs.SkipDir
 			}
-		case strings.HasSuffix(name, ".go") && lookup.Path(filepath.Dir(path)) != "":
-			found = true
-			return fs.SkipAll
+		case strings.HasSuffix(name, ".go"):
+			if file := lookup.Path(filepath.Dir(path)); file != "" && !yield(file) {
+				return fs.SkipAll
+			}
 		}
 		return nil
 	})
-	return found
+}
+
+// configurations returns the configuration files that a check of the module in
+// dir reads, and the directories of records and rules beside them, as they are
+// now. It reads them itself, because no process may start for a module that is
+// not trusted.
+func configurations(dir string) (files, records map[string]bool) {
+	files, records = map[string]bool{}, map[string]bool{}
+	// A check runs there, so extends leads from there.
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return files, records
+	}
+	lookup := config.Nearest(nil)
+	seen := map[string]bool{}
+	add := func(path string) bool {
+		if path != "" && !seen[path] {
+			for _, file := range config.Chain(path, readFile) {
+				seen[file] = true
+				files[resolved(file)] = true
+				records[resolved(filepath.Join(filepath.Dir(file), recordDir))] = true
+			}
+		}
+		return true
+	}
+	// go.mod has one also without a Go file beside it.
+	add(lookup.Path(root))
+	eachConfigured(root, lookup, add)
+	return files, records
+}
+
+// resolved returns where path is without symbolic links, as far as it exists.
+func resolved(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	if dir := filepath.Dir(path); dir != path {
+		return filepath.Join(resolved(dir), filepath.Base(path))
+	}
+	return path
+}
+
+// readers returns what tells whether a check of a module reads a file as a
+// configuration, or beside one. It reads the configurations of a module once.
+func readers() func(module, path string) bool {
+	type read struct{ files, records map[string]bool }
+	modules := map[string]read{}
+	return func(module, path string) bool {
+		r, ok := modules[module]
+		if !ok {
+			r.files, r.records = configurations(module)
+			modules[module] = r
+		}
+		at := resolved(path)
+		if r.files[at] {
+			return true
+		}
+		for ; at != filepath.Dir(at); at = filepath.Dir(at) {
+			if r.records[at] {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // changes tells in which modules a change of a file on disk can change findings:
-// in that of a Go file, and for what modules, configurations and rules are read
-// from, in all above and below the directory it is about.
-func changes(path string) (concerns func(module string) bool) {
+// in that of a Go file, for what modules, configurations and rules are read
+// from, in all above and below the directory it is about, and in those that
+// reads says, which extends can lead anywhere.
+func changes(path string, reads func(module, path string) bool) (concerns func(module string) bool) {
 	nowhere := func(string) bool { return false }
 	// A check writes there itself, and the directory can be in the module.
 	if strings.Contains(path, "/"+TempPrefix) {
@@ -133,19 +207,22 @@ func changes(path string) (concerns func(module string) bool) {
 	}
 	switch {
 	case about != "":
-		return func(module string) bool { return within(about, module) || within(module, about) }
+		return func(module string) bool {
+			return within(about, module) || within(module, about) || reads(module, path)
+		}
 	case isGo(path):
 		root := load.ModuleRoot(dir)
 		// No package is in a hidden directory.
 		if rel, err := filepath.Rel(root, path); err != nil || strings.Contains("/"+rel, "/.") {
-			break
+			return nowhere
 		}
 		return func(module string) bool { return module == root }
 	}
-	return nowhere
+	return func(module string) bool { return reads(module, path) }
 }
 
 func isGo(path string) bool { return strings.HasSuffix(path, ".go") }
 
 // watched are the files whose changes on disk the client is asked to report.
-var watched = []string{"**/*.go", "**/go.mod", "**/go.work", "**/" + config.FileName, "**/" + recordDir + "/**"}
+// A file that extends names can have any name, of which the YAML ones are watched.
+var watched = []string{"**/*.go", "**/go.mod", "**/go.work", "**/*.yaml", "**/*.yml", "**/" + recordDir + "/**"}

@@ -470,7 +470,7 @@ func (s *server) savedFile(path string) {
 	if root := codeOf(path); root != "" {
 		s.moduleChanged(root)
 	}
-	concerns := changes(path)
+	concerns := changes(path, readers())
 	for _, m := range s.modules {
 		if m == own || concerns(m.dir) {
 			s.check(m)
@@ -505,6 +505,7 @@ func (s *server) closed(path string) {
 
 func (s *server) changedOnDisk(p watchedFilesParams) {
 	var changed []func(string) bool
+	reads := readers()
 	for _, c := range p.Changes {
 		path := pathOf(c.URI)
 		if path == "" {
@@ -520,7 +521,7 @@ func (s *server) changedOnDisk(p watchedFilesParams) {
 		if root := codeOf(path); root != "" {
 			s.moduleChanged(root)
 		}
-		changed = append(changed, changes(path))
+		changed = append(changed, changes(path, reads))
 	}
 	for _, m := range s.modules {
 		if slices.ContainsFunc(changed, func(concerns func(string) bool) bool { return concerns(m.dir) }) {
