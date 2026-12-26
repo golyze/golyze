@@ -165,6 +165,23 @@ func TestRunTargetThatMatchesNothing(t *testing.T) {
 	}
 }
 
+func TestRunTargetThatIsNotUTF8(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
+	for target, shown := range map[string]string{
+		"nosuch\xff/x":     `nosuch\xff/x`,
+		"nosuch\xff/x/...": `nosuch\xff/x/...`,
+		// With "./", go lists the target as a package, under another spelling.
+		"./nosuch\xff/x":     `./nosuch\xff/x`,
+		"./nosuch\xff/x/...": `./nosuch\xff/x/...`,
+	} {
+		code, stdout, stderr := run("run", target, "--no-cache")
+		want := "golyze: " + shown + " matches no packages: there is no such path (a target is a file, a directory, or a directory with /... for all below it)\n"
+		if code != 2 || stdout != "" || stderr != want {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want %q", target, code, stdout, stderr, want)
+		}
+	}
+}
+
 // config show from the command line: without a golyze.yaml, with --config,
 // and on what exits 2.
 func TestConfigShow(t *testing.T) {

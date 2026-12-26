@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/golyze/golyze/internal/load"
 )
@@ -32,7 +33,8 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 	switch {
 	case slices.Contains(packageSets, pattern) || strings.HasPrefix(pattern, "..."):
 	case !isDir(asWritten) || !isDirPattern(pattern) && importable(pattern) == nil:
-		if reason == "" || isDirPattern(pattern) {
+		// Of a path that is not UTF-8, go only says that it is malformed.
+		if reason == "" || isDirPattern(pattern) || !utf8.ValidString(pattern) {
 			reason = "there is no such path"
 			hint = "a target is a file, a directory, or a directory with /... for all below it"
 		}

@@ -9,7 +9,7 @@ func TestLine(t *testing.T) {
 		"a\r\n\r\nb\n":                    "a b",
 		"a\rb\x1b[2Jc\x00":                `a\rb\x1b[2Jc\x00`,
 		"a\u2028b\u202ec\u0085d":          `a\u2028b\u202ec\u0085d`,
-		"a\xffb":                          "a\uFFFDb",
+		"a\xffb\xe6\x97 \uFFFD":           `a\xffb\xe6\x97 ` + "\uFFFD",
 	} {
 		got := Line(in)
 		if got != want {

@@ -343,7 +343,8 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 			continue
 		}
 		for _, pat := range patterns {
-			if path.Clean(p.ID) != path.Clean(pat) {
+			// go lists it in JSON, with U+FFFD for each byte that is not UTF-8.
+			if path.Clean(p.ID) != path.Clean(string([]rune(pat))) {
 				continue
 			}
 			// go adds such a package also for a wildcard that matched

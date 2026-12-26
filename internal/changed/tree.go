@@ -171,10 +171,17 @@ func (t *Tree) resolver() func(string) string {
 		return func(text string) string { return text }
 	}
 	// /tmp is also the end of /private/tmp.
-	path := regexp.MustCompile(`(^|[^\pL\pN_./\\-])` + regexp.QuoteMeta(typed+string(filepath.Separator)))
+	from := typed + string(filepath.Separator)
+	// regexp refuses bytes that are not UTF-8 in an expression and matches them
+	// in a text as U+FFFD, so a match can be of another directory.
+	path := regexp.MustCompile(`(^|[^\pL\pN_./\\-])` + string([]rune(regexp.QuoteMeta(from))))
 	return func(text string) string {
 		return path.ReplaceAllStringFunc(text, func(m string) string {
-			return strings.TrimSuffix(m, typed+string(filepath.Separator)) + real + string(filepath.Separator)
+			before, ok := strings.CutSuffix(m, from)
+			if !ok {
+				return m
+			}
+			return before + real + string(filepath.Separator)
 		})
 	}
 }

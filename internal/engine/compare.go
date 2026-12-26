@@ -295,7 +295,9 @@ func patternRegexp(pattern string) *regexp.Regexp {
 	if p, ok := strings.CutSuffix(re, "/.*"); ok {
 		re = p + "(/.*)?"
 	}
-	return regexp.MustCompile("^" + re + "$")
+	// A path can hold bytes that are not UTF-8, which regexp refuses in an
+	// expression and matches in a name as U+FFFD, as []rune turns them.
+	return regexp.MustCompile("^" + string([]rune(re)) + "$")
 }
 
 // Lints reports whether a run checks the Go file name of the module, were it
