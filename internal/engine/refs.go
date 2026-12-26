@@ -214,10 +214,10 @@ type objectHasher struct {
 	// leaves facts out.
 	facts func(*types.Package) cache.Key
 	// place describes the declaration of an object for a Go rule that asks
-	// where it is (see declarations). Nil leaves it out. The standard library
-	// is always left out: the types that golyze ships name files of the machine
-	// that built them, so a run that uses them would find another place than one
-	// that checks the source.
+	// where it is (see declarations). Nil leaves it out. It is not asked about
+	// the standard library, whose shipped types name files of the machine that
+	// built them: a run from source would hash other comments. The toolchain in
+	// the key of every entry (buildKey) covers a change there.
 	place func([]byte, token.Pos) []byte
 	descs sync.Map // types.Object → objDesc
 	deep  sync.Map // types.Object → cache.Key
