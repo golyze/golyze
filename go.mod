@@ -2,7 +2,7 @@ module github.com/golyze/golyze
 
 go 1.27
 
-toolchain go1.27.5
+toolchain go1.28rc1
 
 require (
 	github.com/alingse/nilnesserr v0.2.0

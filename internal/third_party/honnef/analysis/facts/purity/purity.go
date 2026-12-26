@@ -99,6 +99,7 @@ var pureStdlib = map[string]struct{}{
 	"(time.Time).Weekday":             {},
 	"(time.Time).Year":                {},
 	"(time.Time).YearDay":             {},
+	"(time.Time).Zone":                {},
 	"(time.Time).ZoneBounds":          {},
 }
 
