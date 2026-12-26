@@ -34,6 +34,7 @@ func TestOneSpellingOfANameWithSpecialCharacters(t *testing.T) {
 	}
 
 	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n"})
+	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	put(t, map[string]string{name: "package m\n\n//golyze:ignore modernize/any why\nvar A interface{}\n"})
