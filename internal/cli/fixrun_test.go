@@ -279,7 +279,7 @@ func TestRunFixesThatUndoEachOther(t *testing.T) {
 		return summarized(stdout.String()), summarized(stderr.String())
 	}
 	const src = "package main\n\nfunc Old() {}\n\nfunc main() {}\n"
-	const left = "main.go:3:6: use New (local/api)\n\thint: read the guide\n"
+	const left = "main.go:3:6: use New (local/api)\n"
 	const stderr = "golyze: the fixes of local/api and local/back in main.go undo each other: change the code by hand at line 3\n"
 	put(t, map[string]string{
 		"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n  local/back: { level: error, fix: safe }\n",
@@ -767,7 +767,7 @@ func rename(name, from, to string) *analysis.Analyzer {
 			ast.Inspect(f, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok && id.Name == from {
 					pass.Report(analysis.Diagnostic{Pos: id.Pos(), Message: "use " + to, SuggestedFixes: []analysis.SuggestedFix{
-						{Message: "hint: read the guide"},
+						{Message: "read the guide"},
 						{Message: "use " + to, TextEdits: []analysis.TextEdit{{Pos: id.Pos(), End: id.End(), NewText: []byte(to)}}},
 					}})
 				}
@@ -801,9 +801,9 @@ func unwrap(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-func hint(pass *analysis.Pass) (any, error) {
+func advise(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
-		pass.Report(analysis.Diagnostic{Pos: f.Name.Pos(), Message: "hinted", SuggestedFixes: []analysis.SuggestedFix{{Message: "hint: h"}}})
+		pass.Report(analysis.Diagnostic{Pos: f.Name.Pos(), Message: "ask", SuggestedFixes: []analysis.SuggestedFix{{Message: "read the guide"}}})
 	}
 	return nil, nil
 }
@@ -812,7 +812,7 @@ var Analyzers = []*analysis.Analyzer{
 	rename("r", "Println", "Print"),
 	rename("broken", "Fatal", "Nope"),
 	rename("api", "Old", "New"),
-	{Name: "hinted", Doc: "hinted", Run: hint},
+	{Name: "advised", Doc: "advised", Run: advise},
 	{Name: "unwrap", Doc: "unwrap", Run: unwrap},
 }
 `
@@ -895,10 +895,10 @@ func TestRunFixWithGoRules(t *testing.T) {
 		wantFiles(t, map[string]string{"main.go": api, "lib/lib.go": strings.Replace(taken, "Println", "Print", 1)})
 	})
 
-	t.Run("a hint is no fix", func(t *testing.T) {
-		put(t, map[string]string{"main.go": src, "golyze.yaml": "rules:\n  local/hinted: error\n"})
+	t.Run("advice is no fix", func(t *testing.T) {
+		put(t, map[string]string{"main.go": src, "golyze.yaml": "rules:\n  local/advised: error\n"})
 		for _, flag := range []string{"--fix", "--fix-suggestions", "--format=text"} {
-			if code, out := golyze(flag); code != 1 || strings.Contains(out, "fixed") || !strings.Contains(out, "\thint: h\n") {
+			if code, out := golyze(flag); code != 1 || strings.Contains(out, "fixed") || !strings.Contains(out, "ask (local/advised)\n") || strings.Contains(out, "guide") {
 				t.Errorf("%s: exit %d\n%s", flag, code, out)
 			}
 		}
@@ -943,7 +943,7 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 			map[string]string{"lib/lib.go": strings.Replace(lib, "Old", "New", 1), "b/a.go": "package b\n\nvar a int\n", "b/b.go": fixed}},
 		{"a fix breaks a package of the other", use, 1,
 			"golyze: the fixes of local/api in example.com/m/lib are left out: the code does not type-check with them\n" +
-				"b/b.go:6:2: fixed: unwrap (local/unwrap)\nb/b.go:7:7: fixed: use Print (local/r)\nlib/lib.go:3:6: use New (local/api)\n\thint: read the guide\n",
+				"b/b.go:6:2: fixed: unwrap (local/unwrap)\nb/b.go:7:7: fixed: use Print (local/r)\nlib/lib.go:3:6: use New (local/api)\n",
 			map[string]string{"lib/lib.go": lib, "b/a.go": use, "b/b.go": fixed}},
 	} {
 		put(t, map[string]string{"lib/lib.go": lib, "b/a.go": tc.use, "b/b.go": twice})

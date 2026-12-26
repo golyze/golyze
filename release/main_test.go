@@ -275,7 +275,7 @@ func TestRelease(t *testing.T) {
 func TestFilesThatReachNoUser(t *testing.T) {
 	r := newRepo(t)
 	r.commitTo("feat(bench): one", "bench/a.go")
-	r.commitTo("fix: two", "internal/a_test.go", "internal/testdata/b.go", "internal/upstream/b.go", "testdata/c.go", "docs/d.md", "hint/e.go")
+	r.commitTo("fix: two", "internal/a_test.go", "internal/testdata/b.go", "internal/upstream/b.go", "testdata/c.go", "docs/d.md")
 	r.commitTo("feat!: three", "release/main.go")
 	r.want("", "")
 	r.commitTo("refactor: four", "internal/a.go")

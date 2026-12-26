@@ -12,8 +12,8 @@ const (
 )
 
 var (
-	noExit     = rulesOf(callsRule{Name: "noexit", Func: "os.Exit", Message: "no exit", Hint: "return an error"})
-	weakerExit = rulesOf(callsRule{Name: "noexit", Func: "os.Exit", Message: "no exit", Hint: "return an error", Except: "main"})
+	noExit     = rulesOf(callsRule{Name: "noexit", Func: "os.Exit", Message: "no exit"})
+	weakerExit = rulesOf(callsRule{Name: "noexit", Func: "os.Exit", Message: "no exit", Except: "main"})
 )
 
 func removed(t *testing.T, names ...string) {
@@ -25,7 +25,7 @@ func removed(t *testing.T, names ...string) {
 	}
 }
 
-// wantFindings is wantRun without the lines of the hints.
+// wantFindings is wantRun without the notes.
 func wantFindings(t *testing.T, what string, code int, want string, args ...string) {
 	t.Helper()
 	for range 2 { // the second answers from the cache
@@ -36,7 +36,7 @@ func wantFindings(t *testing.T, what string, code int, want string, args ...stri
 	}
 }
 
-// findingLines returns the lines of an output but those of the hints.
+// findingLines returns the lines of an output but those of the notes.
 func findingLines(stdout string) string {
 	var out strings.Builder
 	for line := range strings.Lines(message.ReplaceAllString(withoutNote(stdout), "$1 $2")) {

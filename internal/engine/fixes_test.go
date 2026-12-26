@@ -18,12 +18,12 @@ import (
 // useFixRules sets Go rules that report an identifier by its prefix and offer
 // fixes for it: local/old one that renames it to new, local/far one that also
 // edits the package's identifier named target, local/abroad one that edits an
-// imported package, local/hinted only a hint, and
+// imported package, local/advised only advice, and
 // local/broken one whose edits overlap.
 func useFixRules(t *testing.T) {
 	fix := func(edits ...analysis.TextEdit) []analysis.SuggestedFix {
 		return []analysis.SuggestedFix{
-			{Message: "hint: use another name"}, {Message: "advice"},
+			{Message: "advice"},
 			{Message: "first", TextEdits: edits},
 			{Message: "second", TextEdits: []analysis.TextEdit{{Pos: edits[0].Pos, NewText: []byte("never")}}},
 		}
@@ -51,8 +51,8 @@ func useFixRules(t *testing.T) {
 		rule("abroad", func(pass *analysis.Pass, _ *ast.Ident) []analysis.SuggestedFix {
 			return fix(analysis.TextEdit{Pos: pass.Pkg.Imports()[0].Scope().Lookup("Target").Pos(), NewText: []byte("x")})
 		}),
-		rule("hinted", func(*analysis.Pass, *ast.Ident) []analysis.SuggestedFix {
-			return []analysis.SuggestedFix{{Message: "hint: use another name"}}
+		rule("advised", func(*analysis.Pass, *ast.Ident) []analysis.SuggestedFix {
+			return []analysis.SuggestedFix{{Message: "use another name"}}
 		}),
 		rule("broken", func(_ *analysis.Pass, id *ast.Ident) []analysis.SuggestedFix { return fix(rename(id), rename(id)) }),
 	}, true
@@ -133,10 +133,10 @@ func TestFixes(t *testing.T) {
 				`b.go:3 local/old suggestion b.go:15-19 "newold2"`, `b.go:5 modernize/any safe b.go:31-42 "any"`,
 			},
 		},
-		"a hint is no fix, and neither are edits that overlap": {
-			yaml:  "rules:\n  local/hinted: error\n  local/broken: error\n",
-			files: map[string]string{"a.go": "package m\n\nvar hinted1 int\n\nvar broken1 int\n"},
-			want:  []string{"a.go:3 local/hinted", "a.go:5 local/broken left out: its edits overlap"},
+		"advice is no fix, and neither are edits that overlap": {
+			yaml:  "rules:\n  local/advised: error\n  local/broken: error\n",
+			files: map[string]string{"a.go": "package m\n\nvar advised1 int\n\nvar broken1 int\n"},
+			want:  []string{"a.go:3 local/advised", "a.go:5 local/broken left out: its edits overlap"},
 		},
 		"in another file": {
 			yaml:  "rules:\n  local/far: error\n",
@@ -194,8 +194,8 @@ func TestFixesCached(t *testing.T) {
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":      fixGoMod,
-		"golyze.yaml": "rules:\n  local/old: error\n  local/hinted: error\n",
-		"a/a.go":      "package a\n\nvar hinted1 int\n\nvar old1 int\n",
+		"golyze.yaml": "rules:\n  local/old: error\n  local/advised: error\n",
+		"a/a.go":      "package a\n\nvar advised1 int\n\nvar old1 int\n",
 		"a/a_test.go": "package a\n\nvar old2 int\n",
 		"b/b.go":      "package b\n\nvar old3 int\n",
 	})
@@ -216,7 +216,7 @@ func TestFixesCached(t *testing.T) {
 		t.Errorf("a run that did not ask: %q\n%s", got, log)
 	}
 	check("after a run that did not ask", unchanged)
-	writeTree(t, dir, map[string]string{"a/a.go": "package a\n\nvar hinted1 int\n\n// Moved.\nvar old1 int\n"})
+	writeTree(t, dir, map[string]string{"a/a.go": "package a\n\nvar advised1 int\n\n// Moved.\nvar old1 int\n"})
 	check("after an edit of another package", "reported 4 issues after 1 waves")
 	check("without a change", unchanged)
 	// As if something had cleaned the cache.

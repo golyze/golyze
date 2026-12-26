@@ -134,7 +134,7 @@ var fixFiles = map[string]string{
 	"go.mod": goMod,
 	"golyze.yaml": "rules:\n  staticcheck/S1025: warning\n  modernize/any: error\n  modernize/slicescontains: error\n" +
 		"  local/undefined: error\n",
-	rulesFile: rulesOf(callsRule{Name: "undefined", Func: "println", Message: "Do not print.", Hint: "Log.", Fix: "undefined"}),
+	rulesFile: rulesOf(callsRule{Name: "undefined", Func: "println", Message: "Do not print; log.", Fix: "undefined"}),
 	"a/a.go":  "package a\n\nimport \"fmt\"\n\n// One needs another import, and both leave the one of fmt.\nfunc A(names []string, n string) (string, bool) {\n\tfmt.Println(n)\n\t/* 日本語𝒳 */ s := fmt.Sprintf(\"%s\", n)\n\tfor _, name := range names {\n\t\tif name == s {\n\t\t\treturn s, true\n\t\t}\n\t}\n\treturn s, false\n}\n",
 	// Without it, fmt is not used.
 	"b/b.go": "package b\n\nimport \"fmt\"\n\nfunc B(x interface{}) string {\n\treturn /* é𝒳 */ fmt.Sprintf(\"%s\", \"b\")\n}\n",

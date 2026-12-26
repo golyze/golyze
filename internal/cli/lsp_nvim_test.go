@@ -256,8 +256,8 @@ func neovimRun(t *testing.T, stdout string) []string {
 	t.Helper()
 	var report struct {
 		Issues []struct {
-			Rule, Level, Text, Hint string
-			Pos                     struct {
+			Rule, Level, Text string
+			Pos               struct {
 				Filename     string
 				Line, Column int
 			}
@@ -272,9 +272,6 @@ func neovimRun(t *testing.T, stdout string) []string {
 			continue
 		}
 		text := strings.TrimSpace(is.Text)
-		if is.Hint != "" {
-			text += "\nhint: " + strings.ReplaceAll(strings.TrimSpace(is.Hint), "\n", "\n      ")
-		}
 		severity := map[string]int{"error": 1, "warning": 2}[is.Level]
 		out = append(out, fmt.Sprintf("%s:%d:%d: %d: %s (%s)", is.Pos.Filename, is.Pos.Line-1, is.Pos.Column-1, severity, text, is.Rule))
 	}

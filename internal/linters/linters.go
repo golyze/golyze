@@ -21,7 +21,6 @@ type Check struct {
 	Name     string // the part after the slash in the rule ID
 	Analyzer *analysis.Analyzer
 	Doc      string
-	Hint     string // what to do instead, for checks that carry one
 	// Local: the check's diagnostics in a file depend only on that file's
 	// syntax and the package's types and facts, so golyze runs it without
 	// the files whose diagnostics are dropped (driver.Options.Local).
