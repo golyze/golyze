@@ -46,6 +46,9 @@ func readerFor(others []golyzeWith) *RuleReader {
 	return out
 }
 
+// HomesOf returns the directories of the modules that have a Go rule with an ID.
+func (rr *RuleReader) HomesOf(id string) []string { return rr.homes[id] }
+
 // At returns a reader for another state of the repository, which has a directory
 // of this one at another place.
 func (rr *RuleReader) At(place func(dir string) string) *RuleReader {

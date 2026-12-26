@@ -1,0 +1,9 @@
+# The install scripts of packages are code that no part of the site needs.
+ignoreScripts: true
+
+# 3 days, as in renovate.json5. This holds for the packages that others need too.
+minimumReleaseAge: 4320
+
+# VitePress 1 works with Vite 5, which has a vulnerability without a fix.
+overrides:
+  vite: 6.4.6

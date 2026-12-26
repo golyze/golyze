@@ -44,6 +44,9 @@ type ruleStats struct {
 // ruleNumbers is what a run and the committed judgments say about a rule.
 type ruleNumbers struct {
 	Rule string
+	// Dir is the directory of the rule's Go files, set only when another rule has
+	// the ID.
+	Dir string `json:",omitempty"`
 	// Level is the highest of the rule in the linted files.
 	Level                       string
 	Findings, Judged, NotUseful int
@@ -176,6 +179,9 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		})
 	}
 	out := []ruleNumbers{}
+	// From the module root, as At of a reason: from a directory below, another
+	// rule's directory would read as .golyze/rules.
+	rel := relativeTo(real(j.root))
 	for _, id := range ids {
 		r, rules, err := j.judgedFor(id, judgments, slices.Collect(maps.Keys(suppressed[id])))
 		if err != nil {
@@ -194,6 +200,9 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 				continue
 			}
 			n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar() && !unshown
+			if of.home != "" && j.shares(id) {
+				n.Dir = rel(of.home)
+			}
 			level, err := r.level(of.home)
 			if err != nil {
 				return nil, err
@@ -206,6 +215,13 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		}
 	}
 	return out, nil
+}
+
+// shares reports whether two rules of the repository have the ID. It goes by the
+// rules and not by the rows, since one of the two can have nothing to list.
+func (j *judging) shares(id string) bool {
+	homes := j.rules.HomesOf(id)
+	return slices.ContainsFunc(homes, func(home string) bool { return real(home) != real(homes[0]) })
 }
 
 // judgedRules returns the ID of the rule of each judgment.
@@ -386,6 +402,14 @@ func median(values []int) *float64 {
 	return &out
 }
 
+// name is the rule of a row or of a verdict in the text.
+func (n ruleNumbers) name() string {
+	if n.Dir == "" {
+		return escape.Text(n.Rule)
+	}
+	return escape.Text(n.Rule) + " (" + escape.Text(n.Dir) + ")"
+}
+
 // share is how many of the judged findings are not useful. Rounding never makes
 // it read as the bar that it is above or below.
 func share(n ruleNumbers) string {
@@ -409,19 +433,19 @@ func (s ruleStats) write(w io.Writer) {
 	} else {
 		rows := [][]string{{"rule", "level", "findings", "judged", "not useful", "suppressed", "other reports"}}
 		for _, n := range s.Rules {
-			rows = append(rows, []string{escape.Text(n.Rule), n.Level, strconv.Itoa(n.Findings), strconv.Itoa(n.Judged), share(n), strconv.Itoa(n.Suppressed), strconv.Itoa(n.OtherReports)})
+			rows = append(rows, []string{n.name(), n.Level, strconv.Itoa(n.Findings), strconv.Itoa(n.Judged), share(n), strconv.Itoa(n.Suppressed), strconv.Itoa(n.OtherReports)})
 		}
 		writeTable(w, rows, 2)
 	}
 	var verdicts []string
 	for _, n := range s.Rules {
 		if n.AboveBar {
-			verdicts = append(verdicts, fmt.Sprintf("%s: %d of %d judged findings are not useful, above 10%%. Narrow the rule or turn it off.", escape.Text(n.Rule), n.NotUseful, n.Judged))
+			verdicts = append(verdicts, fmt.Sprintf("%s: %d of %d judged findings are not useful, above 10%%. Narrow the rule or turn it off.", n.name(), n.NotUseful, n.Judged))
 		}
 	}
 	for _, n := range s.Rules {
 		if n.MeetsBar {
-			verdicts = append(verdicts, escape.Text(n.Rule)+": meets the 10% bar.")
+			verdicts = append(verdicts, n.name()+": meets the 10% bar.")
 		}
 	}
 	if len(verdicts) > 0 {

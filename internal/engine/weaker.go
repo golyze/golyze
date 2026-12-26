@@ -28,8 +28,10 @@ type ConfigPair struct {
 	SameGoRules func(dir string) bool
 }
 
-// WeakerConfig lists what makes golyze check less with the configuration now.
-func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) ([]report.Weaker, error) {
+// WeakerConfig lists what makes golyze check less with the configuration now. The
+// globs that a rule is weaker for are apart, for WeakerGlobs to make lines of
+// those of every configuration together.
+func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) (out []report.Weaker, globs []WeakerGlob, err error) {
 	to := func(id string) string { return cmp.Or(p.OldIDs[id], id) }
 	before := p.Was.Summary().Renamed(to)
 	// The globs of a file that both extend are the same ones after a move.
@@ -48,13 +50,12 @@ func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) ([]report.Weake
 		before.Overrides[i].In = from(before.Overrides[i].In)
 	}
 	all := p.Now.Weaker(before, knownRule)
-	var out []report.Weaker
 	if len(all) > 0 {
 		lost, left, err := p.fromExtends(o, all, to)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(lost, weakerLines(o, p.Now, left)...)
+		out, globs = lost, weakerGlobs(o, p.Now, left)
 	}
 	required := map[string]bool{}
 	for _, id := range requiredRules(p.Was) {
@@ -84,7 +85,7 @@ func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) ([]report.Weake
 		}
 		out = append(out, w)
 	}
-	return out, nil
+	return out, globs, nil
 }
 
 // WeakerGoMod lists the ignore directives that the go.mod of a module has more than
@@ -98,7 +99,7 @@ func WeakerGoMod(o Options, was, module string) ([]report.Weaker, error) {
 	if err != nil {
 		return nil, err
 	}
-	return weakerLines(o, now, now.Weaker(before.Summary(), knownRule)), nil
+	return WeakerGlobs(weakerGlobs(o, now, now.Weaker(before.Summary(), knownRule))), nil
 }
 
 // LowerGo is the line about a go.mod whose `go` line a change lowered.
@@ -178,38 +179,79 @@ func goLine(f *modfile.File) string {
 	return f.Go.Version
 }
 
-// weakerLines makes one line of the globs of an override that a rule is weaker for.
-func weakerLines(o Options, c *config.Config, all []config.Weakening) []report.Weaker {
-	type override struct {
-		rule, source string
-		line         int
-		from, to     config.Level
-	}
-	var order []override
-	where := map[override][]string{}
-	for _, w := range all {
-		key := override{w.Rule, w.Source, w.Line, w.From, w.To}
-		if w.Rule == "" {
-			key.rule = "\x00" + w.Where
-		} else if w.Where == "" {
-			key.line = -key.line
+// WeakerGlob is one glob that a rule is weaker for, or with no rule, one that is
+// ignored now.
+type WeakerGlob struct {
+	pos      report.Position
+	rule     string
+	from, to config.Level
+	// glob is "" for the files that no override is for.
+	glob string
+}
+
+// weakerGlobs names each glob from the directory of the file that its line points
+// to, so that configurations that extend one file name what it writes alike.
+func weakerGlobs(o Options, c *config.Config, all []config.Weakening) []WeakerGlob {
+	abs := func(path string) string {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(o.Dir, path)
 		}
-		if _, ok := where[key]; !ok {
+		return path
+	}
+	var out []WeakerGlob
+	for _, w := range all {
+		pos := placeOfLine(o, c, w.Source, w.Line)
+		glob := w.Where
+		if glob != "" {
+			dir := filepath.FromSlash(w.In)
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(abs(c.Dir), dir)
+			}
+			rel, err := filepath.Rel(filepath.Dir(pos.Filename), dir)
+			if err != nil {
+				rel = dir
+			}
+			if rel != "." {
+				glob = config.From(glob, filepath.ToSlash(rel))
+			}
+		}
+		out = append(out, WeakerGlob{
+			pos:  report.Position{Filename: pos.Filename, Line: pos.Line, Column: pos.Column},
+			rule: w.Rule, from: w.From, to: w.To, glob: glob,
+		})
+	}
+	return out
+}
+
+// WeakerGlobs makes one line of the globs that a line of a configuration makes a
+// rule weaker for in the same way, and one of each glob that it ignores.
+func WeakerGlobs(all []WeakerGlob) []report.Weaker {
+	var order []WeakerGlob
+	globs := map[WeakerGlob][]string{}
+	for _, w := range all {
+		key := w
+		switch {
+		case w.rule == "": // each ignored glob has a line of its own
+		case w.glob != "":
+			key.glob = "*" // apart from the line about all other files
+		}
+		if _, ok := globs[key]; !ok {
 			order = append(order, key)
 		}
-		where[key] = append(where[key], w.Where)
+		if !slices.Contains(globs[key], w.glob) {
+			globs[key] = append(globs[key], w.glob)
+		}
 	}
 	var out []report.Weaker
 	for _, k := range order {
-		pos := placeOfLine(o, c, k.source, max(k.line, -k.line))
-		w := report.Weaker{Pos: report.Position{Filename: pos.Filename, Line: pos.Line, Column: pos.Column}}
-		globs := strings.Join(where[k], ", ")
-		if strings.HasPrefix(k.rule, "\x00") {
-			w.Text = globs + " is ignored"
+		w := report.Weaker{Pos: k.pos}
+		list := strings.Join(globs[k], ", ")
+		if k.rule == "" {
+			w.Text = list + " is ignored"
 		} else {
 			w.Rule, w.Text = k.rule, fmt.Sprintf("%s went from %s to %s", k.rule, k.from, k.to)
-			if globs != "" {
-				w.Text += " in " + globs
+			if list != "" {
+				w.Text += " in " + list
 			}
 		}
 		out = append(out, w)
