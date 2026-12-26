@@ -440,7 +440,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}}
+	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}, modBefore: map[string]bool{}}
 	if c.weaker, err = weaker.find(); err != nil {
 		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, escape.Text(err.Error()))
 	}
