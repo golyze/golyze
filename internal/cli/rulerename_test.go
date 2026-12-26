@@ -332,6 +332,25 @@ func TestChangedWithARename(t *testing.T) {
 	}
 }
 
+// A change that moves the module and renames the rule reports what each of the two
+// alone would: nothing, also for a file that is too short for git to see its move.
+func TestChangedWithAMoveAndARename(t *testing.T) {
+	const short = "package m\n\nimport \"os\"\n\nfunc A() {\n\t//golyze:ignore local/noexit the program ends here and nothing is deferred\n\tos.Exit(1)\n}\n"
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded + "rules:\n  local/noexit: error\n", rulesFile: noExit, "sub/a.go": short, "sub/b.go": "package m\n\nimport \"os\"\n\nfunc B() { os.Exit(2) }\n"})
+	recordSome(t, "--rules", "local/noexit")
+	commitAll(t)
+	if err := os.Mkdir("top", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, "mv", "go.mod", "golyze.yaml", ".golyze", "sub", "top")
+	t.Chdir("top")
+	renames(t)
+	nothingNew(t)
+	if _, stdout, _ := run("run", "--new=HEAD"); strings.Contains(stdout, "weaker:") {
+		t.Errorf("--new: %s", stdout)
+	}
+}
+
 // Two modules share the rule, each with a baseline, and a third has another rule
 // with the ID.
 func TestRenameSharedRule(t *testing.T) {
