@@ -19,7 +19,7 @@ var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "SA4017",
 		Run:      run,
-		Requires: []*analysis.Analyzer{buildir.Analyzer, purity.Analyzer},
+		Requires: []*analysis.Analyzer{buildir.Analyzer, purity.Lazy},
 	},
 	Doc: &lint.RawDocumentation{
 		Title:    `Discarding the return values of a function without side effects, making the call pointless`,
@@ -32,7 +32,7 @@ var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 var Analyzer = SCAnalyzer.Analyzer
 
 func run(pass *analysis.Pass) (any, error) {
-	pure := pass.ResultOf[purity.Analyzer].(*purity.Result)
+	pure := pass.ResultOf[purity.Lazy].(*purity.LazyResult)
 
 fnLoop:
 	for _, fn := range pass.ResultOf[buildir.Analyzer].(*buildir.IR).SrcFuncs {

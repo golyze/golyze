@@ -23,7 +23,7 @@ var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "SA1019",
 		Run:      run,
-		Requires: []*analysis.Analyzer{inspect.Analyzer, deprecated.Analyzer, generated.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, deprecated.Lazy, generated.Analyzer},
 	},
 	Doc: &lint.RawDocumentation{
 		Title:    `Using a deprecated function, variable, constant or field`,
@@ -40,7 +40,7 @@ func formatGoVersion(s string) string {
 }
 
 func run(pass *analysis.Pass) (any, error) {
-	deprs := pass.ResultOf[deprecated.Analyzer].(*deprecated.Result)
+	deprs := pass.ResultOf[deprecated.Lazy].(*deprecated.LazyResult)
 
 	// Selectors can appear outside of function literals, e.g. when
 	// declaring package level variables.

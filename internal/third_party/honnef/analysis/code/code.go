@@ -343,12 +343,25 @@ func Generator(pass *analysis.Pass, pos token.Pos) (generated.Generator, bool) {
 // syntactic check, meaning that any function call may have side
 // effects, regardless of the called function's body. Otherwise,
 // purity will be consulted to determine the purity of function calls.
-func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity *purity.Result) bool {
+func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity purity.Result) bool {
+	if purity == nil {
+		return MayHaveSideEffectsFunc(pass, expr, nil)
+	}
+	return MayHaveSideEffectsFunc(pass, expr, func(fn *types.Func) bool {
+		_, ok := purity[fn]
+		return ok
+	})
+}
+
+// MayHaveSideEffectsFunc is MayHaveSideEffects with a function that reports
+// whether another is pure in place of the map of all pure functions, for the
+// checks that use purity.Lazy (golyze).
+func MayHaveSideEffectsFunc(pass *analysis.Pass, expr ast.Expr, pure func(*types.Func) bool) bool {
 	switch expr := expr.(type) {
 	case *ast.BadExpr:
 		return true
 	case *ast.Ellipsis:
-		return MayHaveSideEffects(pass, expr.Elt, purity)
+		return MayHaveSideEffectsFunc(pass, expr.Elt, pure)
 	case *ast.FuncLit:
 		// the literal itself cannot have side effects, only calling it
 		// might, which is handled by CallExpr.
@@ -359,14 +372,14 @@ func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity *purity.Resul
 	case *ast.BasicLit:
 		return false
 	case *ast.BinaryExpr:
-		return MayHaveSideEffects(pass, expr.X, purity) || MayHaveSideEffects(pass, expr.Y, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure) || MayHaveSideEffectsFunc(pass, expr.Y, pure)
 	case *ast.CallExpr:
-		if purity == nil {
+		if pure == nil {
 			return true
 		}
 		switch obj := typeutil.Callee(pass.TypesInfo, expr).(type) {
 		case *types.Func:
-			if !purity.Pure(obj) {
+			if !pure(obj) {
 				return true
 			}
 		case *types.Builtin:
@@ -379,17 +392,17 @@ func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity *purity.Resul
 			return true
 		}
 		for _, arg := range expr.Args {
-			if MayHaveSideEffects(pass, arg, purity) {
+			if MayHaveSideEffectsFunc(pass, arg, pure) {
 				return true
 			}
 		}
 		return false
 	case *ast.CompositeLit:
-		if MayHaveSideEffects(pass, expr.Type, purity) {
+		if MayHaveSideEffectsFunc(pass, expr.Type, pure) {
 			return true
 		}
 		for _, elt := range expr.Elts {
-			if MayHaveSideEffects(pass, elt, purity) {
+			if MayHaveSideEffectsFunc(pass, elt, pure) {
 				return true
 			}
 		}
@@ -397,39 +410,39 @@ func MayHaveSideEffects(pass *analysis.Pass, expr ast.Expr, purity *purity.Resul
 	case *ast.Ident:
 		return false
 	case *ast.IndexExpr:
-		return MayHaveSideEffects(pass, expr.X, purity) || MayHaveSideEffects(pass, expr.Index, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure) || MayHaveSideEffectsFunc(pass, expr.Index, pure)
 	case *ast.IndexListExpr:
 		// In theory, none of the checks are necessary, as IndexListExpr only involves types. But there is no harm in
 		// being safe.
-		if MayHaveSideEffects(pass, expr.X, purity) {
+		if MayHaveSideEffectsFunc(pass, expr.X, pure) {
 			return true
 		}
 		for _, idx := range expr.Indices {
-			if MayHaveSideEffects(pass, idx, purity) {
+			if MayHaveSideEffectsFunc(pass, idx, pure) {
 				return true
 			}
 		}
 		return false
 	case *ast.KeyValueExpr:
-		return MayHaveSideEffects(pass, expr.Key, purity) || MayHaveSideEffects(pass, expr.Value, purity)
+		return MayHaveSideEffectsFunc(pass, expr.Key, pure) || MayHaveSideEffectsFunc(pass, expr.Value, pure)
 	case *ast.SelectorExpr:
-		return MayHaveSideEffects(pass, expr.X, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure)
 	case *ast.SliceExpr:
-		return MayHaveSideEffects(pass, expr.X, purity) ||
-			MayHaveSideEffects(pass, expr.Low, purity) ||
-			MayHaveSideEffects(pass, expr.High, purity) ||
-			MayHaveSideEffects(pass, expr.Max, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure) ||
+			MayHaveSideEffectsFunc(pass, expr.Low, pure) ||
+			MayHaveSideEffectsFunc(pass, expr.High, pure) ||
+			MayHaveSideEffectsFunc(pass, expr.Max, pure)
 	case *ast.StarExpr:
-		return MayHaveSideEffects(pass, expr.X, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure)
 	case *ast.TypeAssertExpr:
-		return MayHaveSideEffects(pass, expr.X, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure)
 	case *ast.UnaryExpr:
-		if MayHaveSideEffects(pass, expr.X, purity) {
+		if MayHaveSideEffectsFunc(pass, expr.X, pure) {
 			return true
 		}
 		return expr.Op == token.ARROW || expr.Op == token.AND
 	case *ast.ParenExpr:
-		return MayHaveSideEffects(pass, expr.X, purity)
+		return MayHaveSideEffectsFunc(pass, expr.X, pure)
 	case nil:
 		return false
 	default:

@@ -27,10 +27,21 @@ has since moved to the inspector, so the index in
 `internal/xtools-internal/typesinternal/typeindex` gains a `shared` field
 its methods forward to when set, and `Shared`, which makes such an index.
 
-The results of the `fact_purity`, `fact_deprecated` and `nilness` analyzers
-collect the facts the pass sees on first use, through methods (`Pure`,
-`Object`, `Package`, `Nilness`), instead of building maps of every fact of
-every dependency for each package: only checks of root packages read them.
+golyze builds the Go rules of a repository with this copy, whatever version
+their `go.mod` requires. So its packages export all that those of upstream
+export, with the same types, and `go test ./internal/upstream` compares them.
+They may export more. The copy leaves out the packages that golyze does not use.
+
+The checks take the facts on purity and deprecation from `purity.Lazy` and
+`deprecated.Lazy`, whose results collect the facts the pass sees on first use
+(`Pure`, `Object`, `Package`), instead of building maps of every fact of every
+dependency for each package: only checks of root packages read them. The
+`Analyzer` of upstream in the same package makes these maps from `Lazy`, for
+the Go rules that use it. It has no `FactTypes` itself, since `analysis.Validate`
+refuses a type of facts that two analyzers have.
+`code.MayHaveSideEffectsFunc` serves the checks that use `purity.Lazy`. The
+result of the `nilness` analyzer collects its facts on first use too, behind
+the methods of upstream.
 
 `go/types/typeutil`'s `NewTypeSet` and `CoreType` answer for a type that is
 neither an interface, a type parameter, a union nor invalid without
