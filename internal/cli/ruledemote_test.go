@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -314,5 +316,69 @@ func TestExplainStyle(t *testing.T) {
 		if out := succeed(t, "explain", rule); strings.Contains(out, mark) != want {
 			t.Errorf("golyze explain %s:\n%s", rule, out)
 		}
+	}
+}
+
+// Two directories of rules that do not see each other can each have a rule with
+// one ID. Each rule has its own sample and numbers, and is lowered on its own.
+func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
+	const config = "rules:\n  local/noprintln: { level: error, style: true }\n"
+	const printing = "rules:\n  local/noprintln: { level: error, style: true } # shared\n"
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"own entries": {
+			map[string]string{"golyze.yaml": config, "sub/golyze.yaml": config},
+			"local/noprintln: error -> warning (30 of 30 judged findings are not useful)\n  sub/golyze.yaml:2\n",
+		},
+		"an entry for both": {
+			map[string]string{"base/levels.yaml": printing, "golyze.yaml": "extends: [./base/levels.yaml]\n", "sub/golyze.yaml": "extends: [../base/levels.yaml]\n"},
+			"local/noprintln: stays at error, although 30 of 30 judged findings are not useful: base/levels.yaml:2 sets it for another rule with this ID too\nnothing to lower\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			printlns(t, 40)
+			put(t, tc.files)
+			put(t, map[string]string{
+				"sub/.golyze/rules/go.mod": "module example.com/sub\n\ngo 1.27\n",
+				"sub/" + rulesFile:         noCalls("noprintln", "println"),
+				"sub/a.go":                 strings.Replace(read(t, "a.go"), "package m", "package sub", 1),
+			})
+			sample := succeed(t, "rule", "sample", "local/noprintln")
+			if want := "60 of 80 findings, 0 judged\n"; !strings.Contains(sample, want) {
+				t.Errorf("no %q in:\n%s", want, sample)
+			}
+			// Both have one level, findings and no judgment yet, the one in the root
+			// first, as the directories of the rules sort.
+			stats := succeed(t, "rule", "stats")
+			if rows := regexp.MustCompile(`(?m)^local/noprintln +error +(\d+) `).FindAllStringSubmatch(stats, -1); len(rows) != 2 || rows[0][1] != "40" || rows[1][1] != "40" {
+				t.Errorf("stats:\n%s", stats)
+			}
+			for _, place := range regexp.MustCompile(`(?m)^sub/a\.go:\d+`).FindAllString(sample, -1) {
+				succeed(t, "feedback", "local/noprintln", place, "--not-useful", "--reason", "meant")
+			}
+			ownGit(t)
+			git(t, "init", "-q", "-b", "main")
+			commitAll(t)
+			sample = succeed(t, "rule", "sample", "local/noprintln")
+			if want := "60 of 80 findings, 30 judged\n"; !strings.Contains(sample, want) {
+				t.Errorf("no %q in:\n%s", want, sample)
+			}
+			for range 3 {
+				wantText(t, "stats", succeed(t, "rule", "stats"), "rule             level  findings  judged  not useful  suppressed  other reports\n"+
+					"local/noprintln  error        40       0     too few           0              0\n"+
+					"local/noprintln  error        40      30   30 (100%)           0              0\n"+
+					"\nlocal/noprintln: 30 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n")
+				var got ruleStats
+				if err := json.Unmarshal([]byte(succeed(t, "rule", "stats", "--format", "json")), &got); err != nil {
+					t.Fatal(err)
+				}
+				if len(got.Rules) != 2 || got.Rules[0].Rule != "local/noprintln" || got.Rules[1].Rule != "local/noprintln" || got.Rules[0].Judged != 0 || got.Rules[1].Judged != 30 {
+					t.Errorf("json: %+v", got.Rules)
+				}
+			}
+			wantText(t, "output", demote(t), tc.want)
+		})
 	}
 }

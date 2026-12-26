@@ -118,10 +118,39 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	if rule == "" {
 		return j, 0, false
 	}
-	if j.findings, err = res.Findings(root, rule, j.lines); err != nil {
+	if j.findings, err = j.findingsOf(rule); err != nil {
 		return fail(err)
 	}
 	return j, 0, false
+}
+
+// findingsOf returns the findings of a rule, or of the rules with its ID.
+func (j *judging) findingsOf(rule string) ([]engine.Finding, error) {
+	return j.res.Findings(j.root, rule, j.lines, func(is report.Issue) (string, error) {
+		return j.homeOf(is.Written().Filename, rule)
+	})
+}
+
+// homeOf tells apart the rules of the repository that have one ID, each in a
+// directory of rules that the other's files do not see: it is that directory for
+// the file, and "" for a built-in rule.
+func (j *judging) homeOf(file, rule string) (string, error) {
+	if !strings.HasPrefix(rule, "local/") {
+		return "", nil
+	}
+	c, err := j.lookup.In(filepath.Dir(file))
+	if err != nil {
+		return "", err
+	}
+	return j.homeIn(c, rule), nil
+}
+
+// homeIn is homeOf for the files of a configuration.
+func (j *judging) homeIn(c *config.Config, rule string) string {
+	if home := j.rules.HomeOf(j.root, c, rule); home != "" {
+		return real(home)
+	}
+	return ""
 }
 
 // sayUnshown names, for the rule of j or for every rule, what golyze run leaves
