@@ -368,7 +368,7 @@ An error in a `.c` file, a library that is missing, a `pkg-config --libs` that f
 
 cgo can also succeed and generate Go code that does not compile, for example from an `//export` of a generic function. golyze reports the first such error in your file, where the parameter is declared, or else at `import "C"`, unless the package has another error.
 
-A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or not a Go file is not linted, and the run exits 0, so a hook can pass every file it edited. A named file in `testdata`, or in another directory that `./...` skips, is linted together with its directory, so leave fixtures out in the hook when they are not to compile. When nothing is left to lint, the [last line](#output-formats) says why:
+A named Go or assembly (`.s`) file lints its package and reports the findings in that file. A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or neither a Go nor an assembly file is not linted, and the run exits 0, so a hook can pass every file it edited. A [generated assembly file](configuration.md#files) is linted, and one in a directory without Go files is not. A named file in `testdata`, or in another directory that `./...` skips, is linted together with its directory, so leave fixtures out in the hook when they are not to compile. When nothing is left to lint, the [last line](#output-formats) says why:
 
 ```console
 $ golyze run README.md
@@ -690,11 +690,13 @@ local/no_time_now           warning  golyze.yaml:5
 staticcheck/SA5007          error    golyze:recommended
 ```
 
-It prints the rules in effect for one Go file or `go.mod`, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it.
+It prints the rules in effect for one Go file, assembly file or `go.mod`, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off, or `golyze:recommended` leaves them out of test files.
 
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
+
+For an assembly file (`.s`), it lists only the rules that can report there: `govet/asmdecl`, `govet/buildtag`, `govet/directive`, `govet/framepointer` and the Go rules of the repository.
 
 For a `go.mod`, it lists only the rules that can report there: the [Go rules](custom-rules.md#analyzers) of the repository. A note says that a run reports on `go.mod` when it lints a package of the module, not when it names only files. A `go.mod` that `ignores` matches gets the reason instead.
 

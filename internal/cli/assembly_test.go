@@ -123,3 +123,56 @@ func TestBaselineOfRemovedAssembly(t *testing.T) {
 		t.Errorf("record: %s, %v", data, err)
 	}
 }
+
+// A named assembly file lints its package, and reports what is in the file.
+func TestRunNamedAssembly(t *testing.T) {
+	asmModule(t, asmBad)
+	put(t, map[string]string{
+		"add_arm64.s": asmBad,
+		"sub.go":      "package m\n\nfunc Sub(a, b int64) int64\n",
+		"sub_amd64.s": strings.Replace(asmBad, "·Add", "·Sub", 1),
+		"asmonly/x.s": asmBad,
+		"tagged/t.go": "//go:build never\n\npackage tagged\n",
+		"tagged/t.s":  asmBad,
+		"_skipped.s":  asmBad,
+	})
+	lint := func(code int, want string, args ...string) {
+		t.Helper()
+		got, stdout, stderr := run(append([]string{"run"}, args...)...)
+		if out := message.ReplaceAllString(withoutNote(stdout), "$1 $2"); got != code || out != want {
+			t.Errorf("run %v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
+		}
+	}
+	const one = "add_amd64.s:3 govet/asmdecl\n"
+	lint(1, one, "add_amd64.s")
+	lint(1, one, "add.go", "add_amd64.s")
+	lint(1, one, "--rules=govet/asmdecl", "add_amd64.s")
+	lint(1, one, "add_amd64.s", "asmonly/x.s")
+	wantOutcome(t, 0, "golyze: pass: nothing to lint: add_arm64.s is excluded by its build constraints", "add_arm64.s")
+	wantOutcome(t, 0, "golyze: pass: nothing to lint: asmonly/x.s is in a directory without Go files", "asmonly/x.s")
+	wantOutcome(t, 0, "golyze: pass: nothing to lint: tagged/t.s is excluded by its build constraints", "tagged/t.s")
+	wantOutcome(t, 0, `golyze: pass: nothing to lint: _skipped.s is left out: go skips files whose name starts with "." or "_"`, "_skipped.s")
+
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	lint(0, "0 new since HEAD (1 existing not shown)\n", "--new=HEAD", "add_amd64.s")
+	put(t, map[string]string{
+		"new.go":      "package m\n\nfunc New(a, b int64) int64\n",
+		"new_amd64.s": strings.Replace(asmBad, "·Add", "·New", 1),
+	})
+	lint(1, "new_amd64.s:3 govet/asmdecl\n1 new since HEAD (0 existing not shown)\n", "--new=HEAD", "new_amd64.s")
+
+	show := func(file, want string) {
+		t.Helper()
+		if code, stdout, stderr := run("config", "show", file); code != 0 || !strings.HasSuffix(stdout, "\n\n"+want) {
+			t.Errorf("config show %s: exit %d\n%swant\n%sstderr: %s", file, code, stdout, want, stderr)
+		}
+	}
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/asmdecl: error\n  staticcheck/SA4006: error\noverrides:\n  - files: [\"*.s\"]\n    rules:\n      govet/asmdecl: warning\n"})
+	show("add_amd64.s", "govet/asmdecl  warning  golyze.yaml:7 (overrides: *.s)\n")
+	show("add_arm64.s", "not linted: the build leaves it out, by a build constraint or its file name\n")
+	show("tagged/t.s", "not linted: the build leaves it out, by a build constraint or its file name\n")
+	show("asmonly/x.s", "not linted: it is in a directory without Go files\n")
+	put(t, map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA4006: error\n"})
+	show("add_amd64.s", "no rule that reports in assembly is on\n")
+}
