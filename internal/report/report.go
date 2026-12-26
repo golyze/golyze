@@ -324,16 +324,26 @@ type Changes struct {
 	// Weaker is what makes golyze check less, left out when nothing does.
 	Weaker []Weaker `json:",omitempty"`
 	// Recorded are the rules of which the baseline has more than before.
-	Recorded        []Recorded `json:",omitempty"`
+	Recorded []RuleCount `json:",omitempty"`
+	// RaisedGo has the old issues that only a raised `go` line shows.
+	RaisedGo        []RaisedGo `json:",omitempty"`
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
 }
 
-// Recorded is how many more findings of a rule the baseline has than before.
-type Recorded struct {
+// RuleCount is a number of findings of a rule.
+type RuleCount struct {
 	Rule  string
 	Count int
+}
+
+// RaisedGo is a `go` line that a change raised, and the findings that only it shows
+// in code from before the change, by rule.
+type RaisedGo struct {
+	Pos   Position
+	Text  string
+	Rules []RuleCount
 }
 
 // Weaker is a change of the configuration, or of a rule, that makes golyze check

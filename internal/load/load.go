@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"go/version"
 	"io"
 	"maps"
 	"os"
@@ -79,6 +80,25 @@ func (p *Package) GoVersion() string {
 		return p.toolchain
 	}
 	return "go" + strings.TrimPrefix(p.Module.GoVersion, "go")
+}
+
+// RaiseGo has the packages of main modules type-checked and linted as if go.mod had
+// the later `go` lines in to, which are by module path. What Listing encodes stays
+// as go listed it.
+func (g *Graph) RaiseGo(to map[string]string) {
+	raised := map[*Module]*Module{}
+	for _, p := range g.Packages {
+		m := p.Module
+		if m == nil || !m.Main || to[m.Path] == "" || version.Compare("go"+to[m.Path], p.GoVersion()) <= 0 {
+			continue
+		}
+		if raised[m] == nil {
+			later := *m
+			later.GoVersion = to[m.Path]
+			raised[m] = &later
+		}
+		p.Module = raised[m]
+	}
 }
 
 // IsTestMain reports the generated main package of a test binary.

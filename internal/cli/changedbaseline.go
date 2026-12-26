@@ -54,10 +54,21 @@ func (b *changedBaseline) divide(added []report.Issue, edits *changed.Edits) (le
 	return left, recorded
 }
 
+// unrecorded leaves out the findings that golyze run does not show, since the
+// baseline has them.
+func (b *changedBaseline) unrecorded(found []report.Issue) []report.Issue {
+	all := b.now.Entries()
+	return slices.DeleteFunc(found, func(is report.Issue) bool {
+		module, e, ok := b.now.EntryOf(is)
+		record := b.records[module]
+		return ok && record != nil && all[module][e] <= record.Violations[e]
+	})
+}
+
 // grown lists the rules of which the record has more violations than before, in the
 // modules with one of dirs. A record in a form of before counts as none, and is not
 // compared.
-func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, moduleBefore func(string) (string, error), renamed *renamedRules, dirs, only []string) ([]report.Recorded, error) {
+func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, moduleBefore func(string) (string, error), renamed *renamedRules, dirs, only []string) ([]report.RuleCount, error) {
 	more := map[string]int{}
 	for module, record := range b.records {
 		if !slices.Contains(dirs, module) {
@@ -87,10 +98,10 @@ func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, modul
 			more[rule] -= n
 		}
 	}
-	var out []report.Recorded
+	var out []report.RuleCount
 	for _, rule := range slices.Sorted(maps.Keys(more)) {
 		if more[rule] > 0 && (only == nil || slices.Contains(only, rule)) {
-			out = append(out, report.Recorded{Rule: rule, Count: more[rule]})
+			out = append(out, report.RuleCount{Rule: rule, Count: more[rule]})
 		}
 	}
 	return out, nil

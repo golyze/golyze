@@ -107,6 +107,12 @@ type Options struct {
 	// back, as if no comment, override, glob of ignores or generated file did. It
 	// implies Sole. See HeldBack.
 	Held bool
+	// RaiseGo has, by the path of a main module, a later `go` line to lint it with
+	// than that of its go.mod: for the code before a change that raised it.
+	RaiseGo map[string]string
+	// OldGo judges a premise by the `go` line that the module of the package has
+	// here, and by the rest of the go.mod that the package has now (see goModNow).
+	OldGo bool
 	// Within narrows the files of Result.RuleLevels, and those that fail the run
 	// because go cannot read or import them, for a run whose patterns are wider
 	// than what it reports.
@@ -175,6 +181,9 @@ type Kept struct {
 	Tags []string
 	// GoBuild tells the build of the run, with its tags, from others.
 	GoBuild string
+	// Toolchain is the version of the Go installation, such as go1.27.5, or empty
+	// when it is not known.
+	Toolchain string
 	// Golyzes are the others that linted a part.
 	Golyzes []golyzeWith
 	// Safe is the number of issues that have a safe fix, set also when the issues

@@ -172,6 +172,30 @@ func LoweredGo(was, module string, configs []*config.Config) *LowerGo {
 	}
 }
 
+// RaisedGo is a go.mod whose `go` line a change raised.
+type RaisedGo struct {
+	Pos report.Position
+	// Was is the path that the module had before the change.
+	Was, From, To string
+}
+
+// RaisedGoLine compares the go.mod of a module with the one that it had in the
+// directory was. It returns nil unless the version is higher.
+func RaisedGoLine(was, module string) *RaisedGo {
+	before, now := moduleFile(was), moduleFile(module)
+	if before == nil || before.Module == nil || now == nil || now.Go == nil {
+		return nil
+	}
+	from, to := goLine(before), goLine(now)
+	if version.Compare("go"+to, "go"+from) <= 0 {
+		return nil
+	}
+	return &RaisedGo{
+		Pos: report.Position{Filename: filepath.Join(module, "go.mod"), Line: now.Go.Syntax.Start.Line, Column: 1},
+		Was: before.Module.Mod.Path, From: from, To: to,
+	}
+}
+
 // goLine returns the version of a go.mod, which is 1.16 without a line.
 func goLine(f *modfile.File) string {
 	if f.Go == nil {

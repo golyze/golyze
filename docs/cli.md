@@ -595,6 +595,7 @@ An issue is not new when the code before the change had:
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
 | Other issues are now under an old `//nolint` | The comment is not new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
+| The change raised the `go` line of `go.mod` | The old issues that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](#lines-before-the-outcome) has their number |
 | The change turned a rule on | Its old violations are not new, in a nested `golyze.yaml` too |
 | A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it |
 | The change caused an issue elsewhere, such as in a caller of a function that is deprecated now | The issue, until it is fixed or [recorded](#golyze-baseline-update) |
@@ -612,6 +613,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `nothing to compare:` | No file differs from the revision, so the run could not have found anything new |
 | `weaker:` | The change makes golyze check less |
 | `recorded:` | The change recorded more old findings of a rule than there were |
+| `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
 | `not checked:` | The build leaves out a Go file that the change added or edited |
 | `not compared:` | A package could not be compared, so none of the issues in its old files are reported |
@@ -645,6 +647,16 @@ The files are those that git tracks or would add, and submodules are left out. T
 
 **`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
 
+**`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already:
+
+```text
+go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too
+golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
+```
+
+- **What to do:** leave that code as it is, and run [`golyze baseline update`](#golyze-baseline-update). Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
+- **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
+
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 
 **`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check them. Generated files and files in `ignores` are not listed.
@@ -667,6 +679,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `Existing` | The number of issues not shown |
 | `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
+| `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
 
 The `nothing to compare:` line goes to stderr. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail: they are left out, `NotCompared` lists their directories, and stderr says why.
