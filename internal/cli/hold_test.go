@@ -93,16 +93,31 @@ func TestStoppedWhileWriting(t *testing.T) {
 // judgments, whose names differ with every setup.
 func committed(t *testing.T) map[string]string {
 	t.Helper()
-	out := files(t, ".")
-	maps.DeleteFunc(out, func(name, _ string) bool {
-		return strings.HasPrefix(name, ".git/") || strings.HasPrefix(name, ".golyze/feedback/")
-	})
+	out := besidesGit(t)
+	maps.DeleteFunc(out, func(name, _ string) bool { return strings.HasPrefix(name, ".golyze/feedback/") })
 	return out
 }
 
 func judgmentFiles(t *testing.T) map[string]string {
 	t.Helper()
-	out := files(t, ".")
+	out := besidesGit(t)
 	maps.DeleteFunc(out, func(name, _ string) bool { return !strings.HasPrefix(name, ".golyze/feedback/") })
+	return out
+}
+
+// besidesGit is files without .git, which it does not even read: git can still
+// be maintaining the repository after a commit, and removes its lock then.
+func besidesGit(t *testing.T) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if e.Name() != ".git" {
+			maps.Copy(out, files(t, e.Name()))
+		}
+	}
 	return out
 }
