@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -134,6 +135,18 @@ func TestWeaker(t *testing.T) {
 			} else if got != tc.want {
 				t.Errorf("got\n%swant\n%s", got, tc.want)
 			}
+			top, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(top, link); err != nil {
+				t.Skip(err)
+			}
+			t.Chdir(link)
+			if through := weakerLines(t); through != got {
+				t.Errorf("through a symbolic link: got\n%swant\n%s", through, got)
+			}
 		})
 	}
 }
@@ -169,6 +182,26 @@ func TestWeakerAboveTheModule(t *testing.T) {
 	t.Chdir("sub")
 	if got, want := weakerLines(t), "../golyze.yaml:1: this configuration is gone\n"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A link above the module can have a name that the repository has too. What is
+// above the module in the repository is not above the link.
+func TestWeakerThroughALinkNamedAsInTheRepository(t *testing.T) {
+	textFormat(t)
+	repository(t, map[string]string{"services/api/go.mod": goMod, "services/api/a.go": "package m\n", "golyze.yaml": "rules:\n  govet/assign: error\n"})
+	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: warning\n"})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "services")
+	if err := os.Symlink(filepath.Join(top, "services"), link); err != nil {
+		t.Skip(err)
+	}
+	t.Chdir(filepath.Join(link, "api"))
+	if got, want := weakerLines(t), "golyze.yaml:2: govet/assign went from error to warning\n"; !strings.HasSuffix(got, want) || strings.Count(got, "\n") != 1 {
+		t.Errorf("got %q, want the line %q", got, want)
 	}
 }
 

@@ -55,14 +55,16 @@ func (b *changedBaseline) modulesOf(repo *changed.Repo, names []string, want fun
 func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 	at := dir
 	for _, module := range b.now.ModuleDirs {
-		name, ok := repo.Rel(module)
+		// Rel resolves the links above a file, not one that is the directory.
+		name, ok := repo.Rel(real(module))
 		if !ok {
 			continue
 		}
 		if rel, err := filepath.Rel(filepath.Join(repo.Root, filepath.FromSlash(name)), dir); err == nil && filepath.IsLocal(rel) {
 			return filepath.Join(module, rel)
 		}
-		if root, ok := strings.CutSuffix(module, string(filepath.Separator)+filepath.FromSlash(name)); ok {
+		// A link above the module can have a name that the repository has too.
+		if root, ok := strings.CutSuffix(module, string(filepath.Separator)+filepath.FromSlash(name)); ok && sameFile(root, repo.Root) {
 			if rel, err := filepath.Rel(repo.Root, dir); err == nil {
 				at = filepath.Join(root, rel)
 			}
