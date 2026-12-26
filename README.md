@@ -154,7 +154,7 @@ golyze run --rules local/errcheck --fix-suggestions --recorded api/...
 golyze baseline update
 ```
 
-When the file of a rule is gone, all of the code follows it.
+When the file of a rule is gone, all of the code follows it, except where `golyze baseline update --drop-off-rules` dropped the record of files where the rule is off.
 
 **6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. `golyze rule held local/errcheck` lists what golyze holds back of it because of comments and `golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
 

@@ -136,12 +136,21 @@ type sight struct {
 	// silenced are the places of suppressions of a rule at off or shadow, of which
 	// golyze does not say whether they are used.
 	silenced map[report.Place]bool
+	// configured is what the configuration of a file says of it and a rule,
+	// whatever the premise of the rule.
+	configured func(rule, file string) (off, ignored bool)
 }
 
 // newSight takes what the golyzes of a run saw, and the rules that the
 // suppressions in the files name.
 func newSight(lookup *config.Lookup, by *seen, uses []ruleUse) *sight {
 	out := &sight{files: by.Files, silenced: map[report.Place]bool{}}
+	of := func(file string) (*config.Config, error) {
+		if filepath.Base(file) == "go.mod" {
+			return lookup.File(lookup.GoModPath(filepath.Dir(file)))
+		}
+		return lookup.File(lookup.Path(filepath.Dir(file)))
+	}
 	out.levelIn = func(rule, file string) config.Level {
 		if slices.Contains(by.Retired[file], rule) {
 			return config.Off
@@ -149,15 +158,18 @@ func newSight(lookup *config.Lookup, by *seen, uses []ruleUse) *sight {
 		if rule == linters.InvalidSuppression {
 			return config.Error
 		}
-		path := lookup.Path(filepath.Dir(file))
-		if filepath.Base(file) == "go.mod" {
-			path = lookup.GoModPath(filepath.Dir(file))
-		}
-		c, err := lookup.File(path)
+		c, err := of(file)
 		if err != nil {
 			return config.Off
 		}
 		return c.LevelFor(rule, file)
+	}
+	out.configured = func(rule, file string) (off, ignored bool) {
+		c, err := of(file)
+		if err != nil {
+			return false, false
+		}
+		return rule != linters.InvalidSuppression && c.LevelFor(rule, file) == config.Off, c.Ignored(file)
 	}
 	for _, u := range uses {
 		if out.levelIn(u.Rule, u.Pos.Filename) <= config.Shadow {
@@ -204,6 +216,93 @@ func (s *sight) missing(dir string) func(baseline.Entry) bool {
 		}
 		return s.misses(e, sources[e.Dir])
 	}
+}
+
+// Reach says whether golyze run can report what an entry counts.
+type Reach int
+
+const (
+	// Reachable: it can, or golyze cannot tell that it cannot.
+	Reachable Reach = iota
+	// RuleOff: the rule is off in every file that holds the declaration.
+	RuleOff
+	// InIgnored: `ignores` leaves out such a file where the rule is not off, and
+	// no other such file is reachable.
+	InIgnored
+	// OffBroken: the rule is off in every file of the directory, one of which
+	// does not parse and can have more declarations.
+	OffBroken
+)
+
+// Reach tells it of the entries of the module in dir, one of ModuleDirs, that
+// the run found nothing of. The run needs Options.Fresh.
+func (r *Result) Reach(dir string) func(baseline.Entry) Reach {
+	sources := map[string]*baseline.Source{}
+	return func(e baseline.Entry) Reach {
+		if sources[e.Dir] == nil {
+			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
+		}
+		return r.sight.reach(e, sources[e.Dir])
+	}
+}
+
+// reach goes by the configuration of each file alone, since that says the same
+// of every build and of generated code. A rule that looks off for another
+// reason, a premise or shadow, is not off here, and a package with a file that
+// does not parse can have the declaration anywhere.
+func (s *sight) reach(e baseline.Entry, src *baseline.Source) Reach {
+	of := func(file string) Reach {
+		switch off, ignored := s.configured(e.Rule, file); {
+		case off:
+			return RuleOff
+		case ignored:
+			return InIgnored
+		}
+		return Reachable
+	}
+	// No Go file has what an entry about go.mod or assembly counts.
+	if name, ok := strings.CutPrefix(e.Decl, baseline.FileMark); ok && (name == "go.mod" || report.IsAssembly(name)) {
+		// Removing a line of `ignores` brings back nothing of a file that is gone.
+		if at := of(filepath.Join(src.Dir, name)); at != InIgnored || src.Has(e) {
+			return at
+		}
+		return Reachable
+	}
+	offInAll := !slices.ContainsFunc(src.Files, func(f baseline.SourceFile) bool {
+		off, _ := s.configured(e.Rule, f.Path)
+		return !off
+	})
+	if slices.ContainsFunc(src.Files, func(f baseline.SourceFile) bool { return f.Broken }) {
+		if offInAll {
+			return OffBroken
+		}
+		return Reachable
+	}
+	out, held := RuleOff, false
+	for _, f := range src.Files {
+		if !f.Has(e) {
+			continue
+		}
+		switch of(f.Path) {
+		case Reachable:
+			return Reachable
+		case InIgnored:
+			out = InIgnored
+		}
+		held = true
+	}
+	if held {
+		return out
+	}
+	// The declaration is gone: only a directory with the rule off in all of it
+	// says so, and one with no file left only for a file that would be in it.
+	if len(src.Files) == 0 {
+		offInAll, _ = s.configured(e.Rule, filepath.Join(src.Dir, "_.go"))
+	}
+	if offInAll {
+		return RuleOff
+	}
+	return Reachable
 }
 
 // misses reports whether the run could have left out findings of an entry that
