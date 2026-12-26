@@ -4,7 +4,7 @@ name: Standard library facts
 # measures, and proposes the ones that differ from main in a pull request.
 # `just stdfacts` can only describe the platform it runs on, because cgo
 # packages need that platform's C compiler. A run by hand on another branch
-# only generates them, for a person to commit.
+# only generates them, so that a person can commit them.
 on:
   # The App trusts this file on main for the next two events only, so renaming
   # the file or changing the events needs a change of the App's policies.
