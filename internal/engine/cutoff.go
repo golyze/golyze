@@ -352,8 +352,8 @@ func (c *refCutoff) shown(p *load.Package, u *check.Unit, issues []report.Issue,
 	})
 }
 
-// stillShown reports whether the declarations that e shows the lines of have
-// not moved.
+// stillShown reports whether the files of the declarations that e shows the
+// lines of are the same up to those lines.
 func (c *refCutoff) stillShown(e *pkgEntry) bool {
 	for _, s := range e.Shown {
 		if d := c.byID()[s.Pkg]; d == nil || !c.declared.still(d.Dir, s) {

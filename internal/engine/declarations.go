@@ -152,10 +152,9 @@ func (d *declarations) commentsAt(at token.Position) string {
 type shownDeclaration struct {
 	Pkg, File string
 	Line      int
-	Text      string
-	// Above is a hash of what is above the line, when a //line directive there
-	// can give it another number.
-	Above string
+	// Source is a hash of the file up to the line and with it. The text of the
+	// line alone does not tell: an identical one can take its place.
+	Source string
 }
 
 // shown returns the line that declares obj, without the package, when it has
@@ -165,30 +164,25 @@ func (d *declarations) shown(obj types.Object, lines map[int]bool) (shownDeclara
 	if !lines[at.Line] && !lines[written.Line] {
 		return shownDeclaration{}, false
 	}
-	s := shownDeclaration{File: filepath.Base(at.Filename), Line: at.Line}
-	above := slices.ContainsFunc(d.lines(at.Filename), directive)
-	s.Text, s.Above = d.line(at.Filename, at.Line, above || written.Line != at.Line)
-	return s, true
+	return shownDeclaration{File: filepath.Base(at.Filename), Line: at.Line, Source: d.upTo(at.Filename, at.Line)}, true
 }
 
-// still reports whether s is where it was. Its text says so without a check of
+// still reports whether s is where it was. The source says so without a check of
 // its package, which can have been checked before s was recorded or after.
 func (d *declarations) still(dir string, s shownDeclaration) bool {
-	text, above := d.line(filepath.Join(dir, s.File), s.Line, s.Above != "")
-	return text != "" && text == s.Text && above == s.Above
+	source := d.upTo(filepath.Join(dir, s.File), s.Line)
+	return source != "" && source == s.Source
 }
 
-// line returns the text of a line, and with above a hash of the lines above.
-func (d *declarations) line(file string, n int, above bool) (text, hash string) {
+// upTo returns a hash of the first n lines of a file, or "" when it has fewer
+// or cannot be read.
+func (d *declarations) upTo(file string, n int) string {
 	all := d.lines(file)
 	if n < 1 || n > len(all) {
-		return "", ""
+		return ""
 	}
-	if above {
-		sum := sha256.Sum256(bytes.Join(all[:n-1], []byte("\n")))
-		hash = string(sum[:])
-	}
-	return string(all[n-1]), hash
+	sum := sha256.Sum256(bytes.Join(all[:n], []byte("\n")))
+	return string(sum[:])
 }
 
 // lineNumber matches a number that can be a line: one that is not a part of a

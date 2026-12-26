@@ -118,6 +118,33 @@ func TestDeclarationsStill(t *testing.T) {
 	}
 }
 
+func TestDeclarationsStillIdenticalLine(t *testing.T) {
+	const src = "package a\n\ntype X struct {\n\tName string\n}\n"
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "/dir/a.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := new(types.Config).Check("a", fset, []*ast.File{f}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := func(src string) *declarations {
+		return &declarations{fset: fset, read: func(string) ([]byte, error) { return []byte(src), nil }}
+	}
+	field := pkg.Scope().Lookup("X").Type().Underlying().(*types.Struct).Field(0)
+	s, ok := in(src).shown(field, map[int]bool{4: true})
+	if !ok {
+		t.Fatal("Name not shown on line 4")
+	}
+	if !in(src+"\ntype Y int\n").still("/dir", s) {
+		t.Error("not there after an edit below it")
+	}
+	if in(strings.Replace(src, "type X", "type W struct {\n\tName string\n}\n\ntype X", 1)).still("/dir", s) {
+		t.Error("still there after W.Name took its line")
+	}
+}
+
 func TestLinesShown(t *testing.T) {
 	for text, want := range map[string][]int{
 		"error is not nil (lines [12 14]) but it returns nil": {12, 14},
