@@ -482,7 +482,7 @@ func GoRuleDirs(c *config.Config) []string {
 
 // goRuleDirs is GoRuleDirs whatever golyze this is.
 func goRuleDirs(c *config.Config) []string {
-	mods := goModules(c.RuleDirs)
+	mods := GoModules(c.RuleDirs)
 	if len(mods) == 0 {
 		return nil
 	}
@@ -492,8 +492,8 @@ func goRuleDirs(c *config.Config) []string {
 	return nil
 }
 
-// goModules returns the rule directories that hold a Go rule module.
-func goModules(dirs []string) []string {
+// GoModules returns the rule directories that hold a Go rule module.
+func GoModules(dirs []string) []string {
 	var mods []string
 	for _, d := range dirs {
 		if load.IsModuleRoot(d) {
@@ -506,7 +506,7 @@ func goModules(dirs []string) []string {
 // unbuiltGoRules reports whether the configuration sees Go rules that this
 // golyze, whose own are those in built, was not built with.
 func unbuiltGoRules(c *config.Config, built []string) bool {
-	return slices.ContainsFunc(goModules(c.RuleDirs), func(m string) bool { return !IsWorker || !slices.Contains(built, m) })
+	return slices.ContainsFunc(GoModules(c.RuleDirs), func(m string) bool { return !IsWorker || !slices.Contains(built, m) })
 }
 
 // suggest names the rule ID nearest to id, among those of the visible checks

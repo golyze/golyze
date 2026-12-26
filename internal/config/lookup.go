@@ -129,14 +129,6 @@ func NearestIn(at func(path string) string, presets Presets) *Lookup {
 	return l
 }
 
-// Exists reports whether the lookup finds a configuration file at path.
-func (l *Lookup) Exists(path string) bool {
-	if l.exists == nil {
-		return Exists(path)
-	}
-	return l.exists(path)
-}
-
 // For returns the lookup for files that are elsewhere than those it is for,
 // such as a copy of them. key names what place depends on.
 func (l *Lookup) For(place Place, key string) *Lookup {

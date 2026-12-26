@@ -74,7 +74,7 @@ func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
 	if err := CheckRuleDirs(c.RuleDirs); err != nil {
 		return nil, &ConfigError{err}
 	}
-	return goModules(c.RuleDirs), nil
+	return GoModules(c.RuleDirs), nil
 }
 
 // Explain describes a rule, or lists the rules of a linter, as a run from dir

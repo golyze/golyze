@@ -41,7 +41,6 @@ import (
 
 // Diagnostic is one analyzer report on a root package.
 type Diagnostic struct {
-	Pkg      *load.Package
 	Analyzer *analysis.Analyzer
 	// Rerun is 0 for the first run of the analyzer on the package, and i+1
 	// for Options.Reruns[i].
@@ -146,8 +145,8 @@ type Finished struct {
 	Unit *check.Unit
 	// Diagnostics are the package's, when it is a root.
 	Diagnostics []Diagnostic
-	// Facts and FactsDigest are what Result.Facts and Result.FactsDigest
-	// would hold for the package.
+	// Facts are what Result.Facts would hold for the package, and FactsDigest
+	// identifies their content across processes.
 	Facts       []byte
 	FactsDigest [32]byte
 	// FactObjects are the objects of the package that Facts has facts of Go
@@ -189,8 +188,6 @@ type Result struct {
 	// Facts holds, per package that ran analyzers with facts, the facts
 	// they exported, when Options.ExportFacts.
 	Facts map[*load.Package][]byte
-	// FactsDigest identifies the content of Facts across processes.
-	FactsDigest map[*load.Package][32]byte
 	// Spent sums task time by kind of package ("root", "std", "dep") and
 	// phase ("parse", "check", "analyze"), when Options.Timer is set.
 	Spent map[[2]string]time.Duration
@@ -861,7 +858,6 @@ func Run(g *load.Graph, o Options) *Result {
 	res.Errors = append(res.Errors, factErrors(order, nodes)...)
 	if o.ExportFacts {
 		res.Facts = map[*load.Package][]byte{}
-		res.FactsDigest = map[*load.Package][32]byte{}
 		// In dependency order: gob numbers types in the order it first
 		// meets them, so map order would change the bytes between runs.
 		for _, p := range order {
@@ -869,13 +865,12 @@ func Run(g *load.Graph, o Options) *Result {
 			if len(n.run)+len(n.takes()) == 0 || n.unit.Types == nil || n.of != nil {
 				continue
 			}
-			data, digest, err := encodeFacts(n)
+			data, _, err := encodeFacts(n)
 			if err != nil {
 				res.Errors = append(res.Errors, err)
 				continue
 			}
 			res.Facts[p] = data
-			res.FactsDigest[p] = digest
 		}
 	}
 	return res
@@ -965,7 +960,7 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	if !skip {
 		report := func(d analysis.Diagnostic) {
 			if n.root && enabled[a] {
-				diags = append(diags, Diagnostic{Pkg: u.Pkg, Analyzer: self, Rerun: rerun, Diagnostic: d})
+				diags = append(diags, Diagnostic{Analyzer: self, Rerun: rerun, Diagnostic: d})
 			}
 		}
 		pass := newPass(o, n, self, byTypes, resultOf, report)
