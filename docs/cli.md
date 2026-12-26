@@ -450,7 +450,12 @@ $ golyze run --rules modernize/any --fix-suggestions
 
 ### Only what a change added
 
-`golyze run --new` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--new=REV` compares with the revision `REV` itself. The default branch is the one that `git remote set-head` or `git clone` recorded for the remote, and without a record `main` or else `master`. A clone by `actions/checkout` has no record, so with another default branch run `git remote set-head origin --auto` first. golyze does not ask the remote. The remote is `origin`, the only one, or the one that the current branch follows. The `=` is needed: a word after `--new` is a [target](#targets). When that word names a revision, golyze exits with code 2 and says how to write it, also when a path has the same name: `--new=release` compares with the revision, and `./release` lints the path.
+`golyze run --new` reports only the issues that a change added. The change is everything that differs between the working tree, uncommitted and untracked files included, and an earlier revision:
+
+| Command | Compares with |
+|---|---|
+| `golyze run --new` | The merge base with the [default branch of the remote](#which-branch-a-change-is-compared-with) |
+| `golyze run --new=REV` | The revision `REV` itself |
 
 ```console
 $ golyze run --new
@@ -463,44 +468,156 @@ not compared: pkg/a (does not type-check at origin/main)
 golyze: fail: 2 errors in 31 packages; new since origin/main (1925 existing not shown)
 ```
 
-golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new internal/...`, only narrow what is reported.
+golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new internal/...`, only narrow what is reported. The [last line](#output-formats) says what the run compared with, also when nothing is new.
 
-- **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same declaration, and one on a line with the same text elsewhere, as after its code moved. An issue did not move when a changed file that is generated or that the build leaves out still has its code, so a copy of it is new: `golyze run` cannot see whether the original is fixed. When a declaration was renamed or moved, its old name counts as the new one. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now. One on a line of its own that moved to another file goes with the line below it, also over empty lines; when only the end of a block or of the file follows, it is new there unless its declaration moved with it.
-- **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
-- **Baseline:** an issue in a declaration or import that the change wrote or edited is reported also when the baseline has it. One that the change caused elsewhere, such as in a caller of a function that is deprecated now, is reported until it is fixed or [recorded](#golyze-baseline-update).
+**Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
+
+> [!NOTE]
+> Write the revision after a `=`. A word after `--new` is a [target](#targets): `--new=release` compares with the revision `release`, and `--new ./release` lints that path. When the word names a revision, golyze exits with code 2 and says how to write it, also when a path has the same name.
+
+On your machine, golyze notes [how the findings ended](#outcomes-of-findings) that it showed.
+
+### Pull requests in CI
+
+This GitHub Actions workflow fails a pull request that adds new findings. Those that the code already has do not fail it, and it needs no [baseline](#with-a-baseline):
+
+```yaml
+# .github/workflows/golyze.yaml
+name: golyze
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  golyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Install golyze here.
+      - run: git remote set-head origin --auto
+      - run: golyze run --new
+```
+
+> [!IMPORTANT]
+> Keep `fetch-depth: 0`. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and `golyze run --new` exits with code 2.
+
+- **The default branch:** `git remote set-head` is needed when it is not called `main` or `master`, because `actions/checkout` does not [record it](#which-branch-a-change-is-compared-with).
+- **The merge commit** that `actions/checkout` checks out for a pull request can stay. golyze does not report what the default branch added in the meantime.
+
+| To | Run |
+|---|---|
+| Fail on new warnings too, with exit code 1 | `golyze run --new --deny-warnings` |
+| Check the commits of a push to the default branch | `golyze run --new=REV`, with the commit before the push as `REV` |
+| Fail on every finding at the `error` level that is not in the baseline | `golyze run` |
+
+In other CI systems, fetch the whole history and run the same commands. To make later runs faster, save the directory of the [cache](#cache) between them.
+
+### Which branch a change is compared with
+
+golyze does not ask the remote for its default branch. It takes the first of these that there is:
+
+1. The branch that `git clone` or `git remote set-head` recorded for the remote
+2. `main`
+3. `master`
+
+A clone by `actions/checkout` has no record. With a default branch of another name, run `git remote set-head origin --auto` first. The remote is `origin`, the only one, or the one that the current branch follows.
+
+- **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. Fetch the history, or pass `--new=REV`. [Pull requests in CI](#pull-requests-in-ci) has a workflow that does.
 - **While a merge is in progress,** the change is compared with the revision that it will be compared with after the merge commit: the merge base of the default branch with the current commit and the commit that is being merged, taken together. What either of them has from the default branch is not part of the change.
-- **When [cgo fails](#targets)** on a package in the current code, that counts as new, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing.
-- **The [last line](#output-formats)** says what the run compared with, also when nothing is new.
-- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
-- **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--new=REV`.
+
+### What counts as new
+
+An issue is not new when the code before the change had:
+
+- one on the same line;
+- one with the same message elsewhere in the same declaration;
+- one on a line with the same text elsewhere, as after its code moved.
+
+| What changed | What golyze reports |
+|---|---|
+| Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
+| A declaration was renamed or moved | Nothing new: its old name counts as the new one |
+| A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
+| Other issues are now under an old `//nolint` | The comment is not new |
+| A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
+| The change turned a rule on | Its old violations are not new, in a nested `golyze.yaml` too |
+| A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it |
+| The change caused an issue elsewhere, such as in a caller of a function that is deprecated now | The issue, until it is fixed or [recorded](#golyze-baseline-update) |
+| [cgo fails](#targets) on a package in the current code | That failure, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing |
+
+- **Configuration:** both sides use the current one. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
-- **On your machine,** golyze notes [how the findings ended](#outcomes-of-findings) that it showed.
 
-Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow all but the first two as they narrow the issues.
+### Lines before the outcome
 
-- **`nothing to compare:`** no file differs from the revision, so the run could not have found anything new, whatever the last commits added. That is so after a push to the default branch, where the merge base is the commit itself: to check those commits, name an earlier one with `--new=REV`. The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
+Before the last line, `golyze run --new` says what the issues alone do not show. None of these lines changes the exit code, and targets do not narrow the first three:
 
-  ```text
-  nothing to compare: no file differs from origin/main; --new=REV compares with an earlier commit
-  golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
-  ```
+| Line | What it says |
+|---|---|
+| `nothing to compare:` | No file differs from the revision, so the run could not have found anything new |
+| `weaker:` | The change makes golyze check less |
+| `recorded:` | The change recorded more old findings of a rule than there were |
+| `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
+| `not checked:` | The build leaves out a Go file that the change added or edited |
+| `not compared:` | A package could not be compared, so none of the issues in its old files are reported |
 
-- **`weaker:`** something that makes golyze check less than before the change, so that the reviewer sees it. Targets and `--rules` do not narrow this list. When several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names. It has a line for each of these:
-  - a rule with a lower level, in `rules` or in an override: `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**`;
-  - an entry that is gone from `extends`, with the number of rules that it leaves lower: `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning`;
-  - a glob in `ignores`, or an `ignore` directive in `go.mod`: `user/** is ignored`;
-  - a lower `go` line in `go.mod`, when it turns off a rule at `warning` or `error` that needs a newer Go: `go went from 1.26 to 1.20: 12 rules are off`. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed;
-  - a `golyze.yaml` below another one that is new, and one that is gone: `pay has a configuration of its own: golyze.yaml does not apply there`;
-  - a nested `go.mod` that is new: `tools is a module of its own: a run in this module does not check it`;
-  - a rule of your own, at `warning` or `error`, that [detects something else](custom-rules.md), or whose premise changed: `local/no-exit detects something else than before`.
+**`nothing to compare:`** also comes after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself. To check those commits, name an earlier one with `--new=REV`:
 
-  golyze compares the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now. An equivalent rewrite, a rule of your own that was only renamed, and what an upgrade of golyze changed in a preset are not listed. Options, `builds` and fixes are not compared. The first `golyze.yaml` of a module lists nothing. When golyze cannot read the configuration from before the change, it says so on stderr and lists nothing.
-- **`recorded:`** a rule of which the change recorded more than there was before, as in `recorded: staticcheck/SA1019: 27 more existing findings`. Targets do not narrow it.
-- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions).
-- **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
-- **`not compared:`** a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare that is not at `shadow`. Any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
+```text
+nothing to compare: no file differs from origin/main; --new=REV compares with an earlier commit
+golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
+```
 
-In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `NewSuppressions`, `NotChecked` and `NotCompared`. `Recorded` is there when the [baseline](configuration.md#old-violations) grew, a list of objects with `Rule` and `Count`. `Weaker` is there when something got weaker, a list of objects with `Pos`, `Text` (what follows the position) and `Rule` when it is about one rule. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail. They are left out, `NotCompared` lists their directories, and stderr says why. The `nothing to compare:` line goes to stderr.
+The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
+
+**`weaker:`** shows the reviewer each of these. `--rules` does not narrow the list either.
+
+| What the change did | Example of the line |
+|---|---|
+| Lowered the level of a rule, in `rules` or in an override | `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**` |
+| Removed an entry from `extends`. The line has the number of rules that this leaves lower | `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning` |
+| Added a glob to `ignores`, or an `ignore` directive to `go.mod` | `user/** is ignored` |
+| Lowered the `go` line in `go.mod`, which turns off a rule at `warning` or `error` that needs a newer Go. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed | `go went from 1.26 to 1.20: 12 rules are off` |
+| Added a `golyze.yaml` below another one, or removed one | `pay has a configuration of its own: golyze.yaml does not apply there` |
+| Added a nested `go.mod` | `tools is a module of its own: a run in this module does not check it` |
+| Changed what a [rule of your own](custom-rules.md) at `warning` or `error` detects, or its premise | `local/no-exit detects something else than before` |
+
+- **Shared configurations:** when several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names.
+- **What golyze compares:** the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now.
+- **Not listed:** an equivalent rewrite, a rule of your own that was only renamed, what an upgrade of golyze changed in a preset, and the first `golyze.yaml` of a module. Options, `builds` and fixes are not compared.
+- **When golyze cannot read the configuration from before the change,** it says so on stderr and lists nothing.
+
+**`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
+
+**`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
+
+**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check them. Generated files and files in `ignores` are not listed.
+
+**`not compared:`** is about a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new.
+
+- **Not reported:** the issues in its files, also those that the change did add there.
+- **Reported all the same:** issues in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
+- **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
+- **When the line is printed:** when there is an issue to compare that is not at `shadow`.
+- **Importers:** any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
+
+### New issues in JSON
+
+In the `json` format, the new issues are in `Issues` as always. The report also has:
+
+| Field | Holds |
+|---|---|
+| `Reference` | `Commit` and `Name` of what the run compared with |
+| `Existing` | The number of issues not shown |
+| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say |
+| `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
+| `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
+
+The `nothing to compare:` line goes to stderr. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail: they are left out, `NotCompared` lists their directories, and stderr says why.
 
 ### Fixes
 
@@ -620,7 +737,7 @@ It exits with 2 and writes nothing when there is a `golyze.yaml` already, and wh
 $ golyze baseline
 staticcheck/ST1003        1119
 staticcheck/SA1019        1090
-errcheck/unchecked-error   139
+local/errcheck             139
 $ golyze baseline --rules staticcheck/SA1019
 service/...   838
 common/...    145
@@ -649,7 +766,7 @@ pay/pay.go:58:41: error: ST1005: error strings should not be capitalized (static
 	not recorded, since this change wrote the code
 	next: fix the code, or add a //golyze:ignore comment with a reason
 staticcheck/ST1005: 2 more, 1 fewer
-errcheck/unchecked-error: no recorded violations left
+local/errcheck: no recorded violations left
 golyze: fail: 1 finding was not recorded
 ```
 
