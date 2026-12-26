@@ -10,12 +10,10 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
@@ -70,10 +68,7 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 
 // write writes all files, or changes nothing. It returns their names in order.
 func (r *renamer) write() ([]string, error) {
-	// An interrupt would leave half of it.
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(interrupts)
+	defer holdSignals()()
 	var names []string
 	for i, u := range r.records {
 		if err := u.Write(); err != nil {
@@ -103,10 +98,7 @@ func undo(records []*baseline.Update) error {
 // writeEdits writes all files below top, or changes nothing. It
 // returns the files in their order.
 func writeEdits(top string, edits map[string]fix.File) ([]fix.File, error) {
-	// An interrupt would leave half of it.
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(interrupts)
+	defer holdSignals()()
 	files := slices.Collect(maps.Values(edits))
 	slices.SortFunc(files, func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
 	return files, fix.WriteAll(top, files)

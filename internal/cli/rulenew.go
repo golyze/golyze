@@ -227,6 +227,7 @@ func (p *rulePlace) write(c *rulemod.Change) error {
 	if err != nil {
 		top = p.home
 	}
+	defer holdSignals()()
 	err = rulemod.Write(top, p.rules, c)
 	if taken := (*rulemod.ErrTaken)(nil); errors.As(err, &taken) {
 		return fmt.Errorf("%s already exists", escape.Text(p.rel(taken.What)))
