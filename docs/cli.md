@@ -636,7 +636,7 @@ It lints the module and lists how many [recorded violations](configuration.md#ol
 - **`--findings`** lists the violations themselves, with file, line and message, and last their number. Of a declaration that has more than the record, it lists all, since nothing tells which are old. What the run cannot see, such as the violations of a rule that is off, is only counted.
 - **To fix them**, [`golyze run --fix --recorded`](#fixes) applies the fixes that the rules offer.
 
-- **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list.
+- **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list. Paths in other modules of a workspace list what those modules have recorded, added up with the rest, also from the root of a workspace without a `go.mod`.
 - **The number** of an entry is the smaller one of the record and the code. A rule that is off has its recorded number and `(off)`.
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 - **Exit code:** 0, also with nothing left. Code that does not compile, or that golyze could not analyze, is handled as by `golyze baseline update`.
