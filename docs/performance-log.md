@@ -790,7 +790,12 @@ and Go's releases shelved the first and the third as they are:
   the built-in linters and asked that process for the findings and facts of
   the rules: about 8s instead of 19.0s for the first run on lazygit, and about
   14.5s instead of 25.6s with everything empty, by adding the 3s of the lint.
-  Only the build was measured; nothing runs in that program.
+  Only the build was measured; nothing runs in that program. The review
+  shelved it as well: it would check the types twice in every run with Go
+  rules, after an edit too, where the targets are, to save a wait that a
+  saved cache already removes. It asks for a prototype that keeps an edit
+  within 0.3s and passes `cachecheck` over both caches, and for evidence that
+  first runs without a cache are common.
 - **Facts of the standard library on demand.** contextcheck has every package
   of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
   of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
