@@ -103,8 +103,8 @@ type comparison struct {
 	weaker                  []report.Weaker
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
-	// unchecked are the changed files that the build leaves out, also outside the
-	// targets, by their name in the repository.
+	// unchecked are the changed files that are generated, and those that the
+	// build leaves out, also outside the targets, by their name in the repository.
 	unchecked []string
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
@@ -631,8 +631,9 @@ func unparsed(files []string, found []report.Issue) []string {
 	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !broken[filepath.Dir(f)] })
 }
 
-// changedFiles finds the changed Go files that the build leaves out, those of
-// them that the targets cover, and the suppression comments added to any.
+// changedFiles finds the changed Go files that are generated or that the build
+// leaves out, those of the latter that the targets cover, and the suppression
+// comments added to any.
 func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
 	diff, err := findDiff()
 	if err != nil {
@@ -653,12 +654,18 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 	}
 	var all, lintable, files []string
 	dirs := map[string][]string{} // the directories, by module
+	generated := (&report.Processor{}).IsGenerated
 	for _, name := range diff.Changed() {
 		file := filepath.Join(top, filepath.FromSlash(name))
 		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") {
 			continue
 		}
 		all = append(all, file)
+		// A run drops the findings of such a file, but its code is still there.
+		// Lints is false for it, so the listing below does not add it again.
+		if generated(file) {
+			c.unchecked = append(c.unchecked, name)
+		}
 		module, ok := moduleIn(file)
 		if !ok || !targets.Lints(module, file, inBuild[name]) {
 			continue

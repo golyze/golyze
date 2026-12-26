@@ -31,9 +31,9 @@ import (
 //     and text of the line in the same package.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. unchecked names the changed files that the build
-// leaves out: a finding whose code one of them still has did not move, so step 5
-// does not try it. In another declaration, the text of the line has to be
+// one that the change moved. unchecked names the changed files that are
+// generated or that the build leaves out: a finding whose code one of them still
+// has did not move, so step 5 does not try it. In another declaration, the text of the line has to be
 // the same: otherwise one violation that was fixed would make up for another one that
 // was added. That also holds for a declaration that was renamed or moved, whose old
 // name is taken for the new one in messages and lines. The declaration comes first
