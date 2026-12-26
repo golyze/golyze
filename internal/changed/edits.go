@@ -255,37 +255,69 @@ type renaming struct{ was, now *unit }
 func alike(gone, added []*unit) []renaming {
 	// Lines without a word, such as a brace, are in all of them.
 	linesOf := func(u *unit) []string {
-		own := ownName(u.at.decl)
 		var out []string
 		for _, line := range u.lines {
 			if word().MatchString(line) {
-				out = append(out, qualified().ReplaceAllStringFunc(line, func(w string) string {
-					first, second, dot := strings.Cut(w, ".")
-					if slices.Contains(own, first) {
-						first = "_"
-					}
-					// After a dot, the name of a function is that of another package.
-					if !dot {
-						return first
-					}
-					if len(own) > 1 && slices.Contains(own, second) {
-						second = "_"
-					}
-					return first + "." + second
-				}))
+				out = append(out, line)
 			}
 		}
 		return out
 	}
 	// Lines that so many have tell nothing, and would take long.
 	const common = 50
-	having, texts := map[string][]int{}, make([][]string, len(added))
-	for i, u := range added {
-		texts[i] = linesOf(u)
-		for _, line := range slices.Compact(slices.Sorted(slices.Values(texts[i]))) {
-			having[line] = append(having[line], i)
+	// index returns a function that adds those of forms which share a line.
+	index := func(forms [][]string) func(lines []string, found map[int]bool) {
+		having, whole := map[string][]int{}, make([]string, len(forms))
+		for i, lines := range forms {
+			whole[i] = strings.Join(lines, "\n")
+			for _, line := range slices.Compact(slices.Sorted(slices.Values(lines))) {
+				having[line] = append(having[line], i)
+			}
+		}
+		return func(lines []string, found map[int]bool) {
+			all, seen := strings.Join(lines, "\n"), map[string]bool{}
+			for _, line := range lines {
+				if seen[line] {
+					continue
+				}
+				seen[line] = true
+				in := having[line]
+				if len(in) > common {
+					in = slices.DeleteFunc(slices.Clone(in), func(i int) bool { return whole[i] != all })
+				}
+				for _, i := range in {
+					found[i] = true
+				}
+			}
 		}
 	}
+	// A pair shares lines with each one's own name hidden, or only once every
+	// name is: a line with a call of the other's name is equal in no other form.
+	anyName := map[string]bool{}
+	for _, u := range slices.Concat(gone, added) {
+		for _, w := range ownName(u.at.decl) {
+			anyName[w] = true
+		}
+	}
+	coarse := func(lines []string) []string {
+		out := make([]string, len(lines))
+		for i, line := range lines {
+			out[i] = word().ReplaceAllStringFunc(line, func(w string) string {
+				if anyName[w] {
+					return "_"
+				}
+				return w
+			})
+		}
+		return out
+	}
+	texts, hidden, owns := make([][]string, len(added)), make([][]string, len(added)), make([][]string, len(added))
+	for i, u := range added {
+		lines := linesOf(u)
+		owns[i] = ownName(u.at.decl)
+		texts[i], hidden[i] = mask(lines, owns[i]), coarse(lines)
+	}
+	byOwnName, byAnyName := index(texts), index(hidden)
 	type match struct {
 		renaming
 		same  int // of 1000 lines
@@ -293,25 +325,20 @@ func alike(gone, added []*unit) []renaming {
 	}
 	var found []match
 	for _, was := range gone {
-		text, hits := linesOf(was), map[int]int{}
-		whole := strings.Join(text, "\n")
-		seen := map[string]bool{}
-		for _, line := range text {
-			if seen[line] {
-				continue
-			}
-			seen[line] = true
-			in := having[line]
-			if len(in) > common {
-				in = slices.DeleteFunc(slices.Clone(in), func(i int) bool { return strings.Join(texts[i], "\n") != whole })
-			}
-			for _, i := range in {
-				hits[i] += min(count(text, line), count(texts[i], line))
-			}
-		}
-		for i, n := range hits {
+		lines, own := linesOf(was), ownName(was.at.decl)
+		masked, candidates := mask(lines, own), map[int]bool{}
+		byOwnName(masked, candidates)
+		byAnyName(coarse(lines), candidates)
+		for i := range candidates {
 			now := added[i]
-			if most := max(len(text), len(texts[i])); n*2 > most && was.span.Group == now.span.Group {
+			// The two names count as one on both sides: a body can call others
+			// of the same name, which the rename leaves as they are.
+			a, b := masked, texts[i]
+			if !slices.Equal(own, owns[i]) { // such as of a declaration that only moved
+				a, b = mask(a, owns[i]), mask(b, own)
+			}
+			n := shared(a, b)
+			if most := max(len(masked), len(texts[i])); n*2 > most && was.span.Group == now.span.Group {
 				m := match{renaming{was, now}, n * 1000 / most, 0}
 				if was.at.dir == now.old.dir {
 					m.close = 1
@@ -337,10 +364,42 @@ func alike(gone, added []*unit) []renaming {
 	return out
 }
 
-func count(in []string, line string) int {
+// mask returns the lines with _ for the words of a declaration's name.
+func mask(lines, own []string) []string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = line
+		if !slices.ContainsFunc(own, func(w string) bool { return strings.Contains(line, w) }) {
+			continue
+		}
+		out[i] = qualified().ReplaceAllStringFunc(line, func(w string) string {
+			first, second, dot := strings.Cut(w, ".")
+			if slices.Contains(own, first) {
+				first = "_"
+			}
+			// After a dot, the name of a function is that of another package.
+			if !dot {
+				return first
+			}
+			if len(own) > 1 && slices.Contains(own, second) {
+				second = "_"
+			}
+			return first + "." + second
+		})
+	}
+	return out
+}
+
+// shared counts the lines that both have, each as often as the one with fewer.
+func shared(a, b []string) int {
+	left := map[string]int{}
+	for _, line := range b {
+		left[line]++
+	}
 	n := 0
-	for _, l := range in {
-		if l == line {
+	for _, line := range a {
+		if left[line] > 0 {
+			left[line]--
 			n++
 		}
 	}
