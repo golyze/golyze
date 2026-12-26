@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"runtime/pprof"
 	"runtime/trace"
 	"slices"
@@ -422,12 +421,10 @@ func trimBudget(run time.Duration) time.Duration {
 	return run / 10
 }
 
-// relativeTo shortens the paths below dir.
-func relativeTo(dir string) func(string) string {
-	return func(p string) string {
-		if r, err := filepath.Rel(dir, p); err == nil && !filepath.IsAbs(r) && len(r) < len(p) {
-			return r
-		}
-		return p
-	}
+var relativeTo = engine.RelativeTo
+
+// shownFrom is relativeTo for text that golyze prints.
+func shownFrom(dir string) func(string) string {
+	rel := relativeTo(dir)
+	return func(p string) string { return printable(rel(p)) }
 }

@@ -66,12 +66,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 			printError(stderr, err)
 			return 2
 		}
-		printShown(stdout, shown, cfg.Path, func(p string) string {
-			if r, err := filepath.Rel(dir, p); err == nil {
-				return printable(filepath.ToSlash(r))
-			}
-			return printable(p)
-		})
+		printShown(stdout, shown, cfg.Path, shownFrom(dir))
 		return 0
 	}
 }
