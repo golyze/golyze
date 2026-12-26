@@ -193,9 +193,11 @@ jobs:
             "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
+          # go vet and staticcheck compile every importer again after an API edit,
+          # which fills the disk on tailscale. golyze cannot store its cache then.
+          run golyze published-warm,published-edit-append,published-edit-shift,published-edit-api "${EDIT_SAMPLES:-20}"
           run golyze,go-vet,staticcheck dev-cold "${DEV_COLD_SAMPLES:-5}"
           run golyze,go-vet,staticcheck warm,edit-append,edit-shift,edit-api "${EDIT_SAMPLES:-20}"
-          run golyze published-warm,published-edit-append,published-edit-shift,published-edit-api "${EDIT_SAMPLES:-20}"
           cp "$RUNNER_TEMP/report.md" "$RUNNER_TEMP/lscpu.txt" "$RUN_DIR/"
 
       - uses: actions/upload-artifact@v7.0.2
@@ -298,6 +300,12 @@ jobs:
             echo
             go run ./bench latency -run "$all"
           } | tee "$all/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          failed=$(jq -r 'select(.error) | "\(.repo) \(.tool) \(.scenario) \(.index): \(.error)"' "$all/samples.jsonl")
+          if [ -n "$failed" ]; then
+            echo "Samples failed, so the times are not to be published:"
+            echo "$failed"
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7.0.2
         if: always() && env.ALL != ''
         with:
