@@ -33,8 +33,6 @@ type suppressions struct {
 	// elsewhere: a comment in a file of another package covered a finding of
 	// this one.
 	elsewhere bool
-
-	honorForeign bool
 }
 
 type suppressedFile struct {
@@ -64,7 +62,7 @@ type ruleUse struct {
 
 // readSuppressions reads the comments of a package's files.
 func (sc *scope) readSuppressions(o Options, u *check.Unit, fset *token.FileSet) *suppressions {
-	s := &suppressions{scope: sc, placer: newPlacer(u, fset, o.read), config: sc.files[u.Pkg], files: map[string]*suppressedFile{}, honorForeign: o.HonorForeign}
+	s := &suppressions{scope: sc, placer: newPlacer(u, fset, o.read), config: sc.files[u.Pkg], files: map[string]*suppressedFile{}}
 	for _, f := range u.Files {
 		name := s.written(f.Package).Filename
 		if !slices.Contains(u.Pkg.Sources, name) {

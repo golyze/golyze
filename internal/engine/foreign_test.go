@@ -20,21 +20,14 @@ import (
 var update = flag.Bool("update", false, "write the golden files of testdata")
 
 // foreignFindings are the findings in testdata/foreign, which has a directory
-// for each reader of suppression comments. Under "" are those that no comment
-// hides, and under a reader those that its comments hide. The readers of tools
-// whose rules golyze does not have hide nothing.
-var foreignFindings = map[string][]string{
-	"": {
-		"nolint/a.go:8:2",
-		"unused/a.go:8:6",
-		"unused/a.go:11:6", // //lint:ignore for staticcheck, which golyze never honored
-	},
-	suppress.Nolint: {"nolint/a.go:6:2", "nolint/a.go:7:2", "nolint/a.go:13:2"},
-	"unused":        {"unused/a.go:4:6", "unused/a.go:6:6", "unused/file.go:5:6"},
+// for each reader of suppression comments. Most are under a comment that hides
+// them from the tool that reads it.
+var foreignFindings = []string{
+	"nolint/a.go:6:2", "nolint/a.go:7:2", "nolint/a.go:8:2", "nolint/a.go:13:2",
+	"unused/a.go:4:6", "unused/a.go:6:6", "unused/a.go:8:6", "unused/a.go:11:6", "unused/file.go:5:6",
 }
 
-// TestForeign lints testdata/foreign with and without honoring the comments,
-// with one cache for all runs.
+// TestForeign lints testdata/foreign without a cache entry, and again with them.
 func TestForeign(t *testing.T) {
 	dir, err := filepath.Abs("testdata/foreign")
 	if err != nil {
@@ -46,13 +39,13 @@ func TestForeign(t *testing.T) {
 	}
 	yaml = append(yaml, "rules:\n  golyze/foreign-suppression: warning\n"...)
 	cacheDir := t.TempDir()
-	run := func(honor bool) (map[string]string, []string) {
+	run := func() (map[string]string, []string) {
 		t.Helper()
 		cfg, err := config.Parse(filepath.Join(dir, "golyze.yaml"), yaml, Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, HonorForeign: honor})
+		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -71,29 +64,18 @@ func TestForeign(t *testing.T) {
 		}
 		return found, comments
 	}
-	all := slices.Concat(slices.Collect(maps.Values(foreignFindings))...)
-	for _, honor := range []bool{false, true, false, true} {
-		got, comments := run(honor)
-		want := slices.Clone(all)
-		if honor {
-			want = slices.Clone(foreignFindings[""])
-		}
-		for _, at := range want {
+	for range 2 {
+		got, comments := run()
+		for _, at := range foreignFindings {
 			if _, ok := got[at]; !ok {
-				t.Errorf("honor %v: no finding at %s", honor, at)
+				t.Errorf("no finding at %s", at)
 			}
 			delete(got, at)
 		}
 		for _, at := range slices.Sorted(maps.Keys(got)) {
-			t.Errorf("honor %v: unexpected finding at %s: %s", honor, at, got[at])
+			t.Errorf("unexpected finding at %s: %s", at, got[at])
 		}
 		text := strings.Join(comments, "")
-		if honor {
-			if text != "" {
-				t.Errorf("comments reported though they are honored:\n%s", text)
-			}
-			continue
-		}
 		const golden = "testdata/foreign.txt"
 		if *update {
 			if err := os.WriteFile(golden, []byte(text), 0o644); err != nil {
@@ -314,66 +296,6 @@ func TestForeignSuppressionsOnOneLine(t *testing.T) {
 	got = slices.DeleteFunc(got, func(s string) bool { return !strings.Contains(s, "golyze/foreign-suppression") })
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-// The //nolint that hides a finding can be in the file that a //line directive
-// names. A run that honors it must leave nothing for one that does not.
-func TestHonoredNolintInNamedFile(t *testing.T) {
-	useIdentRules(t)
-	dir, cacheDir := t.TempDir(), t.TempDir()
-	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": identRules,
-		"a.go":        "package m\n\n//line b.go:5\nvar bad1 int\n",
-		"b.go":        "//go:build never\n\npackage m\n\nvar bad1 int //nolint\n",
-	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, honor := range []bool{true, false} {
-		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, HonorForeign: honor})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if found := len(res.Issues) > 0; found == honor {
-			t.Errorf("honor %v: %+v", honor, res.Issues)
-		}
-	}
-}
-
-// A run that honors the comments reports none, so a suppression of the rule is
-// not unused because of that. One that does not still says when it is.
-func TestForeignSuppressionWhenHonored(t *testing.T) {
-	dir, cacheDir := t.TempDir(), t.TempDir()
-	const suppressed = "//golyze:ignore golyze/foreign-suppression another tool reads it\n"
-	writeTree(t, dir, map[string]string{
-		"go.mod":   "module example.com/m\n\ngo 1.27\n",
-		"a/a.go":   "package a\n\n" + suppressed + "var a int //nolint\n",
-		"b/b.go":   "package b\n\n" + suppressed + "var b int\n",
-		"b/doc.go": "package b\n",
-	})
-	cfg, err := config.Parse(filepath.Join(dir, "golyze.yaml"), []byte("rules: { golyze/foreign-suppression: error, golyze/unused-suppression: error }\n"), Presets)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, honor := range []bool{true, false, true} {
-		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir, HonorForeign: honor})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, is := range res.Issues {
-			got = append(got, filepath.Base(is.Pos.Filename)+" "+is.Rule)
-		}
-		want := []string{"b.go golyze/unused-suppression"}
-		if honor {
-			want = nil
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("honor %v: got %q, want %q", honor, got, want)
-		}
 	}
 }
 

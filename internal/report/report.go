@@ -19,7 +19,6 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/suppress"
 )
 
 // Issue is one diagnostic as printed.
@@ -101,9 +100,6 @@ const (
 // differential tests compare like with like.
 type Processor struct {
 	Generated Generated
-	// Nolint honors golangci-lint's //nolint comments, for a comparison with
-	// golangci-lint.
-	Nolint bool
 	// UniqByLine keeps one issue per line, as golangci-lint does by default:
 	// one with the highest level there. It leaves alone the issues at shadow and
 	// those about golyze (see AboutGolyze).
@@ -113,17 +109,14 @@ type Processor struct {
 	Fset  *token.FileSet
 	// ReadFile reads the others; nil reads them from the disk.
 	ReadFile func(string) ([]byte, error)
-	// Aliases maps a //nolint linter name to the linter it means.
-	Aliases map[string]string
 	// Ignore says whether a //golyze:ignore comment covers an issue. It is
-	// asked about every issue such a comment could hide, also when a
-	// golangci-lint comment covers it, so it learns which comments are used.
+	// asked about every issue such a comment could hide, so it learns which
+	// comments are used.
 	Ignore func(Issue) bool
 	// Place finds the Place of a position in a file as written; nil finds none.
 	Place func(token.Position) Place
 
 	generated map[string]bool
-	ranges    map[string][]nolintRange
 }
 
 // Process filters and sorts issues.
@@ -141,9 +134,6 @@ func ShowsIn(filename string) bool {
 // suppression comments. It works per issue, so the issues of one package can be
 // filtered alone and kept.
 func (p *Processor) Filter(issues []Issue) []Issue {
-	if p.ranges == nil {
-		p.ranges = map[string][]nolintRange{}
-	}
 	out := issues[:0]
 	for _, is := range issues {
 		if !ShowsIn(is.Pos.Filename) {
@@ -152,10 +142,7 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 		if p.Generated != GeneratedOff && p.IsGenerated(is.Pos.Filename) {
 			continue
 		}
-		// Not short-circuited: a comment counts as used also when one of the
-		// other kind covers the same issue.
-		ignored := p.ignored(is)
-		if p.Nolint && p.suppressed(is) || ignored {
+		if p.ignored(is) {
 			continue
 		}
 		out = append(out, p.keep(is))
@@ -308,98 +295,6 @@ func (p *Processor) IsGenerated(name string) bool {
 	}
 	p.generated[name] = g
 	return g
-}
-
-type nolintRange struct {
-	from, to int
-	col      int
-	linters  []string // empty: all linters
-}
-
-func (p *Processor) suppressed(is Issue) bool {
-	if is.aboutGolyze() {
-		return false
-	}
-	rs, ok := p.ranges[is.Pos.Filename]
-	if !ok {
-		rs = p.buildRanges(is.Pos.Filename)
-		p.ranges[is.Pos.Filename] = rs
-	}
-	for _, r := range rs {
-		if is.Pos.Line < r.from || is.Pos.Line > r.to {
-			continue
-		}
-		if nolintNames(r.linters, is.Linter) {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *Processor) buildRanges(name string) []nolintRange {
-	f, fset := p.file(name)
-	if f == nil {
-		return nil
-	}
-	return nolintRanges(f, fset, p.Aliases)
-}
-
-// nolintNames reports whether a comment with these linters is for an issue of
-// one.
-func nolintNames(linters []string, linter string) bool {
-	return len(linters) == 0 || slices.Contains(linters, linter)
-}
-
-func nolintRanges(f *ast.File, fset *token.FileSet, aliases map[string]string) []nolintRange {
-	var inline []nolintRange
-	for _, g := range f.Comments {
-		for _, c := range g.List {
-			if r, ok := parseNolint(c, g, fset, aliases); ok {
-				inline = append(inline, r)
-			}
-		}
-	}
-	if len(inline) == 0 {
-		return nil
-	}
-	// A //nolint on the line above a node, at the node's column, covers
-	// the whole node.
-	var expanded []nolintRange
-	ast.Inspect(f, func(n ast.Node) bool {
-		if n == nil {
-			return true
-		}
-		start := fset.PositionFor(n.Pos(), true)
-		for _, r := range inline {
-			if r.to == start.Line-1 && start.Column == r.col {
-				e := r
-				if end := fset.PositionFor(n.End(), true).Line; e.to < end {
-					e.to = end
-				}
-				expanded = append(expanded, e)
-				break
-			}
-		}
-		return true
-	})
-	return append(inline, expanded...)
-}
-
-func parseNolint(c *ast.Comment, g *ast.CommentGroup, fset *token.FileSet, aliases map[string]string) (nolintRange, bool) {
-	names, ok := suppress.ParseNolint(c.Text)
-	if !ok {
-		return nolintRange{}, false
-	}
-	pos := fset.PositionFor(g.Pos(), true)
-	r := nolintRange{from: pos.Line, to: fset.PositionFor(g.End(), true).Line, col: pos.Column}
-	for _, name := range names {
-		name = strings.ToLower(name)
-		if a, ok := aliases[name]; ok {
-			name = a
-		}
-		r.linters = append(r.linters, name)
-	}
-	return r, true
 }
 
 // Position is a place in the JSON report.

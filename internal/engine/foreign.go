@@ -42,7 +42,7 @@ type foreignComment struct {
 // foreignComments reads the comments to report in a file parsed as it is
 // written.
 func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.File) []foreignComment {
-	if s.honorForeign || s.config.Ignored(name) {
+	if s.config.Ignored(name) {
 		return nil
 	}
 	rule, _ := s.config.RuleFor(linters.ForeignSuppression, name)

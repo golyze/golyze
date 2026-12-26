@@ -170,7 +170,7 @@ func (s *scope) selection() func(*load.Package) *driver.Selection {
 // the rules with facts are in the first, so another configuration in the run
 // leaves the entries of a package valid.
 func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache.Key) {
-	h := cache.NewHasher("facts").String(BinaryID()).Int(boolInt(o.HonorForeign)).Int(boolInt(goRuleHeld(s.checks))).String(fmt.Sprint(goRuleFollows(s.checks)))
+	h := cache.NewHasher("facts").String(BinaryID()).Int(boolInt(goRuleHeld(s.checks))).String(fmt.Sprint(goRuleFollows(s.checks)))
 	var withFacts []string
 	set := map[*linters.Linter]*optionSet{}
 	for _, chk := range s.checks {

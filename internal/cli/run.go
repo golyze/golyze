@@ -141,9 +141,6 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			}
 			defer trace.Stop()
 		}
-		if honorForeign {
-			fmt.Fprintln(stderr, "golyze:", honorsForeign)
-		}
 		var log io.Writer
 		if *verbose {
 			log = stderr
@@ -157,7 +154,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, HonorForeign: honorForeign, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
 		if fixes.on() {
 			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
 		}
@@ -304,8 +301,8 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		if cmp == nil && !isJSON && !fixes.diff {
 			fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
 		}
-		// A diff shows no findings. golangci-lint's comments hide some that are there.
-		if cmp != nil && !fixes.diff && !honorForeign {
+		// A diff shows no findings.
+		if cmp != nil && !fixes.diff {
 			// Only the log says when it fails: the result does not depend on it.
 			if err := noteOutcomes(o, *cfgPath, cmp, shown, start); err != nil && *verbose {
 				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))

@@ -10,19 +10,7 @@ import (
 
 func TestProcess(t *testing.T) {
 	dir := t.TempDir()
-	src := `package p
-
-//nolint:errcheck // reason
-func f() {
-	g() // first line of f
-}
-
-func h() {
-	g() //nolint
-	g() //nolint:staticcheck
-	g() //nolint:gosimple
-}
-`
+	src := "package p\n\nfunc f() {\n\tg()\n\tg() //nolint\n}\n"
 	file := filepath.Join(dir, "p.go")
 	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
@@ -35,16 +23,13 @@ func h() {
 		return Issue{Linter: linter, Rule: linter + "/x", Pos: token.Position{Filename: f, Line: line, Column: 1}, Order: [2]int{order}}
 	}
 	in := []Issue{
-		at(file, 5, "errcheck", 0),     // inside f: covered by the //nolint above func
-		at(file, 5, "govet", 1),        // other linter: kept
-		at(file, 9, "govet", 1),        // a bare //nolint: all linters
-		at(file, 10, "errcheck", 0),    // the //nolint:staticcheck does not cover errcheck
-		at(file, 10, "govet", 1),       // same line: dropped by uniq-by-line (errcheck ranks first)
-		at(file, 11, "staticcheck", 2), // gosimple is an alias of staticcheck
-		at(gen, 3, "govet", 1),         // generated file
+		at(file, 4, "errcheck", 0),
+		at(file, 4, "govet", 1), // same line: dropped by uniq-by-line (errcheck ranks first)
+		at(file, 5, "govet", 1), // golyze does not honor //nolint
+		at(gen, 3, "govet", 1),  // generated file
 		at(filepath.Join(dir, "x.s"), 1, "govet", 1),
 	}
-	p := &Processor{Generated: GeneratedStrict, Nolint: true, UniqByLine: true, Aliases: map[string]string{"gosimple": "staticcheck"}}
+	p := &Processor{Generated: GeneratedStrict, UniqByLine: true}
 	out := p.Process(in)
 	type lk struct {
 		line   int
@@ -54,7 +39,7 @@ func h() {
 	for _, is := range out {
 		got = append(got, lk{is.Pos.Line, is.Linter})
 	}
-	want := []lk{{5, "govet"}, {10, "errcheck"}}
+	want := []lk{{4, "errcheck"}, {5, "govet"}}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
