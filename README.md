@@ -258,7 +258,7 @@ See [Custom rules](docs/custom-rules.md) for writing one, its tests, message and
 
 ## Documentation
 
-- [Rules](docs/rules.md), [Command line](docs/cli.md), [Configuration](docs/configuration.md), [Custom rules](docs/custom-rules.md), [Editors](docs/editors.md) and [Benchmarks](docs/benchmarks.md)
+- [golyze.dev](https://golyze.dev): [Rules](https://golyze.dev/rules), [Command line](https://golyze.dev/cli), [Configuration](https://golyze.dev/configuration), [Custom rules](https://golyze.dev/custom-rules), [Editors](https://golyze.dev/editors) and [Benchmarks](https://golyze.dev/benchmarks)
 - [Design](docs/design.md): goals, architecture and open questions
 - [Everything else](docs/README.md)
 

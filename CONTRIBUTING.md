@@ -81,7 +81,7 @@ nix develop --command just site-check   # build it, and check its links and anch
 
 Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
 
-The Site workflow uploads a preview of a pull request that changes the site, and the pull request links to it as a deployment. A pull request from a fork gets none; its built site is the artifact `site` of the workflow run. A merge into `main` publishes the site.
+The Site workflow uploads a preview of a pull request that changes the site, and the pull request links to it as a deployment. A pull request from a fork gets none; its built site is the artifact `site` of the workflow run. A merge into `main` publishes the site on [golyze.dev](https://golyze.dev).
 
 When a bad version is out, a maintainer brings the one before it back, and reverts the cause on `main`, because the next deployment publishes `main` again:
 
