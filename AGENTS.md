@@ -12,7 +12,7 @@ The core is written in Go (see "Alternatives considered" in the design doc for w
 - `bench`: the benchmark corpus and the harness that measures golyze on it and compares it with go vet and staticcheck (see [bench/README.md](bench/README.md)).
 - `release`: the command and the build script that the release workflows run (see "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md)). It uses the standard library only.
 
-To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, nor the test packages `internal/cachetest`, `internal/doctest`, `internal/renovatetest`, `internal/schematest` and `internal/uncached`.
+To see what each package of `internal` holds, run `go list -f '{{.ImportPath}}: {{.Doc}}' ./internal/... | grep -v third_party`. golyze does not link `internal/upstream` and `internal/scheduled`, which serve the checks of upstream projects, `internal/crashcheck`, which `just crash-check` runs, nor the test packages `internal/cachetest`, `internal/doctest`, `internal/renovatetest`, `internal/schematest` and `internal/uncached`.
 
 ## Canonical workflow
 

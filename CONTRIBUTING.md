@@ -82,6 +82,12 @@ go run ./internal/cachetest/generate
 go run ./internal/cachetest/generate -run 'm/embed/'  # only the edits whose names match
 ```
 
+## Crashes of rules
+
+A rule meets code in the tests of other projects that its own tests never show it. `just crash-check` takes the Go files below the `testdata` directories of the modules that `go.mod` requires directly and of `go/types`, makes each a package of its own, and lints them with every built-in rule. It fails when golyze crashes, or when a run on one thread and one on eight report different findings. [A workflow](.github/workflows/crash-check.yaml) runs it on a pull request that changes a linter, what loads or checks the code, or the toolchain.
+
+Fix what it finds. A failure that cannot be fixed yet goes in [`internal/crashcheck/known.yaml`](internal/crashcheck/known.yaml), which says how to write an entry.
+
 ## Linters and copied code
 
 golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. These files record where each comes from and what golyze does not take, so that a change upstream can be noticed:
