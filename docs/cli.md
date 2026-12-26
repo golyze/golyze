@@ -664,7 +664,7 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 - **Quick fix** (`quickfix`): the fix of one finding, as `golyze run` makes it, with the imports that it needs. A safe one is marked as preferred. The title of any other ends in "(suggestion)", and it may change what the code does. golyze lints the module with the fix once you choose it. If a package would not compile any more, the text stays as it is and the editor shows why.
 - **All safe fixes of a file** (`source.fixAll.golyze`): what `golyze run --fix` changes for the findings of the file. golyze first checks the text that the editor has, so an editor can ask for it before each save. [Editors](editors.md) shows how to turn that on.
 
-Findings stay on their lines while a file is edited, also when it is edited while golyze checks it. A result for an older text, and an edit that moves a finding, send them again on the lines of the current text, without those on lines that were changed or removed, which come back with the next check.
+Findings stay on their lines while a file is edited, also when it is edited while golyze checks it. A result for an older text, an edit that moves a finding, and an edit that removes the line of one send them again on the lines of the current text, without those on lines that were changed or removed, which come back with the next check. A rewrite of the line of a finding in place sends nothing.
 
 There is no quick fix after an edit until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile. In a file with unsaved changes, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text. An editor has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 
@@ -758,6 +758,8 @@ With `golyze run --deny-warnings`, an issue at the `warning` level also exits wi
 ## Cache
 
 Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. A relative path starts at the current directory. Saving the cache helps the most with rules written in Go: the binary that golyze builds with them is kept there too, also with `--no-cache`.
+
+golyze checks a package that uses cgo again when a header that the C compiler read for it changes or is gone, also one outside the package directory. While go's build cache still has cgo's output from before a change that cgo now fails on, such as a removed header, golyze takes it, as `go vet` does; `go clean -cache` ends that. A change of a header of the compiler, the C library or an SDK can go unnoticed, also after `go clean -cache`, and so can one of a header under `/usr/include` that a named one includes, such as `pcap/pcap.h` through `<pcap.h>`; `--no-cache` reads the headers as they are. As with the go command, a header that is added where the compiler now finds it before the one it read is not noticed; `--no-cache` reads no stored output.
 
 golyze removes old entries by itself:
 

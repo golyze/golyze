@@ -94,6 +94,9 @@ type manifest struct {
 	// ask pkg-config for its flags. It can work for the next one, or differ,
 	// without a change of what the manifest lists, so that run lints again.
 	CgoFailed bool
+	// CHeaders are what the C compiler read for the packages that use cgo,
+	// which no stamp of Files or Dirs covers.
+	CHeaders  []load.Header
 	PkgConfig []load.PkgConfig
 	// Views are those of the scope.
 	Views []config.View
@@ -491,6 +494,9 @@ func Run(o Options) (*Result, error) {
 			if ok {
 				e = readEntry(store, k)
 			}
+			if e != nil && !load.SameHeaders(e.Headers) {
+				e = nil
+			}
 			mu.Lock()
 			st.key, st.entry = k, e
 			if !ok {
@@ -749,7 +755,7 @@ func Run(o Options) (*Result, error) {
 			}
 			// What cgo needs can appear where no key looks, such as a header
 			// that a system package installs.
-			if g.LacksCgo(p) {
+			if g.LacksCgo(p) || p.HeadersUnknown {
 				return
 			}
 			if roots[p] {
@@ -763,7 +769,7 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Headers}
 			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
 			pr := cut.refsOf(p)
 			key := st.key
@@ -989,6 +995,8 @@ func Run(o Options) (*Result, error) {
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
+		headers, known := cHeaders(g)
+		m.CHeaders, m.CgoFailed = headers, m.CgoFailed || !known
 		dirs := <-dirStamps
 		m.record(inputs(), ft, full, dirs)
 		records.stamp(m)
@@ -1448,6 +1456,31 @@ func goarchOf(g *load.Graph) string {
 	return goarch()
 }
 
+// cHeaders returns the headers of the packages that use cgo, and whether they
+// are all known. It waits for cgo, also when every result was in the cache: a
+// manifest without them would hold after a header changed.
+func cHeaders(g *load.Graph) (headers []load.Header, known bool) {
+	if !slices.ContainsFunc(g.Packages, func(p *load.Package) bool { return p.RunsCgo }) {
+		return nil, true
+	}
+	if g.WaitCgo() != nil || g.CgoFailed() {
+		return nil, false
+	}
+	seen := map[load.Header]bool{}
+	for _, p := range g.Packages {
+		if p.HeadersUnknown {
+			return nil, false
+		}
+		for _, h := range p.Headers {
+			if !seen[h] {
+				seen[h] = true
+				headers = append(headers, h)
+			}
+		}
+	}
+	return headers, true
+}
+
 func readManifest(store *cache.Store, k cache.Key) *manifest {
 	b, ok := store.Get(cache.Run, k)
 	if !ok {
@@ -1470,7 +1503,7 @@ func (m *manifest) unchanged() bool {
 	pkgConfig := make(chan bool, 1)
 	go func() { pkgConfig <- load.SamePkgConfig(m.PkgConfig) }()
 	return m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
-		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() }) && <-pkgConfig
+		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() }) && load.SameHeaders(m.CHeaders) && <-pkgConfig
 }
 
 func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {

@@ -583,6 +583,7 @@ func StdFacts(dir string) (*stdfacts.Bundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer g.StopCgo()
 	key := stdfacts.Key(g.Toolchain, g.GoEnv, nil)
 	if key == "" {
 		return nil, fmt.Errorf("this build cannot have a standard library bundle (toolchain %q, env %v)", g.Toolchain, g.GoEnv)

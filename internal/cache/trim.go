@@ -371,6 +371,15 @@ func (k DirKind) retire(root string, wait time.Duration, deadline time.Time, pic
 	return gone, nil
 }
 
+// Replace renames tmp to dir, an entry of a DirKind that is there and no longer
+// holds. A run that reads the old one keeps its files until Trim removes them.
+func Replace(tmp, dir string) error {
+	if err := os.Rename(dir, filepath.Join(filepath.Dir(dir), newGoneName())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Rename(tmp, dir)
+}
+
 func newGoneName() string { return goneName + strconv.FormatUint(rand.Uint64(), 10) }
 
 // isHeld is also true when it cannot tell, as with the lock of another user,

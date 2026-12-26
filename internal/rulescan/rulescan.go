@@ -182,6 +182,7 @@ func (s *scan) load(o load.Options) error {
 	if err != nil {
 		return err
 	}
+	defer g.StopCgo()
 	if err := g.WaitCgo(); err != nil {
 		return err
 	}
