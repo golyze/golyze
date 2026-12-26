@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -231,14 +232,72 @@ func (u Usefulness) AboveBar() bool { return u.NotUseful*10 > u.Judged }
 // BelowBar is described at AboveBar.
 func (u Usefulness) BelowBar() bool { return u.NotUseful*10 < u.Judged }
 
-// Measure counts the judgments of one rule, all of which still count. current
-// has, for each finding that the rule has now, those that are of it, as
-// JudgmentsOf returns them, and gone has the others. A judgment of a finding
-// that was fixed or suppressed counts as before: otherwise fixing what is right
-// would leave a rule with what is wrong. A finding is not useful when one of its
-// judgments from the sample says so.
-func Measure(current [][]baseline.Judgment, gone []baseline.Judgment) Usefulness {
-	type finding struct{ sampled, notUseful bool }
+var identifier = regexp.MustCompile(`[\p{L}_][\p{L}\p{Nd}_]*`)
+
+// judgedCode is what a judgment tells of its finding under another name.
+type judgedCode struct{ kind, code, decl string }
+
+// codeOf leaves out the line, which can move. A function takes no name of a
+// file, so it cannot have been what stands outside one, and neither can an init
+// be a _.
+func codeOf(j baseline.Judgment) judgedCode {
+	e, err := baseline.ParseEntry(j.Entry)
+	if err != nil {
+		return judgedCode{kind: j.Path, code: j.Code}
+	}
+	kind, _, outside := strings.Cut(e.Decl, baseline.FileMark)
+	if !outside {
+		return judgedCode{"named", j.Code, e.Decl}
+	}
+	return judgedCode{kind: kind, code: j.Code}
+}
+
+// sameAs reports whether the two can be of one line, before and after a rename.
+// The line of a finding on a signature has the name that changed, so the names
+// of both declarations are left out of both lines: a body can use one of them
+// for something else.
+func (c judgedCode) sameAs(d judgedCode) bool {
+	if c.kind != d.kind {
+		return false
+	}
+	names := identifier.FindAllString(c.decl+" "+d.decl, -1)
+	without := func(code string) string {
+		return identifier.ReplaceAllStringFunc(code, func(word string) string {
+			if slices.Contains(names, word) {
+				return "?"
+			}
+			return word
+		})
+	}
+	return without(c.code) == without(d.code)
+}
+
+// Measure counts the judgments of one rule in the module in root, all of which
+// still count. current has, for each finding that the rule has now, those that
+// are of it, as JudgmentsOf returns them, and gone has the others. A judgment of a
+// finding that was fixed or suppressed counts as before: otherwise fixing what is
+// right would leave a rule with what is wrong. A finding is not useful when one of
+// its judgments from the sample says so.
+//
+// A judgment whose declaration is gone can be of a finding that has another name
+// or file now, and was judged again. It counts with a judged finding that has its
+// code, apart from the names of the two declarations, as one, whether that one
+// is still a finding or not.
+func Measure(root string, current [][]baseline.Judgment, gone []baseline.Judgment) Usefulness {
+	type finding struct {
+		sampled, notUseful bool
+		// code is what an earlier name of the finding has too, and taken is set
+		// once one counts with it.
+		code  judgedCode
+		taken bool
+	}
+	sources := map[string]*baseline.Source{}
+	declared := func(e baseline.Entry) bool {
+		if sources[e.Dir] == nil {
+			sources[e.Dir] = baseline.ReadSource(filepath.Join(root, filepath.FromSlash(e.Dir)))
+		}
+		return sources[e.Dir].Has(e)
+	}
 	// A judgment that lost its finding, as after its line moved among equal
 	// ones, can be of a finding that another judgment still has.
 	key := func(j baseline.Judgment) string {
@@ -252,8 +311,8 @@ func Measure(current [][]baseline.Judgment, gone []baseline.Judgment) Usefulness
 		f.sampled = f.sampled || j.Sampled
 		f.notUseful = f.notUseful || j.Sampled && !j.Useful
 	}
-	byKey := map[string]*finding{}
-	var all []*finding
+	byKey, byPlace := map[string]*finding{}, map[string][]*finding{}
+	var all, earlier, declaredStill []*finding
 	out := Usefulness{All: len(current) > 0}
 	now := make([]*finding, len(current))
 	for i, judgments := range current {
@@ -261,18 +320,39 @@ func Measure(current [][]baseline.Judgment, gone []baseline.Judgment) Usefulness
 			out.All = false
 			continue
 		}
-		now[i] = &finding{}
+		now[i] = &finding{code: codeOf(judgments[0])}
 		all = append(all, now[i])
 		for _, j := range judgments {
 			add(now[i], j)
 			byKey[key(j)] = now[i]
+			byPlace[j.At] = append(byPlace[j.At], now[i])
 		}
 	}
 	for _, j := range gone {
 		f := byKey[key(j)]
+		e, err := baseline.ParseEntry(j.Entry)
+		renamed := err == nil && !declared(e)
+		// The same code at the same line under another name is one finding,
+		// however often it was renamed.
+		if renamed && f == nil {
+			i := slices.IndexFunc(byPlace[j.At], func(f *finding) bool { return f.code.sameAs(codeOf(j)) })
+			if i >= 0 {
+				f = byPlace[j.At][i]
+				f.taken = true
+			}
+		}
 		if f == nil {
-			f = &finding{}
-			byKey[key(j)], all = f, append(all, f)
+			f = &finding{code: codeOf(j)}
+			all = append(all, f)
+			if renamed {
+				earlier = append(earlier, f)
+			} else {
+				declaredStill = append(declaredStill, f)
+			}
+		}
+		byKey[key(j)] = f
+		if renamed {
+			byPlace[j.At] = append(byPlace[j.At], f)
 		}
 		add(f, j)
 	}
@@ -281,8 +361,34 @@ func Measure(current [][]baseline.Judgment, gone []baseline.Judgment) Usefulness
 			out.All = false
 		}
 	}
+	// A judgment under the new name outlasts its finding, as after a fix. Those
+	// that the rule has now come first.
+	later := slices.Concat(now, declaredStill)
+	// Those with the same verdict first, so that the share stays what it was.
+	merged := map[*finding]bool{}
+	for _, alike := range []func(a, b *finding) bool{
+		func(a, b *finding) bool { return a.sampled == b.sampled && a.notUseful == b.notUseful },
+		func(a, b *finding) bool { return a.sampled == b.sampled },
+		func(a, b *finding) bool { return true },
+	} {
+		for _, old := range earlier {
+			if merged[old] {
+				continue
+			}
+			i := slices.IndexFunc(later, func(f *finding) bool {
+				return f != nil && !f.taken && f.code.sameAs(old.code) && alike(old, f)
+			})
+			if i < 0 {
+				continue
+			}
+			f := later[i]
+			f.sampled, f.notUseful = f.sampled || old.sampled, f.notUseful || old.notUseful
+			f.taken, merged[old] = true, true
+		}
+	}
 	for _, f := range all {
 		switch {
+		case merged[f]:
 		case !f.sampled:
 			out.Others++
 		case f.notUseful:

@@ -173,7 +173,7 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		if err != nil {
 			return nil, err
 		}
-		u := engine.Measure(current, others)
+		u := engine.Measure(j.root, current, others)
 		// Findings can be missing where a package does not compile, and those that
 		// golyze cannot show are.
 		unshown := slices.ContainsFunc(j.res.Unshown, func(f engine.Unshown) bool { return f.Rule == id })
