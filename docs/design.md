@@ -261,7 +261,7 @@ These are features that golangci-lint's configuration does not have (checked aga
 | Feature | Description | Example in ESLint / Oxlint |
 |---|---|---|
 | Per-file overrides | Change the rule set and settings per glob | `files` in flat config |
-| Shared configuration | Load a configuration distributed as a Go module with `extends` | `extends`, configurations distributed via npm |
+| Shared configuration | Share analyzers as a Go module, and levels as a file that `extends` names by path | `extends` |
 | Baseline of existing violations | Record the number of violations per declaration and rule, and fail only when the number grows. One command makes the record match the code and refuses violations in new code. A rule with none left has no file. | ESLint's bulk suppressions (when the count is exceeded, all violations of that rule in that file are shown) |
 
 ### API for writing rules
@@ -547,7 +547,7 @@ Repository rules have IDs of the form `local/<name>`, and a rule runs only when 
   - A file in `services/billing` sees the shared rules and billing's own. A file in `services/search` sees neither. Listing a shared rule there is an unknown rule ID, and the error names the configuration that defines it.
   - Two visible rules with the same ID are a configuration error, so a module cannot silently replace a shared rule.
   - `golyze config show` prints, for each rule, the file that sets its level and, for a rule of the repository, the directory of the module that defines it.
-- Remote shared configurations still carry no rules (see [Shared configurations](#shared-configurations)). A Go module can have the analyzers that several repositories share.
+- A Go module can have the analyzers that several repositories share (see [Shared configurations](#shared-configurations)).
 - `go list ./...` skips directories starting with `.`, so the project never lints or builds `.golyze/rules/` as its own code.
 
 #### Only Go rules
@@ -714,10 +714,10 @@ The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-ove
 golyze reads `golyze.yaml`: a table of rules keyed by check-level rule IDs. Without one, it runs `golyze:recommended`. The decisions below are provisional. Open items are listed under [Open questions and risks](#open-questions-and-risks).
 
 ```yaml
-# Shared configurations from modules and several builds do not work yet (planned).
+# Several builds do not work yet (planned).
 extends:
   - golyze:recommended
-  - github.com/acme/go-lint-config@v1.4.0
+  - ./golyze.base.yaml
 
 rules:
   govet/printf: error
@@ -825,12 +825,17 @@ builds:
 
 #### Shared configurations
 
-- `extends: [github.com/acme/go-lint-config@v1.4.0]`. golyze fetches the module with `go mod download`, so GOPROXY, GOPRIVATE, and the checksum database apply. Only the first run needs the network; later runs read the module cache.
-  - Mutable versions such as `latest` are rejected.
-  - Pinning through `go.mod` does not work: a plain `require` with no importing package is removed by `go mod tidy`. A `tool` line survives `go mod tidy`, but `tool` is meant for commands.
-- Shared configurations may reference built-in rules and presets only. ESLint calls re-creating module resolution for name-based `extends` and `plugins` "one of our biggest regrets about eslintrc". Shipping custom rules through shared configurations would bring back that dependency problem.
-- Extending a local file by relative path resolves no modules, and it does bring the rules defined next to that file (see [Where rules live](#where-rules-live)).
-- When to build it, and whether such a configuration may bring rules of its own, is open ([#84](https://github.com/golyze/golyze/issues/84)).
+- Within a repository, `extends` takes a file by relative path. It resolves no modules, and it does bring the rules defined next to that file (see [Where rules live](#where-rules-live)).
+- **`extends` does not read a configuration from a Go module** ([#84](https://github.com/golyze/golyze/issues/84), decided on 2026-12-26). Repositories share without it:
+  - A module of the team exports its analyzers as a list, and `.golyze/rules/rules.go` of each repository is one line: `var Analyzers = golyze.Analyzers`. `go.mod` and `go.sum` pin it, and Renovate found that `go.mod` without settings of its own.
+  - The same module holds a `golyze.yaml`, which each repository copies, commits and extends by path. It carries levels, options, overrides and `ignores`, and the repository's own file can replace each of them. After a copy that turns a rule off, `golyze run --new` lists it.
+  - What this costs is the copy: an update of `go.mod` does not bring the new file.
+- That copy is all that reading the module would save, and golyze would have to fetch, verify and update a dependency of its own for it:
+  - Nothing like `go.sum` covers an entry of `extends`. In a prototype with a private module, a version whose content was replaced turned a rule off, and the run passed. The same replacement stopped a run that had the module in `go.sum`. For a public module, the checksum database would notice.
+  - Pinning through `go.mod` does not work when nothing imports the module: `go mod tidy` removes a plain `require`. A `tool` line survives, but `tool` is meant for commands.
+  - Renovate needs a setting of its own for `golyze.yaml`, and Dependabot cannot read it.
+- A module with analyzers is not the safer way to share. Its code runs in `golyze run` with the environment of the user or the CI job, and a new version can bring any code. This holds for every Go rule that a repository adds. A copied configuration file runs nothing.
+- Of 16 golangci-lint configurations that public projects share between repositories, most held a selection of linters, their options and excluded paths. Ten also exclude findings by the text of the message or of the line, which golyze leaves out on purpose.
 
 #### Errors and upgrades
 
@@ -1330,7 +1335,7 @@ Numbers from the repositories that a prototype was tuned on said little about ne
 - **Declaration positions and the cache:** Settled in the prototype: the public API hash leaves out positions, and an entry whose issues point outside its own package is not written (see [What the prototype does](#what-the-prototype-does)). What a Go rule finds through the position of a declaration in another package is tracked without its line (see [Go rules](#go-rules)). Facts that hold positions of another package would still go stale; none of the analyzers measured so far keeps one.
 - **Work-in-progress code:** When handling a package with a type error, either continue while tolerating errors, as SonarQube does, or skip that package.
 - **Configuration:** See [Configuration](#configuration) for what is decided. Still open:
-  - Whether presets and shared configurations may set `builds`.
+  - Whether presets may set `builds`.
   - Detecting option changes that loosen a rule. Whether a change loosens depends on the rule (raising `min-complexity` from 15 to 30 loosens `gocyclo/high-complexity`).
   - The final file name.
 - **Suppressions:** See [Suppressions](#suppressions) for what is decided. Still open:

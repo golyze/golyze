@@ -136,14 +136,6 @@ extends:
   - ../../golyze.yaml
 ```
 
-Shared configurations from a Go module, by path and version, are *(planned)*:
-
-```yaml
-# (planned)
-extends:
-  - github.com/acme/go-lint-config@v1.4.0
-```
-
 To see what applies to one file, and the file and line that set each value, run [`golyze config show <file>`](cli.md#golyze-config-show).
 
 ## Files
