@@ -53,6 +53,31 @@ func TestWeaker(t *testing.T) {
 			map[string]string{"base.yaml": strings.Replace(plain, "assign: error", "assign: warning", 1)}, "base.yaml:2: govet/assign went from error to warning\n",
 		},
 		{
+			"an override and ignores in a file that directories extend", map[string]string{"pay/golyze.yaml": "extends: [../golyze.yaml]\n", "pay/sub/golyze.yaml": "extends: [../../golyze.yaml]\n", "pay/sub/s.go": "package sub\n"},
+			map[string]string{"golyze.yaml": base + "overrides:\n  - files: [\"**/gen/**\"]\n    rules:\n      govet/assign: off\nignores: [user/**]\n"},
+			"golyze.yaml:8: govet/assign went from error to off in **/gen/**\ngolyze.yaml:9: user/** is ignored\n",
+		},
+		{
+			"an override in a file of another directory that is extended", map[string]string{"golyze.yaml": "extends: [./shared/base.yaml]\n", "shared/base.yaml": plain, "pay/golyze.yaml": "extends: [../shared/base.yaml]\n"},
+			map[string]string{"shared/base.yaml": plain + "overrides:\n  - files: [\"**/gen/**\"]\n    rules:\n      govet/assign: off\n"},
+			"shared/base.yaml:7: govet/assign went from error to off in **/gen/**\n",
+		},
+		{
+			"weaker only below a configuration that extends", map[string]string{"golyze.yaml": "extends: [./base.yaml]\noverrides:\n  - files: [\"**/gen/**\"]\n    rules: {govet/assign: error}\n", "base.yaml": plain, "pay/golyze.yaml": "extends: [../base.yaml]\n"},
+			map[string]string{"base.yaml": plain + "overrides:\n  - files: [\"**/gen/**\"]\n    rules:\n      govet/assign: off\n"},
+			"base.yaml:7: govet/assign went from error to off in **/gen/**\n",
+		},
+		{
+			"weaker by another amount below", map[string]string{"pay/golyze.yaml": "extends: [../golyze.yaml]\nrules: {govet/assign: warning}\n"},
+			map[string]string{"golyze.yaml": base + "overrides:\n  - files: [\"**/gen/**\"]\n    rules:\n      govet/assign: off\n"},
+			"golyze.yaml:8: govet/assign went from error to off in **/gen/**\ngolyze.yaml:8: govet/assign went from warning to off in **/gen/**\n",
+		},
+		{
+			"a glob of another directory than the line", map[string]string{"golyze.yaml": base + "overrides:\n  - files: [\"x/**\"]\n    rules: {govet/assign: error}\n", "pay/golyze.yaml": "extends: [../golyze.yaml]\nrules: {govet/assign: warning}\n"},
+			map[string]string{"golyze.yaml": strings.Replace(base, "assign: error", "assign: warning", 1)},
+			"golyze.yaml:2: govet/assign went from error to warning\ngolyze.yaml:2: govet/assign went from error to warning in x/**\npay/golyze.yaml:2: govet/assign went from error to warning in x/** from ..\n",
+		},
+		{
 			"a file that is not extended any more", map[string]string{"golyze.yaml": "extends: [./base.yaml]\nrules:\n  govet/nilfunc: error\n", "base.yaml": plain},
 			map[string]string{"golyze.yaml": "rules:\n  govet/nilfunc: warning\n  govet/assign: warning\n"},
 			"golyze.yaml:1: ./base.yaml is no longer extended: 1 rule is off\ngolyze.yaml:2: govet/nilfunc went from error to warning\ngolyze.yaml:3: govet/assign went from error to warning\n",

@@ -485,7 +485,7 @@ Before the last line, golyze says what the issues alone do not show. None of the
   golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
   ```
 
-- **`weaker:`** something that makes golyze check less than before the change, so that the reviewer sees it. Targets and `--rules` do not narrow this list. It has a line for each of these:
+- **`weaker:`** something that makes golyze check less than before the change, so that the reviewer sees it. Targets and `--rules` do not narrow this list. When several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names. It has a line for each of these:
   - a rule with a lower level, in `rules` or in an override: `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**`;
   - an entry that is gone from `extends`, with the number of rules that it leaves lower: `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning`;
   - a glob in `ignores`, or an `ignore` directive in `go.mod`: `user/** is ignored`;

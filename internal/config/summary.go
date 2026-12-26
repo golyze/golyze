@@ -104,8 +104,9 @@ type Weakening struct {
 	Key string
 	// Rule is the rule whose level is lower, or "" for `ignores`.
 	Rule string
-	// Where are the files, "" for all that no override is for.
-	Where string
+	// Where are the files, "" for all that no override is for. Their globs are
+	// relative to In, a directory from that of the configuration, "" for that one.
+	Where, In string
 	// From is the level before, and To the one now. For `ignores` they are
 	// Error and Off.
 	From, To Level
@@ -128,21 +129,35 @@ func (c condition) String() string {
 	if !c.some {
 		return ""
 	}
-	quoted := func(s string) string {
-		if s == "" || strings.ContainsAny(s, " \"") || escape.Needed(s) || !utf8.ValidString(s) {
-			// Backslashes are doubled, so that a line break is not the glob `\n`.
-			return `"` + escape.Text(strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)) + `"`
-		}
-		return s
+	return From(c.globs(), c.in)
+}
+
+// globs names the glob and those that it excludes.
+func (c condition) globs() string {
+	if !c.some {
+		return ""
 	}
 	words := []string{quoted(c.glob)}
 	for _, g := range c.except {
 		words = append(words, "!"+quoted(g))
 	}
-	if c.in != "" {
-		words = append(words, "from", quoted(c.in))
-	}
 	return strings.Join(words, " ")
+}
+
+// From names globs that are relative to dir, "" for the directory that needs no name.
+func From(globs, dir string) string {
+	if dir == "" {
+		return globs
+	}
+	return globs + " from " + quoted(dir)
+}
+
+func quoted(s string) string {
+	if s == "" || strings.ContainsAny(s, " \"") || escape.Needed(s) || !utf8.ValidString(s) {
+		// Backslashes are doubled, so that a line break is not the glob `\n`.
+		return `"` + escape.Text(strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s)) + `"`
+	}
+	return s
 }
 
 // leveled is a level that applies under a condition. at is the index of its
@@ -218,7 +233,7 @@ func weaker(id string, now, was []leveled) []Weakening {
 			if !where.some {
 				where = w.when
 			}
-			found := Weakening{Key: key(where), Where: where.String(), From: w.level, To: n.level, Line: n.at}
+			found := Weakening{Key: key(where), Where: where.globs(), In: where.in, From: w.level, To: n.level, Line: n.at}
 			if id != ignoresKey {
 				found.Rule = id
 			}
