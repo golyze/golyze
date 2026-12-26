@@ -75,7 +75,7 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 			if err != nil {
 				return fail(err)
 			}
-			u := engine.Measure(current, others)
+			u := engine.Measure(j.root, current, others)
 			// Known also takes a rule of which every finding is judged.
 			if u.Judged < engine.SampleSize || !u.AboveBar() {
 				continue
