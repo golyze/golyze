@@ -112,10 +112,10 @@ golyze runs the analyzers of go vet and staticcheck in its own way: it loads and
 
 A finding has to agree in rule, file, line and text. The comparison knows how the output of the tools differs:
 
-- **Generated files:** golyze reports nothing in them. The table counts what the others find there.
+- **Generated files:** golyze reports nothing in them, nor in a template that a `//line` directive names. The table counts what the others find there.
 - **`QF` rules:** the `staticcheck` command runs them only with `-debug.run-quickfix-analyzers`, a flag for its developers. `diff` sets it.
-- **Related information:** golyze reports a place that a finding refers to as a finding of its own, for example the other import of `ST1019`. The others put it into the finding, and `diff` takes it out.
-- **Comments:** staticcheck honors `//lint:ignore` and golyze does not. `diff` makes staticcheck show what the comments hide.
+- **Related information:** golyze reports a place that a finding refers to as a finding of its own, for example the other import of `ST1019`. The others put it into the finding, and `diff` takes it out. When the place is in another file, golyze gives the line of the finding.
+- **Comments:** staticcheck honors `//lint:ignore` and golyze does not. `diff` changes these comments in the clone while the tools run, since staticcheck has no option that shows all they hide.
 
 Any other difference is a bug, or needs a reason in [`differences.yaml`](differences.yaml). The [nightly comparison](../CONTRIBUTING.md#the-comparison-with-go-vet-and-staticcheck) runs `diff` on the groups `speed` and `diag`.
 

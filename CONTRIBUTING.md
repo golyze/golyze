@@ -231,7 +231,7 @@ go run ./internal/upstream/copies -out /tmp/copies
 
 ### The comparison with go vet and staticcheck
 
-For the rules it shares with go vet and staticcheck, golyze is meant to report what they report. [A workflow](.github/workflows/nightly-differences.yaml) runs the three with the same versions of the rules every night, over 80 repositories of the corpus, and keeps an issue open while something differs without a recorded reason. [The benchmark's README](bench/README.md#comparison-with-go-vet-and-staticcheck) says what is compared.
+For the rules it shares with go vet and staticcheck, golyze is meant to report what they report. [A workflow](.github/workflows/nightly-differences.yaml) runs the three with the same versions of the rules every night, over the repositories of the corpus, and keeps an issue open while something differs without a recorded reason. [The benchmark's README](bench/README.md#comparison-with-go-vet-and-staticcheck) says what is compared.
 
 Each difference is settled in one of two ways, and the issue then closes by itself:
 
