@@ -717,6 +717,7 @@ The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-ove
 - **How often a rule fires does not decide on it.** Two rules gained 55 and 53 findings in the same commits, of which 42 and 0 were wrong. Someone has to read findings.
 - **Sample ([#161](https://github.com/golyze/golyze/issues/161)):** `golyze rule sample <rule>` picks 30 findings to read, from the code that exists.
   - With 30 findings and none wrong, the share of wrong ones is below 10% with 95% confidence.
+  - Two rules of the repository with one ID, in directories of rules that the other's files do not see, have 30 each ([#851](https://github.com/golyze/golyze/issues/851)). The directory tells them apart, not what they detect: the two can have the same source.
   - It takes what `golyze run` would report in the module at any level, `shadow` and what the baseline allows included, one finding for each line of a rule. Suppressed findings are left out.
   - The choice goes by a hash of each finding's declaration, its line and its position among equal lines there. Rejected: a hash of the line alone, which picks equal lines all or none, so that 30 findings can be one line repeated. Rejected: the rule's ID in the hash, since a rename would then change the choice.
   - Waiting for new findings takes too long: 9 of 64 pairs of a rule and a repository gained 30 over the measured commits, while 30 had that many from the start.
@@ -744,6 +745,7 @@ The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-ove
   - The number is shown with both notes, and never decides alone that a rule is named or lowered.
   - Rejected: counting every finding that is gone. For 100 of 216, the declaration or the file was gone.
 - **Totals ([#163](https://github.com/golyze/golyze/issues/163)):** `golyze rule stats` prints both kinds of numbers, and names the rules with more than 10% of their judged findings not useful.
+  - Two rules of the repository with one ID, in directories of rules that the other's files do not see, have a row each, in the order of the directories ([#851](https://github.com/golyze/golyze/issues/851)). The numbers of `golyze run --new` stay one for the ID, since its log has no directory in its totals.
   - The share counts only findings that `golyze rule sample` had picked. Those reported on their own are mostly bad ones and are shown apart.
   - Below 30 judgments it says that there are too few, unless every finding was judged. That needs a finding, and a module that compiles, since findings can be missing otherwise.
   - A judgment counts for as long as it does for `golyze rule sample`, also after its finding was fixed or suppressed. Rejected: only the findings that the code has now. Fixing what is right would leave a rule with what is wrong.
@@ -752,6 +754,7 @@ The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-ove
   - It lists the rules that have a finding, a suppression or a judgment that counts.
   - It says that a rule meets the bar when the share is below 10%. That is an estimate: only 30 judgments with none wrong give the 95% confidence above.
 - **Lowering a level ([#164](https://github.com/golyze/golyze/issues/164)):** `golyze rule demote` lowers a style rule from `error` to `warning` when at least 30 sampled judgments are committed and more than 10% of them are not useful.
+  - Two rules with one ID ([#851](https://github.com/golyze/golyze/issues/851)) are counted and lowered apart, in the configurations that see each. An entry that both take from one file stays at `error`, and golyze names the line.
   - It writes the change to `golyze.yaml` and prints the numbers. A scheduled job runs it and opens a pull request with them, and a person merges it.
   - The person who merges the pull request decides. An agent asks the user before it runs the command.
   - A rule that is not marked as style is never touched. A repository marks its own with `style: true`, next to the level in `golyze.yaml`.

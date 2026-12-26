@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -136,12 +137,19 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		file, rule string
 		line       int
 	}
-	counted, suppressed := map[comment]bool{}, map[string]int{}
+	counted, suppressed := map[comment]bool{}, map[string]map[string]int{}
 	for _, s := range j.res.Suppressions {
 		c := comment{s.Pos.Filename, s.Rule, s.Pos.Line}
 		if s.Covers && !counted[c] && j.res.ModuleOf(s) == module {
 			counted[c] = true
-			suppressed[s.Rule]++
+			home, err := j.homeOf(s.Pos.Filename, s.Rule)
+			if err != nil {
+				return nil, err
+			}
+			if suppressed[s.Rule] == nil {
+				suppressed[s.Rule] = map[string]int{}
+			}
+			suppressed[s.Rule][home]++
 		}
 	}
 	judgments, err := baseline.Judgments(j.root)
@@ -169,31 +177,33 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 	}
 	out := []ruleNumbers{}
 	for _, id := range ids {
-		r, current, others, err := j.judgedFor(id, judgments)
+		r, rules, err := j.judgedFor(id, judgments, slices.Collect(maps.Keys(suppressed[id])))
 		if err != nil {
 			return nil, err
 		}
-		u := engine.Measure(j.root, current, others)
-		// Findings can be missing where a package does not compile, and those that
-		// golyze cannot show are.
-		unshown := slices.ContainsFunc(j.res.Unshown, func(f engine.Unshown) bool { return f.Rule == id })
-		if len(j.res.Untyped) > 0 || unshown {
-			u.All = false
+		for _, of := range rules {
+			u := engine.Measure(j.root, of.current, of.others)
+			// Findings can be missing where a package does not compile, and those that
+			// golyze cannot show are.
+			unshown := slices.ContainsFunc(j.res.Unshown, func(f engine.Unshown) bool { return f.Rule == id })
+			if len(j.res.Untyped) > 0 || unshown {
+				u.All = false
+			}
+			n := ruleNumbers{Rule: id, Findings: len(of.current), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id][of.home], OtherReports: u.Others, TooFew: !u.Known()}
+			if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 {
+				continue
+			}
+			n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar() && !unshown
+			level, err := r.level(of.home)
+			if err != nil {
+				return nil, err
+			}
+			n.Level = level.String()
+			if j.rule != "" {
+				n.Reasons = reasons(append(slices.Concat(of.current...), of.others...))
+			}
+			out = append(out, n)
 		}
-		n := ruleNumbers{Rule: id, Findings: len(r.findings), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id], OtherReports: u.Others, TooFew: !u.Known()}
-		if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 {
-			continue
-		}
-		n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar() && !unshown
-		level, err := r.level()
-		if err != nil {
-			return nil, err
-		}
-		n.Level = level.String()
-		if j.rule != "" {
-			n.Reasons = reasons(append(slices.Concat(current...), others...))
-		}
-		out = append(out, n)
 	}
 	return out, nil
 }
@@ -207,24 +217,68 @@ func judgedRules(judgments []baseline.Judgment) []string {
 	return out
 }
 
-// judgedFor returns j for one rule with its findings, and those of the judgments
-// that still count: for each finding, and the others.
-func (j *judging) judgedFor(id string, judgments []baseline.Judgment) (r judging, current [][]baseline.Judgment, others []baseline.Judgment, err error) {
-	r = *j
-	r.rule = id
-	if r.findings, err = j.res.Findings(j.root, id, j.lines); err != nil {
-		return r, nil, nil, err
-	}
-	about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return g.Rule != id })
-	if current, err = r.judgedOf(about); err != nil {
-		return r, nil, nil, err
-	}
-	others, err = r.unmatched(about)
-	return r, current, others, err
+// ofRule is what one of the rules with an ID has.
+type ofRule struct {
+	// home is that of judging.homeOf.
+	home string
+	// current has the judgments that still count for each finding, and others the
+	// rest of those.
+	current [][]baseline.Judgment
+	others  []baseline.Judgment
 }
 
-// level is the highest that the rule has in a linted file of the module.
-func (j *judging) level() (config.Level, error) {
+// judgedFor returns j for one ID with its findings, and for each rule that has
+// the ID what it has. more names rules that are listed without a finding or a
+// judgment. There is at least one.
+func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []string) (r judging, rules []*ofRule, err error) {
+	r = *j
+	r.rule = id
+	if r.findings, err = r.findingsOf(id); err != nil {
+		return r, nil, err
+	}
+	about := slices.DeleteFunc(slices.Clone(judgments), func(g baseline.Judgment) bool { return g.Rule != id })
+	current, err := r.judgedOf(about)
+	if err != nil {
+		return r, nil, err
+	}
+	others, err := r.unmatched(about)
+	if err != nil {
+		return r, nil, err
+	}
+	byHome := map[string]*ofRule{}
+	of := func(home string) *ofRule {
+		if byHome[home] == nil {
+			byHome[home] = &ofRule{home: home}
+		}
+		return byHome[home]
+	}
+	for i, f := range r.findings {
+		of(f.Home).current = append(of(f.Home).current, current[i])
+	}
+	for _, g := range others {
+		// As unmatched, which found the file in the repository.
+		name, _ := g.Place()
+		home, err := r.homeOf(filepath.Join(r.root, filepath.FromSlash(name)), id)
+		if err != nil {
+			return r, nil, err
+		}
+		of(home).others = append(of(home).others, g)
+	}
+	for _, home := range more {
+		of(home)
+	}
+	if len(byHome) == 0 {
+		of("")
+	}
+	for _, home := range slices.Sorted(maps.Keys(byHome)) {
+		rules = append(rules, byHome[home])
+	}
+	return r, rules, nil
+}
+
+// level is the highest that the rule has in a linted file of the module, of those
+// that have the rule of home unless that is "".
+func (j *judging) level(home string) (config.Level, error) {
 	dirs := map[string]bool{}
 	for module, in := range j.res.Packages {
 		if real(module) == real(j.root) {
@@ -255,7 +309,7 @@ func (j *judging) level() (config.Level, error) {
 		if err != nil {
 			return out, err
 		}
-		if !c.Ignored(f) {
+		if !c.Ignored(f) && (home == "" || j.homeIn(c, j.rule) == home) {
 			out = max(out, c.LevelFor(j.rule, f))
 		}
 	}

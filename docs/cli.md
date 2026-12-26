@@ -138,7 +138,7 @@ next: for each finding, run
 ```
 
 - **It takes findings from the code as it is**, in the whole module, at any level, `shadow` included, and also those that the [baseline](configuration.md#old-violations) allows. A finding under a suppression comment, in a file of `ignores` or in generated Go code is not one. A rule reports one finding for each line here.
-- **It picks 30.** When all 30 are right, the share of wrong ones is below 10% with 95% confidence. A rule with fewer findings lists all.
+- **It picks 30.** When all 30 are right, the share of wrong ones is below 10% with 95% confidence. A rule with fewer findings lists all. Two [rules of your own](custom-rules.md) with one ID, in modules that do not see each other, are two rules: 30 of each.
 - **The choice depends only on the code of each finding**: its line, the declaration that the line is in, and which one it is of several with the same line there. Running it again gives the same findings, also after lines moved or another file changed.
 - **A finding with a judgment that still [counts](#golyze-feedback) is marked.**
 - **It names on stderr what it cannot show**: a finding of a Go rule at `shadow` [without a position in a Go or assembly file](custom-rules.md#analyzers), with its package. `golyze run` leaves it out without a message, and fails once the rule is at `warning` or `error`. The other findings are listed, and the exit code stays 0.
@@ -241,6 +241,7 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 | `other reports` | The findings that were only judged although `golyze rule sample` had not picked them. Findings reported on their own are mostly bad ones, so they change no share |
 
 - **A rule is named** when more than 10% of its judged findings are not useful, and meets the bar when less than 10% are. Only the judgments decide that, but a rule with a finding that golyze [cannot show](#golyze-rule-sample) never meets it. Such a finding is named on stderr.
+- **Two [rules of your own](custom-rules.md) with one ID**, in modules that do not see each other, have a row each, with their own numbers, in the order of their directories of rules. The rows are not told apart yet, and the second table counts the two as one.
 - **A renamed finding counts once.** A judged finding loses its judgment in `golyze rule sample`, and can be judged again, when its function is renamed or moved to another package. One outside a function (on the package clause, an import, a `_` declaration or `init`) also loses it when its file is renamed. The two judgments then count as one here and for [`golyze rule demote`](#golyze-rule-demote). golyze cannot tell a rename from a removal: a judgment whose function or file is gone counts together with that of a finding that has the same line elsewhere, apart from the name of the function or declaration.
 - **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.
@@ -261,6 +262,7 @@ It lowers a style rule from `error` to `warning` when people keep judging it as 
 - **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark. Any other rule with such numbers is named and stays as it is.
 - **What it changes:** each entry that has the rule at `error`, also in `overrides` and in a file that `extends` names. When a preset sets the level for all files, it adds an entry to `golyze.yaml`. It turns no rule off.
 - **What it cannot change**, it names with the line, and the rule stays at `error` everywhere: an entry outside the module, behind a symbolic link, or that uses a YAML alias, and a rule that `golyze:recommended` sets for all files but tests, for which the entry and an override have to be written by hand.
+- **Two rules with one ID**, in modules that do not see each other, are lowered each by its own judgments. An entry that both take from one file is not changed.
 - **A nested module** that uses the same `golyze.yaml` gets the lower level too.
 - It does not commit. An agent asks the user before it runs the command.
 - `--config FILE` is that of `golyze run`. The exit code is 0 also when there is nothing to lower, and 2 for wrong usage, outside a git repository, or for code that cannot be analyzed. Nothing is written then.

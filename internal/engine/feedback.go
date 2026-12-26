@@ -36,12 +36,16 @@ type Finding struct {
 	Of int
 	// Sampled: it is one of those to read.
 	Sampled bool
+	// Home is what tells apart the rules that have one ID, as home of
+	// Findings returned it.
+	Home string
 }
 
 // Findings returns the findings of a rule in the module in root, of a run with
 // Compare, one for each line and in the order of the files. lines returns the
-// lines of a file.
-func (r *Result) Findings(root, rule string, lines func(file string) ([]string, error)) ([]Finding, error) {
+// lines of a file, and home which of the rules with the ID a finding is of,
+// each of which has its own sample.
+func (r *Result) Findings(root, rule string, lines func(file string) ([]string, error), home func(report.Issue) (string, error)) ([]Finding, error) {
 	modules := r.modules()
 	var out []Finding
 	seen := map[string]bool{}
@@ -65,7 +69,11 @@ func (r *Result) Findings(root, rule string, lines func(file string) ([]string, 
 		if written.Line >= 1 && written.Line <= len(src) {
 			code = strings.TrimSpace(src[written.Line-1])
 		}
-		out = append(out, Finding{Issue: is, Entry: e, Code: code})
+		of, err := home(is)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Finding{Issue: is, Entry: e, Code: code, Home: of})
 	}
 	sample(out)
 	return out, nil
@@ -99,8 +107,12 @@ func sample(findings []Finding) {
 		}
 	}
 	slices.SortFunc(all, func(a, b ranked) int { return cmp.Compare(a.key, b.key) })
-	for _, r := range all[:min(len(all), SampleSize)] {
-		findings[r.at].Sampled = true
+	picked := map[string]int{}
+	for _, r := range all {
+		if home := findings[r.at].Home; picked[home] < SampleSize {
+			picked[home]++
+			findings[r.at].Sampled = true
+		}
 	}
 }
 
@@ -157,6 +169,16 @@ func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) Ru
 	if !strings.HasPrefix(id, "local/") {
 		return out
 	}
+	if home := rr.HomeOf(from, c, id); home != "" {
+		out.Detects = rr.goRules(home)
+	}
+	return out
+}
+
+// HomeOf returns the directory of rules that has the rule with an ID for a
+// configuration, and "" for a built-in rule or when none that it sees has it.
+// from is that of StateOf.
+func (rr *RuleReader) HomeOf(from string, c *config.Config, id string) string {
 	var dirs []string
 	for _, dir := range c.RuleDirs {
 		if !filepath.IsAbs(dir) {
@@ -164,9 +186,10 @@ func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) Ru
 		}
 		dirs = append(dirs, dir)
 	}
+	var out string
 	for _, m := range GoModules(dirs) {
 		if slices.Contains(rr.homes[id], m) {
-			out.Detects = rr.goRules(m)
+			out = m
 		}
 	}
 	return out
