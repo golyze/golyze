@@ -245,11 +245,11 @@ func (r *Repo) hasOther(remote string) bool {
 	return slices.ContainsFunc(refs, func(b string) bool { return b != current && b != "HEAD" })
 }
 
-// goFiles are the files whose lines findings are about.
-var goFiles = []string{"*.go", "*go.mod"}
+// goFiles are the files whose lines findings are about, assembly included.
+var goFiles = []string{"*.go", "*go.mod", "*.s"}
 
-// Diff compares the Go files of the working tree with ref, uncommitted and
-// untracked files included.
+// Diff compares the Go and assembly files and the go.mod of the working tree
+// with ref, uncommitted and untracked files included.
 func (r *Repo) Diff(ref Reference) (*Diff, error) {
 	untracked, err := r.git(call{}, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, goFiles...)...)
 	if err != nil {
