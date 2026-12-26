@@ -101,6 +101,12 @@ jobs:
           url=$(jq -r 'select(.type == "version-upload").preview_alias_url' "$RUNNER_TEMP/result")
           [[ $url =~ ^https://[a-z0-9.-]+$ ]]
           echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: The preview token cannot change the production Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if site/container.sh 'npx --no-install wrangler versions upload --config wrangler.jsonc >&2'; then echo "RESULT accepted"; exit 1; else echo "RESULT refused"; fi
       - if: steps.upload.outcome != 'success'
         run: echo "::warning::The preview was not uploaded. The step before says why."
 
