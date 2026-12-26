@@ -544,6 +544,15 @@ func TestNewBesideOthers(t *testing.T) {
 	}
 }
 
+// A [ in the path is not part of a pattern.
+func TestNewWithoutGoMod(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "we[i]rd")
+	write(t, dir, map[string]string{"rules.go": "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{}\n"})
+	if _, err := New(Module{Dir: dir, Path: "example.com/m/rules"}, "one"); err == nil || !strings.Contains(err.Error(), "has Go files but no go.mod") {
+		t.Errorf("got %v", err)
+	}
+}
+
 func TestNewPath(t *testing.T) {
 	top := t.TempDir()
 	write(t, top, map[string]string{"go.mod": "module example.com/shop\n"})

@@ -13,6 +13,7 @@ import (
 // Analyzers are the rules. The ID of each is local/ and the analyzer's Name.
 var Analyzers = []*analysis.Analyzer{
 	AdjustedPosition,
+	GlobDir,
 	LinterInput,
 	ModuleRoot,
 	RawError,

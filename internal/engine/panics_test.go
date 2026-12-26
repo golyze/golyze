@@ -84,6 +84,10 @@ func TestGoRuleHome(t *testing.T) {
 }
 
 func TestGoFilesWithoutGoMod(t *testing.T) {
-	n := newNestedTree(t, map[string]string{"golyze.yaml": "rules:\n  local/r: error\n", "m.go": "package m\n", ".golyze/rules/rules.go": "package rules\n"})
-	n.wantError(".", "unknown rule \"local/r\": the Go files in "+filepath.Join(n.dir, ".golyze", "rules")+" are not used, since it has no go.mod")
+	// A [ in the path is not part of a pattern.
+	n := newNestedTree(t, map[string]string{
+		"we[i]rd/go.mod": "module example.com/w\n\ngo 1.27\n", "we[i]rd/golyze.yaml": "rules:\n  local/r: error\n",
+		"we[i]rd/m.go": "package m\n", "we[i]rd/.golyze/rules/rules.go": "package rules\n",
+	})
+	n.wantError("we[i]rd", "unknown rule \"local/r\": the Go files in "+filepath.Join(n.dir, "we[i]rd", ".golyze", "rules")+" are not used, since it has no go.mod")
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,7 +46,7 @@ func lintBoth(c *Corpus, w Workdir, repos []Repo, o findingsOpts) error {
 		return err
 	}
 	// Results of an earlier run would count as those of this one.
-	if old, err := filepath.Glob(filepath.Join(o.out, "*.json")); err != nil || len(old) > 0 {
+	if old, err := fs.Glob(os.DirFS(o.out), "*.json"); err != nil || len(old) > 0 {
 		return cmp.Or(err, fmt.Errorf("%s has results already", o.out))
 	}
 	// A repository that cannot be fetched fails the command, after the others: a

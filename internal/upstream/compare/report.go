@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -63,11 +64,11 @@ func report(planDir, resultsDir, jsonFile string, stdout io.Writer) error {
 
 // readInputs reads the results in dir, or in a directory in it for each job.
 func readInputs(dir string) ([]findings.Input, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	files, err := fs.Glob(os.DirFS(dir), "*.json")
 	if err != nil {
 		return nil, err
 	}
-	more, err := filepath.Glob(filepath.Join(dir, "*", "*.json"))
+	more, err := fs.Glob(os.DirFS(dir), "*/*.json")
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +76,7 @@ func readInputs(dir string) ([]findings.Input, error) {
 	var inputs []findings.Input
 	for _, f := range files {
 		var in findings.Input
-		if err := readJSON(f, &in); err != nil {
+		if err := readJSON(filepath.Join(dir, f), &in); err != nil {
 			return nil, err
 		}
 		inputs = append(inputs, in)

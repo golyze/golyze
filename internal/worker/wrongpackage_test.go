@@ -15,7 +15,11 @@ func TestWrongPackage(t *testing.T) {
 		{"rules.go", "package rules\n", "invalid argument: rules0.Analyzers (variable of type int) for built-in len", "is no list of analyzers"},
 		{"rules.go", "package rules\n", "rules.go:3:1: undefined: foo\n", ""},
 	} {
-		dir := t.TempDir()
+		// A [ in the path is not part of a pattern.
+		dir := filepath.Join(t.TempDir(), "we[i]rd")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.content), 0o644); err != nil {
 			t.Fatal(err)
 		}
