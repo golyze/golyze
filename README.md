@@ -7,6 +7,12 @@
 
 <p align="center"><strong>Go linter for AI agents: adopt analyzers gradually, then move them into go test</strong></p>
 
+<p align="center">
+  <a href="https://github.com/golyze/golyze/actions/workflows/ci.yaml?query=branch%3Amain"><img alt="CI status of main" src="https://img.shields.io/github/check-runs/golyze/golyze/main?label=CI&amp;style=flat-square&amp;labelColor=3b434d"></a>
+  <a href="https://github.com/golyze/golyze/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/golyze/golyze?style=flat-square&amp;labelColor=3b434d&amp;color=646c76"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/golyze/golyze?style=flat-square&amp;labelColor=3b434d&amp;color=646c76"></a>
+</p>
+
 <p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/README.md">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
 
 <p align="center">
