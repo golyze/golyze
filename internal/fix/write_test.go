@@ -30,8 +30,8 @@ func TestWrite(t *testing.T) {
 	if err := os.Chmod(at("a.go"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	files := []File{{at("a.go"), []byte("a"), []byte("A")}, {at("sub/b.go"), []byte("b"), []byte("B")}}
-	if err := Write(files); err != nil {
+	files := []File{{Name: at("a.go"), Before: []byte("a"), After: []byte("A")}, {Name: at("sub/b.go"), Before: []byte("b"), After: []byte("B")}}
+	if err := WriteAll(Batch{Files: files, InnerLinks: true}); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := os.ReadFile(at("a.go"))
@@ -95,8 +95,8 @@ func TestWriteAllOrNothing(t *testing.T) {
 			write(t, a, "a")
 			write(t, b, "b")
 			tc.spoil(t, dir, b)
-			err := Write([]File{{a, []byte("a"), []byte("A")}, {b, []byte("b"), []byte("B")}})
-			if err == nil || !strings.HasPrefix(err.Error(), "no file was changed: ") || !strings.Contains(err.Error(), tc.want) {
+			err := WriteAll(Batch{Files: []File{{Name: a, Before: []byte("a"), After: []byte("A")}, {Name: b, Before: []byte("b"), After: []byte("B")}}, InnerLinks: true})
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "golyze-fix") {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
 			if got, _ := os.ReadFile(a); string(got) != "a" {
@@ -120,7 +120,7 @@ func TestReplaceAfterAnEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	r, err := prepare(File{file, []byte("a"), []byte("A")}, map[string]*os.Root{dir: root})
+	r, err := prepare(root, "a.go", File{Name: file, Before: []byte("a"), After: []byte("A")})
 	if err != nil {
 		t.Fatal(err)
 	}
