@@ -904,7 +904,7 @@ func Run(o Options) (*Result, error) {
 	res.ModuleConfigs = compared
 	// A comparison matches all findings, and narrows them itself.
 	var only []string
-	if !o.Compare {
+	if !o.Compare || o.Sole {
 		only = o.Rules
 	}
 	var hidden []report.Issue
@@ -954,6 +954,10 @@ func Run(o Options) (*Result, error) {
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressionsOf(uses)
 		res.Unshown = distinctUnshown(res.Unshown)
+		if o.Sole { // whether the others ran is up to the cache
+			res.Suppressions = slices.DeleteFunc(res.Suppressions, func(s Suppression) bool { return !slices.Contains(o.Rules, s.Rule) })
+			res.Unshown = slices.DeleteFunc(res.Unshown, func(u Unshown) bool { return !slices.Contains(o.Rules, u.Rule) })
+		}
 		for _, p := range g.Packages {
 			if p.Target {
 				res.Excluded = append(res.Excluded, p.Ignored...)
