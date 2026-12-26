@@ -274,7 +274,7 @@ func TestMessagesNameCommands(t *testing.T) {
 			}
 			lineStart := strings.LastIndex(s.text[:m[0]], "\n") + 1
 			line, _, _ := strings.Cut(s.text[lineStart:], "\n")
-			t.Errorf("%s: golyze has no command %q, which this text names: %q\nCorrect the name. If golyze is only the name of the program there, add the word after it to prose, or the text to phrases.",
+			t.Errorf("%s: golyze has no command %q, which this text names: %q\nCorrect the name. If golyze is only the name of the program there, add the word after it to prose, or the text to phrases. To name a removed command on purpose, add the text from golyze on to phrases.",
 				at, s.text[m[0]:m[1]], line)
 		}
 	}
@@ -282,24 +282,25 @@ func TestMessagesNameCommands(t *testing.T) {
 
 func TestWrongMentions(t *testing.T) {
 	for text, want := range map[string]string{
-		"run golyze baseline update":                            "",
-		"golyze does not lint the standard library":             "",
-		"golyze baseline lists the recorded findings":           "",
-		"usage: golyze rule <command>":                          "",
-		"golyze rule %s and `golyze run --new`":                 "",
-		"golyze.yaml, golyze/typecheck, .golyze/x":              "",
-		"the golyze rules of this repository":                   "",
-		"run golyze rules":                                      "golyze rules",
-		"golyze frobnicate, then":                               "golyze frobnicate",
-		"start with `golyze rule lists`":                        "golyze rule lists",
-		"golyze baseline record":                                "golyze baseline record",
-		"golyze baseline record.":                               "golyze baseline record",
-		"golyze baseline internal/db or `golyze baseline x.go`": "",
-		"golyze skill show golyze":                              "golyze skill show",
-		"`golyze does` it":                                      "golyze does",
-		"```sh\ngolyze for\n```":                                "golyze for",
-		"makes golyze check less, and":                          "",
-		"golyze and golyze frobnicate":                          "golyze frobnicate",
+		"run golyze baseline update":                                               "",
+		"golyze does not lint the standard library":                                "",
+		"golyze baseline lists the recorded findings":                              "",
+		"usage: golyze rule <command>":                                             "",
+		"golyze rule %s and `golyze run --new`":                                    "",
+		"golyze.yaml, golyze/typecheck, .golyze/x":                                 "",
+		"the golyze rules of this repository":                                      "",
+		"golyze: there is no %q command; use `golyze rule list` to list the rules": "",
+		"run golyze rules":                                                         "golyze rules",
+		"golyze frobnicate, then":                                                  "golyze frobnicate",
+		"start with `golyze rule lists`":                                           "golyze rule lists",
+		"golyze baseline record":                                                   "golyze baseline record",
+		"golyze baseline record.":                                                  "golyze baseline record",
+		"golyze baseline internal/db or `golyze baseline x.go`":                    "",
+		"golyze skill show golyze":                                                 "golyze skill show",
+		"`golyze does` it":                                                         "golyze does",
+		"```sh\ngolyze for\n```":                                                   "golyze for",
+		"makes golyze check less, and":                                             "",
+		"golyze and golyze frobnicate":                                             "golyze frobnicate",
 	} {
 		var got []string
 		for _, m := range wrongMentions(text) {
