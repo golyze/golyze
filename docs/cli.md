@@ -166,7 +166,9 @@ code: reg := &httpmock.Registry{}
 reason: the next line defers reg.Verify
 ```
 
-`code` is the line of the finding, by which golyze finds it again. Read the file before you commit it when the line can hold a secret, as for a rule about hardcoded credentials. When several findings in one declaration have the same line, `nth` and `of` say which it is. Once one of them is added or removed, a judgment marks only the finding at its line number, if there is one, which after a removed line can be another of them.
+`code` is the line of the finding, by which golyze finds it again. Read the file before you commit it when the line can hold a secret, as for a rule about hardcoded credentials.
+
+When several findings in one declaration have the same line, `nth` and `of` say which it is. Once one of them is added or removed, a judgment marks only the finding at its line number, if there is one, which after a removed line can be another of them.
 
 | Flag | Meaning |
 |---|---|
@@ -178,7 +180,12 @@ reason: the next line defers reg.Verify
 - **A person or an agent** can run it, also for a finding that [`golyze rule sample`](#golyze-rule-sample) did not pick: `sampled` tells the two apart.
 - **It needs no review**, since it changes neither the result of a run nor what the baseline allows. Nothing is sent anywhere.
 - **Each judgment is a new file** with a random name, so two pull requests never conflict.
-- **A judgment counts as long as the rule detects the same.** It no longer does when, for a rule of the repository, the source of the rules changes (not its `style`), when the options in `golyze.yaml` for the file change, or when the rule is turned off for the file. Such a file can be deleted. For a built-in rule the file has the golyze version instead of `detects`, and an upgrade does not end the judgment. [`golyze rule rename`](#golyze-rule-rename) keeps the judgments when only the `Name` changes.
+- **A judgment counts as long as the rule detects the same.** It no longer does, and its file can be deleted, when:
+  - the source of the rules changes (not its `style`), for a rule of the repository;
+  - the options in `golyze.yaml` for the file change;
+  - the rule is turned off for the file.
+- **For a built-in rule**, the file has the golyze version instead of `detects`, and an upgrade does not end the judgment.
+- **After a rename**, [`golyze rule rename`](#golyze-rule-rename) keeps the judgments when only the `Name` changes.
 - A place without a finding of the rule exits with code 2 and writes nothing.
 
 To request a [code owner's review](configuration.md#new-suppressions-and-weaker-configuration) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:
@@ -242,7 +249,8 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 
 - **A rule is named** when more than 10% of its judged findings are not useful, and meets the bar when less than 10% are. Only the judgments decide that, but a rule with a finding that golyze [cannot show](#golyze-rule-sample) never meets it. Such a finding is named on stderr.
 - **Two [rules of your own](custom-rules.md) with one ID**, in modules that do not see each other, have a row each, with their own numbers, in the order of their directories of rules. Each row, and its verdict, names the directory relative to the module root, as in `local/noprintln (sub/.golyze/rules)`, and `--format json` has it as `Dir`. The second table counts the two as one.
-- **A renamed finding counts once.** A judged finding loses its judgment in `golyze rule sample`, and can be judged again, when its function is renamed or moved to another package. One outside a function (on the package clause, an import, a `_` declaration or `init`) also loses it when its file is renamed. The two judgments then count as one here and for [`golyze rule demote`](#golyze-rule-demote). golyze cannot tell a rename from a removal: a judgment whose function or file is gone counts together with that of a finding that has the same line elsewhere, apart from the name of the function or declaration.
+- **A renamed finding counts once.** A judged finding loses its judgment in `golyze rule sample`, and can be judged again, when its function is renamed or moved to another package. One outside a function (on the package clause, an import, a `_` declaration or `init`) also loses it when its file is renamed. The two judgments then count as one here and for [`golyze rule demote`](#golyze-rule-demote).
+- **A removed finding can count with another.** golyze cannot tell a rename from a removal: a judgment whose function or file is gone counts together with that of a finding that has the same line elsewhere, apart from the name of the function or declaration.
 - **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.
 - `--format json` prints the same numbers, and also how many findings ended as `rule-changed`.
@@ -292,7 +300,8 @@ golyze run --fix --diff       # only show what they would change
 | `--rules ID,...` | Report and fix only [what these rules find](#only-some-rules) |
 | `--fix` | Apply the safe [fixes](#fixes), and report what is left |
 | `--fix-suggestions` | The same for the safe fixes and the suggestions |
-| `--diff` | With one of these two flags, print what the fixes change as a unified diff instead of the findings, and write no file |
+| `--recorded` | With one of these two flags, also fix the [old findings](#fix-old-findings) that the baseline has |
+| `--diff` | With `--fix` or `--fix-suggestions`, print what the fixes change as a unified diff instead of the findings, and write no file |
 
 When the type check of a package, or a rule on it, has not returned after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
 
@@ -314,7 +323,9 @@ At its end it names up to three rules that cost most, and what turning each off 
 golyze: this run took 2m36s; about the CPU time that turning a rule off saves: local/wastedassign 2m18s, local/contextcheck 55s; golyze run --no-cache --timing shows what each rule costs
 ```
 
-golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule that would save less than 5% is not named. [`--timing`](#what-each-rule-costs) measures the whole run. A run that needs more memory than it may use spends its time freeing it. golyze takes up to half of the memory of the machine, or 75% of the memory limit of the container, and at least 3 GiB. When that is not enough, a run of more than 5 seconds says so:
+golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule that would save less than 5% is not named. [`--timing`](#what-each-rule-costs) measures the whole run.
+
+A run that needs more memory than it may use spends its time freeing it. golyze takes up to half of the memory of the machine, or 75% of the memory limit of the container, and at least 3 GiB. When that is not enough, a run of more than 5 seconds says so:
 
 ```text
 golyze: slow: 54% of the CPU time went into freeing memory, because the run needs more than the 6.8 GiB it may use; GOGC=off with GOMEMLIMIT=<n>GiB gives it more
@@ -335,7 +346,9 @@ A target is a path, with or without `./`. Several can be given together:
 | `internal/...` | The packages in that directory and below it. As for the go command, `...` stands for any text, so `a/.../b` and `exam...` work too |
 | `example.com/m/internal/db` | An import path of the module, which works only where no such path exists |
 
-A path wins over a package of the same name: with a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path. A target that starts with `...` names no directory, so it is matched against import paths, as the go command does.
+- **A path wins over a package of the same name.** With a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path.
+- **A target that starts with `...`** names no directory, so it is matched against import paths, as the go command does.
+- **A path that does not exist, that has no packages,** such as `empty/...`, **or that go cannot load from the current module** is a usage error (exit code 2). The message says what to type instead where golyze can tell.
 
 The standard library is no target. `net/http`, `std`, or a wildcard such as `crypto/...` without such a path is an error with exit code 2, and so are `all` and `...`, for which you can use `./...`. To lint it on purpose, for example to try a rule on it, run golyze in its source tree:
 
@@ -344,51 +357,42 @@ cd "$(go env GOROOT)/src"
 golyze run --config ~/shop/golyze.yaml --rules local/errcheck net/http
 ```
 
-For a file, golyze loads the file's whole package and reports the issues of that file only, so names declared in its other files resolve. What the file breaks elsewhere, such as a caller in another package, is not reported. When the package does not type-check, golyze reports those errors even where they are in another of its files, since they keep the named file from being checked. A package can also use what another one declares with a type that does not exist, and have no error of its own, or only false ones that come from the missing type. golyze does not analyze it either, and reports that instead, at the first such use, with the package to fix. When the package has errors of its own too, golyze reports only those. A use in a generated file or a file in `ignores` is taken only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
+### Single files
 
-Most rules cannot run on a package that does not compile, that imports one that did not parse, or that uses what another one declares with a type that does not exist. The last line names those packages, since more issues can appear in them once the errors are fixed, and the exit code does not change:
+For a named Go or assembly (`.s`) file, golyze loads the file's whole package, so names declared in its other files resolve, and reports the findings in that file only, apart from [errors that keep it from being checked](#code-that-does-not-compile). What the file breaks elsewhere, such as a caller in another package, is not reported.
 
-```console
-$ golyze run
-a/b.go:4:9: error: cannot use "s" (untyped string constant) as int value in return statement (golyze/typecheck)
-golyze: fail: 1 error in 1 package; not analyzed because of errors: 1 package (a)
-```
+A hook can pass the files of the module that it edited, since the run exits 0 when it skips one for a reason in this table. A deleted file, or one of [another module](#what-a-run-leaves-out), is a usage error.
 
-It says `tests of a` when the errors leave out only test files, such as those of the package `a_test`. A package whose files are all in `ignores` is not named. Of more than three, the line has the number and the first three, and the `json` format has all of them in [`NotAnalyzed`](#the-outcome).
+| Named file | Linted |
+|---|---|
+| Ignored, excluded from the build, or part of a Go rule under `.golyze/rules` | No |
+| Neither a Go nor an assembly file | No |
+| Generated | A Go file is not, and an [assembly file](configuration.md#files) is |
+| An assembly file in a directory without Go files | No |
+| In `testdata`, or in another directory that `./...` skips | Yes, together with its directory. Leave fixtures out in the hook when they are not to compile |
 
-An import cycle is a `golyze/typecheck` issue at each import of the cycle in the targets, with the packages in order. When all of those packages are outside the targets, for example in a module that `replace` takes from a directory, the issue is at the import in a target that leads to them.
-
-What the go command refuses to build is a `golyze/typecheck` issue with the go command's message: an import that it cannot build, such as of a module that `go.mod` does not require, at each place that imports it, and in a target the import of a program or of an internal package, or a `//go:embed` pattern that matches no file. go names one of those last three in a package at a time.
-
-When the C compiler or cgo fails on a package, for example because a C header is not installed, golyze reports what it says as a `golyze/typecheck` issue. cgo stops at the first file that fails, so an error in another file of the package can show up once that one is fixed. It does not analyze that package, nor one that uses its C types or constants, or a constant, or a variable declared without a type, that comes from the size of such a type, and lints the others. Every run tries again, so nothing is left in the cache once the header is there. The same holds when `pkg-config --cflags` fails, for example because a library is not installed, and when the go command refuses a flag that a `#cgo` line or pkg-config gives to the C compiler. The issue is then at `import "C"`:
-
-```text
-p/p.go:4:8: error: cgo: pkg-config: Package nosuchlib was not found in the pkg-config search path. (golyze/typecheck)
-```
-
-An error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler are not reported, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package, which is the case with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`, and with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits. The go command also builds the C code, so such an error is then one of the package.
-
-cgo can also succeed and generate Go code that does not compile, for example from an `//export` of a generic function. golyze reports the first such error in your file, where the parameter is declared, or else at `import "C"`, unless the package has another error.
-
-A named Go or assembly (`.s`) file lints its package and reports the findings in that file. A named file that is ignored, generated, excluded from the build, part of a Go rule under `.golyze/rules` or neither a Go nor an assembly file is not linted, and the run exits 0, so a hook can pass every file it edited. A [generated assembly file](configuration.md#files) is linted, and one in a directory without Go files is not. A named file in `testdata`, or in another directory that `./...` skips, is linted together with its directory, so leave fixtures out in the hook when they are not to compile. When nothing is left to lint, the [last line](#output-formats) says why:
+When nothing is left to lint, the [last line](#output-formats) says why:
 
 ```console
 $ golyze run README.md
 golyze: pass: nothing to lint: README.md is not a Go file
 ```
 
-`golyze run` checks one build, or those in [`builds`](configuration.md#files). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted, and only `golyze run --new` says so for a file that the change touches.
+### What a run leaves out
 
-A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, and the exit code does not change:
+**Other builds.** `golyze run` checks one build, or those in [`builds`](configuration.md#files). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted, and only `golyze run --new` says so for a file that the change touches.
+
+**Other modules.** A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, and the exit code does not change:
 
 ```console
 $ golyze run
 golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 ```
 
-It names none in `testdata`, `vendor`, a directory that starts with `.` or `_`, one that an `ignore` directive leaves out, or the module cache of the `go` command. Of more than three, it has the number and the first three. A path that does not exist, or that has no packages, such as `empty/...`, is a usage error (exit code 2). So is one that go cannot load from the current module, such as a file or directory of a nested module: run golyze in that module. The message says what to type instead where golyze can tell.
+- **To lint such a module**, run golyze in it, as in `(cd sub && golyze run)`. Its files and directories are targets only [in a `go.work` workspace](configuration.md#several-modules). Without one, naming them is a usage error.
+- **Modules that are not named** are those in `testdata`, `vendor`, a directory that starts with `.` or `_`, one that an `ignore` directive leaves out, or the module cache of the `go` command. Of more than three, the line has the number and the first three.
 
-go cannot import a package from a directory whose name cannot be in an import path, such as one with a space, `[` or a letter outside of ASCII, and golyze cannot lint it. After a target with `...`, the last line names these directories too, apart from those without a file to lint, and the exit code does not change:
+**Directories that go cannot import.** go cannot import a package from a directory whose name cannot be in an import path, such as one with a space, `[` or a letter outside of ASCII, and golyze cannot lint it. After a target with `...`, the last line names these directories too, apart from those without a file to lint, and the exit code does not change:
 
 ```console
 $ golyze run
@@ -402,6 +406,50 @@ $ golyze run './a b'
 golyze: ./a b matches no packages: malformed import path "example.com/m/a b": invalid char ' '
 golyze: error: the run did not finish
 ```
+
+### Code that does not compile
+
+Most rules cannot run on a package that does not compile, that imports one that did not parse, or that uses what another one declares with a type that does not exist. The last line names those packages, since more issues can appear in them once the errors are fixed, and the exit code does not change:
+
+```console
+$ golyze run
+a/b.go:4:9: error: cannot use "s" (untyped string constant) as int value in return statement (golyze/typecheck)
+golyze: fail: 1 error in 1 package; not analyzed because of errors: 1 package (a)
+```
+
+It says `tests of a` when the errors leave out only test files, such as those of the package `a_test`. A package whose files are all in `ignores` is not named. Of more than three, the line has the number and the first three, and the `json` format has all of them in [`NotAnalyzed`](#the-outcome).
+
+What golyze reports as a `golyze/typecheck` issue depends on the reason:
+
+- **The package does not type-check:** its errors. When you named only a file, those in the other files of its package are reported too, since they keep the named file from being checked.
+- **It uses what another package declares with a type that does not exist:** the first such use, with the package to fix. The package can have no error of its own, or only false ones that come from the missing type. When it has errors of its own too, golyze reports only those.
+- **An import cycle:** each import of the cycle in the targets, with the packages in order. When all of those packages are outside the targets, for example in a module that `replace` takes from a directory, the issue is at the import in a target that leads to them.
+- **The go command refuses to build it:** the go command's message. go names one of the last three of these in a package at a time:
+  - an import that it cannot build, such as of a module that `go.mod` does not require, at each place that imports it;
+  - in a target, the import of a program;
+  - in a target, the import of an internal package;
+  - in a target, a `//go:embed` pattern that matches no file.
+
+A use of a missing type in a generated file or a file in `ignores` is reported only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
+
+### Packages that use cgo
+
+When the C compiler or cgo fails on a package, for example because a C header is not installed, golyze reports what it says as a `golyze/typecheck` issue. It lints the other packages, apart from those that depend on the C code of this one: a package that uses its C types or constants, or a constant, or a variable declared without a type, that comes from the size of such a type.
+
+- **One file at a time:** cgo stops at the first file that fails, so an error in another file of the package can show up once that one is fixed.
+- **Every run tries again,** so nothing is left in the cache once the header is there.
+- **pkg-config and flags:** the same holds when `pkg-config --cflags` fails, for example because a library is not installed, and when the go command refuses a flag that a `#cgo` line or pkg-config gives to the C compiler. The issue is then at `import "C"`:
+
+  ```text
+  p/p.go:4:8: error: cgo: pkg-config: Package nosuchlib was not found in the pkg-config search path. (golyze/typecheck)
+  ```
+
+- **Generated code that does not compile:** cgo can also succeed and generate such Go code, for example from an `//export` of a generic function. golyze reports the first such error in your file, where the parameter is declared, or else at `import "C"`, unless the package has another error.
+
+**Not reported** are an error in a `.c` file, a library that is missing, a `pkg-config --libs` that fails and a refused flag for the linker or the C++ compiler, because the Go code can be checked without them. It cannot when only the go command may run cgo on the package: the go command also builds the C code, so such an error is then one of the package. Only the go command may run cgo:
+
+- with `CGO_CFLAGS_DISALLOW` or `CGO_CPPFLAGS_DISALLOW`;
+- with a flag that `CGO_CFLAGS_ALLOW` or `CGO_CPPFLAGS_ALLOW` permits.
 
 ### With a baseline
 
@@ -429,7 +477,10 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 
 ### Rules that are not needed
 
-A rule whose [premise](custom-rules.md#premises) does not hold in a module reports nothing there, and `golyze run` says so on stderr, also with `--new` and `--fix --diff`. The exit code does not change. The `json` format lists the same in `NotNeeded`, which is left out when there is none; `Removable` tells whether the line proposes removing the rule. `--new` judges the premise for the code before the change by the current `go.mod` too, as it judges it by the current configuration, so a change that makes a premise hold, such as a new requirement, adds no findings of unchanged code.
+A rule whose [premise](custom-rules.md#premises) does not hold in a module reports nothing there, and `golyze run` says so on stderr, also with `--new` and `--fix --diff`. The exit code does not change.
+
+- **In the `json` format**, `NotNeeded` lists the same, and is left out when there is none. `Removable` tells whether the line proposes removing the rule.
+- **`--new`** judges the premise for the code before the change by the current `go.mod` too, as it judges it by the current configuration. A change that makes a premise hold, such as a new requirement, therefore adds no findings of unchanged code.
 
 ### Only some rules
 
@@ -450,7 +501,12 @@ $ golyze run --rules modernize/any --fix-suggestions
 
 ### Only what a change added
 
-`golyze run --new` reports only the issues that a change added. The change is the difference between the working tree, uncommitted and untracked files included, and the merge base with the default branch of the remote. `--new=REV` compares with the revision `REV` itself. The default branch is the one that `git remote set-head` or `git clone` recorded for the remote, and without a record `main` or else `master`. A clone by `actions/checkout` has no record, so with another default branch run `git remote set-head origin --auto` first. golyze does not ask the remote. The remote is `origin`, the only one, or the one that the current branch follows. The `=` is needed: a word after `--new` is a [target](#targets). When that word names a revision, golyze exits with code 2 and says how to write it, also when a path has the same name: `--new=release` compares with the revision, and `./release` lints the path.
+`golyze run --new` reports only the issues that a change added. The change is everything that differs between the working tree, uncommitted and untracked files included, and an earlier revision:
+
+| Command | Compares with |
+|---|---|
+| `golyze run --new` | The merge base with the [default branch of the remote](#which-branch-a-change-is-compared-with) |
+| `golyze run --new=REV` | The revision `REV` itself |
 
 ```console
 $ golyze run --new
@@ -463,44 +519,156 @@ not compared: pkg/a (does not type-check at origin/main)
 golyze: fail: 2 errors in 31 packages; new since origin/main (1925 existing not shown)
 ```
 
-golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new internal/...`, only narrow what is reported.
+golyze lints the whole module before and after the change, so it also reports an issue that the change caused in a file it did not touch. Targets, as in `golyze run --new internal/...`, only narrow what is reported. The [last line](#output-formats) says what the run compared with, also when nothing is new.
 
-- **What is not new:** an issue that was on the same line, one with the same message elsewhere in the same declaration, and one on a line with the same text elsewhere, as after its code moved. An issue did not move when a changed file that is generated or that the build leaves out still has its code, so a copy of it is new: `golyze run` cannot see whether the original is fixed. When a declaration was renamed or moved, its old name counts as the new one. Numbers in messages are ignored, so a function that was already too complex and got worse is not reported. An old `//nolint` is not new either when other issues are under it now. One on a line of its own that moved to another file goes with the line below it, also over empty lines; when only the end of a block or of the file follows, it is new there unless its declaration moved with it.
-- **Configuration:** both sides use the current ones. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place. The old violations of a rule that the change turns on, in a nested file too, are not new.
-- **Baseline:** an issue in a declaration or import that the change wrote or edited is reported also when the baseline has it. One that the change caused elsewhere, such as in a caller of a function that is deprecated now, is reported until it is fixed or [recorded](#golyze-baseline-update).
+**Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
+
+> [!NOTE]
+> Write the revision after a `=`. A word after `--new` is a [target](#targets): `--new=release` compares with the revision `release`, and `--new ./release` lints that path. When the word names a revision, golyze exits with code 2 and says how to write it, also when a path has the same name.
+
+On your machine, golyze notes [how the findings ended](#outcomes-of-findings) that it showed.
+
+### Pull requests in CI
+
+This GitHub Actions workflow fails a pull request that adds new findings. Those that the code already has do not fail it, and it needs no [baseline](#with-a-baseline):
+
+```yaml
+# .github/workflows/golyze.yaml
+name: golyze
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  golyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # Install golyze here.
+      - run: git remote set-head origin --auto
+      - run: golyze run --new
+```
+
+> [!IMPORTANT]
+> Keep `fetch-depth: 0`. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and `golyze run --new` exits with code 2.
+
+- **The default branch:** `git remote set-head` is needed when it is not called `main` or `master`, because `actions/checkout` does not [record it](#which-branch-a-change-is-compared-with).
+- **The merge commit** that `actions/checkout` checks out for a pull request can stay. golyze does not report what the default branch added in the meantime.
+
+| To | Run |
+|---|---|
+| Fail on new warnings too, with exit code 1 | `golyze run --new --deny-warnings` |
+| Check the commits of a push to the default branch | `golyze run --new=REV`, with the commit before the push as `REV` |
+| Fail on every finding at the `error` level that is not in the baseline | `golyze run` |
+
+In other CI systems, fetch the whole history and run the same commands. To make later runs faster, save the directory of the [cache](#cache) between them.
+
+### Which branch a change is compared with
+
+golyze does not ask the remote for its default branch. It takes the first of these that there is:
+
+1. The branch that `git clone` or `git remote set-head` recorded for the remote
+2. `main`
+3. `master`
+
+A clone by `actions/checkout` has no record. With a default branch of another name, run `git remote set-head origin --auto` first. The remote is `origin`, the only one, or the one that the current branch follows.
+
+- **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. Fetch the history, or pass `--new=REV`. [Pull requests in CI](#pull-requests-in-ci) has a workflow that does.
 - **While a merge is in progress,** the change is compared with the revision that it will be compared with after the merge commit: the merge base of the default branch with the current commit and the commit that is being merged, taken together. What either of them has from the default branch is not part of the change.
-- **When [cgo fails](#targets)** on a package in the current code, that counts as new, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing.
-- **The [last line](#output-formats)** says what the run compared with, also when nothing is new.
-- **Exit codes** are those of `golyze run` and count only what is new. With `--deny-warnings`, a new issue at the `warning` level exits with 1, and an old one does not. When a rule fails on a package of the module, golyze exits with 2 even if the targets leave that package out.
-- **No reference:** golyze exits with code 2 when git has no merge base, as in a checkout with depth 1. In GitHub Actions, set `fetch-depth: 0` for `actions/checkout`, or pass `--new=REV`.
+
+### What counts as new
+
+An issue is not new when the code before the change had:
+
+- one on the same line;
+- one with the same message elsewhere in the same declaration;
+- one on a line with the same text elsewhere, as after its code moved.
+
+| What changed | What golyze reports |
+|---|---|
+| Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
+| A declaration was renamed or moved | Nothing new: its old name counts as the new one |
+| A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
+| Other issues are now under an old `//nolint` | The comment is not new |
+| A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
+| The change turned a rule on | Its old violations are not new, in a nested `golyze.yaml` too |
+| A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it |
+| The change caused an issue elsewhere, such as in a caller of a function that is deprecated now | The issue, until it is fixed or [recorded](#golyze-baseline-update) |
+| [cgo fails](#packages-that-use-cgo) on a package in the current code | That failure, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing |
+
+- **Configuration:** both sides use the current one. A file as it was before the change gets the `golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
-- **On your machine,** golyze notes [how the findings ended](#outcomes-of-findings) that it showed.
 
-Before the last line, golyze says what the issues alone do not show. None of these lines changes the exit code, and targets narrow all but the first two as they narrow the issues.
+### Lines before the outcome
 
-- **`nothing to compare:`** no file differs from the revision, so the run could not have found anything new, whatever the last commits added. That is so after a push to the default branch, where the merge base is the commit itself: to check those commits, name an earlier one with `--new=REV`. The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
+Before the last line, `golyze run --new` says what the issues alone do not show. None of these lines changes the exit code, and targets do not narrow the first three:
 
-  ```text
-  nothing to compare: no file differs from origin/main; --new=REV compares with an earlier commit
-  golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
-  ```
+| Line | What it says |
+|---|---|
+| `nothing to compare:` | No file differs from the revision, so the run could not have found anything new |
+| `weaker:` | The change makes golyze check less |
+| `recorded:` | The change recorded more old findings of a rule than there were |
+| `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
+| `not checked:` | The build leaves out a Go file that the change added or edited |
+| `not compared:` | A package could not be compared, so none of the issues in its old files are reported |
 
-- **`weaker:`** something that makes golyze check less than before the change, so that the reviewer sees it. Targets and `--rules` do not narrow this list. When several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names. It has a line for each of these:
-  - a rule with a lower level, in `rules` or in an override: `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**`;
-  - an entry that is gone from `extends`, with the number of rules that it leaves lower: `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning`;
-  - a glob in `ignores`, or an `ignore` directive in `go.mod`: `user/** is ignored`;
-  - a lower `go` line in `go.mod`, when it turns off a rule at `warning` or `error` that needs a newer Go: `go went from 1.26 to 1.20: 12 rules are off`. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed;
-  - a `golyze.yaml` below another one that is new, and one that is gone: `pay has a configuration of its own: golyze.yaml does not apply there`;
-  - a nested `go.mod` that is new: `tools is a module of its own: a run in this module does not check it`;
-  - a rule of your own, at `warning` or `error`, that [detects something else](custom-rules.md), or whose premise changed: `local/no-exit detects something else than before`.
+**`nothing to compare:`** also comes after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself. To check those commits, name an earlier one with `--new=REV`:
 
-  golyze compares the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now. An equivalent rewrite, a rule of your own that was only renamed, and what an upgrade of golyze changed in a preset are not listed. Options, `builds` and fixes are not compared. The first `golyze.yaml` of a module lists nothing. When golyze cannot read the configuration from before the change, it says so on stderr and lists nothing.
-- **`recorded:`** a rule of which the change recorded more than there was before, as in `recorded: staticcheck/SA1019: 27 more existing findings`. Targets do not narrow it.
-- **`new suppression:`** a `//golyze:ignore` or `//golyze:ignore-file` comment that the change added. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead. A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. The line fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions).
-- **`not checked:`** a Go file that the change added or edited and that the build leaves out, by its build constraints or its name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check it. Generated files and files in `ignores` are not listed.
-- **`not compared:`** a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new. None of the issues in its files are reported, also none that the change did add there; issues in a file that the change added are, and so are added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse. A package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers. The line is printed when there is an issue to compare that is not at `shadow`. Any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
+```text
+nothing to compare: no file differs from origin/main; --new=REV compares with an earlier commit
+golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
+```
 
-In the `json` format, the new issues are in `Issues` as always, next to `Reference` (`Commit` and `Name`), `Existing` (the number of issues not shown), `NewSuppressions`, `NotChecked` and `NotCompared`. `Recorded` is there when the [baseline](configuration.md#old-violations) grew, a list of objects with `Rule` and `Count`. `Weaker` is there when something got weaker, a list of objects with `Pos`, `Text` (what follows the position) and `Rule` when it is about one rule. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail. They are left out, `NotCompared` lists their directories, and stderr says why. The `nothing to compare:` line goes to stderr.
+The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
+
+**`weaker:`** shows the reviewer each of these. `--rules` does not narrow the list either.
+
+| What the change did | Example of the line |
+|---|---|
+| Lowered the level of a rule, in `rules` or in an override | `golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**` |
+| Removed an entry from `extends`. The line has the number of rules that this leaves lower | `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning` |
+| Added a glob to `ignores`, or an `ignore` directive to `go.mod` | `user/** is ignored` |
+| Lowered the `go` line in `go.mod`, which turns off a rule at `warning` or `error` that needs a newer Go. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed | `go went from 1.26 to 1.20: 12 rules are off` |
+| Added a `golyze.yaml` below another one, or removed one | `pay has a configuration of its own: golyze.yaml does not apply there` |
+| Added a nested `go.mod` | `tools is a module of its own: a run in this module does not check it` |
+| Changed what a [rule of your own](custom-rules.md) at `warning` or `error` detects, or its premise | `local/no-exit detects something else than before` |
+
+- **Shared configurations:** when several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names.
+- **What golyze compares:** the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now.
+- **Not listed:** an equivalent rewrite, a rule of your own that was only renamed, what an upgrade of golyze changed in a preset, and the first `golyze.yaml` of a module. Options, `builds` and fixes are not compared.
+- **When golyze cannot read the configuration from before the change,** it says so on stderr and lists nothing.
+
+**`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
+
+**`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
+
+**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check them. Generated files and files in `ignores` are not listed.
+
+**`not compared:`** is about a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new.
+
+- **Not reported:** the issues in its files, also those that the change did add there.
+- **Reported all the same:** issues in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
+- **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
+- **When the line is printed:** when there is an issue to compare that is not at `shadow`.
+- **Importers:** any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
+
+### New issues in JSON
+
+In the `json` format, the new issues are in `Issues` as always. The report also has:
+
+| Field | Holds |
+|---|---|
+| `Reference` | `Commit` and `Name` of what the run compared with |
+| `Existing` | The number of issues not shown |
+| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say |
+| `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
+| `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
+
+The `nothing to compare:` line goes to stderr. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail: they are left out, `NotCompared` lists their directories, and stderr says why.
 
 ### Fixes
 
@@ -533,16 +701,8 @@ golyze: pass: 0 findings in 1 package
 
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
 
-- **Which findings:** those at `warning` and `error` that the run would report. Findings that are suppressed, in generated Go files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline), unless `--recorded` is there, or, with `--new`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link, and any for a file that imports `"C"`.
-- **Old findings:** with `--recorded`, both flags also fix what the baseline has. Narrow it with `--rules` and paths, and run `golyze baseline update` afterwards, which takes what is gone out of the record. It does not go with `--new`.
-- **Left out:** a line on stderr names the rule, the first places and the reason when golyze leaves out a fix that the flags ask for.
 - **Comments:** a fix can delete a comment along with the code that it replaces. A line on stderr gives each one, so that you can write it again. There is none for a comment that the finding is about, such as an outdated `// +build` line.
-- **Renamed declarations:** the baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. [`golyze baseline update`](#golyze-baseline-update) keeps them in the baseline.
-- **Suppressions:** a fix never makes a `//golyze:ignore` cover other code. An import that it adds gets a declaration of its own where the comment would cover it. A fix that cannot keep to this, such as one that removes the code below a comment and leaves the comment, is left out. So is one that rewrites code under a comment and removes code elsewhere in the file, which it could move under the comment. The findings stay reported, and golyze does not count such a fix as one that `--fix` can apply.
 - **Advice:** a suggested fix without edits is no fix, and golyze does not print it.
-- **Repeated:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, one is applied. golyze then lints the new code and applies what it finds there, ten times at most. When fixes are left after that, a line on stderr says to run the command again. When fixes undo each other, as two checks that contradict each other do, golyze stops instead: a line on stderr names their rules, the file and the lines to change by hand, and another run changes nothing there. Each time reads the configuration too, so `--config` has to name a file and not a pipe.
-- **Imports:** golyze removes an import that the fixes left unused, and adds one of the standard library that they need. A fix never makes a file import a package twice, which [`staticcheck/ST1019`](rules.md) reports. One that would, as when a parameter hides the name of the import that the file has, is left out, and golyze does not count it as one that `--fix` can apply. Of two fixes that would do so together, the second waits for the next pass. Blank imports do not count. When a fix leaves an import to golyze and the file has that package under another name, golyze adds none, so the fixed code does not type-check and the fix is left out as below.
-- **The code still compiles:** when fixes break a package that type-checked before, or a package of the run that imports it, golyze leaves out what is at fault and applies the rest. A fix that adds a use of a standard library symbol newer than the file's Go version, as the `go` line of `go.mod` or a build constraint sets it, breaks the code too, since that Go release cannot build it; a use that the file already had holds no fix back. When the error is in code that one fix wrote, that is this fix, and a line on stderr names the place of its finding. Otherwise it is every fix of the rule at fault in the package, and the line names the rule and the package. Both give the first error that the code has with the fixes, and the findings are reported as usual. The line about a package gives an error of that package, or else of one that it imports or that imports it. Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
 - **Formatting:** a file that `gofmt` accepts stays so, unless `gofmt` would sort another import under a `//golyze:ignore`. One with `\r\n` at the end of every line counts as accepted when only they are in the way, and keeps them. Other files are not reformatted: a fix that adds or removes blank lines keeps the indentation of the code, but the lines that another fix writes can lack theirs. Added lines end as those around them.
 - **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2.
 - **Exit codes** are those of `golyze run` for the findings that are left: 0 when everything was fixed.
@@ -553,8 +713,76 @@ In the `text` format, a line before the last one counts those that `--fix` can f
 
 With `--diff`:
 
-- **Output:** stdout has the diff and then the [last line](#output-formats), in the `text` form whatever `--format` says. `git apply` accepts the line, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory; golyze says so on stderr when one is not. The other lines of `--new` go to stderr, and `--max-diagnostics` does not shorten the diff.
+- **Output:** stdout has the diff and then the [last line](#output-formats), in the `text` form whatever `--format` says. The other lines of `--new` go to stderr, and `--max-diagnostics` does not shorten the diff.
+- **As a patch:** `git apply` accepts the last line, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory; golyze says so on stderr when one is not.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
+
+### Fix old findings
+
+With `--recorded`, `--fix` and `--fix-suggestions` also fix what the [baseline](#with-a-baseline) has. Narrow it with `--rules` and paths, and then take what is gone out of the record:
+
+```console
+$ golyze run --fix --recorded --rules modernize/any ./api/...
+api/api.go:6:15: fixed: any: interface{} can be replaced by any (modernize/any)
+to take what was fixed out of the record, run: golyze baseline update './api/...'
+golyze: pass: 0 findings in 1 package; only modernize/any
+$ golyze baseline update './api/...'
+modernize/any: 1 fewer
+golyze: pass: the record matches the code
+```
+
+`--recorded` does not go with `--new`.
+
+### What is not fixed
+
+golyze fixes the findings at `warning` and `error` that the run would report. It does not fix those that are:
+
+- suppressed, in generated Go files or under `ignores`;
+- in the [baseline](#with-a-baseline), unless `--recorded` is there;
+- older than the change, with `--new`.
+
+It also leaves out a fix that edits one of these files:
+
+- a generated Go file, or one under `ignores`;
+- a file of another package;
+- a file that the targets do not name, when the targets are files;
+- a file of another module, vendored ones included;
+- a file that is a symbolic link, or that one in another package leads to;
+- a file of a module that `go.work` names by a symbolic link;
+- a file that imports `"C"`.
+
+A line on stderr names the rule, the first places and the reason when golyze leaves out a fix that the flags ask for.
+
+**Renamed declarations.** The baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. [`golyze baseline update`](#golyze-baseline-update) keeps them in the baseline.
+
+**Suppressions.** A fix never makes a `//golyze:ignore` cover other code. An import that it adds gets a declaration of its own where the comment would cover it. A fix that cannot keep to this is left out. Its finding stays reported, and golyze does not count it as one that `--fix` can apply. Examples are a fix that:
+
+- removes the code below a comment and leaves the comment;
+- rewrites code under a comment and removes code elsewhere in the file, which it could move under the comment.
+
+**Imports.** golyze removes an import that the fixes left unused, and adds one of the standard library that they need. A fix never makes a file import a package twice, which [`staticcheck/ST1019`](rules.md) reports:
+
+- One that would, as when a parameter hides the name of the import that the file has, is left out, and golyze does not count it as one that `--fix` can apply.
+- Of two fixes that would do so together, the second waits for the next pass.
+- When a fix leaves an import to golyze and the file has that package under another name, golyze adds none, so the fixed code does not type-check and the fix is left out as below.
+- Blank imports do not count.
+
+**Fixes that break the code.** When fixes break a package that type-checked before, or a package of the run that imports it, golyze leaves out what is at fault and applies the rest. The findings are reported as usual, and a line on stderr gives the first error that the code has with the fixes:
+
+- **In code that one fix wrote,** that fix is at fault, and the line names the place of its finding.
+- **Elsewhere,** it is every fix of the rule at fault in the package, and the line names the rule and the package. Its error is one of that package, or else of one that it imports or that imports it.
+
+A fix that adds a use of a standard library symbol newer than the file's Go version, as the `go` line of `go.mod` or a build constraint sets it, breaks the code too, since that Go release cannot build it. A use that the file already had holds no fix back.
+
+Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
+
+### Several passes
+
+The same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, one is applied. golyze then lints the new code and applies what it finds there, ten times at most.
+
+- **When fixes are left after that,** a line on stderr says to run the command again.
+- **When fixes undo each other,** as two checks that contradict each other do, golyze stops instead. A line on stderr names their rules, the file and the lines to change by hand, and another run changes nothing there.
+- **Each pass reads the configuration too,** so `--config` has to name a file and not a pipe.
 
 ### What each rule costs
 
@@ -620,7 +848,7 @@ It exits with 2 and writes nothing when there is a `golyze.yaml` already, and wh
 $ golyze baseline
 staticcheck/ST1003        1119
 staticcheck/SA1019        1090
-errcheck/unchecked-error   139
+local/errcheck             139
 $ golyze baseline --rules staticcheck/SA1019
 service/...   838
 common/...    145
@@ -649,7 +877,7 @@ pay/pay.go:58:41: error: ST1005: error strings should not be capitalized (static
 	not recorded, since this change wrote the code
 	next: fix the code, or add a //golyze:ignore comment with a reason
 staticcheck/ST1005: 2 more, 1 fewer
-errcheck/unchecked-error: no recorded violations left
+local/errcheck: no recorded violations left
 golyze: fail: 1 finding was not recorded
 ```
 
@@ -673,11 +901,26 @@ A violation is in new code when the code before the change did not have it, and 
 - **A finding outside the module** cannot be recorded: a record has only the findings in the files of its module. That is one in a dependency that a target names, such as `example.com/dep`, or one that a [Go rule](custom-rules.md#analyzers) reports in the standard library or another module. With targets, it lists those that `golyze run` of the same packages reports. The command writes the rest, lists these with why, and exits with 1.
 - **Syntax and type errors** are not recorded. golyze prints them, writes the rest and exits with 1. Fix them and run it again, because they hide other issues of their packages.
 - **Without the code before the change**, as outside git or in a shallow clone, it still lowers the numbers of the whole module. When there is something to record, it writes nothing and exits with 2.
-- **A package that did not type-check before the change** has no old violations to compare with. There, golyze cannot tell whether a violation above the record is new or old when it is in a declaration or import that the change wrote or edited, in a file that was there before. With such a violation, the command writes nothing and exits with 2, also when the change did not write the violation itself. Without one, it records as usual, for example the violations of a rule that was turned on in declarations that the change did not touch. A violation in a file that the change added is refused as elsewhere. To record in such a package, commit what makes it type-check, run `golyze baseline update --base <commit> ./pkg` with that package as the target, and then run the command again without `--base`. Without the target, the first run would also record what earlier commits of the branch wrote in other packages. In this package, what they wrote in files that were there before is recorded, so check that in the diff.
+- **A package that did not type-check before the change** has no old violations to compare with, so the command may [write nothing and exit with 2](#packages-that-did-not-type-check).
 - **After a violation was pushed to the default branch**, it is old, and the command records it: golyze cannot tell it from one that an upgrade found. `golyze run` fails until then, and the diff shows the higher number.
 - **Running it again** changes nothing.
 
 It exits with 2 and writes nothing for wrong usage or configuration, a baseline that it cannot read or that changed in the meantime, and code that it could not analyze.
+
+### Packages that did not type-check
+
+In a package that did not type-check before the change, golyze cannot tell whether a violation above the record is new or old when it is in a declaration or import that the change wrote or edited, in a file that was there before.
+
+- **With such a violation**, the command writes nothing and exits with 2, also when the change did not write the violation itself.
+- **Without one**, it records as usual, for example the violations of a rule that was turned on in declarations that the change did not touch.
+- **In a file that the change added**, a violation is refused as elsewhere.
+
+To record in such a package:
+
+1. Commit what makes it type-check.
+2. Run `golyze baseline update --base <commit> ./pkg` with that package as the target. Without the target, this would also record what earlier commits of the branch wrote in other packages.
+3. Run the command again without `--base`.
+4. Check the diff. What earlier commits of the branch wrote in this package, in files that were there before, is recorded too.
 
 ## `golyze config show`
 
@@ -694,7 +937,11 @@ local/no_time_now           warning  golyze.yaml:5
 staticcheck/SA5007          error    golyze:recommended
 ```
 
-It prints the rules in effect for one Go file, assembly file or `go.mod`, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are the options that differ from the default, `fix` where the rule's entry sets it, and the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold. An option is followed by its own place when another entry than the level's sets it.
+It prints the rules in effect for one Go file, assembly file or `go.mod`, from the `golyze.yaml` nearest to the file. `--config FILE` shows another configuration, as for `golyze run`. Under each rule are:
+
+- the options that differ from the default, each followed by its own place when another entry than the level's sets it;
+- `fix`, where the rule's entry sets it;
+- the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold.
 
 A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off, or `golyze:recommended` leaves them out of test files.
 
@@ -731,13 +978,25 @@ A language server for editors, on stdin and stdout. It shows the findings of `go
 { "trusted": ["/home/me/src/my-project"] }
 ```
 
-The paths are absolute, and a symbolic link counts as the directory that it leads to. Checking a module, and making a fix in it, can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo. So name the repositories that you trust, and not the directory that you clone everything into. In a module that is not trusted, golyze starts no process, and says once how to trust it when a `golyze.yaml` applies.
+The paths are absolute, and a symbolic link counts as the directory that it leads to. In a module that is not trusted, golyze starts no process, and says once how to trust it when a `golyze.yaml` applies.
 
-**When it checks.** When a file is opened or saved, and when a `.go` or `.s` file, `go.mod`, `go.work`, `golyze.yaml` or a file below `.golyze` changes on disk, if the editor reports that. It checks the whole module that the file is in, as `golyze run` does in the root of the module. A change of a configuration that [`extends`](configuration.md) leads to, or of a file below the `.golyze` beside it, checks the modules that read it, also when it lies elsewhere. On disk, golyze sees one with another name than `golyze.yaml` when it ends in `.yaml` or `.yml`. A new check ends the one that runs. A module where no Go file has a `golyze.yaml` in its directory or above is not checked.
+> [!WARNING]
+> Name the repositories that you trust, and not the directory that you clone everything into. Checking a module, and making a fix in it, can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo.
 
-**Workspaces.** When a `.go` or `.s` file or `go.mod` of a module in a `go.work` workspace changes, golyze then checks the modules that have an open file and depend on that module, directly or not: by a requirement in `go.mod` or by an import. They are checked one at a time, after the module of the changed file, each trusted as above. A module that depends on it and has no open file is not checked, and its findings are removed.
+**When it checks.** golyze checks the whole module that a file is in, as `golyze run` does in the root of the module. A new check ends the one that runs. It starts:
 
-**What it shows.** `error` findings as errors and `warning` findings as warnings, with the message. It underlines from the start of a finding to its [end](#output-formats), and no further than the first line, so that a finding about a loop does not underline its body. Without an end, it underlines the name or number at the start. It leaves out:
+- when a file is opened or saved;
+- when a `.go` or `.s` file, `go.mod`, `go.work`, `golyze.yaml` or a file below `.golyze` changes on disk, if the editor reports that;
+- when a configuration that [`extends`](configuration.md) leads to changes, or a file below the `.golyze` beside it, also when it lies elsewhere. This checks the modules that read it. On disk, golyze sees one with another name than `golyze.yaml` when it ends in `.yaml` or `.yml`.
+
+A module where no Go file has a `golyze.yaml` in its directory or above is not checked.
+
+**Workspaces.** When a `.go` or `.s` file or `go.mod` of a module in a `go.work` workspace changes, golyze then checks the modules that have an open file and depend on that module, directly or not: by a requirement in `go.mod` or by an import.
+
+- They are checked one at a time, after the module of the changed file, each trusted as above.
+- A module that depends on it and has no open file is not checked, and its findings are removed.
+
+**What it shows.** `error` findings as errors and `warning` findings as warnings, with the message. It underlines from the start of a finding to its [end](#positions-in-json), and no further than the first line, so that a finding about a loop does not underline its body. Without an end, it underlines the name or number at the start. It leaves out:
 
 - findings that a comment or the [baseline](configuration.md#old-violations) hides, and those at `shadow`;
 - `golyze/typecheck` and `golyze/syntax`, which the language server for Go shows.
@@ -751,7 +1010,11 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 
 Findings stay on their lines while a file is edited, also when it is edited while golyze checks it. A result for an older text, an edit that moves a finding, and an edit that removes the line of one send them again on the lines of the current text, without those on lines that were changed or removed, which come back with the next check. A rewrite of the line of a finding in place sends nothing.
 
-There is no quick fix after an edit until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile. In a file with unsaved changes, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text. An editor has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
+A quick fix is not always there:
+
+- **After an edit** there is none until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile.
+- **In a file with unsaved changes**, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text.
+- **The editor** has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 
 **When something is wrong.** If golyze cannot check a module, for example because of a mistake in `golyze.yaml`, the findings stay as they were and the editor shows the reason once. It also shows which rule failed in which package. The log of the language server has the details, and every check with its time.
 
@@ -784,13 +1047,29 @@ Both commands work in any directory and without network access. An unknown name 
   golyze: fail: 1 error in 4 packages
   ```
 
-  When the run has more to say about an issue, such as why `golyze baseline update` did not record it, that follows on indented lines. The command to run, if there is one, stands at the end, so it can be pasted.
-  A message of several lines is on one line.
-  In this format and in the other text of the commands, names and other text from the repository are printed without quotes, so a file name has one spelling and can be copied. Only control characters, invisible format characters such as the bidirectional marks, line and paragraph separators, and bytes that are not UTF-8 are written as in Go, such as `\x1b`, `\u202e` and `\xff`. The other characters stay as they are, wide spaces included. A glob that a message quotes, such as `ignores "…"`, and a quoted entry of `extends` or of the baseline keep their quotes and are escaped inside them in the same way. A `weaker:` line quotes only a glob, or the directory after `from`, that is empty or has a space, a quote or an escaped character, and writes `\` as `\\` and `"` as `\"` inside the quotes. `json`, the patch of [`--diff`](#fixes) and commands that are there to paste into a shell quote names by their own rules.
+  A message of several lines is on one line. When the run has more to say about an issue, such as why `golyze baseline update` did not record it, that follows on indented lines. The command to run, if there is one, stands at the end, so it can be pasted.
 - **`json`**: every issue, including those of rules at the `shadow` level, with messages as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
-  An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7. `End` is left out when the rule gives none, and when golyze cannot place it: it is in another file because of a `//line` directive, a `//line` directive without a column leaves the column unknown or puts the end before the start, or, in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`.
 
 Issues and the outcome go to stdout, and errors to stderr.
+
+### Positions in JSON
+
+An issue has its start in `Pos` (`Filename`, `Line` and `Column`) and, when its rule gives one, its end in `End` (`Line` and `Column`), which is the first byte after the finding. Lines and columns count from 1, and **columns count bytes**, not characters: in `é := f()`, the column of `f` is 7.
+
+`End` is left out when the rule gives none, and when golyze cannot place it:
+
+- it is in another file because of a `//line` directive;
+- a `//line` directive without a column leaves the column unknown or puts the end before the start;
+- in a file that uses cgo, the finding holds code that cgo rewrote, such as a use of `C`.
+
+### Names in the text
+
+In the `text` format and in the other text of the commands, names and other text from the repository are printed without quotes, so a file name has one spelling and can be copied.
+
+- **Escapes:** only control characters, invisible format characters such as the bidirectional marks, line and paragraph separators, and bytes that are not UTF-8 are written as in Go, such as `\x1b`, `\u202e` and `\xff`. The other characters stay as they are, wide spaces included.
+- **Quotes:** a glob that a message quotes, such as `ignores "…"`, and a quoted entry of `extends` or of the baseline keep their quotes and are escaped inside them in the same way.
+- **A `weaker:` line** quotes only a glob, or the directory after `from`, that is empty or has a space, a quote or an escaped character, and writes `\` as `\\` and `"` as `\"` inside the quotes.
+- **Other formats:** `json`, the patch of [`--diff`](#fixes) and commands that are there to paste into a shell quote names by their own rules.
 
 ### The outcome
 
@@ -807,7 +1086,7 @@ golyze: error: the run did not finish
 
 - **`pass`, `fail` and `error`** stand for the [exit codes](#exit-codes) 0, 1 and 2.
 - **The counts** are of the issues at `error` and `warning` and of the linted package directories.
-- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the packages that were [not analyzed](#targets) because of errors, the [other modules and the directories that go cannot import](#targets), and `not all code could be analyzed` when golyze lints only a part.
+- **What follows** says what is not listed or linted: `only ...` for the rules of [`--rules`](#only-some-rules), `59 not shown` after `--max-diagnostics`, the issues that [`--new`](#only-what-a-change-added) or a [baseline](#with-a-baseline) leave out, the packages that were [not analyzed](#code-that-does-not-compile) because of errors, the [other modules and the directories that go cannot import](#what-a-run-leaves-out), and `not all code could be analyzed` when golyze lints only a part.
 
 A wrong flag, such as one that golyze does not have, prints the usage and no outcome.
 
@@ -854,7 +1133,11 @@ Install a golyze built with that Go, or build golyze with it. For the standard l
 
 Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. A relative path starts at the current directory. Saving the cache helps the most with rules written in Go: the binary that golyze builds with them is kept there too, also with `--no-cache`.
 
-golyze checks a package that uses cgo again when a header that the C compiler read for it changes or is gone, also one outside the package directory. While go's build cache still has cgo's output from before a change that cgo now fails on, such as a removed header, golyze takes it, as `go vet` does; `go clean -cache` ends that. A change of a header of the compiler, the C library or an SDK can go unnoticed, also after `go clean -cache`, and so can one of a header under `/usr/include` that a named one includes, such as `pcap/pcap.h` through `<pcap.h>`; `--no-cache` reads the headers as they are. As with the go command, a header that is added where the compiler now finds it before the one it read is not noticed; `--no-cache` reads no stored output.
+golyze checks a package that uses cgo again when a header that the C compiler read for it changes or is gone, also one outside the package directory. Some changes can go unnoticed:
+
+- **A change that cgo now fails on**, such as a removed header, while go's build cache still has cgo's output from before it. golyze takes that output, as `go vet` does; `go clean -cache` ends that.
+- **A header of the compiler, the C library or an SDK**, also after `go clean -cache`, and one under `/usr/include` that a named one includes, such as `pcap/pcap.h` through `<pcap.h>`. `--no-cache` reads the headers as they are.
+- **A header that is added** where the compiler now finds it before the one it read, as with the go command. `--no-cache` reads no stored output.
 
 golyze removes old entries by itself:
 
@@ -867,7 +1150,10 @@ A run without changes only uses the result of the last run. After five days of s
 
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 
-`--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in, and a second one where an ignored file may have broken the old code. A copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code. Files that a git filter such as git-crypt decrypts are decrypted in the copy too. Leave `changed` out of a cache that others can read.
+`--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in, and a second one where an ignored file may have broken the old code. A copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code.
+
+> [!WARNING]
+> Leave `changed` out of a cache that others can read. Files that a git filter such as git-crypt decrypts are decrypted in the copy too.
 
 ## Outcomes of findings
 
@@ -892,12 +1178,19 @@ $ cat ~/.local/state/golyze/example.com/shop/outcomes.json
 
 - **`fixed` counts too many,** because a line can change for another reason, and misses fixes on another line, such as a missing `Close` added below. Those are under `line-unchanged`.
 - **What is counted:** issues at `error` and `warning`. Syntax and type errors are left out, and so are the rules about golyze's own comments and configuration, such as `golyze/suppression-reason`.
-- **A finding stays open** while its package does not type-check, and while it is there, also when `--new` no longer shows it after a merge. So it does in a run that did not look for it: with another `--config`, for another build, on another branch, or when a rule failed. On a new branch, golyze first has to find it there again. And so it does when its function is gone and an old finding on the same line of another function can be it under a new name. [`--rules`](#only-some-rules) and targets only narrow what is shown, so a run with them still notes that a finding is gone. One that no run has found for 30 days is dropped without an outcome.
+- **A finding stays open** while it is there, also when `--new` no longer shows it after a merge, and:
+  - while its package does not type-check;
+  - in a run that did not look for it: with another `--config`, for another build, on another branch, or when a rule failed. On a new branch, golyze first has to find it there again;
+  - when its function is gone and an old finding on the same line of another function can be it under a new name.
+- **[`--rules`](#only-some-rules) and targets** only narrow what is shown, so a run with them still notes that a finding is gone.
+- **After 30 days** in which no run has found it, a finding is dropped without an outcome.
 
 **Where:** `golyze` in `$XDG_STATE_HOME`, or `~/.local/state/golyze`, and `~/Library/Application Support/golyze` on macOS. `GOLYZE_STATE` names another directory, and a relative path starts at the current directory. It has a directory for each module path, which all checkouts of the module on the machine share:
 
 - `outcomes.json` has the totals above, for each rule.
-- `open-<checkout>.json` has the findings of one checkout that are still open: the package, declaration, rule, file and line, the commit and branch, short hashes of the line, of up to five lines on each side and of the rule's settings, how many runs showed it, and the day of the last run that found it. It holds no source code. The hash of a line has 16 bits. Many texts share one, but someone who can read the file can still check a short list of guesses at a password in the line.
+- `open-<checkout>.json` has the findings of one checkout that are still open: the package, declaration, rule, file and line, the commit and branch, short hashes of the line, of up to five lines on each side and of the rule's settings, how many runs showed it, and the day of the last run that found it.
+
+The second file holds no source code. The hash of a line has 16 bits. Many texts share one, but someone who can read the file can still check a short list of guesses at a password in the line.
 
 When golyze cannot write there, the run goes on as if it could, and `-v` says why. To delete the numbers, remove the directory of the module or the whole `golyze` directory. The next run starts from nothing. To keep none, set `GOLYZE_STATE` to a path that is not a directory, such as `/dev/null`.
 

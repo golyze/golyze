@@ -78,7 +78,7 @@
 .doc a:hover {
   text-decoration-color: currentColor;
 }
-.doc :is(p, li, td, th) code {
+.doc :is(p, li, td, th) code:not(pre code) {
   padding: 0.14em 0.38em;
   border-radius: 5px;
   background: var(--tint-strong);
