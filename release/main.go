@@ -138,9 +138,11 @@ func draft(v version) (bool, error) {
 	if previous != (version{}) {
 		args = append(args, "--notes-start-tag", previous.String())
 	}
-	if notes := breakingNotes(changes); notes != "" {
-		args = append(args, "--notes", notes)
+	built, err := goNote(v.String())
+	if err != nil {
+		return false, err
 	}
+	args = append(args, "--notes", strings.TrimLeft(breakingNotes(changes)+"\n"+built, "\n"))
 	_, err = output("gh", args...)
 	return true, err
 }
@@ -325,6 +327,20 @@ func breakingNotes(changes []change) string {
 		return ""
 	}
 	return "## Breaking changes\n\n" + lines
+}
+
+// goNote names the Go that builds the commit. Go rules can run on it too, instead
+// of the user's (see GOLYZE_RULE_BUILD in docs/cli.md).
+func goNote(commit string) (string, error) {
+	mod, err := output("git", "show", commit+":go.mod")
+	if err != nil {
+		return "", err
+	}
+	m := regexp.MustCompile(`(?m)^toolchain go(\S+)$`).FindStringSubmatch(mod)
+	if m == nil {
+		return "", errors.New("go.mod has no toolchain line")
+	}
+	return "Built with Go " + m[1] + ".\n", nil
 }
 
 // description is the body of the release pull request.

@@ -277,7 +277,7 @@ func TestTrimGoesOn(t *testing.T) {
 	if calls < 100 {
 		t.Errorf("%d calls: the budget was not kept", calls)
 	}
-	if got := files(t, dir); !slices.Equal(got, []string{"cgo/lock", "changed/lock", trimFile, "worker/lock"}) {
+	if got := files(t, dir); !slices.Equal(got, []string{"cgo/lock", "changed/lock", trimFile, "objects/lock", "worker/lock"}) {
 		t.Errorf("left: %q", got)
 	}
 }

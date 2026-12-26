@@ -82,7 +82,14 @@ var holdGolyze = worker.Hold
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when
 // there is none.
 func findGolyze(dirs []string, stderr io.Writer) (string, error) {
-	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Log: stderr}
+	prebuilt, err := worker.PrebuiltWanted()
+	if err != nil {
+		return "", err
+	}
+	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Prebuilt: prebuilt, Log: stderr}
+	o.InFull = func(why error) {
+		printError(stderr, fmt.Errorf("compiled all of golyze and not only your Go rules: %w", why))
+	}
 	if o.CacheDir == "" {
 		o.CacheDir = filepath.Join(os.TempDir(), "golyze")
 	}
@@ -90,9 +97,9 @@ func findGolyze(dirs []string, stderr io.Writer) (string, error) {
 		exe, _ := os.Executable()
 		// As the golyze that built this one does it, for the same binaries.
 		info := worker.InfoOf(exe)
-		o.SourceDir, o.BuildID, o.Published = info.SourceDir, info.BuildID, info.Published
+		o.SourceDir, o.BuildID, o.Published, o.Release = info.SourceDir, info.BuildID, info.Published, info.Release
 	} else {
-		o.SourceDir, o.BuildID, o.Published = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource()
+		o.SourceDir, o.BuildID, o.Published, o.Release = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource(), worker.ThisRelease()
 	}
 	return holdGolyze(o)
 }

@@ -143,6 +143,8 @@ func newRepo(t *testing.T) *repo {
 	r.git("init", "--quiet", "--initial-branch=main", work)
 	t.Chdir(work)
 	r.git("remote", "add", "origin", filepath.Join(dir, "origin"))
+	r.write("go.mod", "module m\n\ngo 1.27\n\ntoolchain go1.27.5\n")
+	r.git("add", "go.mod")
 	r.commitTo("ci: one", workflowDir+"/ci.yaml")
 	return r
 }
@@ -267,7 +269,7 @@ func TestRelease(t *testing.T) {
 	}
 	r.pass(r.merge())
 	r.want("v0.0.2", "chore(release): v0.0.2")
-	if notes := r.read("notes"); !strings.Contains(notes, "--notes-start-tag v0.0.1 --notes ## Breaking changes\n\n- feat!: three") {
+	if notes := r.read("notes"); !strings.Contains(notes, "--notes-start-tag v0.0.1 --notes ## Breaking changes\n\n- feat!: three\n\nBuilt with Go 1.27.5.") {
 		t.Errorf("release: %s", notes)
 	}
 }

@@ -25,7 +25,7 @@ import (
 
 // TestReleasedGolyze builds a release of this source as release/build.sh does,
 // and runs it with Go rules. The module that it downloads comes from a
-// directory, since this source is not published yet.
+// directory, since this source is not published yet. testPrebuilt goes on with it.
 func TestReleasedGolyze(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds golyze twice")
@@ -138,6 +138,10 @@ var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "o
 	if out, code := golyze("off"); code != 1 || out != first {
 		t.Errorf("the second run differs, exit code %d:\n%s\nwant:\n%s", code, out, first)
 	}
+
+	t.Run("prebuilt", func(t *testing.T) {
+		testPrebuilt(t, src, filepath.Join(src, "dist"), bin, version, append(env, "GOPROXY="+online))
+	})
 }
 
 func TestPublishedSource(t *testing.T) {
