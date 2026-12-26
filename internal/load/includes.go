@@ -36,7 +36,15 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 	for _, preamble := range preambles {
 		queue = append(queue, text{p.Dir, preamble})
 	}
-	read, system := map[string]bool{}, map[string]bool{}
+	// Debian's compilers also search a directory of the target below each of
+	// these. They are listed once: there are thousands of entries to look through.
+	localTargets, lerr := filepath.Glob(filepath.Join(localInclude, "*-linux-*"))
+	systemTargets, serr := filepath.Glob(filepath.Join(systemInclude, "*-linux-*"))
+	if lerr != nil || serr != nil {
+		return headerScan{}, false
+	}
+	localDirs, systemDirs := append(localTargets, localInclude), append(systemTargets, systemInclude)
+	read, system, seen := map[string]bool{}, map[string]bool{}, map[text]bool{}
 	for len(queue) > 0 {
 		t := queue[0]
 		queue = queue[1:]
@@ -70,6 +78,15 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 			if filepath.IsAbs(file) || slices.Contains(strings.Split(file, "/"), "..") {
 				return headerScan{}, false
 			}
+			// Headers name the same ones over and over.
+			from := p.Dir
+			if quoted != "" {
+				from = t.dir
+			}
+			if seen[text{from, file}] {
+				continue
+			}
+			seen[text{from, file}] = true
 			dirs := []string{p.Dir}
 			if quoted != "" && t.dir != p.Dir {
 				dirs = append(dirs, t.dir)
@@ -93,17 +110,13 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 				read[path] = true
 				queue = append(queue, text{filepath.Dir(path), string(b)})
 			}
-			// Debian's compilers also search a directory of the target below it.
-			local, err := filepath.Glob(filepath.Join(localInclude, "*-linux-*", file))
-			if _, serr := os.Stat(filepath.Join(localInclude, file)); err != nil || serr == nil || len(local) > 0 {
-				return headerScan{}, false
+			for _, dir := range localDirs {
+				if _, err := os.Stat(filepath.Join(dir, file)); err == nil {
+					return headerScan{}, false
+				}
 			}
-			targets, err := filepath.Glob(filepath.Join(systemInclude, "*-linux-*", file))
-			if err != nil {
-				return headerScan{}, false
-			}
-			for _, path := range append(targets, filepath.Join(systemInclude, file)) {
-				system[path] = true
+			for _, dir := range systemDirs {
+				system[filepath.Join(dir, file)] = true
 			}
 		}
 	}
@@ -132,6 +145,9 @@ func spelledOtherwise(content string) bool {
 		if strings.Contains(content, s) {
 			return true
 		}
+	}
+	if !strings.Contains(content, " \n") && !strings.Contains(content, "\t\n") {
+		return false
 	}
 	for line := range strings.Lines(content) {
 		text := strings.TrimSuffix(line, "\n")
