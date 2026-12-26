@@ -107,7 +107,7 @@ type headerScan struct {
 }
 
 // scanHeaders runs the preprocessor over the preambles of p, as the cgo tool
-// compiles them. flags must be ones that the go command accepts, and since a
+// compiles them, unless headersFromText can tell what it reads. flags must be ones that the go command accepts, and since a
 // time before anything compiles them in this run.
 func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []string, since time.Time) headerScan {
 	cc := strings.Fields(g.GoEnv["CC"])
@@ -119,6 +119,7 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 	// Files of a package often include the same headers, and one preprocessor
 	// run is enough for them.
 	preambles := map[string]string{}
+	var all []string
 	for _, f := range p.cgo.files {
 		src, ok := o.overlay[f]
 		if !ok {
@@ -132,6 +133,10 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 			return headerScan{}
 		}
 		preambles[includeKey(preamble)] = preamble
+		all = append(all, preamble)
+	}
+	if scan, ok := headersFromText(g, o, p, flags, all, since); ok {
+		return scan
 	}
 	system := map[string]bool{}
 	var mu sync.Mutex
@@ -167,13 +172,8 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 		if !filepath.IsAbs(path) {
 			path = p.Dir + string(filepath.Separator) + path
 		}
-		h, err := readHeader(path)
-		if err != nil {
-			return headerScan{}
-		}
-		// Changed during this run: the compiler may have read what was there
-		// before, and its output must not be kept with the hash of this.
-		if h.MTime >= since.Add(-recent).UnixNano() && h.MTime <= time.Now().Add(recent).UnixNano() {
+		h, ok := readUnchanged(path, since)
+		if !ok {
 			return headerScan{}
 		}
 		scan.headers = append(scan.headers, h)
@@ -186,6 +186,15 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 	}
 	slices.SortFunc(scan.headers, func(a, b Header) int { return strings.Compare(a.Path, b.Path) })
 	return scan
+}
+
+// readUnchanged is readHeader for a header that did not change during this run:
+// the compiler may have read what was there before a change, and its output
+// must not be kept with the hash of this.
+func readUnchanged(path string, since time.Time) (Header, bool) {
+	h, err := readHeader(path)
+	changed := h.MTime >= since.Add(-recent).UnixNano() && h.MTime <= time.Now().Add(recent).UnixNano()
+	return h, err == nil && !changed
 }
 
 // ofToolchain reports whether a header of the system is one of the compiler, of

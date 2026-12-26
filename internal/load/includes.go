@@ -1,0 +1,159 @@
+package load
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Where a header can be found with no flag or variable that adds a directory,
+// beside the directories of the compiler itself.
+var localInclude, systemInclude = "/usr/local/include", "/usr/include"
+
+var (
+	// A directive can follow a comment on its line.
+	directive = regexp.MustCompile(`^(?:.*?\*/)?(?:[ \t]|/\*.*?\*/)*#[ \t]*(.*)`)
+	// Digraphs, trigraphs, a byte order mark, the other white space of C, and
+	// a line continued with space behind its backslash.
+	unread   = regexp.MustCompile("%:|\\?\\?=|\uFEFF|\f|\v|\r|\\\\[ \t]+\n")
+	included = regexp.MustCompile(`^include[ \t]*(?:"([^"]+)"|<([^>]+)>)`)
+)
+
+// headersFromText is what scanHeaders gives, read from the text of the
+// preambles and of the headers of the package that they include, for a package
+// that can reach no other header than those and the toolchain's: a
+// preprocessor run takes longer than the rest of a run that has go's cache.
+// ok is false where the text cannot tell.
+//
+// Of the toolchain's headers it records only those that are named and are in
+// systemInclude or its directory of a target, so a change in one that they include is not seen.
+func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles []string, since time.Time) (headerScan, bool) {
+	if !addsNoInclude(g, o, p, flags) {
+		return headerScan{}, false
+	}
+	type text struct{ dir, content string }
+	var queue []text
+	for _, preamble := range preambles {
+		queue = append(queue, text{p.Dir, preamble})
+	}
+	read, system := map[string]bool{}, map[string]bool{}
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		content := strings.ReplaceAll(t.content, "\r\n", "\n")
+		// Spellings of a directive that directive does not know.
+		if unread.MatchString(content) {
+			return headerScan{}, false
+		}
+		content = strings.ReplaceAll(content, "\\\n", "")
+		for line := range strings.Lines(content) {
+			m := directive.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			rest := m[1]
+			if strings.HasPrefix(rest, "/*") {
+				return headerScan{}, false
+			}
+			if !strings.HasPrefix(rest, "include") && !strings.HasPrefix(rest, "import") && !strings.HasPrefix(rest, "embed") {
+				continue
+			}
+			name := included.FindStringSubmatch(rest)
+			if name == nil {
+				return headerScan{}, false // a macro, #include_next or the like
+			}
+			quoted, angled := name[1], name[2]
+			file := quoted + angled
+			if filepath.IsAbs(file) || slices.Contains(strings.Split(file, "/"), "..") {
+				return headerScan{}, false
+			}
+			dirs := []string{p.Dir}
+			if quoted != "" && t.dir != p.Dir {
+				dirs = append(dirs, t.dir)
+			}
+			for _, dir := range dirs {
+				path := filepath.Join(dir, file)
+				if _, err := os.Stat(path); err != nil || read[path] {
+					continue
+				}
+				// Only the files that are in the key of cgo's output.
+				if !slices.Contains(p.OtherFiles, path) {
+					return headerScan{}, false
+				}
+				if _, ok := readUnchanged(path, since); !ok {
+					return headerScan{}, true
+				}
+				b, err := os.ReadFile(path)
+				if err != nil {
+					return headerScan{}, false
+				}
+				read[path] = true
+				queue = append(queue, text{filepath.Dir(path), string(b)})
+			}
+			// Debian's compilers also search a directory of the target below it.
+			local, err := filepath.Glob(filepath.Join(localInclude, "*-linux-*", file))
+			if _, serr := os.Stat(filepath.Join(localInclude, file)); err != nil || serr == nil || len(local) > 0 {
+				return headerScan{}, false
+			}
+			targets, err := filepath.Glob(filepath.Join(systemInclude, "*-linux-*", file))
+			if err != nil {
+				return headerScan{}, false
+			}
+			for _, path := range append(targets, filepath.Join(systemInclude, file)) {
+				system[path] = true
+			}
+		}
+	}
+	scan := headerScan{ok: true}
+	for path := range system {
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		h, ok := readUnchanged(path, since)
+		if !ok {
+			return headerScan{}, true
+		}
+		scan.headers = append(scan.headers, h)
+	}
+	slices.SortFunc(scan.headers, func(a, b Header) int { return strings.Compare(a.Path, b.Path) })
+	return scan, true
+}
+
+// addsNoInclude reports whether the compiler searches the package directory and
+// its own directories alone. It knows the flags that add none, not those that do.
+func addsNoInclude(g *Graph, o Options, p *Package, flags []string) bool {
+	switch g.GoEnv["CC"] {
+	case "cc", "gcc", "clang":
+	default:
+		return false // another command can pass more flags on
+	}
+	env := envOrCurrent(o.Env)
+	for _, v := range env {
+		name, value, _ := strings.Cut(v, "=")
+		// The last two are of Nix's wrapper of the compiler and of clang.
+		if value != "" && (name == "CPATH" || name == "C_INCLUDE_PATH" || strings.HasPrefix(name, "NIX_CFLAGS_COMPILE") || name == "CCC_OVERRIDE_OPTIONS") {
+			return false
+		}
+	}
+	dir, err := os.Stat(p.Dir)
+	if err != nil {
+		return false
+	}
+	for _, flag := range flags {
+		if include, ok := strings.CutPrefix(flag, "-I"); ok {
+			if fi, err := os.Stat(include); err != nil || !filepath.IsAbs(include) || !os.SameFile(dir, fi) {
+				return false
+			}
+			continue
+		}
+		if !slices.ContainsFunc([]string{"-D", "-U", "-std=", "-O", "-g", "-W", "-pthread", "-fPIC", "-fpic", "-m"}, func(prefix string) bool {
+			return strings.HasPrefix(flag, prefix)
+		}) || strings.HasPrefix(flag, "-Wp,") || flag == "-D" || flag == "-U" {
+			return false
+		}
+	}
+	return true
+}
