@@ -696,13 +696,33 @@ Measured and not adopted:
 Open, each with what was measured:
 
 - **A seed for the Go build cache.** A Go build cache made with `-trimpath`
-  serves the build at other paths and for other rule modules: 1.0 to 1.6s
-  instead of 23s (zap as a whole, with the build in the cache: 2.4s). Without `-trimpath` only the standard
-  library is taken from it (14.3s). Made with `CGO_ENABLED=0 -trimpath
-  -pgo=off` it is 323 MB, 94 MB compressed with gzip, and unpacks in 1.7s. It
-  serves one Go release, and a rule module that requires a later
-  golang.org/x/tools than golyze compiles everything but the standard library
-  again. Who makes it and where a run gets it from is a product decision.
+  serves the build at other paths and for other rule modules. A prototype
+  has a script make it per platform with the flags of the build in
+  `internal/worker` (`CGO_ENABLED=0 -trimpath -pgo=off`, and a rule module
+  without rules), and the build use it, with a golyze whose source is at
+  another path and the 11 analyzers. The findings are the same.
+
+  | Everything empty, lazygit | 4 CPUs | 2 CPUs |
+  |---|---|---|
+  | The whole run without the seed | 25.2s | 43.9s |
+  | The whole run with the seed unpacked | 4.5s | 7.7s |
+  | Unpacking it before (gzip, 91 MB, 314 MB unpacked) | 2.1s | 2.1s |
+
+  zap takes 3.0s with it on 4 CPUs, and 4.2s instead of 40.1s on 2. The seed
+  works as a Go build cache of its own and unpacked into the user's, where a
+  later build after an edit of a rule finds it too. Making one takes 35s, for
+  darwin/arm64 on Linux as well, though whether a Mac finds the entries of
+  that one was not tried. Fetching 83 MB took 1.8s here. Limits: it serves
+  one Go release, and with `-trimpath` a build that misses it also misses the
+  standard library of the user's own builds (21.6s instead of 14.7s), so the
+  flag belongs only to a build that has the seed of its Go release; `GOAMD64`
+  and `GOEXPERIMENT` other than the defaults miss it; a rule module that
+  requires a later golang.org/x/tools than golyze compiles everything but the
+  standard library again. Open, and a product decision: where a run gets it
+  from (a file of the release that golyze fetches and checks against a sum,
+  or a step of a setup action), for which Go releases it is made, as the
+  bundles of the standard library's facts are each night, and 91 MB per
+  platform and Go release.
 - **A build of the rules without the built-in linters, for the first run.**
   A program with only the 11 analyzers and the driver of golang.org/x/tools
   builds in 9.9s with an empty Go build cache and in 2.8s after the user's
@@ -714,17 +734,30 @@ Open, each with what was measured:
 - **Facts of the standard library on demand.** contextcheck has every package
   of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
   of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
-  in zap and protobuf-go, 30 in cobra and text, and 106 in lazygit. A
-  prototype runs it on a package of the standard library when a pass first
-  asks for a fact about it, each in a run of the driver of its own, and the
-  findings stay the same: zap 1.3 to 0.65s and 1.8 to 0.7 GB, protobuf-go 2.55
-  to 1.75s, text 5.2 to 4.3s, but cobra 1.0 to 1.5s, lazygit 3.0 to 3.6s and
-  wireguard-go 1.1 to 1.2s, since those runs are one after another and each
-  loads its imports again. It pays off only as tasks of the same run, which
-  the scheduler does not have: a task cannot yet add what it waits for. A Go
-  rule of unknown source with facts would gain the same. Without contextcheck
-  and exhaustive the published analyzers take 0.36s on zap and 1.68s on
-  lazygit.
+  in zap and protobuf-go, 30 in cobra and text, and 106 in lazygit. Three
+  prototypes compute them when a pass first asks for a fact about a package,
+  with the same findings on six repositories (time of the lint, 4 CPUs):
+
+  | | zap | protobuf-go | text | lazygit | cobra | wireguard-go |
+  |---|---|---|---|---|---|---|
+  | All of them before the passes, as now | 1.11s | 2.29s | 4.71s | 2.80s | 0.85s | 1.02s |
+  | The package asked for, in a run of its own | 0.65s | 1.75s | 4.3s | 3.6s | 1.5s | 1.2s |
+  | All of them in the background, stopped at the end | 0.95s | 2.6s | 5.4s | 3.8s | 0.9 to 1.4s | 1.1s |
+  | The package asked for and all it imports, in one run | 0.54s | 1.64s | 4.07s | 2.92s | 0.98s | 1.21s |
+
+  One package at a time is a chain on one CPU: cobra's passes ask for
+  `testing`, whose pass asks for `runtime`, and so on for 0.64s, and the 30
+  packages are the heavy ones, so the CPU time is that of all of them. The
+  run in the background competes with the packages of the repository. The
+  last form is the one to build: half the time and 0.7 instead of 1.8 GB
+  where no fact is read, on two CPUs 0.83s instead of 1.8s on zap, and 0.1 to
+  0.2s more where one is, because the work starts after the types of the
+  first package are checked. A Go rule of unknown source with facts would gain
+  the same. What the prototype leaves out: the cache entry of a package of the
+  standard library has to say which analyzers' facts it holds, as a run after
+  an edit takes the entry and would give contextcheck no facts; and the
+  driver runs one such request at a time. Without contextcheck and exhaustive
+  the published analyzers take 0.36s on zap and 1.68s on lazygit.
 
 ### 2026-12-24: golyze lsp shows findings about as fast as golyze run
 
