@@ -37,6 +37,8 @@ type Change struct {
 	Files Files
 	// before has those of Files that existed when the change was worked out.
 	before Files
+	// Moved are the modules that an Add leaves at another version.
+	Moved []Moved
 }
 
 // draft is a rule module with changes that are not in its directory yet.

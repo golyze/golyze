@@ -123,12 +123,19 @@ func ruleAdd(inv invocation) int {
 	list := escape.Text(p.rel(filepath.Join(p.rules, added[0].File)))
 	var ids, unnamed []string
 	for _, a := range added {
-		fmt.Fprintf(inv.stdout, "added %s %s to %s\n", a.Expr, a.Version, list)
+		note := ""
+		if asked := a.NotAsked(); asked != "" {
+			note = fmt.Sprintf(", not at the %s asked for", asked)
+		}
+		fmt.Fprintf(inv.stdout, "added %s %s to %s%s\n", a.Expr, a.Version, list, note)
 		if a.Name == "" {
 			unnamed = append(unnamed, a.Expr)
 		} else {
 			ids = append(ids, "local/"+a.Name)
 		}
+	}
+	for _, m := range change.Moved {
+		fmt.Fprintln(inv.stdout, escape.Text(m.String()))
 	}
 	if len(added) == 1 && len(unnamed) == 1 {
 		ids = []string{"local/<name>"}
