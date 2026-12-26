@@ -79,8 +79,7 @@ func sameLines(before, after []byte) []int {
 	ids := map[string]int{}
 	number := func(text []byte) []int {
 		var out []int
-		// An editor leaves out the byte order mark that the disk has.
-		for line := range bytes.SplitSeq(bytes.TrimPrefix(text, []byte("\ufeff")), []byte("\n")) {
+		for line := range bytes.SplitSeq(bytes.TrimPrefix(text, byteOrderMark), []byte("\n")) {
 			s := string(bytes.TrimSuffix(line, []byte("\r")))
 			id, ok := ids[s]
 			if !ok {

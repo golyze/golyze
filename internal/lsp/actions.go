@@ -279,8 +279,7 @@ type textChange struct {
 }
 
 func changeOf(f fix.File, encoding string) textChange {
-	// Editors leave out the byte order mark, which is no character for them.
-	before, after := bytes.TrimPrefix(f.Before, []byte("\ufeff")), bytes.TrimPrefix(f.After, []byte("\ufeff"))
+	before, after := bytes.TrimPrefix(f.Before, byteOrderMark), bytes.TrimPrefix(f.After, byteOrderMark)
 	return textChange{f.Name, before, textEdits(before, after, encoding)}
 }
 
@@ -292,7 +291,7 @@ func (s *server) editOf(changes []textChange) (*workspaceEdit, error) {
 	edit := &workspaceEdit{}
 	for _, c := range changes {
 		doc, open := s.docs[c.path]
-		if open && !bytes.Equal(bytes.TrimPrefix(doc.text, []byte("\ufeff")), c.before) || !open && !onDisk(c.path, c.before) {
+		if open && !bytes.Equal(bytes.TrimPrefix(doc.text, byteOrderMark), c.before) || !open && !onDisk(c.path, c.before) {
 			return nil, errOutdated
 		}
 		e := documentEdit{Edits: c.edits}

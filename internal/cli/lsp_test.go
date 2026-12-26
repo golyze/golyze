@@ -1128,3 +1128,42 @@ func TestLSPEditDuringACheck(t *testing.T) {
 	}
 	e.quit()
 }
+
+// Editors leave out the byte order mark, so a position on the first line does not
+// count it, whether the check read the file on disk or unsaved text.
+func TestLSPByteOrderMark(t *testing.T) {
+	const text = "package a; func Same(b bool) bool { return b == true }\n"
+	const other = "package b; func Same(b bool) bool { return b == true }\n"
+	for name, utf8 := range map[string]bool{"utf-16": false, "utf-8": true} {
+		t.Run(name, func(t *testing.T) {
+			module(t, map[string]string{
+				"go.mod":      "module example.com/m\n\ngo 1.27\n",
+				"golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+				"a/a.go":      "\ufeff" + text,
+				"b/b.go":      "\ufeff" + other,
+			})
+			dir := workingDir(t)
+			open, closed := filepath.Join(dir, "a/a.go"), filepath.Join(dir, "b/b.go")
+			e := startEditor(t, "", utf8, dir)
+			want := func(path, text string) {
+				t.Helper()
+				e.settle()
+				start := strings.Index(text, "b == true")
+				got := e.files[path]
+				if len(got) != 1 || got[0].Range.Start.Character != start || got[0].Range.End.Character != start+len("b == true") {
+					t.Errorf("%s: got %+v, want one finding on characters %d to %d", path, got, start, start+len("b == true"))
+				}
+			}
+			e.opens(open, text)
+			want(open, text)
+			want(closed, other)
+
+			// The check reads unsaved text as the editor has it.
+			unsaved := strings.Replace(text, "func Same", "func Other", 1)
+			e.edits(open, unsaved)
+			e.saves(closed, other)
+			want(open, unsaved)
+			e.quit()
+		})
+	}
+}
