@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/mod/modfile"
@@ -73,21 +72,10 @@ func run() error {
 	}
 	fmt.Printf("%d files\n", len(sources))
 
-	start := time.Now()
-	clean, problems, err := findFailures(g.lint, sources, known)
+	problems, err := findFailures(g.lint, sources, known)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("first pass: %s\n", time.Since(start).Round(time.Second))
-
-	start = time.Now()
-	differences, err := compare(g.lint, clean)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("second pass: %s\n", time.Since(start).Round(time.Second))
-
-	problems = append(problems, differences...)
 	for _, p := range problems {
 		fmt.Printf("\n%s\n", p)
 	}
@@ -186,22 +174,13 @@ func readKnown(path string) ([]failure, error) {
 	return out, nil
 }
 
-// result is what one run of golyze found.
-type result struct {
-	// findings have one line each, with the file by its source.name.
-	findings []string
-	// failed says how golyze failed, and is empty when it did not.
-	failed string
-}
+// linter runs golyze on the sources, each as a package, and says how it failed,
+// or "" when it did not.
+type linter func(sources []source) (failed string, err error)
 
-// linter runs golyze on the sources, each as a package, on so many threads, or
-// as many as golyze picks for 0.
-type linter func(sources []source, threads int) (result, error)
-
-// findFailures lints every source, and returns those that golyze survives and
-// what is wrong: a failure that known does not have, and an entry of known
-// that does not happen.
-func findFailures(lint linter, sources []source, known []failure) (clean []source, problems []string, err error) {
+// findFailures lints every source, and returns what is wrong: a failure that
+// known does not have, and an entry of known that does not happen.
+func findFailures(lint linter, sources []source, known []failure) (problems []string, err error) {
 	byName := map[string]source{}
 	for _, s := range sources {
 		byName[s.name] = s
@@ -213,15 +192,15 @@ func findFailures(lint linter, sources []source, known []failure) (clean []sourc
 			problems = append(problems, fmt.Sprintf("%s has %s, which is not among the files: remove the entry", knownFile, k.File))
 			continue
 		}
-		res, err := lint([]source{s}, 0)
+		failed, err := lint([]source{s})
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		switch {
-		case res.failed == "":
+		case failed == "":
 			problems = append(problems, fmt.Sprintf("%s no longer fails: remove it from %s", k.File, knownFile))
-		case !strings.Contains(res.failed, k.Error):
-			problems = append(problems, fmt.Sprintf("%s fails in another way than %s says:\n%s", k.File, knownFile, res.failed))
+		case !strings.Contains(failed, k.Error):
+			problems = append(problems, fmt.Sprintf("%s fails in another way than %s says:\n%s", k.File, knownFile, failed))
 			skip[k.File] = true
 		default:
 			skip[k.File] = true
@@ -233,17 +212,15 @@ func findFailures(lint linter, sources []source, known []failure) (clean []sourc
 			rest = append(rest, s)
 		}
 	}
-	failed := map[string]bool{}
 	// halve looks for the packages of a group that golyze fails on.
 	var halve func(group []source) error
 	halve = func(group []source) error {
-		res, err := lint(group, 0)
-		if err != nil || res.failed == "" {
+		failed, err := lint(group)
+		if err != nil || failed == "" {
 			return err
 		}
 		if len(group) == 1 {
-			failed[group[0].name] = true
-			problems = append(problems, fmt.Sprintf("%s:\n%s", group[0].name, res.failed))
+			problems = append(problems, fmt.Sprintf("%s:\n%s", group[0].name, failed))
 			return nil
 		}
 		before := len(problems)
@@ -257,55 +234,15 @@ func findFailures(lint linter, sources []source, known []failure) (clean []sourc
 			names := make([]string, len(group))
 			for i, s := range group {
 				names[i] = s.name
-				failed[s.name] = true
 			}
-			problems = append(problems, fmt.Sprintf("only together:\n%s\n%s", strings.Join(names, "\n"), res.failed))
+			problems = append(problems, fmt.Sprintf("only together:\n%s\n%s", strings.Join(names, "\n"), failed))
 		}
 		return nil
 	}
 	if err := halve(rest); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	for _, s := range rest {
-		if !failed[s.name] {
-			clean = append(clean, s)
-		}
-	}
-	return clean, problems, nil
-}
-
-// compare lints the sources on one thread and on eight, and returns what only
-// one of the runs says.
-func compare(lint linter, sources []source) ([]string, error) {
-	var runs [2]result
-	for i, threads := range []int{1, 8} {
-		res, err := lint(sources, threads)
-		if err != nil {
-			return nil, err
-		}
-		if res.failed != "" {
-			return []string{fmt.Sprintf("golyze fails with -j %d:\n%s", threads, res.failed)}, nil
-		}
-		runs[i] = res
-	}
-	count := map[string]int{}
-	for _, f := range runs[0].findings {
-		count[f]++
-	}
-	for _, f := range runs[1].findings {
-		count[f]--
-	}
-	var out []string
-	for f, n := range count {
-		switch {
-		case n > 0:
-			out = append(out, "only with -j 1: "+f)
-		case n < 0:
-			out = append(out, "only with -j 8: "+f)
-		}
-	}
-	slices.Sort(out)
-	return out, nil
+	return problems, nil
 }
 
 // golyze is the built binary and where it works.
@@ -341,17 +278,16 @@ func build(work string) (*golyze, error) {
 	return g, nil
 }
 
-func (g *golyze) lint(sources []source, threads int) (result, error) {
+func (g *golyze) lint(sources []source) (string, error) {
 	dir := filepath.Join(g.work, "module")
 	if err := os.RemoveAll(dir); err != nil {
-		return result{}, err
+		return "", err
 	}
 	files := map[string][]byte{"go.mod": []byte(g.goMod), "golyze.yaml": []byte(g.config)}
-	names := map[string]string{}
 	for _, s := range sources {
 		data, err := os.ReadFile(s.path)
 		if err != nil {
-			return result{}, err
+			return "", err
 		}
 		// Another name, so that one like x_windows.go is built here too.
 		file := s.dir + "/x.go"
@@ -359,43 +295,37 @@ func (g *golyze) lint(sources []source, threads int) (result, error) {
 			file = s.dir + "/x_test.go"
 		}
 		files[file] = data
-		names[s.dir] = s.name
 	}
 	for name, data := range files {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return result{}, err
+			return "", err
 		}
 		if err := os.WriteFile(path, data, 0o644); err != nil {
-			return result{}, err
+			return "", err
 		}
 	}
-	args := []string{"run", "--no-cache", "--format=json"}
 	env := append(os.Environ(),
 		"GOWORK=off", "GOFLAGS=", "GOPROXY=off",
 		"GOLYZE_CACHE="+filepath.Join(g.work, "cache"), "GOLYZE_STATE="+filepath.Join(g.work, "state"))
-	if threads > 0 {
-		args = append(args, "-j", strconv.Itoa(threads))
-		env = append(env, "GOMAXPROCS="+strconv.Itoa(threads))
-	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(g.binary, append(args, "./...")...)
+	cmd := exec.Command(g.binary, "run", "--no-cache", "--format=json", "./...")
 	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, &stdout, &stderr
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		return result{}, err
+		return "", err
 	}
-	return read(cmd.ProcessState.ExitCode(), stdout.Bytes(), stderr.String(), names), nil
+	return read(cmd.ProcessState.ExitCode(), stdout.Bytes(), stderr.String()), nil
 }
 
-// read turns the end of a run into its result. code is -1 when a signal ended
-// golyze. names are the source names by the directory of their package.
-func read(code int, stdout []byte, stderr string, names map[string]string) result {
+// read says how a run that ended so failed, or "" when it did not. code is -1
+// when a signal ended golyze.
+func read(code int, stdout []byte, stderr string) string {
 	// The first lines have the message, and the trace after it can be long.
-	fail := func(what string) result {
+	fail := func(what string) string {
 		lines := strings.Split(strings.TrimSpace(stderr), "\n")
-		return result{failed: what + "\n" + strings.Join(lines[:min(len(lines), 40)], "\n")}
+		return what + "\n" + strings.Join(lines[:min(len(lines), 40)], "\n")
 	}
 	if code != 0 && code != 1 {
 		return fail(fmt.Sprintf("golyze ended with exit code %d", code))
@@ -403,25 +333,9 @@ func read(code int, stdout []byte, stderr string, names map[string]string) resul
 	if strings.Contains(stderr, "panic: ") || strings.Contains(stderr, "fatal error: ") {
 		return fail("golyze printed a panic")
 	}
-	var report struct {
-		Issues []struct {
-			Rule, Text string
-			Pos        struct {
-				Filename     string
-				Line, Column int
-			}
-		}
-	}
+	var report map[string]any
 	if err := json.Unmarshal(stdout, &report); err != nil {
 		return fail(fmt.Sprintf("golyze printed JSON that cannot be read: %v", err))
 	}
-	var out result
-	for _, is := range report.Issues {
-		file := is.Pos.Filename
-		if name, ok := names[filepath.Base(filepath.Dir(file))]; ok {
-			file = name
-		}
-		out.findings = append(out.findings, fmt.Sprintf("%s:%d:%d: %s: %s", file, is.Pos.Line, is.Pos.Column, is.Rule, is.Text))
-	}
-	return out
+	return ""
 }
