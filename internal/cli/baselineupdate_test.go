@@ -320,4 +320,5 @@ func TestBaselineUpdateOfTargets(t *testing.T) {
 
 	put(t, map[string]string{"one/a.go": "package one\n", "one/p/p.go": "package p\n", "two/a.go": "package two\n"})
 	step("fixed elsewhere too", "govet/unusedresult: 2 fewer\n", one+"\n"+two, "./one/p")
+	step("a file", "govet/unusedresult: no recorded violations left\n", two, "one/a.go")
 }

@@ -67,7 +67,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			return code
 		}
 		u := &recordUpdate{lookup: lookup, stderr: inv.stderr}
-		o := engine.Options{Dir: start, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if u.targets, err = engine.ResolveTargets(o); err != nil {
 			return fail(err)
 		}
@@ -113,6 +113,26 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		}
 		return u.write(inv.stdout, relativeTo(dir))
 	}
+}
+
+// packagesOf returns targets with the package of a file in its place, since a record
+// has numbers of whole packages.
+func packagesOf(dir string, targets []string) []string {
+	out := slices.Clone(targets)
+	for i, t := range out {
+		file := t
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(dir, file)
+		}
+		if fi, err := os.Stat(file); err != nil || fi.IsDir() {
+			continue
+		}
+		out[i] = filepath.Dir(t)
+		if filepath.IsLocal(out[i]) { // go would take it for an import path
+			out[i] = "./" + filepath.ToSlash(out[i])
+		}
+	}
+	return out
 }
 
 // targetModules returns the directories of the modules that targets name by path, for
