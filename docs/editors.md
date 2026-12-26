@@ -96,7 +96,13 @@ On Linux, Neovim does not tell a language server about files that change outside
 
 ### Install the extension
 
-Install the extension from its [releases](https://github.com/golyze/golyze-vscode/releases), as [Install and update](https://github.com/golyze/golyze-vscode#install-and-update) in its README says. The README also has what it [requires](https://github.com/golyze/golyze-vscode#requirements) and its [settings](https://github.com/golyze/golyze-vscode#settings).
+Install [golyze](https://marketplace.visualstudio.com/items?itemName=golyze.golyze) from the Marketplace, in the Extensions view or with this command:
+
+```sh
+code --install-extension golyze.golyze
+```
+
+The README of the extension says what it [requires](https://github.com/golyze/golyze-vscode#requirements), how to [install it from a file](https://github.com/golyze/golyze-vscode#from-a-file) and what its [settings](https://github.com/golyze/golyze-vscode#settings) are.
 
 ### Open a module and trust it
 
