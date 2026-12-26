@@ -55,7 +55,7 @@ func N(x int) *newlike.T { return &newlike.T{} }
 	u := &check.Unit{Pkg: p, Mode: check.ModeAPI}
 	check.Parse(check.Options{Fset: token.NewFileSet()}, u)
 	var got []string
-	for _, d := range keptImports(g, u) {
+	for _, d := range keptImports(u) {
 		got = append(got, d.ID)
 	}
 	slices.Sort(got)

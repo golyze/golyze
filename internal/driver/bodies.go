@@ -61,7 +61,7 @@ func inMainModule(p *load.Package) bool {
 }
 
 // newBodySyntax reads the declarations of files, which belong to p.
-func newBodySyntax(g *load.Graph, p *load.Package, files []*ast.File) *bodySyntax {
+func newBodySyntax(p *load.Package, files []*ast.File) *bodySyntax {
 	s := &bodySyntax{
 		files:   files,
 		imports: map[*ast.File]map[string]*load.Package{},
@@ -78,18 +78,14 @@ func newBodySyntax(g *load.Graph, p *load.Package, files []*ast.File) *bodySynta
 			if err != nil {
 				continue
 			}
-			id, ok := p.ImportMap[path]
-			if !ok {
-				id = path
-			}
-			dep := g.ByID[id]
+			dep := p.Import(path)
 			if dep == nil {
 				continue
 			}
 			s.seesModule = s.seesModule || inMainModule(dep)
 			switch {
 			case spec.Name == nil:
-				names[dep.Name] = dep
+				names[p.Stated(path).Name] = dep
 			case spec.Name.Name == ".":
 				s.dot[f] = true
 			default:

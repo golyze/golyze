@@ -286,7 +286,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 			if path == "C" {
 				return nil, errors.New("go does not support cgo in tests")
 			}
-			if why := p.Refused[path]; why != "" {
+			if why := p.Stated(path).Refused; why != "" {
 				return nil, errors.New(why)
 			}
 			id, ok := importedID(p, path)
@@ -360,7 +360,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		case len(u.MissingTypes) == 0:
 		case !u.LostToCgo:
 			u.omitFollowOns()
-		case len(p.Refused) > 0 || u.DepErrors: // an import cycle stays one whatever cgo does
+		case p.InCycle() || u.DepErrors: // an import cycle stays one whatever cgo does
 			u.omitAllButImports()
 		default:
 			u.Omitted, u.TypeErrors = u.TypeErrors, nil

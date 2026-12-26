@@ -72,12 +72,12 @@ type Package struct {
 	// package it resolves to.
 	ImportMap map[string]string
 	Imports   []*Package
-	// Refused maps the import paths, as written in source, that Imports leaves
-	// out because of an import cycle to what is wrong.
-	Refused map[string]string
 	// SrcImports are the import paths as written in the package's files.
 	SrcImports []string
 
+	// refused maps the import paths, as written in source, that Imports leaves
+	// out because of an import cycle to what is wrong.
+	refused   map[string]string
 	toolchain string
 	cgo       cgoInfo
 }
@@ -806,8 +806,8 @@ func mergeCopies(g *Graph) {
 	for i, p := range g.Packages {
 		h := sha256.New()
 		var refused []string
-		for _, path := range slices.Sorted(maps.Keys(p.Refused)) {
-			refused = append(refused, path, p.Refused[path])
+		for _, path := range slices.Sorted(maps.Keys(p.refused)) {
+			refused = append(refused, path, p.refused[path])
 		}
 		for _, s := range [][]string{{p.PkgPath, p.Name, p.Dir, fmt.Sprint(p.Standard, p.Cgo)}, p.GoFiles, p.OtherFiles, p.Ignored, p.Embed, p.Errors, refused} {
 			for _, x := range s {
@@ -860,6 +860,12 @@ func mergeCopies(g *Graph) {
 			}
 		}
 		r.Imports = imps
+		// Package.Import looks in Imports for the ID that ImportMap has.
+		for path, id := range r.ImportMap {
+			if d := g.ByID[id]; d != nil {
+				r.ImportMap[path] = d.ID
+			}
+		}
 		out = append(out, r)
 	}
 	g.Packages = out

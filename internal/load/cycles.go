@@ -6,7 +6,7 @@ import (
 )
 
 // refuseCycles takes import cycles apart, so that whatever walks the graph
-// ends: the imports of a cycle go from Package.Imports to Package.Refused.
+// ends: the imports of a cycle go from Package.Imports to Package.refused.
 //
 // All imports of a cycle are refused, not only one as go does. A run that
 // looks at one package of the cycle, or at what a branch added, then has one
@@ -65,12 +65,12 @@ func refuseCycles(g *Graph) {
 // refuse takes d out of what p imports.
 func (p *Package) refuse(d *Package, why string) {
 	p.Imports = slices.DeleteFunc(p.Imports, func(q *Package) bool { return q == d })
-	if p.Refused == nil {
-		p.Refused = map[string]string{}
+	if p.refused == nil {
+		p.refused = map[string]string{}
 	}
 	for _, path := range p.SrcImports {
 		if p.ImportMap[path] == d.ID {
-			p.Refused[path] = why
+			p.refused[path] = why
 		}
 	}
 }

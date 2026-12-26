@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"errors"
+	"fmt"
 	"go/types"
 	"io/fs"
 	"os"
@@ -517,31 +518,17 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 // sourceHash identifies a package's own inputs. goMod adds the contents of
 // its module's go.mod, for checks that may read the file.
 //
-// The names of the packages it imports are among them. The driver finds by
-// name which imports the source refers to (keptImports), and the entry lists
-// no others as dependencies: one that lost its name with its last file, or got
-// another one, would not be compared once it has the name again.
-//
-// So is why an import is refused. An edit of another package can begin or end
-// an import cycle, and the entry does not list a refused import either.
+// What the listing says of its imports is among them. The entry lists only the
+// imports that the source refers to by name, and none that is refused, so an
+// edit that gives one of the others its name back, or ends an import cycle,
+// would not be compared.
 func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
 	h := cache.NewHasher("src").String(p.ID)
 	if !p.Standard {
 		h.Int(int64(len(p.SrcImports)))
 		for _, path := range p.SrcImports {
-			name := ""
-			if d := g.ByID[p.ImportMap[path]]; d != nil {
-				name = d.Name
-			}
-			h.String(path).String(name).String(p.Refused[path])
-			// Why go has no file of an import is in the findings, and can
-			// change while the name stays empty.
-			if d := g.ByID[p.ImportMap[path]]; d != nil && len(d.Sources) == 0 {
-				h.Int(int64(len(d.Errors)))
-				for _, e := range d.Errors {
-					h.String(e)
-				}
-			}
+			// %#v writes every field, also one added later.
+			h.String(path).String(fmt.Sprintf("%#v", p.Stated(path)))
 		}
 	}
 	if c, err := g.PkgConfig(p); err != nil {
