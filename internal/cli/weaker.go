@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,6 +35,8 @@ type weakerChange struct {
 	out  []report.Weaker
 	// goBefore has the version that a lowered `go` line had, by go.mod.
 	goBefore map[string]string
+	// modBefore has whether git had a go.mod in a directory at ref.
+	modBefore map[string]bool
 }
 
 // find returns the list, and an error when what was there before cannot be read.
@@ -74,7 +77,9 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 			}
 		}
 	}
-	w.newModules(added)
+	if err := w.newModules(added); err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(w.out, func(a, b report.Weaker) int {
 		return cmp.Or(cmp.Compare(a.Pos.Filename, b.Pos.Filename), a.Pos.Line-b.Pos.Line)
 	})
@@ -146,6 +151,22 @@ func (w *weakerChange) module(module, was string) error {
 		if !config.Exists(now) {
 			if hasGoFilesBelow(module, filepath.Dir(now)) {
 				w.add(now, "this configuration is gone")
+				continue
+			}
+			// git can take the files of a package for renamed, and with them
+			// the directory is gone from here though the code is still checked.
+			moved, bare, err := w.movedFrom(module, before)
+			if err != nil {
+				return err
+			}
+			if bare {
+				w.add(now, "this configuration is gone")
+			}
+			for _, to := range moved {
+				paired[config.RealPath(to)] = true
+				if err := w.compare(module, was, before, to); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -177,6 +198,79 @@ func (w *weakerChange) module(module, was string) error {
 		w.add(now, name+" has a configuration of its own: "+engine.ConfigName(engine.Options{Dir: was}, was, above)+" does not apply there")
 	}
 	return nil
+}
+
+// movedFrom looks at the Go files of a module that a configuration applied to and
+// that the change renamed. It returns the configurations below the module that
+// apply to them now, and bare when one of them has none.
+func (w *weakerChange) movedFrom(module, before string) (to []string, bare bool, err error) {
+	wasIn, ok, err := w.nameBefore(module)
+	if !ok || err != nil {
+		return nil, false, err
+	}
+	for _, name := range w.diff.Changed() {
+		old := w.diff.Old(name)
+		if old == "" || old == name || path.Ext(name) != ".go" || !w.inModuleBefore(wasIn, old) ||
+			w.was.Path(w.then.Path(filepath.Join(w.repo.Root, filepath.FromSlash(path.Dir(old))))) != before {
+			continue
+		}
+		dir := w.b.spelled(w.repo, filepath.Join(w.repo.Root, filepath.FromSlash(path.Dir(name))))
+		if !checks(module, dir) || nestedIn(module, dir) {
+			continue
+		}
+		found := ""
+		for ; found == "" && dir != module; dir = filepath.Dir(dir) {
+			if file := filepath.Join(dir, config.FileName); config.Exists(file) {
+				found = file
+			}
+		}
+		switch {
+		case found == "":
+			bare = true
+		case !slices.Contains(to, found):
+			to = append(to, found)
+		}
+	}
+	return to, bare, nil
+}
+
+// nameBefore returns the name in the repository that the directory of a module
+// had at the reference.
+func (w *weakerChange) nameBefore(module string) (string, bool, error) {
+	from, err := w.moduleBefore(module)
+	if err != nil {
+		return "", false, err
+	}
+	name, ok := w.repo.Rel(from)
+	return name, ok, nil
+}
+
+// inModuleBefore reports whether a file at the reference, named as in the
+// repository, was in the module in the directory module, not in one below it.
+func (w *weakerChange) inModuleBefore(module, name string) bool {
+	dir := path.Dir(name)
+	for ; dir != module; dir = path.Dir(dir) {
+		if dir == "." || dir == "/" {
+			return false
+		}
+		has, ok := w.modBefore[dir]
+		if !ok {
+			has = w.repo.Has(w.ref, path.Join(dir, "go.mod"))
+			w.modBefore[dir] = has
+		}
+		if has {
+			return false
+		}
+	}
+	return true
+}
+
+// checks reports whether a run in a module looks into a directory below it, other
+// modules aside.
+func checks(module, dir string) bool {
+	rel, err := filepath.Rel(module, dir)
+	return err == nil && filepath.IsLocal(rel) && !load.IgnoredByGoMod(module, dir) &&
+		(rel == "." || !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir))
 }
 
 // goLine compares the `go` lines of a module.
@@ -275,7 +369,7 @@ func (w *weakerChange) compare(module, was, before, now string) error {
 }
 
 // newModules lists the modules that the change took out of those of the run.
-func (w *weakerChange) newModules(added []string) {
+func (w *weakerChange) newModules(added []string) error {
 	var told []string
 	for _, dir := range added {
 		module := w.b.lintedAbove(dir)
@@ -285,15 +379,64 @@ func (w *weakerChange) newModules(added []string) {
 			continue
 		}
 		rel, err := filepath.Rel(module, dir)
-		if err != nil || slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir) || load.IgnoredByGoMod(module, dir) {
+		if err != nil || !checks(module, dir) {
 			continue // no run looked there
 		}
+		// git can take a new go.mod for the one of a module that is gone, so
+		// the code tells whether the module only moved.
 		if name, ok := w.repo.Rel(filepath.Join(dir, "go.mod")); ok && w.diff.Old(name) != name && w.diff.Old(name) != "" {
-			continue // it was one elsewhere
+			took, err := w.tookFrom(module, dir)
+			if err != nil {
+				return err
+			}
+			if !took {
+				continue
+			}
 		}
 		told = append(told, dir)
 		w.add(filepath.Join(dir, "go.mod"), filepath.ToSlash(rel)+" is a module of its own: a run in this module does not check it")
 	}
+	return nil
+}
+
+// tookFrom reports whether a new module in dir has Go files that were in module
+// before, or replaces some that the change deleted.
+func (w *weakerChange) tookFrom(module, dir string) (bool, error) {
+	wasIn, ok, err := w.nameBefore(module)
+	if !ok || err != nil {
+		return false, err
+	}
+	took := false
+	err = load.WalkListed(dir, dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(file) != ".go" {
+			return nil
+		}
+		name, ok := w.repo.Rel(file)
+		if !ok {
+			return nil
+		}
+		// A file that git ignores was not there at the reference.
+		if old := w.diff.Old(name); old != "" && w.inModuleBefore(wasIn, old) && (old != name || w.repo.Has(w.ref, old)) {
+			took = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if took || err != nil {
+		return took, err
+	}
+	rel, err := filepath.Rel(module, dir)
+	if err != nil {
+		return false, err
+	}
+	below := path.Join(wasIn, filepath.ToSlash(rel)) + "/"
+	return slices.ContainsFunc(w.diff.Removed(), func(old string) bool {
+		if path.Ext(old) != ".go" || !strings.HasPrefix(old, below) || !w.inModuleBefore(wasIn, old) || w.diff.Now(old) != old {
+			return false
+		}
+		_, err := os.Lstat(filepath.Join(w.repo.Root, filepath.FromSlash(old)))
+		return errors.Is(err, fs.ErrNotExist)
+	}), nil
 }
 
 // hasGoFilesBelow reports whether a Go file is in or below dir, which can be above
