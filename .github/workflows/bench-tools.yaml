@@ -73,7 +73,7 @@ jobs:
         env:
           GROUP: ${{ inputs.group || 'speed' }}
           # A pull request that changes this workflow only checks that it
-          # still runs, on two quick repositories, one with cgo.
+          # still runs, on two small repositories, one with cgo.
           REPOS: ${{ github.event_name == 'pull_request' && 'sys,go-sqlite3' || inputs.repos }}
           HEAD_INPUT: ${{ inputs.head }}
         run: |
@@ -99,8 +99,10 @@ jobs:
       REPO: ${{ matrix.repo }}
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ inputs.base }}
-      DEV_COLD_SAMPLES: ${{ inputs.dev_cold_samples }}
-      EDIT_SAMPLES: ${{ inputs.edit_samples }}
+      # go vet and staticcheck compile SQLite after each edit of go-sqlite3, so the
+      # 20 samples of a full run would hold up a pull request for an hour.
+      DEV_COLD_SAMPLES: ${{ github.event_name == 'pull_request' && '2' || inputs.dev_cold_samples }}
+      EDIT_SAMPLES: ${{ github.event_name == 'pull_request' && '2' || inputs.edit_samples }}
       CPUS: ${{ inputs.cpus }}
       MODE: ${{ inputs.mode || 'measure' }}
       PROFILE_SCENARIO: ${{ inputs.profile_scenario || 'dev-cold' }}
