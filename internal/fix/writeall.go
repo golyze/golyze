@@ -108,7 +108,7 @@ func WriteAll(b Batch) (err error) {
 				return named(f.Name, err)
 			}
 		// Replacing it with the same text would still break a hard link.
-		case f.After != nil && bytes.Equal(f.Before, f.After):
+		case !f.Remove && bytes.Equal(f.Before, f.After):
 			if _, err := unchanged(root, rel, f); err != nil {
 				return named(f.Name, err)
 			}

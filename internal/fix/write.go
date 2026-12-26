@@ -72,7 +72,7 @@ func (r *replacement) putBack() error {
 	}
 	var back *replacement
 	var err error
-	if f.After == nil {
+	if f.Remove {
 		back, err = create(r.root, r.name, File{Name: f.Name, After: f.Before}, r.was)
 	} else {
 		back, err = prepare(r.root, r.name, File{Name: f.Name, Before: f.After, After: f.Before, ReadOnly: f.ReadOnly})
@@ -140,7 +140,7 @@ func prepare(root *os.Root, rel string, f File) (_ *replacement, err error) {
 	if r.was, err = unchanged(root, rel, f); err != nil {
 		return nil, err
 	}
-	if f.After == nil {
+	if f.Remove {
 		return r, nil
 	}
 	return r, r.write(f.After, r.was)

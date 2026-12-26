@@ -21,8 +21,7 @@ func Write(top, dir string, c *Change) error {
 		if err != nil {
 			return err
 		}
-		// Not nil, which would remove the file.
-		b.Files = append(b.Files, fix.File{Name: path, Before: c.before[name], After: append([]byte{}, c.Files[name]...)})
+		b.Files = append(b.Files, fix.File{Name: path, Before: c.before[name], After: c.Files[name]})
 	}
 	err := fix.WriteAll(b)
 	if _, left := errors.AsType[*fix.LeftError](err); left {

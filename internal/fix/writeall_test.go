@@ -69,7 +69,7 @@ func TestWriteAll(t *testing.T) {
 			before := contents(t, dir)
 			err := WriteAll(Batch{Top: dir, Files: []File{
 				{Name: at("b.go"), Before: []byte("b"), After: []byte("B")},
-				{Name: at("gone"), Before: []byte("g")},
+				{Name: at("gone"), Before: []byte("g"), Remove: true},
 				{Name: at("a/a.go"), Before: []byte("a"), After: []byte("A")},
 				{Name: at("n/m/new"), After: []byte("N")},
 			}})
@@ -93,6 +93,7 @@ func TestWriteAll(t *testing.T) {
 		at := func(name string) string { return filepath.Join(dir, name) }
 		write(t, at("a"), "a")
 		write(t, at("gone"), "g")
+		write(t, at("emptied"), "e")
 		for _, name := range []string{"a", "gone"} {
 			if err := os.Chmod(at(name), 0o755); err != nil {
 				t.Fatal(err)
@@ -102,7 +103,8 @@ func TestWriteAll(t *testing.T) {
 		// The second new file finds the first one in its place.
 		err := WriteAll(Batch{Top: dir, Files: []File{
 			{Name: at("a"), Before: []byte("a"), After: []byte("A")},
-			{Name: at("gone"), Before: []byte("g")},
+			{Name: at("gone"), Before: []byte("g"), Remove: true},
+			{Name: at("emptied"), Before: []byte("e")},
 			{Name: at("new"), After: []byte("1")},
 			{Name: at("new"), After: []byte("2")},
 		}})
@@ -200,4 +202,21 @@ func TestWriteAll(t *testing.T) {
 			t.Errorf("error %v", err)
 		}
 	})
+}
+
+// A fix can leave no text of a file, which then stays, empty.
+func TestWriteAllAfterAFixThatLeavesNoText(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "a.txt")
+	write(t, name, "a\n")
+	files, _, err := apply(os.ReadFile, fixesIn(t, name, "a\n", [][]change{{{"", "a\n", ""}}}))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	if err := WriteAll(Batch{Top: dir, Files: files}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(name); err != nil || len(got) != 0 {
+		t.Errorf("%q, %v", got, err)
+	}
 }

@@ -46,7 +46,7 @@ func (r *Record) With(violations Counts) (*Update, error) {
 	for _, f := range r.Files {
 		had[f.Path] = f
 		if want[f.Path] == nil {
-			u.files = append(u.files, fix.File{Name: f.Path, Before: f.Data, ReadOnly: true})
+			u.files = append(u.files, fix.File{Name: f.Path, Before: f.Data, Remove: true, ReadOnly: true})
 		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(want)) {
@@ -81,7 +81,7 @@ func (u *Update) Files() []fix.File { return u.files }
 func (u *Update) Paths() []string {
 	var out []string
 	for _, f := range u.files {
-		if f.After != nil {
+		if !f.Remove {
 			out = append(out, f.Name)
 		}
 	}
@@ -111,7 +111,7 @@ func Write(updates ...*Update) error {
 // Clean removes the directories that the removed files leave empty.
 func (u *Update) Clean() {
 	for _, f := range u.files {
-		if f.After == nil {
+		if f.Remove {
 			u.record.removeEmpty(filepath.Dir(f.Name))
 		}
 	}
