@@ -146,7 +146,7 @@ To see what applies to one file, and the file and line that set each value, run 
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked. One finding is an exception, see below.
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that names a directory, such as `internal/gen`, `internal/gen/` or `**/gen`, matches the files below it, and `./` in front changes nothing. A glob that starts with `!` takes files out again, so it cannot be the first of a list: for every file but some, start with `"**"`. One that starts with `/` is an error.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped. This is about Go files: assembly files (`.s`) are checked also when they are generated, as `go vet` checks them, since the rules that report there, such as `govet/asmdecl`, look for mistakes. `ignores` leaves them out.
-- **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#targets). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
+- **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#code-that-does-not-compile). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*. A `-tags` in `GOFLAGS` replaces these tags for the run: `GOFLAGS=-tags=e2e golyze run` lints the build with `e2e` alone, and `GOFLAGS=-tags=` the build without tags. This also holds for a `-tags` set with `go env -w`.
 
 ### Options per file
@@ -190,7 +190,14 @@ A `golyze.yaml` applies to every module below it that has none of its own, so on
   golyze baseline update ./api/... ./server/... # for example after a rule was turned on
   ```
 
-- **Without one**, run each command in each module, as in `(cd tools && golyze run)`.
+- **Without one**, no single run covers several modules. Run each command in each module:
+
+  ```sh
+  golyze run
+  (cd tools && golyze run)
+  ```
+
+  At the root, `golyze run` does not lint `tools`, and `golyze run ./tools/...` is a usage error. In CI, add a step for each module.
 
 [`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. In a module that a `golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `golyze.yaml` would drop the rules of the first.
 
