@@ -83,6 +83,12 @@ test-cli *args:
     for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
     exit "$failed"
 
+# Lints the test data of golyze's dependencies and of go/types with every
+# built-in rule, see internal/crashcheck. CI runs it when a linter or the
+# toolchain changes.
+crash-check:
+    go run ./internal/crashcheck
+
 # The configuration of docs/editors.md in the Neovim that GOLYZE_TEST_NVIM
 # names. CI runs it with the versions in ci.yaml; `just test` skips it.
 test-neovim *args:
