@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 var configShowCommand = command{
@@ -153,10 +154,10 @@ func formatPlace(p engine.Place, rel func(string) string) string {
 }
 
 // printable quotes text from the configuration that could forge a line of
-// the output or drive the terminal.
+// the output or drive the terminal, and escapes bytes that are not UTF-8.
 func printable(s string) string {
 	if !utf8.ValidString(s) {
-		return strconv.Quote(s)
+		return escape.Text(s)
 	}
 	if strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return strconv.Quote(s)
