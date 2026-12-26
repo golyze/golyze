@@ -95,10 +95,17 @@ jobs:
             exit 0
           fi
           gh release upload "$TAG" dist/* --clobber
+          # The notes name the Go that built golyze, because Go rules can run
+          # on it too instead of the user's (see GOLYZE_RULE_BUILD in
+          # docs/cli.md). `go version` reads the file and does not run it.
+          tar -xzf dist/golyze_linux_amd64.tar.gz -C "$RUNNER_TEMP" golyze
+          built=$(go version "$RUNNER_TEMP/golyze")
+          notes=$(gh release view "$TAG" --json body --jq .body)
           # A version that failed can be published after a later one.
           latest=$(gh release list --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest).tagName')
           newest=$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -n 1)
-          gh release edit "$TAG" --draft=false --latest="$([ "$newest" = "$TAG" ] && echo true || echo false)"
+          gh release edit "$TAG" --draft=false --latest="$([ "$newest" = "$TAG" ] && echo true || echo false)" \
+            --notes "$notes"$'\n\n'"Built with Go ${built##*: go}."
 
   homebrew:
     needs: publish

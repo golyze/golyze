@@ -106,7 +106,7 @@ overrides:
       local/globdir: off
       local/linterinput: off
   # Neither prints for golyze: bench is run by hand on repositories that
-  # corpus.json pins, and release by CI, with the standard library only.
+  # corpus.json pins, and release by CI to build a release.
   - files: ["bench/**", "release/**"]
     rules:
       local/rawerror: off
