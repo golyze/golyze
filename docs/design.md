@@ -818,6 +818,7 @@ builds:
 #### Lookup
 
 - Each file uses its nearest `golyze.yaml`, wherever golyze starts. Configurations are not merged with their ancestors. A nested configuration that wants its parent's settings extends it by relative path: `extends: [../../golyze.yaml]`.
+  - "Above" follows the path as spelled, and at a symbolic link also goes on around its target when the spelled path has no `golyze.yaml`. By the spelled path alone, a module entered through a link would lose the configuration above it and pass. By the target alone, a linked directory would lose the configuration beside the link. A link can change its target while no file changes, so the key of a cached run holds where the working directory leads.
   - The files of a package are in one directory, so a package has one configuration. A rule runs only on the packages whose configuration turns it on. The rules that need facts run on every package for the facts, and only the findings of the configurations that turn them on are kept.
   - `go.mod` has the configuration nearest to it. A check that reports there runs when that configuration turns it on, whatever package golyze runs it on.
   - `--new` lints both sides with the current configurations: a file at the base gets the `golyze.yaml` nearest to its place in the working tree. For a package that the change moved, that is its new place. Turning a rule on in a nested configuration therefore makes no old violation new. See [Changed files](#changed-files).

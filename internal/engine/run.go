@@ -65,14 +65,12 @@ type manifest struct {
 	Packages      map[string][]string
 	// NotNeeded is that of the result.
 	NotNeeded []report.NotNeeded
-	// Tags, GoBuild and Tests are the builds of the run, Configs the golyze.yaml files
-	// that apply to it, and OtherConfigs those of files that its build leaves
-	// out: what the next run of edited files need not find again.
-	Tags         []string
-	GoBuild      string
-	Tests        bool
-	Configs      []string
-	OtherConfigs []string
+	// Tags, GoBuild and Tests are the builds of the run, which the next run of edited
+	// files need not find again, and Configs the golyze.yaml files that apply to it.
+	Tags    []string
+	GoBuild string
+	Tests   bool
+	Configs []string
 	// InBaseline and OfBaseline are those of the Result. What the baselines were read from is
 	// apart from Files and Dirs, since the listing stays valid when it changes.
 	InBaseline  int
@@ -236,8 +234,6 @@ func Run(o Options) (*Result, error) {
 			defer rg.StopCgo()
 			if sameListing(rg, edited, prevHeaders, ed.files) {
 				g, listing = rg, prev.Listing
-				// The names in every directory are as they were.
-				lookup = lookup.Among(slices.Concat(append(slices.Collect(maps.Values(prev.ModuleConfigs)), prev.Configs, prev.OtherConfigs)...))
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
 				logf("listing: an edit changes imports, names or constraints")
@@ -966,7 +962,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, OfBaseline: ofBaseline{res.Renamed, res.Fewer}, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), Golyzes: res.golyzes, InBaseline: res.InBaseline, OfBaseline: ofBaseline{res.Renamed, res.Fewer}, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1330,7 +1326,8 @@ func relevantEnv() []string {
 func runKey(o Options, t *targets) cache.Key {
 	h := cache.NewHasher("run").String(BinaryID())
 	dir, _ := filepath.Abs(o.Dir)
-	h.String(dir).Int(int64(len(o.Patterns)))
+	// The golyze.yaml above a link is that of what the link leads to.
+	h.String(dir).String(config.RealDir(dir)).Int(int64(len(o.Patterns)))
 	for _, p := range o.Patterns {
 		h.String(p)
 	}

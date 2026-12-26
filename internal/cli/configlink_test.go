@@ -103,6 +103,137 @@ func TestBaselineUpdateWithAConfigurationThroughALink(t *testing.T) {
 	})
 }
 
+// The golyze.yaml is above the module, and nothing is above the link to it.
+func TestConfigurationAboveALinkedModule(t *testing.T) {
+	ownGit(t)
+	module(t, map[string]string{
+		"repo/golyze.yaml":  "overrides:\n  - files: [\"svc/api/**\"]\n    rules:\n      govet/unusedresult: error\n",
+		"repo/svc/go.mod":   goMod,
+		"repo/svc/api/a.go": dropsError,
+		"repo/svc/lib/l.go": dropsError,
+	})
+	if err := os.Symlink("repo/svc", "link"); err != nil {
+		t.Skip(err)
+	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(top, "repo"))
+	git(t, "init", "-q")
+	commitAll(t)
+	t.Chdir(filepath.Join(top, "link"))
+	const found = "api/a.go:6 govet/unusedresult\n"
+	wantRun(t, "all", 1, found)
+	wantRun(t, "from the cache", 1, found)
+	put(t, map[string]string{"api/a.go": dropsError + "\nfunc G() {\n\terrors.New(\"b\")\n}\n"})
+	wantSinceHead(t, 1, "api/a.go:10 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"../golyze.yaml": "rules: {}\n"})
+	wantRun(t, "the configuration changed", 0, "")
+}
+
+// A package that is a link out of its module, and a module whose golyze.yaml is beside
+// the link to it, keep the one that their path names.
+func TestConfigurationBesideALink(t *testing.T) {
+	const holdsAny = "package p\n\nvar V interface{}\n"
+	module(t, map[string]string{
+		// A rule that is off without a golyze.yaml.
+		"app/golyze.yaml":  "rules:\n  modernize/any: error\n",
+		"app/go.mod":       goMod,
+		"app/a.go":         "package m\n",
+		"shared/pkg/a.go":  holdsAny,
+		"other/svc/go.mod": goMod,
+		"other/svc/a.go":   holdsAny,
+	})
+	for name, to := range map[string]string{"app/pkg": "../shared/pkg", "app/svc": "../other/svc"} {
+		if err := os.Symlink(to, name); err != nil {
+			t.Skip(err)
+		}
+	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(filepath.Join(top, "app"))
+	wantRun(t, "a package", 1, "pkg/a.go:3 modernize/any\n", "./pkg")
+	t.Chdir(filepath.Join(top, "app/svc"))
+	wantRun(t, "a module", 1, "a.go:3 modernize/any\n1 finding can be fixed with --fix\n")
+}
+
+// TestConfigurationAboveARetargetedLink leads a link to a module elsewhere and back.
+// No file changes with it, not even a time.
+func TestConfigurationAboveARetargetedLink(t *testing.T) {
+	module(t, map[string]string{
+		"one/golyze.yaml": "rules:\n  govet/unusedresult: error\n",
+		"one/svc/go.mod":  goMod,
+		"one/svc/a.go":    dropsError,
+		"two/golyze.yaml": "rules: {}\n",
+		"two/svc/go.mod":  goMod,
+		"two/svc/a.go":    dropsError,
+	})
+	for _, name := range []string{"svc/go.mod", "svc/a.go"} {
+		info, err := os.Stat("one/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes("two/"+name, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(top, "link")
+	for _, tc := range []struct {
+		what, to string
+		code     int
+		want     string
+	}{
+		{"a link to the first", "one/svc", 1, "a.go:6 govet/unusedresult\n"},
+		{"a link to the second", "two/svc", 0, ""},
+		{"a link to the first again", "one/svc", 1, "a.go:6 govet/unusedresult\n"},
+	} {
+		t.Chdir(top)
+		_ = os.Remove(link)
+		if err := os.Symlink(tc.to, link); err != nil {
+			t.Skip(err)
+		}
+		t.Chdir(link)
+		wantRun(t, tc.what, tc.code, tc.want)
+	}
+}
+
+// A linked package below the run directory is led elsewhere. The names and the
+// imports of its files stay, so that the run lists them as before.
+func TestConfigurationAboveARetargetedPackage(t *testing.T) {
+	const src = dropsError + "\nvar V interface{}\n"
+	module(t, map[string]string{
+		"app/go.mod":      goMod,
+		"app/a.go":        "package m\n",
+		"one/golyze.yaml": "rules:\n  govet/unusedresult: error\n",
+		"one/pkg/a.go":    src,
+		"two/golyze.yaml": "rules:\n  modernize/any: error\n",
+		"two/pkg/a.go":    src,
+	})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ what, to, want string }{
+		{"a link to the first", "../one/pkg", "pkg/a.go:6 govet/unusedresult\n"},
+		{"a link to the second", "../two/pkg", "pkg/a.go:9 modernize/any\n"},
+		{"a link to the first again", "../one/pkg", "pkg/a.go:6 govet/unusedresult\n"},
+	} {
+		t.Chdir(filepath.Join(top, "app"))
+		_ = os.Remove("pkg")
+		if err := os.Symlink(tc.to, "pkg"); err != nil {
+			t.Skip(err)
+		}
+		wantRun(t, tc.what, 1, tc.want, "./pkg")
+	}
+}
+
 // TestGlobsThatNameALink runs in the link with the configuration in the repository,
 // where the paths of the files start with ../link. In the repository they do not.
 func TestGlobsThatNameALink(t *testing.T) {
