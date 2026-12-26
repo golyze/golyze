@@ -166,9 +166,9 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 
 	goroot := strings.TrimSpace(command(t, src, nil, "go", "env", "GOROOT"))
 
-	run := func(t *testing.T, dir, cacheDir string, more ...string) (out string, code int, info Info) {
+	runWith := func(t *testing.T, args []string, dir, cacheDir string, more ...string) (out string, code int, info Info) {
 		t.Helper()
-		cmd := exec.Command(bin, "run", "-format", "text")
+		cmd := exec.Command(bin, append([]string{"run"}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(append(slices.Clip(env), "GOLYZE_CACHE="+cacheDir, urlEnv+"=file://"+filepath.ToSlash(downloads)), more...)
 		b, err := cmd.CombinedOutput()
@@ -189,6 +189,10 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 			}
 		}
 		return out, cmd.ProcessState.ExitCode(), info
+	}
+	run := func(t *testing.T, dir, cacheDir string, more ...string) (out string, code int, info Info) {
+		t.Helper()
+		return runWith(t, []string{"-format", "text"}, dir, cacheDir, more...)
 	}
 	// The archive is unpacked once. Each case has a cache of its own otherwise.
 	objects := t.TempDir()
@@ -240,6 +244,41 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		})
 	}
 
+	// The cases above are small. These are the rules that golyze's own lint has, and
+	// published analyzers with facts and SSA, on all of golyze.
+	for _, tt := range []struct {
+		name, config string
+		linters      []string // that find something here, so that there is something to compare
+		wantCode     int
+	}{
+		{"golyze's own lint", "golyze.yaml", nil, 0},
+		{"published analyzers", "bench/published/golyze.yaml", []string{"errcheck", "exhaustive", "noctx", "paralleltest"}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			args := []string{"--format", "json", "--config", filepath.Join(src, filepath.FromSlash(tt.config)), "./..."}
+			full, fullCode, _ := runWith(t, args, src, cacheDir(t))
+			if fullCode != tt.wantCode {
+				t.Fatalf("exit code %d, want %d:\n%s", fullCode, tt.wantCode, full)
+			}
+			for _, l := range tt.linters {
+				if !strings.Contains(full, `"local/`+l+`"`) {
+					t.Errorf("local/%s finds nothing", l)
+				}
+			}
+			got, code, info := runWith(t, args, src, cacheDir(t), buildEnv+"=prebuilt")
+			// Without this, a build that falls back would compare golyze with itself.
+			if len(info.Compiled) == 0 {
+				t.Errorf("golyze was compiled as a whole")
+			}
+			if code != fullCode {
+				t.Errorf("exit code %d, and %d with the full build", code, fullCode)
+			}
+			if got != full {
+				t.Errorf("the findings differ from those of the full build:\n%s", firstDifference(got, full))
+			}
+		})
+	}
+
 	versionRule := ruleModuleCase{imports: `"runtime"`, expr: "runtime.Version()"}
 	t.Run("older Go", func(t *testing.T) {
 		if runtime.Version() == oldGo {
@@ -271,6 +310,19 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 			t.Errorf("exit code %d, compiled %q:\n%s", code, info.Compiled, out)
 		}
 	})
+}
+
+// firstDifference shows where two outputs in the json format differ, which are too
+// long to print and have all findings on one line.
+func firstDifference(got, full string) string {
+	const finding = `{"FromLinter"`
+	a, b := strings.SplitAfter(got, finding), strings.SplitAfter(full, finding)
+	i := 0
+	for i < min(len(a), len(b)) && a[i] == b[i] {
+		i++
+	}
+	part := func(s []string) string { return strings.Join(s[min(i, len(s)):min(i+3, len(s))], "\n") }
+	return fmt.Sprintf("%d findings, and %d with the full build; from number %d on:\n%s\nfull:\n%s", len(a)-1, len(b)-1, i, part(a), part(b))
 }
 
 // TestNoPrebuilt has what keeps golyze from building from the packages of a

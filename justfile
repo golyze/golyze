@@ -36,17 +36,23 @@ yaml-extension:
         exit 1
     fi
 
-# CI runs these three in jobs of their own, test-cli in several. One
+# CI runs these four in jobs of their own, test-cli in several. One
 # `go test ./...` would run internal/cli in one process, which can pass go
 # test's limit of 10 minutes.
-test *args: (test-others args) (test-engine args) (test-cli args)
+test *args: (test-others args) (test-release args) (test-engine args) (test-cli args)
 
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
     packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/engine$' -e '/internal/third_party/')
-    go test {{ args }} $packages
+    go test {{ args }} -skip '^TestReleasedGolyze$' $packages
     (cd .golyze/rules && go test {{ args }} ./...)
+
+# Builds a release of this source and compares its two ways to build Go rules, the
+# full build and GOLYZE_RULE_BUILD=prebuilt: both have to report the same, also in
+# golyze's own lint.
+test-release *args:
+    go test {{ args }} -run '^TestReleasedGolyze$' ./internal/worker
 
 # The tests that read README.md and docs. CI runs only these on a pull request
 # that changes nothing else, so a test that reads them belongs here, except the

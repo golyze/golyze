@@ -227,6 +227,16 @@ golyze then downloads them, about 100 MB, and `go build` compiles the rules alon
 - **More is compiled than the rules** when they use cgo, or when their `go.mod` requires a later version of a module that golyze has, such as `golang.org/x/tools`, or replaces one. `golyze rule new` writes the version that golyze has.
 - **Without access to GitHub**, put the file `golyze_<os>_<arch>.gocache` of the release on a server of yours, and set `GOLYZE_PREBUILT_URL` to the address that `/v1.2.3/golyze_linux_amd64.gocache` follows. `file:///some/directory` works too. golyze uses a file only if it has the checksum in its own binary.
 
+To see for your own rules that both builds report the same, for example before you set the variable in CI, compare them:
+
+```sh
+GOLYZE_RULE_BUILD=full golyze run --no-cache ./... > full.txt
+GOLYZE_RULE_BUILD=prebuilt golyze run --no-cache ./... > prebuilt.txt
+diff full.txt prebuilt.txt
+```
+
+When the second command says that it compiled all of golyze, the two builds were the same one, and the comparison shows nothing.
+
 ### Rules that keep state
 
 golyze runs a rule on several packages at once. Some published analyzers write to a package variable, or to something else that all their runs share, because `go vet` starts a process for each package. golyze finds them in the source when it builds the rules, and runs each of them on one package at a time. The other rules go on beside them. `golyze run -v` names the rule and the line:
