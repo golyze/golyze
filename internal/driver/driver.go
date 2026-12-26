@@ -521,7 +521,7 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 		if source != nil {
 			n.takeFrom(source, bodyPlan, o.Fset, func() *bodySyntax {
-				return newBodySyntax(g, source.unit.Pkg, slices.DeleteFunc(slices.Clone(source.unit.Files), func(f *ast.File) bool {
+				return newBodySyntax(source.unit.Pkg, slices.DeleteFunc(slices.Clone(source.unit.Files), func(f *ast.File) bool {
 					return isTestFile(o.Fset.File(f.FileStart).Name())
 				}))
 			})
@@ -649,7 +649,7 @@ func Run(g *load.Graph, o Options) *Result {
 			check.Parse(copts, n.unit)
 		}
 		if n.prunable && n.unit.Mode != check.ModeFull && len(n.unit.ParseErrors) == 0 {
-			n.kept, n.pruned = keptImports(g, n.unit), true
+			n.kept, n.pruned = keptImports(n.unit), true
 		}
 		if n.views != nil {
 			if kept := keptFiles(n.unit.Files, o.Skip); len(kept) < len(n.unit.Files) {

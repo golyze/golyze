@@ -240,10 +240,10 @@ func newBodiesNode(n *node, plan *bodyPlan, newNode func(*load.Package, check.Mo
 func (n *node) parseBodies(g *load.Graph, o check.Options, printf bool) {
 	o.Preparse = nil
 	check.Parse(o, n.unit)
-	n.syntax = newBodySyntax(g, n.unit.Pkg, n.unit.Files)
+	n.syntax = newBodySyntax(n.unit.Pkg, n.unit.Files)
 	n.factless = !n.syntax.trim(printf)
 	if n.prunable && len(n.unit.ParseErrors) == 0 {
-		n.kept, n.pruned = keptImports(g, n.unit), true
+		n.kept, n.pruned = keptImports(n.unit), true
 	}
 }
 

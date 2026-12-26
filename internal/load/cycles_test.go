@@ -51,11 +51,11 @@ func TestRefuseCycles(t *testing.T) {
 					}
 				}
 				listed[p] = true
-				for path, why := range p.Refused {
+				for path, why := range p.refused {
 					got[p.ID+">"+path] = strings.ReplaceAll(strings.TrimPrefix(why, "import cycle not allowed: "), " imports ", " ")
 				}
-				if len(p.Imports)+len(p.Refused) != len(p.SrcImports) {
-					t.Errorf("%s imports %v, with %v refused, of %v", p.ID, p.Imports, p.Refused, p.SrcImports)
+				if len(p.Imports)+len(p.refused) != len(p.SrcImports) {
+					t.Errorf("%s imports %v, with %v refused, of %v", p.ID, p.Imports, p.refused, p.SrcImports)
 				}
 			}
 			if len(listed) != len(lines) || !maps.Equal(got, tc.want) {
@@ -91,9 +91,9 @@ func TestRefuseCyclesOfManyPackages(t *testing.T) {
 	refuseCycles(g)
 	refused := 0
 	for _, p := range g.Packages {
-		refused += len(p.Refused)
+		refused += len(p.refused)
 	}
-	if len(g.ByID["0"].Refused) != 1 || refused > 10 {
+	if len(g.ByID["0"].refused) != 1 || refused > 10 {
 		t.Errorf("refused %d imports", refused)
 	}
 }
