@@ -306,6 +306,33 @@ golyze rule rename local/no_time_now local/use_clock
 
 Change the `Name` of the analyzer first. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
 
+## Move a rule to a go.vet file
+
+With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1.
+
+1. Name the rule in a `go.vet` file at the root of the module. `Analyzers` is the list in `.golyze/rules/`, and the name in brackets is the rule's ID without `local/`:
+
+   ```text
+   enable ./... example.com/shop/rules.Analyzers[errcheck]
+   ```
+
+2. Make the module of the rules a dependency of your project:
+
+   ```sh
+   go mod edit -replace example.com/shop/rules=./.golyze/rules
+   go mod tidy
+   ```
+
+3. Run `go test ./...`. When it passes, take the rule out of `golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
+
+What changes with the move:
+
+- **`go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
+- **`go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
+- **Findings that golyze left out come back:** those in generated files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
+- **`options` do not apply.** Set the flags of the analyzer in an `init` function of the rules, as [above](#use-a-published-one) for NilAway.
+- **Only `go test` runs it,** on the packages that you name. `go vet` and gopls do not.
+
 ## Sharing rules in a monorepo
 
 Rules belong to the `golyze.yaml` next to them. A configuration that extends another one by path gets its rules too:

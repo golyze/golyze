@@ -14,7 +14,12 @@ Its selling point is a design that assumes an AI agent calls it after every file
 
 See [Repository rules next to go.vet files](#repository-rules-next-to-govet-files-2026-12-22).
 
-golyze is where a repository adopts analyzers step by step, next to `go vet` ([#625](https://github.com/golyze/golyze/issues/625)). Two things follow from that:
+golyze is where a repository adopts analyzers step by step ([#625](https://github.com/golyze/golyze/issues/625)). It is built around the [`go.vet` files](#govet-files) with which `go test` is to run a repository's own analyzers, and has two roles there:
+
+- **The way to a `go.vet` file.** An analyzer works from the first day, with its old violations in the baseline, and can move to the file once nothing is left.
+- **What the files leave out**, such as accepting a single finding, options, and rules that only advise.
+
+Two things follow from that:
 
 - **Few built-in rules.** The core holds govet, staticcheck, and rules that met [the bar for the core](#what-the-core-holds). A repository adds any other analyzer as a [Go rule](#go-rules), next to the ones it writes.
 - **No replacement for golangci-lint.** golyze does not read its configuration, and its list of linters does not decide what golyze has.
@@ -628,11 +633,17 @@ A repository writes its rules in Go only ([#631](https://github.com/golyze/golyz
 
 golyze aims to read the `go.vet` files of golang/go#82464 and run the analyzers they enable, but not for now. Go 1.28 RC 1 has them behind `GOEXPERIMENT=vetfiles`. The time to start is when Go has them without the experiment, and repositories that use them ask for it.
 
-- A repository can already share its analyzers: a `go.vet` file can name one from `.golyze/rules/` when the project's `go.mod` requires that module and replaces it with the directory (checked with Go 1.28 RC 1).
+- A repository can already share its analyzers: a `go.vet` file can name one from `.golyze/rules/` when the project's `go.mod` requires that module and replaces it with the directory (checked with Go 1.28 RC 1). [Custom rules](custom-rules.md#move-a-rule-to-a-govet-file) has the steps.
+- The documentation shows a `go.vet` file as a place where a finished rule can go, and leaves the choice to the repository. No command recommends the move.
+- Moving a rule was tried on bbolt with errcheck and Go 1.28 RC 1 (2026-12-26):
+  - `go test` and golyze reported the same 180 positions. After the violations were rewritten by a script and the rule was taken out of `golyze.yaml`, `go test` passed, and failed again on a violation added on purpose.
+  - A `go mod tidy` without the experiment, of Go 1.27 or of 1.28 RC 1, removes the requirement on the rules, and the next `go test` with the experiment fails. The documentation therefore tells most repositories to wait.
+  - A `go.vet` file that names a published analyzer directly got `golang.org/x/tools` v0.51.0, whose `Analyzer` type `go test` refuses. It needs v0.54.0, which `.golyze/rules/` had already.
+- Some of what the files leave out is meant to stay so: `disable` works on whole packages on purpose, and analyzers that only advise do not belong in a `go.vet` file. Options are an open question for the Go team.
 - `//nolint` has no effect on the findings of `go test`, and `go vet` does not run these analyzers.
 
 - A go.vet file has no baseline, so a rule enabled there fails `go test` until every old violation is fixed. golyze would report only what a change adds, so the rule can start working before that.
-- Once golyze reads the files, a repository lists its analyzers once, in the standard place, and golyze stays an addition to `go vet` rather than a replacement for it.
+- Once golyze reads the files, a repository lists its analyzers once, in the standard place, and golyze stays an addition to what Go runs rather than a replacement for it.
 - Open: how a rule enabled in both a go.vet file and `golyze.yaml` gets its level.
 
 #### Changing a rule
@@ -869,7 +880,7 @@ builds:
 
 #### golangci-lint and old names
 
-- golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is to be where a repository adopts analyzers step by step next to `go vet` ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
+- golyze does not convert a golangci-lint configuration. `golyze init` treats a repository that has one like any other, and `golyze run` does not read it. golyze is to be where a repository adopts analyzers step by step ([#625](https://github.com/golyze/golyze/issues/625)), so it does not keep a converter up with golangci-lint's settings ([#627](https://github.com/golyze/golyze/issues/627)).
 - golyze keeps no table of old names, and no command rewrites them. It is pre-release, so nothing keeps a compatible form or a transition period.
 - golangci-lint's other names for linters, such as `vet` and `gosimple`, are read in `//nolint` comments only, for the message of `golyze/foreign-suppression` and the comparisons with golangci-lint.
 

@@ -5,7 +5,7 @@
 
 <h1 align="center">golyze</h1>
 
-<p align="center"><strong>Adopt Go analyzers step by step, in the loop of your coding agent.</strong></p>
+<p align="center"><strong>Adopt Go analyzers step by step, on the way into go test and beyond it.</strong></p>
 
 <p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/README.md">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
 
@@ -19,7 +19,10 @@
 > [!IMPORTANT]
 > golyze is pre-release software. Anything marked *(planned)* does not work yet, and the [roadmap](#roadmap) lists it. Everything else works in a build from `main`.
 
-golyze is where a repository adopts analyzers step by step, next to `go vet` and inside the edit loop of a coding agent. You turn an analyzer on before the old code is clean, golyze reports only what a change adds, and the old violations shrink with the changes that touch them.
+The Go team is working on [`go.vet` files](https://github.com/golang/go/issues/82464), with which `go test` runs the analyzers that a repository chooses. Go 1.28 RC 1 has them as an experiment. golyze does two things around them:
+
+- **It gets a repository there.** You turn an analyzer on while old code still breaks it, and only what a change adds fails. Once nothing is left, the analyzer can move to a `go.vet` file, with its Go code unchanged.
+- **It covers what those files leave out,** such as accepting a single finding or setting an analyzer's options, and it is fast enough for a coding agent to run on every edit.
 
 ## Highlights
 
@@ -30,17 +33,21 @@ golyze is where a repository adopts analyzers step by step, next to `go vet` and
 
 ## Why golyze?
 
-Coding agents write Go in a loop: edit, check, fix. A check helps most inside that loop, where a mistake costs one more edit instead of a review comment. An agent also acts on everything that a tool prints, so old findings next to new ones send it to code that nobody asked it to change.
+`go test` already runs a part of `go vet`, and stops before the tests when that finds a mistake. A `go.vet` file adds analyzers of your choice to this step. People and coding agents run `go test` all the time, so a mistake costs one more edit instead of a review comment.
 
-Go has good checks for code that is clean. golyze is for getting there:
+This works for an analyzer whose findings are all fixed. Until then, one old finding is enough to keep the tests of its package from running. An agent also acts on everything that a tool prints, so old findings next to new ones send it to code that nobody asked it to change.
 
-| You have | Use |
-|---|---|
-| The checks that come with Go, and nothing to add | `go vet`, which you should keep in any case. `go test` runs a part of it |
-| Analyzers of your own whose findings are all fixed | A [`go.vet` file](https://github.com/golang/go/issues/82464), which the Go team is working on. It adds analyzers to `go test`, where every finding fails the test |
-| Analyzers that still find something in old code, or that you are trying out | golyze |
+| | `go.vet` file | golyze |
+|---|---|---|
+| Old violations | Fail the package before its tests run. `disable` turns the analyzer off for a whole package, new code included | Stay in a [baseline](docs/configuration.md#old-violations), and only new ones fail |
+| Only what a change added | No | `golyze run --new` |
+| Accepting a single finding | No | A [comment](docs/configuration.md#suppressions) with the reason |
+| Options of an analyzer | Only in its Go code | In `golyze.yaml` |
+| Advice, such as simpler code | Not meant for it, since every finding fails | Level `warning` |
+| Where it runs | `go test`, on the packages that you test | `golyze run`, on the whole module, and in [editors](docs/editors.md) |
+| Checks that a library brings for its users | Yes, the library's own `go.vet` file turns them on | No |
 
-An analyzer that has nothing left to find can stay in golyze or move to a `go.vet` file. It is the same Go code in both.
+The left column is how Go 1.28 RC 1 behaves with `GOEXPERIMENT=vetfiles`, and can still change. The command `go vet` does not read `go.vet` files.
 
 ## Installation
 
@@ -134,6 +141,25 @@ golyze: fail: 1 finding was not recorded
 
 **5. Finish it.** `golyze baseline` lists what is left of each rule. When the file of a rule is gone, all of the code follows it.
 
+**6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. Its Go code stays the same:
+
+```text
+// go.vet
+enable ./... example.com/shop/rules.Analyzers[errcheck]
+```
+
+```console
+$ GOEXPERIMENT=vetfiles go test ./...
+?   	example.com/shop/api	[no test files]
+# example.com/shop/store [example.com/shop/store.test]
+store/store.go:8:11: unchecked error
+go.vet:1:1: 	from analyzer "errcheck" (example.com/shop/rules.Analyzers[errcheck]), enabled here
+FAIL	example.com/shop/store [build failed]
+FAIL
+```
+
+For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go mod tidy` without it removes the rules from `go.mod` again. Most repositories should wait with this step until the experiment is over. [Move a rule to a go.vet file](docs/custom-rules.md#move-a-rule-to-a-govet-file) has the commands, and what golyze did that the file does not, such as options.
+
 ### With a coding agent
 
 `golyze init` adds this line to `AGENTS.md`. Add it by hand to any other file that your agent reads:
@@ -219,7 +245,7 @@ See [Custom rules](docs/custom-rules.md) for writing one, its tests, hints and f
 | Step | Status |
 |---|---|
 | `0.1.0`, the first release for general use | Planned |
-| Analyzers enabled in `go.vet` files | Later |
+| Run the analyzers that `go.vet` files enable, once Go has the files without an experiment | Later |
 
 ## Documentation
 
