@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 func TestParse(t *testing.T) {
@@ -90,7 +91,7 @@ func TestCommandNames(t *testing.T) {
 		want string
 	}{
 		{"", "usage: golyze <command>\n\ncommands: run, init, explain, config, rule, baseline, feedback, skill, lsp, version\n"},
-		{"rule", "usage: golyze rule list | golyze rule new <name> | golyze rule add <package>[@version] ... | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE] | golyze rule stats [<rule>] [--config FILE] [--format text|json] | golyze rule demote [--config FILE]\n"},
+		{"rule", "usage: golyze rule list | golyze rule new <name> | golyze rule add <package>[@version] ... | golyze rule rename <old> <new> [--config FILE] | golyze rule sample <rule> [--config FILE] | golyze rule held <rule> [--config FILE] | golyze rule stats [<rule>] [--config FILE] [--format text|json] | golyze rule demote [--config FILE]\n"},
 		{"rules", "golyze: there is no \"rules\" command; use `golyze rule list` to list the rules\n"},
 		{"rule foo", "golyze: unknown rule command \"foo\"\n"},
 		{"config", "usage: golyze config show [--config FILE] <file.go|go.mod> | golyze config schema\n"},
@@ -165,6 +166,23 @@ func TestRunTargetThatMatchesNothing(t *testing.T) {
 	}
 }
 
+func TestRunTargetThatIsNotUTF8(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
+	for target, shown := range map[string]string{
+		"nosuch\xff/x":     `nosuch\xff/x`,
+		"nosuch\xff/x/...": `nosuch\xff/x/...`,
+		// With "./", go lists the target as a package, under another spelling.
+		"./nosuch\xff/x":     `./nosuch\xff/x`,
+		"./nosuch\xff/x/...": `./nosuch\xff/x/...`,
+	} {
+		code, stdout, stderr := run("run", target, "--no-cache")
+		want := "golyze: " + shown + " matches no packages: there is no such path (a target is a file, a directory, or a directory with /... for all below it)\n"
+		if code != 2 || stdout != "" || stderr != want {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, want %q", target, code, stdout, stderr, want)
+		}
+	}
+}
+
 // config show from the command line: without a golyze.yaml, with --config,
 // and on what exits 2.
 func TestConfigShow(t *testing.T) {
@@ -225,15 +243,15 @@ func TestConfigShowGoMod(t *testing.T) {
 	}
 }
 
-// A file of the repository is quoted even without a line.
+// A file of the repository is escaped even without a line.
 func TestFormatPlace(t *testing.T) {
-	quote := printable
+	quote := escape.Text
 	for _, tc := range []struct {
 		place engine.Place
 		want  string
 	}{
 		{engine.Place{Source: "golyze:recommended"}, "golyze:recommended"},
-		{engine.Place{Source: "a\nb", Extended: true}, `"a\nb" (extends)`},
+		{engine.Place{Source: "a\nb", Extended: true}, `a\nb (extends)`},
 		{engine.Place{Source: "a.yaml", Line: 2}, "a.yaml:2"},
 	} {
 		if got := formatPlace(tc.place, quote); got != tc.want {

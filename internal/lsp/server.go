@@ -124,6 +124,9 @@ type server struct {
 	openRest map[string]bool
 	// uris has how the client spells the files it has named.
 	uris map[string]string
+	// paths has the path of each open URI. It stays until the file is closed,
+	// though the name on disk, which it is spelled by, can change or go.
+	paths map[string]string
 	// saved has the contents of the files that the editor has just saved, and
 	// that the check after it reads.
 	saved   map[string][sha256.Size]byte
@@ -170,7 +173,7 @@ type module struct {
 func Serve(o Options) int {
 	s := &server{
 		Options: o, events: make(chan func()), encoding: utf16Encoding,
-		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
+		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, paths: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
 	}
 	messages := make(chan *message)
 	go func() {
@@ -282,13 +285,17 @@ func (s *server) answer(m *message) (any, error) {
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			return nil, err
 		}
-		path := pathOf(p.TextDocument.URI)
+		if m.Method == "textDocument/didOpen" {
+			delete(s.paths, p.TextDocument.URI)
+		}
+		path := s.pathFor(p.TextDocument.URI)
 		if path == "" {
 			return nil, nil
 		}
-		s.uris[path] = p.TextDocument.URI
 		switch m.Method {
 		case "textDocument/didOpen":
+			s.paths[p.TextDocument.URI] = path
+			s.named(path, p.TextDocument.URI)
 			s.opened(path, document{p.TextDocument.URI, p.TextDocument.Version, []byte(p.TextDocument.Text)})
 		case "textDocument/didChange":
 			if doc, open := s.docs[path]; open && len(p.ContentChanges) > 0 {
@@ -300,6 +307,7 @@ func (s *server) answer(m *message) (any, error) {
 			s.savedFile(path)
 		case "textDocument/didClose":
 			s.closed(path)
+			delete(s.paths, p.TextDocument.URI)
 		}
 		s.endOutdated()
 	case "workspace/didChangeWatchedFiles":
@@ -566,6 +574,28 @@ func (s *server) once(tell func(), about ...string) {
 		s.told[key] = true
 		tell()
 	}
+}
+
+// named notes how the client spells a file that it opens. Findings under a name
+// of another spelling, which the client takes for another file, are cleared.
+func (s *server) named(path, uri string) {
+	shows := func(m *module) bool { return len(m.files[path].diagnostics) > 0 }
+	// Not the URIs: they can differ in how they are escaped, too.
+	if pathOf(s.uriFor(path)) != pathOf(uri) && slices.ContainsFunc(s.checked(), shows) {
+		s.publish(path, shown{diagnostics: []diagnostic{}})
+	}
+	s.uris[path] = uri
+}
+
+// pathFor returns the path of the file that a URI of the client names, or "".
+func (s *server) pathFor(uri string) string {
+	if path, open := s.paths[uri]; open {
+		return path
+	}
+	if path := pathOf(uri); path != "" {
+		return spelled(path)
+	}
+	return ""
 }
 
 // uriFor names a file as the client does.

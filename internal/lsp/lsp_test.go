@@ -77,6 +77,7 @@ func TestChanges(t *testing.T) {
 		"a.go":                          {""},
 		"gone/a.go":                     {""},
 		"one/pkg/a.go":                  {"one"},
+		"one/pkg/a_amd64.s":             {"one"},
 		"one/go.mod":                    {"", "one"},
 		"two/golyze.yaml":               {"", "two/sub"},
 		"go.work":                       modules,

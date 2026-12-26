@@ -53,6 +53,7 @@ func TestCachedEdits(t *testing.T) {
 	})
 
 	const added = "package added\n\nimport \"strings\"\n\nfunc F() string { return strings.Title(\"x\") }\n"
+	const withC = "package added\n\n// int f(void) { return 1; }\nimport \"C\"\n\nimport \"strings\"\n\nfunc F() string { return strings.Title(\"x\") }\n\nvar V = C.f()\n"
 	never := func(name string) cachetest.Files { return cachetest.Files{name: "//go:build never\n\n" + added} }
 	// go walks no module in testdata, unless a pattern starts there.
 	inside := replaced("m/go.mod", "../lib", "./testdata/lib")
@@ -73,6 +74,8 @@ func TestCachedEdits(t *testing.T) {
 		earlier, edit cachetest.Edit
 		// same: the edit is one that changes nothing for a fresh run.
 		same bool
+		// cgo: the case needs a C compiler.
+		cgo bool
 		// stale and staleUndone name the open issue when the run after the
 		// edit, or after it is taken back, is known to be wrong. The fix of
 		// the issue removes them.
@@ -80,6 +83,8 @@ func TestCachedEdits(t *testing.T) {
 	}{
 		// What decides which packages and files a run covers.
 		{name: "file added", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"m/a/added.go": "package a\n\nimport \"strings\"\n\nfunc Added() string { return strings.Title(\"x\") }\n"}}},
+		{name: "file renamed", rules: []string{deprecated}, files: cachetest.Files{"m/named/one.go": added}, edit: cachetest.Edit{Remove: []string{"m/named/one.go"}, Write: cachetest.Files{"m/named/two.go": added}}},
+		{name: "cgo file renamed", cgo: true, rules: []string{deprecated}, files: cachetest.Files{"m/named/one.go": withC}, edit: cachetest.Edit{Remove: []string{"m/named/one.go"}, Write: cachetest.Files{"m/named/two.go": withC}}},
 		{name: "file deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/remove/r.go"}}},
 		{name: "package added", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"m/added/added.go": "package added\n\nimport \"strings\"\n\nfunc F() string { return strings.Title(\"x\") }\n"}}},
 		{name: "file added to a package in testdata that is imported", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/t/added.go": cachetest.Closer("t")}}},
@@ -129,6 +134,11 @@ func TestCachedEdits(t *testing.T) {
 		} {
 			t.Run(tc.name+"/"+config.name, func(t *testing.T) {
 				t.Parallel()
+				env := []string{keptEnv + "=2"}
+				if tc.cgo {
+					cCompiler(t)
+					env = append(env, "CGO_ENABLED=1")
+				}
 				dir, cache := t.TempDir(), t.TempDir()
 				write := func(files cachetest.Files) {
 					t.Helper()
@@ -147,7 +157,7 @@ func TestCachedEdits(t *testing.T) {
 				if len(args) == 0 {
 					args = []string{"./..."}
 				}
-				run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cmp.Or(tc.dir, cachetest.Main)), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
+				run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, cmp.Or(tc.dir, cachetest.Main)), Env: env, Args: args, Limit: time.Minute}.Run
 				// The first run is one on an empty cache, for the files as they
 				// are again after each undo.
 				base, _ := run(cache)
@@ -196,6 +206,20 @@ func TestCachedEdits(t *testing.T) {
 			})
 		}
 	}
+}
+
+// cCompiler returns the C compiler of go, and skips the test without one.
+func cCompiler(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := strings.TrimSpace(string(out))
+	if _, err := exec.LookPath(strings.Fields(cc)[0]); err != nil {
+		t.Skip("no C compiler")
+	}
+	return cc
 }
 
 // TestCachedPermissions is TestCachedEdits for what may be read, which changes
@@ -312,14 +336,7 @@ func TestCachedEnvironment(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the compiler and pkg-config are shell scripts")
 	}
-	out, err := exec.Command("go", "env", "CC").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cc := strings.TrimSpace(string(out))
-	if _, err := exec.LookPath(strings.Fields(cc)[0]); err != nil {
-		t.Skip("no C compiler")
-	}
+	cc := cCompiler(t)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

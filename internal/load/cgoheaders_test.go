@@ -44,10 +44,10 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 	}
 	output := func(t *testing.T, p *Package) string {
 		t.Helper()
-		if len(p.CgoErrors) > 0 {
-			return p.CgoErrors[0].Msg
+		if len(p.Built().CgoErrors) > 0 {
+			return p.Built().CgoErrors[0].Msg
 		}
-		b, err := os.ReadFile(p.GoFiles[0])
+		b, err := os.ReadFile(p.Built().GoFiles[0])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,9 +69,9 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 				if got := output(t, p); !strings.Contains(got, tc.want) {
 					t.Fatalf("with %q, no %q in %s", tc.header, tc.want, got)
 				}
-				read := slices.ContainsFunc(p.Headers, func(h Header) bool { return strings.HasSuffix(h.Path, "h.h") })
-				if p.HeadersUnknown || !read {
-					t.Errorf("headers %v, unknown %v", p.Headers, p.HeadersUnknown)
+				read := slices.ContainsFunc(p.Built().Headers, func(h Header) bool { return strings.HasSuffix(h.Path, "h.h") })
+				if p.Built().HeadersUnknown || !read {
+					t.Errorf("headers %v, unknown %v", p.Built().Headers, p.Built().HeadersUnknown)
 				}
 				// go's cache now has the output of this header, and keeps it
 				// after the header changes.
@@ -81,7 +81,7 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 					t.Fatal(err, string(out))
 				}
 				g.StopCgo()
-				if _, err := os.Stat(p.GoFiles[len(p.GoFiles)-1]); (err == nil) != kept {
+				if _, err := os.Stat(p.Built().GoFiles[len(p.Built().GoFiles)-1]); (err == nil) != kept {
 					t.Errorf("after StopCgo, the output of cgo: %v", err)
 				}
 			}

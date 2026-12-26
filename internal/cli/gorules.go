@@ -16,6 +16,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/worker"
 )
 
@@ -81,7 +82,14 @@ var holdGolyze = worker.Hold
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when
 // there is none.
 func findGolyze(dirs []string, stderr io.Writer) (string, error) {
-	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Log: stderr}
+	prebuilt, err := worker.PrebuiltWanted()
+	if err != nil {
+		return "", err
+	}
+	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Prebuilt: prebuilt, Log: stderr}
+	o.InFull = func(why error) {
+		printError(stderr, fmt.Errorf("compiled all of golyze and not only your Go rules: %w", why))
+	}
 	if o.CacheDir == "" {
 		o.CacheDir = filepath.Join(os.TempDir(), "golyze")
 	}
@@ -89,9 +97,9 @@ func findGolyze(dirs []string, stderr io.Writer) (string, error) {
 		exe, _ := os.Executable()
 		// As the golyze that built this one does it, for the same binaries.
 		info := worker.InfoOf(exe)
-		o.SourceDir, o.BuildID, o.Published = info.SourceDir, info.BuildID, info.Published
+		o.SourceDir, o.BuildID, o.Published, o.Release = info.SourceDir, info.BuildID, info.Published, info.Release
 	} else {
-		o.SourceDir, o.BuildID, o.Published = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource()
+		o.SourceDir, o.BuildID, o.Published, o.Release = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource(), worker.ThisRelease()
 	}
 	return holdGolyze(o)
 }
@@ -138,6 +146,12 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	if o.Fresh || o.Fewer {
 		args = append(args, "-fresh")
 	}
+	if o.Sole {
+		args = append(args, "-sole", strings.Join(o.Rules, ","))
+	}
+	if o.Held {
+		args = append(args, "-held")
+	}
 	if g.group != nil {
 		var done func()
 		ctx, done = g.group.enter(ctx)
@@ -147,6 +161,7 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	// The patterns are relative to it, and the default ./... is what is below it.
 	cmd.Dir = o.Dir
 	cmd.ExtraFiles = g.lock
+	cmd.Env = append(cmd.Environ(), memory.Others()...)
 	if g.group != nil {
 		ownGroup(cmd)
 		defer endGroup(cmd)

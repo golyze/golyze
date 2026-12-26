@@ -3,6 +3,7 @@ package engine
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
@@ -53,7 +54,7 @@ func newSeen(s *scope, g *load.Graph, state map[*load.Package]*pkgState) *seen {
 	for _, p := range g.Roots {
 		if lacks(p) {
 			out.Lacking = append(out.Lacking, p.PkgPath)
-			for _, f := range p.Sources {
+			for _, f := range analyzedFiles(p) {
 				if out.Files[f] {
 					out.Files[f] = false
 				}
@@ -75,7 +76,7 @@ func newSeen(s *scope, g *load.Graph, state map[*load.Package]*pkgState) *seen {
 	}
 	for p := range s.retired {
 		for _, id := range s.retiredIDs(p) {
-			for _, f := range append([]string{filepath.Join(p.Module.Dir, "go.mod")}, p.Sources...) {
+			for _, f := range append(analyzedFiles(p), filepath.Join(p.Module.Dir, "go.mod")) {
 				if !slices.Contains(out.Retired[f], id) {
 					out.Retired[f] = append(out.Retired[f], id)
 				}
@@ -119,7 +120,7 @@ func (s *seen) spread(roots []*load.Package) {
 		if !lacks(p) {
 			continue
 		}
-		for _, f := range p.Sources {
+		for _, f := range analyzedFiles(p) {
 			if s.Files[f] {
 				s.Files[f] = false
 			}
@@ -183,6 +184,13 @@ func (r *Result) StillThere() map[string]baseline.Counts {
 	return countEntries(stillThere(r.Issues), r.modules())
 }
 
+// StillEntryOf returns the entry that StillThere counts a finding in, for the module
+// in dir.
+func (r *Result) StillEntryOf(is report.Issue, dir string) (baseline.Entry, bool) {
+	module, e, ok := entryOf(stillThere([]report.Issue{is})[0], r.modules())
+	return e, ok && module == dir
+}
+
 // Missing tells of the entries of the module in dir, one of ModuleDirs, whether the
 // run could have left out findings of them that are in the code. The run needs
 // Options.Fresh.
@@ -203,8 +211,9 @@ func (s *sight) missing(dir string) func(baseline.Entry) bool {
 // the package or one that it imports does not type-check, and in files that the
 // build, `ignores` or golyze leaves out.
 func (s *sight) misses(e baseline.Entry, src *baseline.Source) bool {
-	if e.Decl == baseline.FileMark+"go.mod" {
-		file := filepath.Join(src.Dir, "go.mod")
+	// No Go file has what an entry about go.mod or assembly counts.
+	if name, ok := strings.CutPrefix(e.Decl, baseline.FileMark); ok && (name == "go.mod" || report.IsAssembly(name)) {
+		file := filepath.Join(src.Dir, name)
 		return src.Has(e) && (!s.files[file] || s.levelIn(e.Rule, file) == config.Off)
 	}
 	if e.Rule == linters.UnusedSuppression && s.silenced[report.Place{Dir: src.Dir, Decl: e.Decl, ExternalTest: e.Test}] {

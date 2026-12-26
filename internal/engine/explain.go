@@ -48,6 +48,9 @@ type Explanation struct {
 	// them changes its level.
 	Overrides []ExplainedOverride
 	DefinedIn string
+	// Opens says where a Go rule can open files by itself, which go test does not
+	// let an analyzer of a go.vet file do.
+	Opens []string
 }
 
 // ExplainedRule is one rule in the list of a linter's.
@@ -74,7 +77,7 @@ func ExplainGoRuleDirs(c *config.Config, name string) ([]string, error) {
 	if err := CheckRuleDirs(c.RuleDirs); err != nil {
 		return nil, &ConfigError{err}
 	}
-	return goModules(c.RuleDirs), nil
+	return GoModules(c.RuleDirs), nil
 }
 
 // Explain describes a rule, or lists the rules of a linter, as a run from dir
@@ -156,6 +159,7 @@ func explainLocal(dir string, c *config.Config, chk *linters.Check, out *Explana
 	}
 	out.DefinedIn = defined[chk.ID()]
 	out.Style = marked(c, chk.ID())
+	out.Opens = GoRulesOpening[slices.Index(GoRules, chk.Analyzer)]
 	out.Premised = premisedIn(premiseOf(c, chk), dir)
 	out.Summary, out.Description, _ = strings.Cut(strings.TrimSpace(chk.Analyzer.Doc), "\n")
 	return nil

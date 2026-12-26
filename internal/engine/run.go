@@ -29,6 +29,7 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/stdfacts"
 )
@@ -51,44 +52,18 @@ type manifest struct {
 	// Fixes is the cache key of the fixes of Issues, or zero when none has one,
 	// apart from Issues for the same reason. Only a run that shows them reads it.
 	Fixes cache.Key
-	// Safe is the number of Issues with a safe fix, which a run that does not
-	// read Fixes shows.
-	Safe    int
-	Files   []fileStamp
-	Dirs    []dirStamp
-	Issues  issueList
-	Errors  []string
-	Untyped []string
-	// ModuleDirs, ModuleConfigs and Packages are those of the Result.
-	ModuleDirs    []string
-	ModuleConfigs map[string][]string
-	Packages      map[string][]string
-	// NotNeeded is that of the result.
-	NotNeeded []report.NotNeeded
-	// Tags, GoBuild and Tests are the builds of the run, Configs the golyze.yaml files
-	// that apply to it, and OtherConfigs those of files that its build leaves
-	// out: what the next run of edited files need not find again.
-	Tags         []string
-	GoBuild      string
-	Tests        bool
-	Configs      []string
-	OtherConfigs []string
-	// InBaseline and OfBaseline are those of the Result. What the baselines were read from is
-	// apart from Files and Dirs, since the listing stays valid when it changes.
-	InBaseline  int
-	OfBaseline  ofBaseline
+	// Kept is that of the Result, and Errors has the texts of its errors.
+	Kept
+	Errors []string
+	Files  []fileStamp
+	Dirs   []dirStamp
+	// Tests is that of the build of the run: with Tags and Configs, what the
+	// next run of edited files need not find again.
+	Tests bool
+	// What the baselines were read from is apart from Files and Dirs, since the
+	// listing stays valid when it changes.
 	RecordFiles []fileStamp
 	RecordDirs  []dirStamp
-	// Suppressions are those of the Result.
-	Suppressions []Suppression
-	// Checked is that of the Result.
-	Checked   int
-	NotLinted report.NotLinted
-	Excluded  []string
-	// Unanalyzed is that of the Result.
-	Unanalyzed []string
-	// Golyzes are the others that linted a part.
-	Golyzes []golyzeWith
 	// CgoFailed: cgo failed on a package of the run, or only the go command can
 	// ask pkg-config for its flags. It can work for the next one, or differ,
 	// without a change of what the manifest lists, so that run lints again.
@@ -99,10 +74,6 @@ type manifest struct {
 	PkgConfig []load.PkgConfig
 	// Views are those of the scope.
 	Views []config.View
-	// RuleLevels is that of the result.
-	RuleLevels map[string]config.Level
-	// Unshown is that of the Result.
-	Unshown []Unshown
 	// SkippedUnread: the run passed over a file or a target that another one,
 	// with the same key, may fail for.
 	SkippedUnread bool
@@ -143,6 +114,9 @@ func Run(o Options) (*Result, error) {
 	defer ed.close()
 	o.read = ed.read
 	lookup := ed.lookup(o.lookup())
+	if o.Held {
+		lookup, o.Sole = lookup.Everywhere(o.Rules[0]), true
+	}
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
@@ -176,31 +150,16 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := &Result{Issues: prev.Issues, InBaseline: prev.InBaseline, Renamed: prev.OfBaseline.Renamed, Fewer: prev.OfBaseline.Fewer, ModuleDirs: prev.ModuleDirs, ModuleConfigs: prev.ModuleConfigs, Packages: prev.Packages, NotNeeded: prev.NotNeeded, Safe: prev.Safe, Checked: prev.Checked, NotLinted: prev.NotLinted, Unanalyzed: prev.Unanalyzed, golyzes: prev.Golyzes}
-			if res.Checked == 0 {
-				res.Unlinted = t.nothing()
-			}
-			for _, e := range prev.Errors {
-				res.Errors = append(res.Errors, errors.New(e))
-			}
-			res.Tags, res.GoBuild = prev.Tags, prev.GoBuild
-			if o.Rules != nil {
-				res.RuleLevels, res.Configs = prev.RuleLevels, prev.Configs
-			}
-			if o.Compare {
-				res.Untyped, res.Configs, res.Suppressions = prev.Untyped, prev.Configs, prev.Suppressions
-				res.Excluded, res.Unshown = prev.Excluded, prev.Unshown
-				for _, st := range prev.Files {
-					res.Files = append(res.Files, st.Path)
-				}
-			}
-			return res, nil
+			return prev.result(o, t), nil
 		}
 	}
 	manifests = manifests && ed.none()
 	PrepareHeap()
 	build := guessBuilds(o.Dir, lookup, t, prev)
 	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Edited: ed.files, TempDir: ed.root}
+	if err := t.refusedSets(lopts); err != nil {
+		return nil, err
+	}
 	if store != nil {
 		lopts.CgoDir = cache.Cgo.In(o.CacheDir)
 		// After a run of the same configuration, the cgo cache most likely
@@ -236,8 +195,6 @@ func Run(o Options) (*Result, error) {
 			defer rg.StopCgo()
 			if sameListing(rg, edited, prevHeaders, ed.files) {
 				g, listing = rg, prev.Listing
-				// The names in every directory are as they were.
-				lookup = lookup.Among(slices.Concat(append(slices.Collect(maps.Values(prev.ModuleConfigs)), prev.Configs, prev.OtherConfigs)...))
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
 				logf("listing: an edit changes imports, names or constraints")
@@ -367,6 +324,10 @@ func Run(o Options) (*Result, error) {
 	if configs != full || o.Part {
 		configs.retire(g.Roots)
 	}
+	if o.Sole && (o.Held || !configs.mostlyCached(o, store, g, ft, lopts.Tags)) {
+		logf("only %s runs", strings.Join(o.Rules, ", "))
+		configs.keep(o.Rules)
+	}
 	checks := configs.checks
 	analyzers := make([]*analysis.Analyzer, 0, len(checks))
 	for _, c := range checks {
@@ -451,7 +412,7 @@ func Run(o Options) (*Result, error) {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
 	}
 	state := make(map[*load.Package]*pkgState, len(order))
-	goModInKey := slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
+	goModInKey := readsGoMod(checks)
 	var lookups sync.WaitGroup
 	var mu sync.Mutex
 	sem := make(chan struct{}, lookupLimit)
@@ -475,13 +436,12 @@ func Run(o Options) (*Result, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			src, ok := sourceHash(p, g, ft, goModInKey)
-			// The entry of a package with shipped facts holds only the others.
-			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Int(boolInt(shipped)).Sum()
+			k := pkgKey(p, cfgKey, buildKey, src, roots[p], shipped)
 			var e *pkgEntry
 			if ok {
 				e = readEntry(store, k)
 			}
-			if e != nil && !load.SameHeaders(e.Headers) {
+			if e != nil && !load.SameHeaders(e.Headers) || e != nil && e.Config != (cache.Key{}) && e.Config != configs.wholeKey(p) {
 				e = nil
 			}
 			mu.Lock()
@@ -504,7 +464,7 @@ func Run(o Options) (*Result, error) {
 	logf("looked up %d packages", len(order))
 	skipUnreferenced(g, order, state)
 
-	res := &Result{NotNeeded: notNeeded, LeftOut: leftOutEdits}
+	res := &Result{Kept: Kept{NotNeeded: notNeeded}, LeftOut: leftOutEdits}
 	var timer *driver.Timer
 	if o.Timing {
 		res.Times = &Times{timed: map[string]bool{}, all: map[string]bool{}}
@@ -529,6 +489,9 @@ func Run(o Options) (*Result, error) {
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
 	proc := &report.Processor{Generated: report.GeneratedStrict, UniqByLine: true, Fset: fset, ReadFile: o.read}
+	if o.Held {
+		proc.Generated = report.GeneratedOff
+	}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -565,6 +528,7 @@ func Run(o Options) (*Result, error) {
 				st.setBeyond(st.entry.Beyond)
 				st.issues, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
 				st.atShadow = st.entry.Unshown
+				configs.relevel(st.issues, p)
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
@@ -688,7 +652,7 @@ func Run(o Options) (*Result, error) {
 			st.untyped = f.Unit.Untyped()
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
-				st.errors = ed.typeErrors(fset, f.Unit.TypeErrors)
+				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
 			}
 			if roots[p] {
 				st.suppressions = configs.readSuppressions(o, f.Unit, fset)
@@ -702,6 +666,9 @@ func Run(o Options) (*Result, error) {
 			}
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
+			if o.Held {
+				proc.Ignore = nil
+			}
 			var issues []report.Issue
 			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
 			st.issues = proc.Filter(issues)
@@ -737,7 +704,7 @@ func Run(o Options) (*Result, error) {
 			}
 			// What cgo needs can appear where no key looks, such as a header
 			// that a system package installs.
-			if g.LacksCgo(p) || p.HeadersUnknown {
+			if g.LacksCgo(p) || p.Built().HeadersUnknown {
 				return
 			}
 			if roots[p] {
@@ -746,13 +713,17 @@ func Run(o Options) (*Result, error) {
 				}
 				for _, is := range st.issues {
 					// Its key has the text of go.mod too, for the rules that read it.
-					if !slices.Contains(p.Sources, is.Pos.Filename) && (configs.goMods[p] == nil || is.Pos.Filename != filepath.Join(p.Module.Dir, "go.mod")) {
+					if !slices.Contains(p.Sources, is.Pos.Filename) && !assemblyOf(p, is.Pos.Filename) && (configs.goMods[p] == nil || is.Pos.Filename != filepath.Join(p.Module.Dir, "go.mod")) {
 						return
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Headers}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Built().Headers}
 			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
+			// A finding that golyze cannot show is an error at another level.
+			if _, outside := configs.outside.Load(p); outside || len(st.atShadow) > 0 {
+				e.Config = configs.wholeKey(p)
+			}
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -878,8 +849,9 @@ func Run(o Options) (*Result, error) {
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
-		res.golyzes, saw = golyzesOf(elsewhere), found.seen
+		res.Golyzes, saw = golyzesOf(elsewhere), found.seen
 	}
+	sortErrors(res.Errors)
 	all = append(all, foreignSuppressions(lookup, foreign, all)...)
 	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
 	// After an error some analyzers may not have run.
@@ -889,7 +861,6 @@ func Run(o Options) (*Result, error) {
 	}
 	keepWritable(files, all)
 	keepCovering(o.read, commentedFiles(wholeUses, whole), all)
-	res.All = all
 	// Whatever hides findings of the whole run does so here, before Finish
 	// keeps one per line.
 	records, err := readBaselines()
@@ -899,7 +870,7 @@ func Run(o Options) (*Result, error) {
 	res.ModuleConfigs = compared
 	// A comparison matches all findings, and narrows them itself.
 	var only []string
-	if !o.Compare {
+	if !o.Compare || o.Sole {
 		only = o.Rules
 	}
 	var hidden []report.Issue
@@ -911,7 +882,7 @@ func Run(o Options) (*Result, error) {
 	}
 	res.InBaseline = len(report.Distinct(hidden))
 	if o.Listed {
-		res.Hidden, res.Untyped = hidden, untyped
+		res.Hidden = hidden
 	}
 	see := func() *sight {
 		all := newSeen(configs, g, state)
@@ -925,17 +896,16 @@ func Run(o Options) (*Result, error) {
 		res.sight = see()
 	}
 	if o.Fewer && !o.Part && len(res.Errors) == 0 {
-		res.Fewer = records.fewer(whole, see)
+		res.OfBaseline.Fewer = records.fewer(whole, see)
 	}
-	res.Build = Build{GOOS: g.GoEnv["GOOS"], GOARCH: goarchOf(g), Modules: mainModules(g)}
 	res.Tags, res.GoBuild = lopts.Tags, goBuild(g, lopts.Tags)
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
+	res.Untyped, res.Configs = untyped, full.paths()
 	if o.Rules != nil && !o.Part {
 		if res.RuleLevels, err = ruleLevels(o, t, full, everyRoot, lopts.Tags); err != nil {
 			return nil, err
 		}
-		res.Configs = full.paths()
 	}
 	if notLinted != nil {
 		res.NotLinted = <-notLinted
@@ -947,8 +917,12 @@ func Run(o Options) (*Result, error) {
 	if o.Compare {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
-		res.Untyped, res.Configs, res.Suppressions = untyped, full.paths(), suppressionsOf(uses)
+		res.Suppressions = suppressionsOf(uses)
 		res.Unshown = distinctUnshown(res.Unshown)
+		if o.Sole { // whether the others ran is up to the cache
+			res.Suppressions = slices.DeleteFunc(res.Suppressions, func(s Suppression) bool { return !slices.Contains(o.Rules, s.Rule) })
+			res.Unshown = slices.DeleteFunc(res.Unshown, func(u Unshown) bool { return !slices.Contains(o.Rules, u.Rule) })
+		}
 		for _, p := range g.Packages {
 			if p.Target {
 				res.Excluded = append(res.Excluded, p.Ignored...)
@@ -957,7 +931,7 @@ func Run(o Options) (*Result, error) {
 		res.Files = ed.originals(res.Files)
 	} else {
 		res.Issues = proc.Finish(all)
-		res.Renamed = records.at(renamed, res.Issues)
+		res.OfBaseline.Renamed = records.at(renamed, res.Issues)
 		for i := range res.Issues {
 			// A run with no change need not decode it.
 			res.Issues[i].Place = report.Place{}
@@ -965,8 +939,9 @@ func Run(o Options) (*Result, error) {
 	}
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
+	logf("%s", memory.State())
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Issues: res.Issues, NotNeeded: res.NotNeeded, Safe: res.Safe, Untyped: res.Untyped, Tags: lopts.Tags, GoBuild: res.GoBuild, Tests: lopts.Tests, Configs: full.paths(), OtherConfigs: full.aside.configs, Golyzes: res.golyzes, InBaseline: res.InBaseline, OfBaseline: ofBaseline{res.Renamed, res.Fewer}, Suppressions: res.Suppressions, ModuleDirs: res.ModuleDirs, ModuleConfigs: res.ModuleConfigs, Packages: res.Packages, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, Excluded: res.Excluded, Checked: res.Checked, NotLinted: res.NotLinted, Unanalyzed: res.Unanalyzed, RuleLevels: res.RuleLevels, SkippedUnread: skippedUnread, Unshown: res.Unshown}
+		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
@@ -1056,6 +1031,9 @@ func missingTypeIssues(u *check.Unit, pl *placer) []report.Issue {
 // without a reason, and for a package that has only ignored files.
 func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report.Processor) *report.Issue {
 	c := s.files[u.Pkg]
+	for _, is := range reasons {
+		s.of(is.Pos.Filename, u.Pkg) // notes a file of another package
+	}
 	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
@@ -1094,18 +1072,17 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 	unshown, atShadow := map[string]string{}, map[string]string{}
 	issues := append(sup.findings(), compileIssues(u, sup.placer)...)
 	for _, d := range diags {
-		// The author wrote none of it, and the directive by which cgo places its
-		// check of an exported function's result also moves all that follows to
-		// the author's file, past its end too.
-		if sup.declarations[fset.File(d.Pos)] {
-			continue
-		}
 		// A built-in check and a Go rule can have the same analyzer.
 		for _, chk := range linters.ChecksOf(d.Analyzer) {
-			pos := sup.reported(d.Pos)
+			how := asReported
 			if chk.Linter.PhysicalPos {
-				pos = fset.PositionFor(d.Pos, false)
+				how = asPhysical
 			}
+			loc, ok := sup.place(d.Pos, d.End, how)
+			if !ok {
+				continue
+			}
+			pos := loc.Pos
 			if !again.applies(u.Pkg, chk, d, pos.Filename, fset.PositionFor(d.Pos, false).Filename) {
 				continue
 			}
@@ -1114,8 +1091,8 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			if !s.on(c, chk) || s.retired[u.Pkg][chk] {
 				continue
 			}
-			// Built-in linters report in other files too, such as asmdecl in
-			// assembly, which golangci-lint drops.
+			// A Go rule can report in a file that golyze shows nothing of, and
+			// its finding must not get lost without a word.
 			if chk.Linter.Name == "local" && !report.ShowsIn(pos.Filename) {
 				// Without a position, the files of the package say whether the
 				// rule's findings are wanted.
@@ -1147,19 +1124,18 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				continue
 			}
 			rank := chk.Rank()
-			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: endOf(sup.placer, d.Pos, d.End, pos, chk.Linter.PhysicalPos), Source: sup.written(d.Pos), Order: [2]int{rank}}
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source, Order: [2]int{rank}}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			issues = append(issues, is)
 			// Related information becomes issues of its own, as golangci-lint
 			// prints it, so suppressions and the baseline can address it.
 			for i, rel := range d.Related {
-				rpos, source := sup.assigned(rel.Pos), sup.written(rel.Pos)
-				end := endOf(sup.placer, rel.Pos, rel.End, rpos, false)
-				if rpos.Filename != pos.Filename || sup.declarations[fset.File(rel.Pos)] {
-					rpos, source, end = pos, is.Source, is.End
+				rloc, ok := sup.place(rel.Pos, rel.End, asAssigned)
+				if !ok || rloc.Pos.Filename != pos.Filename {
+					rloc = loc
 				}
 				issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rpos, End: end, Source: source, Order: [2]int{rank, i + 1}})
+					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rloc.Pos, End: rloc.End, Source: rloc.Source, Order: [2]int{rank, i + 1}})
 			}
 		}
 	}
@@ -1178,61 +1154,6 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		left = append(left, Unshown{Rule: id, Package: u.Pkg.PkgPath, Text: atShadow[id]})
 	}
 	return kept, errs, left
-}
-
-// endOf returns the end of a finding from from to to that is placed at pos, or
-// zero without one: none is given, or a //line directive puts it in another
-// file or before the start.
-func endOf(pl *placer, from, to token.Pos, pos token.Position, physical bool) report.End {
-	fset := pl.fset
-	if to <= from || fset.File(to) != fset.File(from) {
-		return report.End{}
-	}
-	// placer.reported takes a position in a file that is not Go as written, which
-	// would hide that only the end is in one.
-	if !physical && fset.PositionFor(to, true).Filename != fset.PositionFor(from, true).Filename {
-		return report.End{}
-	}
-	end := pl.reported(to)
-	if physical {
-		end = fset.PositionFor(to, false)
-	}
-	if end.Filename != pos.Filename || pos.Column < 1 || end.Column < 1 || end.Line < pos.Line || end.Line == pos.Line && end.Column <= pos.Column {
-		return report.End{}
-	}
-	if f := fset.File(from); !slices.Contains(pl.unit.Pkg.Sources, f.Name()) && !asWritten(f, from, to, pl.written(from), pl.written(to), pl.read) {
-		return report.End{}
-	}
-	return report.End{Line: end.Line, Column: end.Column}
-}
-
-// asWritten says whether the code from from to to in f, cgo's output, is the
-// text from pos to end of the file that cgo read. It is not where cgo rewrote
-// some of it, and the columns after that can be wrong: around a call with a
-// pointer check it writes a function and does not say where the code after it
-// is.
-func asWritten(f *token.File, from, to token.Pos, pos, end token.Position, read func(string) ([]byte, error)) bool {
-	output, err := read(f.Name()) // f can also be the file that cgo read
-	if err != nil || f.Offset(to) > len(output) {
-		return false
-	}
-	source, err := read(pos.Filename)
-	if err != nil {
-		return false
-	}
-	offset := func(p token.Position) int {
-		at := 0
-		for range p.Line - 1 {
-			next := bytes.IndexByte(source[at:], '\n')
-			if next < 0 {
-				return len(source) + 1
-			}
-			at += next + 1
-		}
-		return at + p.Column - 1
-	}
-	start, stop := offset(pos), offset(end)
-	return start <= stop && stop <= len(source) && bytes.Equal(source[start:stop], output[f.Offset(from):f.Offset(to)])
 }
 
 // cgoWrote reports whether the file of u is one that cgo wrote.
@@ -1269,6 +1190,18 @@ func logSpent(w io.Writer, dr *driver.Result) {
 	}
 }
 
+// analyzedFiles are the files of p that findings can be in, but for go.mod and
+// those that the build leaves out.
+func analyzedFiles(p *load.Package) []string {
+	return slices.Concat(p.Sources, slices.DeleteFunc(slices.Clone(p.OtherFiles), func(f string) bool { return !report.IsAssembly(f) }))
+}
+
+// assemblyOf reports whether name is an assembly file of p, built or not. The
+// key of p has its text.
+func assemblyOf(p *load.Package, name string) bool {
+	return report.IsAssembly(name) && (slices.Contains(p.OtherFiles, name) || slices.Contains(p.Ignored, name))
+}
+
 // lintedFiles gives the files of the roots that their golyze.yaml does not
 // ignore. A file is true when analyzers ran on every package of it, which they
 // do not on one that does not compile or imports one that does not.
@@ -1276,7 +1209,7 @@ func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgStat
 	out := map[string]bool{}
 	for _, p := range g.Roots {
 		analyzed := state[p] != nil && !state[p].untyped
-		for _, name := range p.Sources {
+		for _, name := range analyzedFiles(p) {
 			if before, ok := out[name]; ok {
 				out[name] = before && analyzed
 			} else if !configs.files[p].Ignored(name) {
@@ -1330,7 +1263,8 @@ func relevantEnv() []string {
 func runKey(o Options, t *targets) cache.Key {
 	h := cache.NewHasher("run").String(BinaryID())
 	dir, _ := filepath.Abs(o.Dir)
-	h.String(dir).Int(int64(len(o.Patterns)))
+	// The golyze.yaml above a link is that of what the link leads to.
+	h.String(dir).String(config.RealDir(dir)).Int(int64(len(o.Patterns)))
 	for _, p := range o.Patterns {
 		h.String(p)
 	}
@@ -1344,7 +1278,7 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held))
 	h.String(o.lookup().Key())
 	h.Int(int64(len(o.Rules)))
 	for _, id := range o.Rules {
@@ -1413,10 +1347,10 @@ func cHeaders(g *load.Graph) (headers []load.Header, known bool) {
 	}
 	seen := map[load.Header]bool{}
 	for _, p := range g.Packages {
-		if p.HeadersUnknown {
+		if p.Built().HeadersUnknown {
 			return nil, false
 		}
-		for _, h := range p.Headers {
+		for _, h := range p.Built().Headers {
 			if !seen[h] {
 				seen[h] = true
 				headers = append(headers, h)
@@ -1549,17 +1483,6 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.dirNames = dirs.names
 	m.Views = s.views()
-}
-
-// mainModules lists the paths of the main modules, sorted.
-func mainModules(g *load.Graph) []string {
-	paths := map[string]bool{}
-	for _, p := range g.Packages {
-		if p.Module != nil && p.Module.Main {
-			paths[p.Module.Path] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(paths))
 }
 
 func mainModuleDirs(g *load.Graph) map[string]bool {

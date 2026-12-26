@@ -15,6 +15,8 @@ import (
 // library is linted when it is a target, although golyze ships its facts, and
 // that its findings do not depend on them.
 func TestStandardTargetsWithShippedFacts(t *testing.T) {
+	// By a path, since golyze refuses the import paths.
+	src := goSource(t)
 	useGoRules(t, ssaRule("ssa"), callRule("call", "make"))
 	// golyze reads the shipped facts when a rule needs them, as SA1019 does.
 	// It uses none when an option is set on an analyzer with facts, so the
@@ -35,7 +37,7 @@ func TestStandardTargetsWithShippedFacts(t *testing.T) {
 			var log strings.Builder
 			lint := func(cacheDir, target string) []string {
 				t.Helper()
-				res, err := Run(Options{Dir: dir, Patterns: []string{target}, Config: cfg, CacheDir: cacheDir, Log: &log})
+				res, err := Run(Options{Dir: dir, Patterns: []string{filepath.Join(src, target)}, Config: cfg, CacheDir: cacheDir, Log: &log})
 				if err != nil {
 					t.Fatal(err)
 				}

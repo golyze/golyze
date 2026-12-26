@@ -12,15 +12,9 @@
 #       reason: Why this is right.
 #
 # rule and reason are required, and a field that is left out stands for any
-# value. Findings in generated files need no entry: golyze reports none there.
+# value. Findings in generated Go files need no entry: golyze reports none there.
 
 differences:
-  - rule: govet/framepointer
-    only: go vet
-    repo: arrow-go
-    reason: >-
-      golyze shows findings in Go files and go.mod only, and leaves out what
-      framepointer and asmdecl report in assembly files.
   - rule: staticcheck/ST1016
     only: staticcheck
     repo: nats-server

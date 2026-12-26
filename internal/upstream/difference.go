@@ -41,11 +41,6 @@ func (r *Records) CompareItems(code Code, m string, base, head map[Item]string) 
 	dropRenamed(removed, added)
 	for _, item := range slices.Sorted(maps.Keys(added)) {
 		d.Added = append(d.Added, ItemChange{Item: item, File: added[item], Golyze: rec.decision(golyze, item)})
-		// CheckOptions lets items wait under unreviewed, which is for those from
-		// before the records.
-		if slices.ContainsFunc(rec.Unreviewed, func(pattern Item) bool { return pattern.matches(item) }) {
-			p.add("%s has the new %s, and %s has it under unreviewed: offer it, or say why not", m, item, OptionsFile)
-		}
 	}
 	for _, item := range slices.Sorted(maps.Keys(removed)) {
 		c := ItemChange{Item: item, File: removed[item], Golyze: "does not have it"}

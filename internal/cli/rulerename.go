@@ -10,17 +10,16 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/rename"
@@ -61,7 +60,17 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		}
 		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files), "file"))
 		for _, f := range files {
-			fmt.Fprintln(inv.stdout, printable(r.rel(f)))
+			fmt.Fprintln(inv.stdout, escape.Text(r.rel(f)))
+		}
+		if n := len(r.uncounted); n > 0 {
+			verb := "do"
+			if n == 1 {
+				verb = "does"
+			}
+			fmt.Fprintf(inv.stderr, "golyze: %s of %s %s not count, since the source of the rules differs from what was judged in more than the string after Name:\n", count(n, "judgment"), r.new, verb)
+			for _, f := range r.uncounted {
+				fmt.Fprintln(inv.stderr, escape.Text(r.rel(f)))
+			}
 		}
 		return 0
 	}
@@ -69,46 +78,30 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 
 // write writes all files, or changes nothing. It returns their names in order.
 func (r *renamer) write() ([]string, error) {
-	// An interrupt would leave half of it.
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(interrupts)
+	var files []fix.File
 	var names []string
-	for i, u := range r.records {
-		if err := u.Write(); err != nil {
-			return nil, errors.Join(err, undo(r.records[:i]))
-		}
+	for _, u := range r.records {
+		files = append(files, u.Files()...)
 		names = append(names, u.Paths()...)
 	}
-	files, err := writeEdits(r.top, r.edits)
-	if err != nil {
-		return nil, errors.Join(err, undo(r.records))
-	}
-	for _, f := range files {
+	for _, f := range sortedEdits(r.edits) {
+		files = append(files, f)
 		names = append(names, f.Name)
+	}
+	defer holdSignals()()
+	if err := fix.WriteAll(fix.Batch{Top: r.top, Files: files}); err != nil {
+		return nil, err
+	}
+	for _, u := range r.records {
+		u.Clean()
 	}
 	slices.Sort(names)
 	return names, nil
 }
 
-func undo(records []*baseline.Update) error {
-	var errs []error
-	for _, u := range records {
-		errs = append(errs, u.Undo())
-	}
-	return errors.Join(errs...)
-}
-
-// writeEdits writes all files below top, or changes nothing. It
-// returns the files in their order.
-func writeEdits(top string, edits map[string]fix.File) ([]fix.File, error) {
-	// An interrupt would leave half of it.
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer signal.Stop(interrupts)
-	files := slices.Collect(maps.Values(edits))
-	slices.SortFunc(files, func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
-	return files, fix.WriteAll(top, files)
+// sortedEdits returns the files by name.
+func sortedEdits(edits map[string]fix.File) []fix.File {
+	return slices.SortedFunc(maps.Values(edits), func(a, b fix.File) int { return strings.Compare(a.Name, b.Name) })
 }
 
 // ruleName is what a new name can have: it is written without quotes into comments,
@@ -134,6 +127,8 @@ type renamer struct {
 	names          map[string][]string // of the Go rules in a directory
 	edits          map[string]fix.File
 	records        []*baseline.Update
+	// uncounted are the judgments of the rule that do not count under its new ID.
+	uncounted []string
 	// named tells that something besides the rule had the old ID.
 	named bool
 	// everywhere tells that the configuration came from --config, which applies to
@@ -513,9 +508,9 @@ func (r *renamer) editComments() error {
 	return nil
 }
 
-// editJudgments gives the judgments of the rule its new ID: what it detects is the
-// same, so they go on counting. The Go rules beside it share one hash, which the
-// rename changes with the source, so those of the others get the new one too.
+// editJudgments gives the judgments of the rule its new ID. Those that were made
+// of the rules as they are but for the Name get the new hash and go on counting.
+// The Go rules beside it share one hash, so those of the others get it too.
 func (r *renamer) editJudgments() error {
 	var before, after string
 	if load.IsModuleRoot(r.home) {
@@ -554,6 +549,9 @@ func (r *renamer) editJudgments() error {
 			j.Detects = after
 		}
 		if j.Rule == r.old {
+			if j.Detects != after {
+				r.uncounted = append(r.uncounted, path)
+			}
 			entry.Rule, j.Rule = r.new, r.new
 			j.Entry, r.named = entry.String(), true
 		}

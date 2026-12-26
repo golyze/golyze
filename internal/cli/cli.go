@@ -8,6 +8,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/memory"
 )
 
 // command is one golyze command, declared in a file of its own.
@@ -55,6 +57,7 @@ var commands = []command{
 	ruleAddCommand,
 	ruleRenameCommand,
 	ruleSampleCommand,
+	ruleHeldCommand,
 	ruleStatsCommand,
 	ruleDemoteCommand,
 	baselineUpdateCommand, // before the one whose name it starts with
@@ -170,7 +173,11 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	return run(invocation{args: targets, line: args, stdout: stdout, stderr: stderr})
+	code := run(invocation{args: targets, line: args, stdout: stdout, stderr: stderr})
+	if !c.hidden && !c.server {
+		memory.Say(stderr)
+	}
+	return code
 }
 
 // parse parses the flags wherever they are among args and returns the other

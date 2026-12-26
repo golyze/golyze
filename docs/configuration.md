@@ -2,7 +2,7 @@
 
 [`golyze init`](cli.md#golyze-init) writes a first `golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
 
-Each file uses the nearest `golyze.yaml`, in its directory or above it. A file without one gets `golyze:recommended`. [The preset](#the-preset) says what is in it.
+Each file uses the nearest `golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [The preset](#the-preset) says what is in it.
 
 ```yaml
 extends:
@@ -136,6 +136,8 @@ extends:
   - ../../golyze.yaml
 ```
 
+It takes no Go module. Several repositories [share rules and levels](custom-rules.md#share-rules-and-levels-between-repositories) through a copy of the file.
+
 To see what applies to one file, and the file and line that set each value, run [`golyze config show <file>`](cli.md#golyze-config-show).
 
 ## Files
@@ -143,7 +145,7 @@ To see what applies to one file, and the file and line that set each value, run 
 - **`overrides`** changes the level and the options of rules in the files its globs match. See [Options per file](#options-per-file).
 - **`ignores`** drops the issues in the files its globs match. They are still type-checked. One finding is an exception, see below.
 - **Globs** support `*`, `**` and `?`, and are relative to the directory of the file they are written in, also when another file extends it. A glob for files below that directory matches them also when `--config` and the working directory reach the repository through different symbolic links. A glob that names a directory, such as `internal/gen`, `internal/gen/` or `**/gen`, matches the files below it, and `./` in front changes nothing. A glob that starts with `!` takes files out again, so it cannot be the first of a list: for every file but some, start with `"**"`. One that starts with `/` is an error.
-- **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped.
+- **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped. This is about Go files: assembly files (`.s`) are checked also when they are generated, as `go vet` checks them, since the rules that report there, such as `govet/asmdecl`, look for mistakes. `ignores` leaves them out.
 - **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#targets). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
 - **`builds`** sets the build tags. One build works today. Several, merged into one report, are *(planned)*. A `-tags` in `GOFLAGS` replaces these tags for the run: `GOFLAGS=-tags=e2e golyze run` lints the build with `e2e` alone, and `GOFLAGS=-tags=` the build without tags. This also holds for a `-tags` set with `go env -w`.
 
@@ -169,6 +171,23 @@ A few options must be the same in every file where the rule is on, or golyze exi
 - `funcs` of `govet/printf`, since what the rule finds in one package decides what it reports in others
 
 Repeat these options in the override when you only want another level. Turning a rule `off` in an override always works.
+
+## Several modules
+
+A `golyze.yaml` applies to every module below it that has none of its own, so one at the root of the repository is enough. The [record of old violations](#old-violations) is per module, in `.golyze/baseline/` next to its `go.mod`.
+
+`golyze run` without targets lints the module that it runs in, and its last line names the others. What to do with those depends on whether they are in one workspace:
+
+- **With a `go.work` file**, one command takes several modules as targets, and applies the record of each:
+
+  ```sh
+  golyze run ./api/... ./server/...
+  golyze baseline update ./api/... ./server/... # for example after a rule was turned on
+  ```
+
+- **Without one**, run each command in each module, as in `(cd tools && golyze run)`.
+
+[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. In a module that a `golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `golyze.yaml` would drop the rules of the first.
 
 ## Several configurations
 
@@ -237,6 +256,7 @@ package foo
 - **On a line of its own**, it covers the code that starts on the next line, with all of its lines: a statement, a declaration, a struct field, a `case` clause, an argument. The blocks inside that code are left out, so a comment above a function covers its signature and not its body. In a doc comment, it covers the doc comment too.
 - **`//golyze:ignore-file`** before the `package` clause covers the file.
 - **For a finding on a comment that has no code below it**, such as the last comment of a block, only `//golyze:ignore-file` works.
+- **In an assembly file** (`.s`), no comment suppresses. Leave the file out with [`ignores`](#files), or record the finding in the [baseline](#old-violations).
 
 A mistake in a comment, such as an unknown rule ID, a space after `//` or after a comma, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 

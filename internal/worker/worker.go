@@ -50,16 +50,21 @@ var Kept = 10
 // Info is what a golyze built with Go rules knows of its build.
 type Info struct {
 	RuleDirs []string
-	// Held, Follows and Stateful are what rulescan.Scan says of the rules.
+	// Held, Follows, Stateful and Opening are what rulescan.Scan says of the rules.
 	Held    []string
 	Follows rulescan.Follows
 	// Modules are the import paths of the modules in RuleDirs, by which Stateful
-	// names them.
+	// and Opening name them.
 	Modules  []string
 	Stateful []rulescan.Stateful
+	Opening  []rulescan.Opening
 	// To build golyze with other rules as this one was.
 	SourceDir, BuildID string
 	Published          Published
+	Release            Release
+	// Compiled are the packages that a build with Options.Prebuilt compiled. It is
+	// nil for one that compiled everything.
+	Compiled []string
 }
 
 // Options for a build.
@@ -68,9 +73,12 @@ type Options struct {
 	RuleDirs  []string // rule directories that hold a go.mod
 	SourceDir string   // golyze's module root; empty to download the source of Published
 	Published Published
-	BuildID   string    // identifies the running golyze build
-	Env       []string  // environment for the go command; nil is the current one
-	Log       io.Writer // where to say why the first build of a release takes long; nil for nowhere
+	Prebuilt  bool // build from the compiled packages of Release where that works
+	Release   Release
+	BuildID   string          // identifies the running golyze build
+	InFull    func(why error) // told when Prebuilt is set and everything was compiled all the same
+	Env       []string        // environment for the go command; nil is the current one
+	Log       io.Writer       // where to say why the first build of a release takes long; nil for nowhere
 }
 
 // Build returns the path of the golyze binary with the rules in o.RuleDirs,
@@ -79,6 +87,10 @@ type Options struct {
 func Build(o Options) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Published)
+	if o.Prebuilt {
+		// Both binaries stay in the cache, to compare them.
+		fmt.Fprintf(h, "prebuilt\x00%q\x00", o.Release)
+	}
 	var files []*modfile.File
 	var mods []string
 	var rules []ruleModule
@@ -184,7 +196,16 @@ func main() {
 	// golyze and the rule modules, whose own go.sum files pin the rest.
 	flags := "-mod=readonly"
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
-	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published}
+	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published, Release: o.Release}
+	fullEnv := env
+	var pre *prebuilt
+	var inFull error // why
+	if o.Prebuilt {
+		if pre, inFull = findPrebuilt(o, goVersion(files), env); inFull == nil {
+			defer pre.close()
+			env = pre.env(env)
+		}
+	}
 	scanned := make(chan bool)
 	go func() {
 		defer close(scanned)
@@ -193,18 +214,43 @@ func main() {
 			why := fmt.Sprintf("the source could not be checked: %v", err)
 			res = rulescan.Result{Held: []string{why}, Stateful: rulescan.AllStateful(mods, why)}
 		}
-		info.Follows, info.Held, info.Stateful = res.Follows, res.Held, res.Stateful
+		info.Follows, info.Held, info.Stateful, info.Opening = res.Follows, res.Held, res.Stateful, res.Opening
 	}()
 	// The main package has no profile of its own, which golyze's command is
 	// optimized with. A cache inside the user's repository would otherwise have
 	// the go command ask git for a revision that says nothing about golyze, and
 	// git refuses a checkout of another user.
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-pgo="+filepath.Join(src.dir, "cmd", "golyze", "default.pgo"), "-o", binFile, ".")
-	cmd.Dir = real
-	cmd.Env = env
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
+	build := func(env []string, flags ...string) error {
+		out.Reset()
+		args := slices.Concat([]string{"build", "-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}, flags, []string{"-o", binFile, "."})
+		cmd := exec.Command("go", args...)
+		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = real, env, &out, &out
+		return cmd.Run()
+	}
+	if pre != nil {
+		flags, flagEnv, err := pre.flags(real, mods, golyze, env)
+		if err == nil {
+			if err = build(flagEnv, flags...); err != nil {
+				err = fmt.Errorf("%w\n%s", err, strings.TrimSpace(out.String()))
+			}
+		}
+		inFull = err
+		for line := range strings.Lines(out.String()) {
+			// Others say what is downloaded.
+			if line = strings.TrimSpace(line); err == nil && line != "" && !strings.Contains(line, " ") {
+				info.Compiled = append(info.Compiled, line)
+			}
+		}
+	}
+	if pre == nil || inFull != nil {
+		// When it is the rules that do not build, this says so.
+		err = build(fullEnv)
+		if err == nil && inFull != nil && o.InFull != nil {
+			o.InFull(inFull)
+		}
+	}
+	if err != nil {
 		for i, dir := range o.RuleDirs {
 			if err := wrongPackage(dir, fmt.Sprintf("rules%d.Analyzers", i), out.String()); err != nil {
 				return "", err

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -25,10 +26,14 @@ import (
 //     followed;
 //  4. the same rule and message in the same declaration;
 //  5. the same rule, message and text of the line anywhere, for code that
-//     moved.
+//     moved;
+//  6. for init, _ and what is outside all declarations, the same rule, message
+//     and text of the line in the same package.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. In another declaration, the text of the line has to be
+// one that the change moved. unchecked names the changed files that the build
+// leaves out: a finding whose code one of them still has did not move, so step 5
+// does not try it. In another declaration, the text of the line has to be
 // the same: otherwise one violation that was fixed would make up for another one that
 // was added. That also holds for a declaration that was renamed or moved, whose old
 // name is taken for the new one in messages and lines. The declaration comes first
@@ -38,8 +43,8 @@ import (
 //
 // text returns a file of the reference as its lines are to be compared: with the new
 // IDs of the rules that a comment on the line of a finding names.
-func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, text func(name string, data []byte) []byte) (added, existing []report.Issue) {
-	texts := lineTexts{}
+func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unchecked []string, text func(name string, data []byte) []byte) (added, existing []report.Issue) {
+	texts, kept := lineTexts{}, edits.kept(unchecked)
 	message := func(text string) string { return withoutNumbers(string(edits.text([]byte(text)))) }
 	olds := make([]*finding, 0, len(before))
 	for _, is := range before {
@@ -55,6 +60,10 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, tex
 		if ok {
 			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.text(text(name, data)) }
 		}
+		if f := olds[len(olds)-1]; ok && is.Place.Decl != "" {
+			was := place{path.Dir(name), is.Place.ExternalTest, is.Place.Decl}
+			f.unfiled, f.kept = was.unfiled(), kept(name, was, texts.line(f))
+		}
 		texts.foreign(olds[len(olds)-1], is)
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
@@ -64,7 +73,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, tex
 			f.file, f.line = diff.Old(name), diff.OldLine(name, is.Pos.Line)
 			if is.Place.Decl != "" {
 				was, moved := edits.before(name, is.Place)
-				f.decl, f.moved = was.String(), moved
+				f.decl, f.unfiled, f.moved = was.String(), was.unfiled(), moved
 			}
 		} else {
 			f.file, f.line = filepath.ToSlash(is.Pos.Filename), is.Pos.Line
@@ -92,6 +101,17 @@ func declIn(file string, p report.Place) string {
 }
 
 func (p place) String() string { return fmt.Sprintf("%s %t %s", p.dir, p.test, p.decl) }
+
+// unfiled names a declaration without the file, when its name has one, and is
+// empty for the others.
+func (p place) unfiled() string {
+	name, _, found := strings.Cut(p.decl, baseline.FileMark)
+	if !found {
+		return ""
+	}
+	p.decl = name
+	return p.String()
+}
 
 // name returns what the working tree calls a file or directory of the tree,
 // relative to its top. It reports false for one outside the repository, with
@@ -133,7 +153,13 @@ func pair(news, olds []*finding, texts lineTexts) {
 		},
 		func(f *finding) (key, bool) {
 			text := texts.of(f)
-			return key{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile
+			return key{rule: f.rule, message: f.message, text: text}, text != "" && !f.wholeFile && !f.kept
+		},
+		// The name of init, of _ and of what is outside all declarations has
+		// the file, which is another one after a split by platform.
+		func(f *finding) (key, bool) {
+			text := texts.of(f)
+			return key{rule: f.rule, message: f.message, decl: f.unfiled, text: text}, f.unfiled != "" && text != "" && !f.wholeFile
 		},
 	} {
 		left := map[key][]*finding{}
@@ -158,6 +184,7 @@ func pair(news, olds []*finding, texts lineTexts) {
 type finding struct {
 	rule, message string
 	decl          string // see declIn
+	unfiled       string // see place.unfiled
 	file          string // "" when the file was not there
 	line          int    // 0 when the line was not there
 	path          string // the file on disk that has the line
@@ -165,6 +192,7 @@ type finding struct {
 	edited        func(data []byte) []byte // what path is read as, if not nil
 	matched       bool
 	moved         bool // decl was renamed or moved
+	kept          bool // of the reference: a file that was not checked has its code
 	// Of a suppression comment: see commentAt.
 	alone, wholeFile bool
 }

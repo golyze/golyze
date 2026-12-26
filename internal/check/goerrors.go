@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/golyze/golyze/internal/load"
 )
 
 // addGoReasons reports what the go command refuses in u, in its words. An
@@ -24,11 +22,10 @@ func (u *Unit) addGoReasons(fset *token.FileSet) {
 			if err != nil {
 				continue
 			}
-			why := unbuilt(u.Pkg, path)
+			why := u.Pkg.Stated(path).Unbuilt
 			if why == "" {
 				continue
 			}
-			u.UnbuiltImports = true
 			u.TypeErrors = slices.DeleteFunc(u.TypeErrors, func(e types.Error) bool {
 				return strings.HasPrefix(e.Msg, "could not import "+path+" (")
 			})
@@ -75,15 +72,4 @@ func adjustedPos(fset *token.FileSet, files []*ast.File, at token.Position) toke
 		}
 	}
 	return token.NoPos
-}
-
-// unbuilt returns why go cannot build the package that p imports as path, when
-// go has no file of it.
-func unbuilt(p *load.Package, path string) string {
-	id, _ := importedID(p, path)
-	i := slices.IndexFunc(p.Imports, func(d *load.Package) bool { return d.ID == id })
-	if i < 0 || len(p.Imports[i].GoFiles) > 0 || len(p.Imports[i].Errors) == 0 {
-		return ""
-	}
-	return p.Imports[i].Errors[0]
 }

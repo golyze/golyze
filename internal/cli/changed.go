@@ -27,8 +27,10 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -64,7 +66,7 @@ func (f *newFlag) checkNext(dir string) error {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(dir, path)
 	}
-	word := printable(f.next)
+	word := escape.Text(f.next)
 	if _, err := os.Stat(path); err != nil {
 		return &changed.ReferenceError{Msg: fmt.Sprintf("%s is a revision, not a target: write --new=%s to compare with it", word, word)}
 	}
@@ -91,19 +93,19 @@ type comparison struct {
 	unchanged bool
 	// added and existing divide the findings on the working tree.
 	added, existing []report.Issue
-	errors          []error
 	// before are the failures to analyze the state before the change, where
 	// findings can be missing and so count as added.
 	before []string
 	// suppressions are the comments that the change added, notChecked the
 	// changed files that the build leaves out, and notCompared the
 	// directories of the packages that did not type-check before.
-	// notNeeded is that of the run on the working tree, for the targets.
-	notNeeded []report.NotNeeded
 	// weaker is what the change did to make golyze check less.
 	weaker                  []report.Weaker
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
+	// unchecked are the changed files that the build leaves out, also outside the
+	// targets, by their name in the repository.
+	unchecked []string
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
 	unknown []string
@@ -114,27 +116,17 @@ type comparison struct {
 	recorded []report.Recorded
 	diff     *changed.Diff
 	edits    *changed.Edits // set when the baseline is compared
-	// times is that of the run on the working tree.
-	times *engine.Times
-	// packages is the number of linted package directories that the targets
-	// cover, and unlinted and moduleDirs are what the outcome names.
-	packages   int
-	unlinted   []report.Unlinted
-	moduleDirs []string
-	// unanalyzed is that of the run on the working tree, for the targets.
-	unanalyzed []string
-	// notLinted is that of the targets.
-	notLinted report.NotLinted
+	// targets is what the run on the working tree found, narrowed to the targets
+	// in Checked, ModuleDirs, NotLinted, Unanalyzed and NotNeeded, to their
+	// modules in ModuleConfigs and Packages, and by Options.Within in RuleLevels.
+	// Safe is zeroed. The rest is the whole run's, but result replaces its
+	// Issues.
+	targets  engine.Kept
+	unlinted []report.Unlinted
 	// options are those of the run on the working tree, and stillAdded picks
 	// from its findings after edits those that the change added.
-	options engine.Options
-	// ruleLevels is that of the run on the working tree.
-	ruleLevels map[string]config.Level
-	configs    []string
-	// moduleConfigs and modulePackages are those of the modules that the
-	// targets cover.
-	moduleConfigs, modulePackages map[string][]string
-	stillAdded                    func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
+	options    engine.Options
+	stillAdded func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error)
 	// now is the run on the working tree, and whole says whether it linted all of
 	// a module. compared is false when nothing that the targets and rules cover
 	// needed the state before, and everyAdded then lacks what the change added.
@@ -145,6 +137,15 @@ type comparison struct {
 	everyAdded []report.Issue
 	repo       *changed.Repo
 	whole      func(module string) bool
+}
+
+// result is what the change added, with c.targets for the rest of Kept. A field
+// added to Kept comes from the whole run unless runChanged narrows it to the
+// targets.
+func (c *comparison) result() *engine.Result {
+	kept := c.targets
+	kept.Issues = c.added
+	return &engine.Result{Kept: kept, Errors: c.now.Errors, Times: c.now.Times, Unlinted: c.unlinted}
 }
 
 const excludedReason = "excluded by its build constraints"
@@ -165,12 +166,12 @@ func (c *comparison) writeUnchanged(w io.Writer) {
 // writeText writes what follows the added findings in the text format, before
 // the outcome.
 func (c *comparison) writeText(w io.Writer, rel func(string) string) {
-	name := func(path string) string { return printable(rel(path)) }
+	name := func(path string) string { return escape.Text(rel(path)) }
 	for _, l := range c.weaker {
 		fmt.Fprintf(w, "weaker: %s:%d: %s\n", name(l.Pos.Filename), l.Pos.Line, l.Text)
 	}
 	for _, s := range c.suppressions {
-		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, printable(strings.Join(strings.Fields(s.Text), " ")))
+		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(strings.Join(strings.Fields(s.Text), " ")))
 	}
 	for _, f := range c.notChecked {
 		fmt.Fprintf(w, "not checked: %s (%s)\n", name(f), excludedReason)
@@ -179,7 +180,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
 	for _, r := range c.recorded {
-		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", printable(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
+		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", escape.Text(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
 	}
 	c.writeUnchanged(w)
 }
@@ -319,9 +320,9 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	c.errors, c.times, targets.Tags, c.options = now.Errors, now.Times, now.Tags, o
-	c.ruleLevels, c.configs = now.RuleLevels, now.Configs
-	c.now, c.repo = now, repo
+	targets.Tags, c.options = now.Tags, o
+	c.now, c.repo, c.targets = now, repo, now.Kept
+	shown := &c.targets
 	linted := modules
 	c.whole = func(module string) bool {
 		m := real(module)
@@ -333,6 +334,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return slices.Contains(linted, "") && err == nil && filepath.IsLocal(rel)
 	}
 	c.unlinted = targets.Unlinted()
+	shown.Checked, shown.ModuleDirs, shown.Unanalyzed, shown.Safe = 0, nil, nil, 0
 	for module, dirs := range now.Packages {
 		seen := map[string]bool{}
 		for _, d := range dirs {
@@ -342,14 +344,14 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			}
 			if ok && !seen[d] {
 				seen[d] = true
-				c.packages++
+				shown.Checked++
 			}
 		}
 		if len(seen) > 0 {
-			c.moduleDirs = append(c.moduleDirs, module)
+			shown.ModuleDirs = append(shown.ModuleDirs, module)
 		}
 	}
-	c.notLinted = targets.NotLinted(c.moduleDirs)
+	shown.NotLinted = targets.NotLinted(shown.ModuleDirs)
 	spell := spelling(o.Dir, dir)
 	for _, f := range now.Unanalyzed {
 		ok, err := targets.CoversFile(f)
@@ -357,12 +359,12 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			return nil, err
 		}
 		if ok {
-			c.unanalyzed = append(c.unanalyzed, spell(f))
+			shown.Unanalyzed = append(shown.Unanalyzed, spell(f))
 		}
 	}
-	c.moduleConfigs, c.modulePackages = map[string][]string{}, map[string][]string{}
-	for _, m := range c.moduleDirs {
-		c.moduleConfigs[m], c.modulePackages[m] = now.ModuleConfigs[m], now.Packages[m]
+	shown.ModuleConfigs, shown.Packages, shown.NotNeeded = map[string][]string{}, map[string][]string{}, nil
+	for _, m := range shown.ModuleDirs {
+		shown.ModuleConfigs[m], shown.Packages[m] = now.ModuleConfigs[m], now.Packages[m]
 	}
 	for _, n := range now.NotNeeded {
 		ok, err := targets.CoversModule(n.GoMod)
@@ -370,7 +372,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			return nil, err
 		}
 		if ok {
-			c.notNeeded = append(c.notNeeded, n)
+			shown.NotNeeded = append(shown.NotNeeded, n)
 		}
 	}
 	records, err := newChangedBaseline(now)
@@ -428,7 +430,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	// The diff has only the Go files, and most changes are to one.
+	// The diff has only Go files, assembly and go.mod, and most changes are to
+	// one of them.
 	c.diff, c.unchanged = diff, diff.Empty() && repo.Unchanged(c.reference)
 	renamed, err := records.renamedSince(o, repo, c.reference, diff)
 	if err != nil {
@@ -436,22 +439,22 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}}
 	if c.weaker, err = weaker.find(); err != nil {
-		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, printable(err.Error()))
+		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, escape.Text(err.Error()))
 	}
 	// Such a rule is not out of date, and the list has the change.
-	c.notNeeded = slices.DeleteFunc(c.notNeeded, func(n report.NotNeeded) bool {
+	shown.NotNeeded = slices.DeleteFunc(shown.NotNeeded, func(n report.NotNeeded) bool {
 		before, lowered := weaker.goBefore[n.GoMod]
 		return lowered && premise.HoldsForGo(n.Premise, before)
 	})
 	for i := range c.weaker {
 		c.weaker[i].Pos.Filename = spell(c.weaker[i].Pos.Filename)
 	}
-	text := renamed.text(repo, diff)
-	if c.recorded, err = records.grown(repo, c.reference, weaker.moduleBefore, renamed, c.moduleDirs, o.Rules); err != nil {
+	text := renamed.text(repo, c.reference, diff)
+	if c.recorded, err = records.grown(repo, c.reference, weaker.moduleBefore, renamed, shown.ModuleDirs, o.Rules); err != nil {
 		return nil, err
 	}
 	edits := sync.OnceValues(func() (*changed.Edits, error) { return repo.Edits(c.reference, diff, text) })
-	if since.base || len(now.Fewer) > 0 {
+	if since.base || len(now.OfBaseline.Fewer) > 0 {
 		if c.edits, err = edits(); err != nil {
 			return nil, err
 		}
@@ -520,14 +523,14 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	c.before = before.Errors
 	before.Issues = slices.DeleteFunc(before.Issues, func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) })
-	shown := func(issues []report.Issue) []report.Issue {
+	onePerLine := func(issues []report.Issue) []report.Issue {
 		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
 		return (&report.Processor{UniqByLine: true}).Finish(issues)
 	}
 	if c.edits, err = edits(); err != nil {
 		return nil, err
 	}
-	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, text)
+	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, c.unchecked, text)
 	c.compared, c.everyAdded = true, slices.Clone(added)
 	unread := map[string]bool{}
 	for _, m := range tree.Now(diff, unparsed(before.Untyped, added)) {
@@ -561,7 +564,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	added = slices.DeleteFunc(added, func(is report.Issue) bool { return is.CgoFailed })
 	existing = slices.DeleteFunc(existing, func(is report.Issue) bool { return is.CgoFailed })
 	was := moduleBefore(repo, c.reference, findDiff)
-	old := sync.OnceValue((&engine.Result{Issues: before.Issues, ModuleDirs: before.ModuleDirs}).Entries)
+	old := sync.OnceValue((&engine.Result{Kept: engine.Kept{Issues: before.Issues, ModuleDirs: before.ModuleDirs}}).Entries)
 	c.had = func(module string, e baseline.Entry) (bool, error) {
 		from, err := was(module)
 		return old()[tree.Path(from)][e] > 0, err
@@ -574,7 +577,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	added, recorded := records.divide(added, c.edits)
 	existing = append(existing, recorded...)
 	added = append(added, unanalyzed...)
-	c.added, c.existing = append(c.added, shown(added)...), shown(existing)
+	c.added, c.existing = append(c.added, onePerLine(added)...), onePerLine(existing)
 	report.Sort(c.added)
 	offered := map[report.Issue]bool{}
 	for _, is := range added {
@@ -621,8 +624,8 @@ func unparsed(files []string, found []report.Issue) []string {
 	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !broken[filepath.Dir(f)] })
 }
 
-// changedFiles finds, among the changed Go files that a run checks, those
-// that the build leaves out and the suppression comments added to any.
+// changedFiles finds the changed Go files that the build leaves out, those of
+// them that the targets cover, and the suppression comments added to any.
 func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
 	diff, err := findDiff()
 	if err != nil {
@@ -641,7 +644,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			top = filepath.Dir(top)
 		}
 	}
-	var all, files []string
+	var all, lintable, files []string
 	dirs := map[string][]string{} // the directories, by module
 	for _, name := range diff.Changed() {
 		file := filepath.Join(top, filepath.FromSlash(name))
@@ -653,14 +656,14 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 		if !ok || !targets.Lints(module, file, inBuild[name]) {
 			continue
 		}
-		if ok, err := targets.CoversFile(file); err != nil {
-			return err
-		} else if !ok {
-			continue
-		}
-		files = append(files, file)
+		lintable = append(lintable, file)
 		if d := filepath.Dir(file); !slices.Contains(dirs[module], d) {
 			dirs[module] = append(dirs[module], d)
+		}
+		if ok, err := targets.CoversFile(file); err != nil {
+			return err
+		} else if ok {
+			files = append(files, file)
 		}
 	}
 	for module, in := range dirs {
@@ -678,6 +681,9 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 				return err
 			}
 			for _, f := range excluded {
+				if name, ok := repo.Rel(f); ok && slices.Contains(lintable, f) {
+					c.unchecked = append(c.unchecked, name)
+				}
 				if slices.Contains(files, f) {
 					c.notChecked = append(c.notChecked, f)
 				}
@@ -837,6 +843,8 @@ type findings struct {
 	Config bool
 	// Part is the result with -part, in place of the lists above.
 	Part *engine.Part
+	// Slow says that the process had too little memory.
+	Slow *memory.Slow
 }
 
 // lintBefore lints the state before the change in a golyze of its own,
@@ -977,6 +985,7 @@ func readFindings(cmd *exec.Cmd, input any, log io.Writer, warn func(string)) (*
 func readResult[T any, R interface {
 	*T
 	warning() string
+	slow() *memory.Slow
 }](cmd *exec.Cmd, input any, log io.Writer, warn func(string)) (*T, error) {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -1030,6 +1039,7 @@ func readResult[T any, R interface {
 		res = new(T)
 	}
 	if err == nil {
+		memory.Note(res.slow())
 		// The line's end, without which it could not finish writing.
 		_, _ = io.ReadFull(io.MultiReader(lines.Buffered(), in), make([]byte, 1))
 	}
@@ -1065,6 +1075,8 @@ func inputPipe(fd int) *os.File {
 
 func (f *findings) warning() string { return f.Warning }
 
+func (f *findings) slow() *memory.Slow { return f.Slow }
+
 // findingsInput is what golyze internal-findings reads.
 type findingsInput struct {
 	Places changed.Places // for a run in the copy of a repository
@@ -1086,6 +1098,8 @@ var findingsCommand = command{
 		tree := fs.String("tree", "", "copy of the file system's root that the packages are in; -in says where they are in the original")
 		part := fs.Bool("part", false, "lint only the files that need the Go rules of this golyze")
 		fresh := fs.Bool("fresh", false, "with -part, tell what this golyze could report on")
+		sole := fs.String("sole", "", "with -part, the only rules that have to run, with a comma between them")
+		held := fs.Bool("held", false, "with -sole, also the findings of the rule that golyze run holds back")
 		start := fs.String("start", "", "with -tree, directory where the run on the working tree was started")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
 		procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
@@ -1127,6 +1141,10 @@ var findingsCommand = command{
 				return 0
 			}
 			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Progress: !*part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp}
+			if *sole != "" {
+				o.Rules, o.Sole = strings.Split(*sole, ","), true
+				o.Held = *held
+			}
 			if !*part {
 				others.places = &input.Places
 				o.Golyzes = others
@@ -1161,6 +1179,7 @@ var findingsCommand = command{
 					found.Errors = append(found.Errors, e.Error())
 				}
 			}
+			found.Slow = memory.Report()
 			if err := out.Encode(found); err != nil {
 				printError(inv.stderr, err)
 				return 2

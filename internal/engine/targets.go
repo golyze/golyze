@@ -43,9 +43,7 @@ type targets struct {
 	whole []string
 	// files are the named Go files to report on.
 	files []namedFile
-	// skipped are the directories of the named files that are never linted,
-	// and unlinted says why each of them is not.
-	skipped  []string
+	// unlinted are the named files that are never linted, with why.
 	unlinted []report.Unlinted
 	// narrowed is set when a file was named, even one that is skipped.
 	narrowed bool
@@ -82,7 +80,6 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 		if reason, err := skipReason(dir, l, file); err != nil {
 			return nil, err
 		} else if reason != "" {
-			t.skipped = append(t.skipped, filepath.Dir(file))
 			// The reason stands behind the file's name.
 			why, ok := strings.CutPrefix(reason, "it ")
 			if !ok {
@@ -205,7 +202,7 @@ func (t *targets) unlintedDirs(b *buildOf, args, mains []string) report.NotLinte
 	if len(args) > 0 && len(t.whole) == 0 {
 		return report.NotLinted{}
 	}
-	return unlintedDirs(b.dir, t.whole, mains, b.lints)
+	return unlintedDirs(b.dir, b.env()["GOMODCACHE"], t.whole, mains, b.lints)
 }
 
 // none reports that only skipped files were named. Loading no pattern would
@@ -325,13 +322,14 @@ func outside(rel string) bool {
 	return rel == ".." || strings.HasPrefix(rel, "../")
 }
 
-// unmatched returns a usage error when a pattern matched no package.
+// unmatched returns a usage error when a pattern matched no package, or one of the
+// standard library.
 func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 	patterns := t.patterns
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
-	var msgs, unmatched []string
+	msgs, unmatched := t.standard(o, g)
 	for _, p := range g.Unmatched {
 		msgs = append(msgs, t.noPackages(o, g, p, ""))
 		unmatched = append(unmatched, p)
@@ -343,7 +341,8 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 			continue
 		}
 		for _, pat := range patterns {
-			if path.Clean(p.ID) != path.Clean(pat) {
+			// go lists it in JSON, with U+FFFD for each byte that is not UTF-8.
+			if path.Clean(p.ID) != path.Clean(string([]rune(pat))) {
 				continue
 			}
 			// go adds such a package also for a wildcard that matched
@@ -495,7 +494,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 		// The strings differ only across symlinks, and comparing every
 		// root with every directory by stat grows with their product.
 		case slices.Contains(wholeDirs, p.Dir) || slices.ContainsFunc(wholeDirs, inDir):
-		// Not GoFiles, which cgo replaces in the background.
+		// Not Built, which would wait for cgo.
 		case slices.ContainsFunc(p.Sources, t.isNamed) || slices.ContainsFunc(unbuilt, inDir) || slices.ContainsFunc(external, inDir):
 			t.partial[p] = true
 		default:

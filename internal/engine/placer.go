@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // cgoGenerated is the first line of the files that cgo writes.
@@ -62,7 +63,7 @@ func newPlacer(u *check.Unit, fset *token.FileSet, read func(string) ([]byte, er
 		if !slices.Contains(u.Pkg.Sources, name) {
 			c := pl.cgoFile(f, tf)
 			if c == nil {
-				if u.Pkg.Compiled && isCgoDeclarations(f) {
+				if u.Pkg.Built().Compiled && isCgoDeclarations(f) {
 					pl.declarations[tf] = true
 				}
 				continue
@@ -80,7 +81,7 @@ func newPlacer(u *check.Unit, fset *token.FileSet, read func(string) ([]byte, er
 // cgoFile returns what is known of f when cgo made it from a file of the
 // package, and nil otherwise.
 func (pl *placer) cgoFile(f *ast.File, output *token.File) *cgoFile {
-	if !pl.unit.Pkg.Compiled || len(f.Comments) < 2 {
+	if !pl.unit.Pkg.Built().Compiled || len(f.Comments) < 2 {
 		return nil
 	}
 	header := f.Comments[1].List[0]
@@ -135,7 +136,7 @@ func (pl *placer) written(p token.Pos) token.Position {
 	c := pl.cgo[pl.fset.File(p)]
 	if c == nil || p < c.start {
 		// A linter can have read a file that imports "C" itself.
-		if pl.unit.Pkg.Compiled && !slices.Contains(pl.unit.Pkg.Sources, pos.Filename) {
+		if pl.unit.Pkg.Built().Compiled && !slices.Contains(pl.unit.Pkg.Sources, pos.Filename) {
 			if name := pl.sourceNamed(pos.Filename); name != "" {
 				pos.Filename = name
 			}
@@ -266,4 +267,95 @@ func (pl *placer) assigned(p token.Pos) token.Position {
 		return pl.fset.PositionFor(tf.Pos(pos.Offset), false)
 	}
 	return pos
+}
+
+// placed is all that a finding says about where it is.
+type placed struct {
+	Pos    token.Position // where golyze reports it
+	End    report.End
+	Source token.Position // where its author wrote it
+}
+
+// placing is how a diagnostic is placed.
+type placing int
+
+const (
+	asReported placing = iota
+	asAssigned         // follows a //line directive to any file
+	asPhysical         // follows none
+)
+
+// place returns where a diagnostic from from to to is, or false for one in cgo's
+// own declarations: the author wrote none of it, and the directive by which cgo
+// places its check of an exported function's result also moves all that follows
+// to the author's file, past its end too.
+func (pl *placer) place(from, to token.Pos, how placing) (placed, bool) {
+	if pl.declarations[pl.fset.File(from)] {
+		return placed{}, false
+	}
+	var pos token.Position
+	switch how {
+	case asReported:
+		pos = pl.reported(from)
+	case asAssigned:
+		pos = pl.assigned(from)
+	case asPhysical:
+		pos = pl.fset.PositionFor(from, false)
+	}
+	return placed{Pos: pos, End: endOf(pl, from, to, pos, how == asPhysical), Source: pl.written(from)}, true
+}
+
+// endOf returns the end of a finding from from to to that is placed at pos, or
+// zero without one: none is given, or a //line directive puts it in another
+// file or before the start.
+func endOf(pl *placer, from, to token.Pos, pos token.Position, physical bool) report.End {
+	fset := pl.fset
+	if to <= from || fset.File(to) != fset.File(from) {
+		return report.End{}
+	}
+	// placer.reported takes a position in a file that is not Go as written, which
+	// would hide that only the end is in one.
+	if !physical && fset.PositionFor(to, true).Filename != fset.PositionFor(from, true).Filename {
+		return report.End{}
+	}
+	end := pl.reported(to)
+	if physical {
+		end = fset.PositionFor(to, false)
+	}
+	if end.Filename != pos.Filename || pos.Column < 1 || end.Column < 1 || end.Line < pos.Line || end.Line == pos.Line && end.Column <= pos.Column {
+		return report.End{}
+	}
+	if f := fset.File(from); !slices.Contains(pl.unit.Pkg.Sources, f.Name()) && !asWritten(f, from, to, pl.written(from), pl.written(to), pl.read) {
+		return report.End{}
+	}
+	return report.End{Line: end.Line, Column: end.Column}
+}
+
+// asWritten says whether the code from from to to in f, cgo's output, is the
+// text from pos to end of the file that cgo read. It is not where cgo rewrote
+// some of it, and the columns after that can be wrong: around a call with a
+// pointer check it writes a function and does not say where the code after it
+// is.
+func asWritten(f *token.File, from, to token.Pos, pos, end token.Position, read func(string) ([]byte, error)) bool {
+	output, err := read(f.Name()) // f can also be the file that cgo read
+	if err != nil || f.Offset(to) > len(output) {
+		return false
+	}
+	source, err := read(pos.Filename)
+	if err != nil {
+		return false
+	}
+	offset := func(p token.Position) int {
+		at := 0
+		for range p.Line - 1 {
+			next := bytes.IndexByte(source[at:], '\n')
+			if next < 0 {
+				return len(source) + 1
+			}
+			at += next + 1
+		}
+		return at + p.Column - 1
+	}
+	start, stop := offset(pos), offset(end)
+	return start <= stop && stop <= len(source) && bytes.Equal(source[start:stop], output[f.Offset(from):f.Offset(to)])
 }

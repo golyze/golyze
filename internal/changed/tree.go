@@ -171,10 +171,17 @@ func (t *Tree) resolver() func(string) string {
 		return func(text string) string { return text }
 	}
 	// /tmp is also the end of /private/tmp.
-	path := regexp.MustCompile(`(^|[^\pL\pN_./\\-])` + regexp.QuoteMeta(typed+string(filepath.Separator)))
+	from := typed + string(filepath.Separator)
+	// regexp refuses bytes that are not UTF-8 in an expression and matches them
+	// in a text as U+FFFD, so a match can be of another directory.
+	path := regexp.MustCompile(`(^|[^\pL\pN_./\\-])` + string([]rune(regexp.QuoteMeta(from))))
 	return func(text string) string {
 		return path.ReplaceAllStringFunc(text, func(m string) string {
-			return strings.TrimSuffix(m, typed+string(filepath.Separator)) + real + string(filepath.Separator)
+			before, ok := strings.CutSuffix(m, from)
+			if !ok {
+				return m
+			}
+			return before + real + string(filepath.Separator)
 		})
 	}
 }
@@ -1020,6 +1027,19 @@ func (t *Tree) vendored() bool {
 // Workspace returns the directories of the workspace's modules that are in the
 // repository, for a run in dir. It reports false when there is no workspace.
 func (r *Repo) Workspace(dir string) ([]string, bool) {
+	modules, ok := Workspace(dir)
+	var out []string
+	for _, m := range modules {
+		if rel, in := r.Rel(m); in {
+			out = append(out, filepath.Join(r.Root, rel))
+		}
+	}
+	return out, ok
+}
+
+// Workspace returns the directories of the modules that go works in for a run in
+// dir. It reports false when there is no workspace.
+func Workspace(dir string) ([]string, bool) {
 	work := goWork(dir)
 	data, err := os.ReadFile(work)
 	if err != nil {
@@ -1031,9 +1051,7 @@ func (r *Repo) Workspace(dir string) ([]string, bool) {
 	}
 	var out []string
 	for _, name := range usePaths(f) {
-		if rel, ok := r.Rel(local(work, name)); ok {
-			out = append(out, filepath.Join(r.Root, rel))
-		}
+		out = append(out, local(work, name))
 	}
 	return out, true
 }

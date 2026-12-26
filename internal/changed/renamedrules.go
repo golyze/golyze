@@ -24,18 +24,28 @@ const rulesDir = ".golyze/rules"
 
 // RenamedRules finds the rules of the repository whose analyzers the change gave
 // another Name, where it did nothing else to the module of the rules but the same in
-// comments. A rule that changed too is not among them: only the baseline can say
+// comments, and moving it as a whole. A rule that changed too is not among them: only the baseline can say
 // that it is still the same one.
 func (r *Repo) RenamedRules(ref Reference, d *Diff) ([]RenamedRule, error) {
 	edited := map[string][]string{} // the files, by the directory of the rules
 	other := map[string]bool{}      // the directories with more than edited files
-	var names []string
+	from := map[string]string{}     // where the directory of the rules was
+	var names, olds []string
 	for _, name := range slices.Sorted(maps.Keys(d.files)) {
-		dir := rulesOf(name)
+		dir, f := rulesOf(name), d.files[name]
+		if dir == "" || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		was := rulesOf(f.old)
+		if was == "" || strings.TrimPrefix(f.old, was) != strings.TrimPrefix(name, dir) || cmp.Or(from[dir], was) != was {
+			other[dir] = true
+			continue
+		}
+		from[dir] = was
 		switch {
-		case dir == "" || strings.HasSuffix(name, "_test.go"):
-		case d.files[name].old == name && path.Ext(name) == ".go":
-			edited[dir], names = append(edited[dir], name), append(names, name)
+		case f.old != name && len(f.hunks) == 0: // only moved
+		case path.Ext(name) == ".go":
+			edited[dir], names, olds = append(edited[dir], name), append(names, name), append(olds, f.old)
 		default:
 			other[dir] = true
 		}
@@ -46,7 +56,7 @@ func (r *Repo) RenamedRules(ref Reference, d *Diff) ([]RenamedRule, error) {
 	if len(names) == 0 {
 		return nil, nil
 	}
-	contents, err := r.contents(ref, names)
+	contents, err := r.contents(ref, olds)
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +72,15 @@ func (r *Repo) RenamedRules(ref Reference, d *Diff) ([]RenamedRule, error) {
 	for _, dir := range slices.Sorted(maps.Keys(edited)) {
 		if other[dir] {
 			continue
+		}
+		if from[dir] != dir {
+			whole, err := r.movedWhole(ref, d, from[dir], dir)
+			if err != nil {
+				return nil, err
+			}
+			if !whole {
+				continue
+			}
 		}
 		names, taken, same := map[string]string{}, map[string]string{}, true
 		for _, name := range edited[dir] {
@@ -96,6 +115,25 @@ func (r *Repo) RenamedRules(ref Reference, d *Diff) ([]RenamedRule, error) {
 		}
 	}
 	return out, nil
+}
+
+// movedWhole reports whether the Go files and go.mod files that the directory was
+// had at the reference are all in dir now, and dir had none of its own.
+func (r *Repo) movedWhole(ref Reference, d *Diff, was, dir string) (bool, error) {
+	out, err := r.git(call{}, "--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", ref.Commit, "--", was, dir)
+	if err != nil {
+		return false, err
+	}
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if strings.HasSuffix(name, "_test.go") || path.Ext(name) != ".go" && path.Base(name) != "go.mod" {
+			continue
+		}
+		rel, ok := strings.CutPrefix(name, was+"/")
+		if !ok || d.Old(dir+"/"+rel) != name {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (r *Repo) path(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }

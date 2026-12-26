@@ -14,7 +14,7 @@
 // followed too, when it is known what that is: Follows says it.
 //
 // The scan also finds the rules that keep state between packages, which cannot run
-// on two at once: see Stateful.
+// on two at once, see Stateful, and those that open files by themselves, see Opening.
 package rulescan
 
 import (
@@ -152,6 +152,8 @@ type Result struct {
 	Held []string
 	// Stateful are the rules that keep state between packages.
 	Stateful []Stateful
+	// Opening are the rules that can open files by themselves.
+	Opening []Opening
 }
 
 // Scan reads the rules in the packages that o.Patterns name. An error leaves all
@@ -174,7 +176,7 @@ func Scan(o load.Options) (res Result, err error) {
 		s.follows.imported = false
 		s.follows.Facts = s.follows.Facts || s.follows.Imports || len(s.follows.Names) > 0
 	}
-	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state}, nil
+	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened}, nil
 }
 
 func (s *scan) load(o load.Options) error {
@@ -244,6 +246,7 @@ type scan struct {
 	scanned  map[*load.Package]bool
 	reasons  []string
 	state    []Stateful
+	opened   []Opening
 }
 
 // reach marks p and what it imports, up to the packages known to be

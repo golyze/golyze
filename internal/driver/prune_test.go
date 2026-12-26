@@ -45,7 +45,7 @@ func N(x int) *newlike.T { return &newlike.T{} }
 		t.Fatal(err)
 	}
 	g := &load.Graph{ByID: map[string]*load.Package{}}
-	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", GoFiles: []string{name}, ImportMap: map[string]string{}}
+	p := &load.Package{ID: "p", PkgPath: "p", Name: "p", Sources: []string{name}, ImportMap: map[string]string{}}
 	for _, path := range []string{"dot", "blank", "body", "sig", "renamed", "initial", "literal", "newlike"} {
 		d := &load.Package{ID: path, PkgPath: path, Name: path}
 		g.ByID[path] = d
@@ -55,7 +55,7 @@ func N(x int) *newlike.T { return &newlike.T{} }
 	u := &check.Unit{Pkg: p, Mode: check.ModeAPI}
 	check.Parse(check.Options{Fset: token.NewFileSet()}, u)
 	var got []string
-	for _, d := range keptImports(g, u) {
+	for _, d := range keptImports(u) {
 		got = append(got, d.ID)
 	}
 	slices.Sort(got)

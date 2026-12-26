@@ -15,25 +15,35 @@ import (
 
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
 // fixFlags say which fixes a run applies.
 type fixFlags struct {
 	safe, suggestions, diff bool
+	// recorded also fixes what the baseline has.
+	recorded bool
 }
 
 func (f *fixFlags) declare(fs *flag.FlagSet) {
 	fs.BoolVar(&f.safe, "fix", false, "apply the safe fixes, and report the findings that are left")
 	fs.BoolVar(&f.suggestions, "fix-suggestions", false, "apply the safe fixes and the suggestions, which need a look afterwards")
 	fs.BoolVar(&f.diff, "diff", false, "with --fix or --fix-suggestions, print a diff instead of the findings; no file is written")
+	fs.BoolVar(&f.recorded, "recorded", false, "with --fix or --fix-suggestions, also fix the findings that the baseline has")
 }
 
 func (f *fixFlags) on() bool { return f.safe || f.suggestions }
 
 // check returns an error for flags that do not go together. config is the value
 // of --config, which each pass reads again in a process of its own.
-func (f *fixFlags) check(config string) error {
+func (f *fixFlags) check(config string, since bool) error {
+	if f.recorded && !f.on() {
+		return errors.New("--recorded needs --fix or --fix-suggestions; golyze baseline --findings lists what is recorded")
+	}
+	if f.recorded && since {
+		return errors.New("--recorded fixes what was there before, and --new only what was added since: use one of them")
+	}
 	if f.diff && !f.on() {
 		return errors.New("--diff needs --fix or --fix-suggestions")
 	}
@@ -111,7 +121,7 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	fx.lint = func(edited map[string][]byte) (*passResult, error) {
 		return lintPass(passRequest{
 			passFiles: passFiles{Edited: edited, Temp: temp}, Patterns: o.Patterns, Config: f.config, CacheDir: o.CacheDir, Procs: o.Procs, Verbose: o.Log != nil,
-			Compare: o.Compare, Baseline: o.Baseline, Rules: o.Rules,
+			Compare: o.Compare, Baseline: o.Baseline && !f.flags.recorded, Rules: o.Rules,
 		}, stderr, f.warn)
 	}
 	if err := fx.run(issues); err != nil {
@@ -124,7 +134,11 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	}
 	stop.hold.Lock()
 	defer stop.hold.Unlock()
-	return files, fixed, fix.Write(files)
+	err = fix.WriteAll(fix.Batch{Files: files, InnerLinks: true})
+	if _, left := errors.AsType[*fix.LeftError](err); err != nil && !left {
+		err = fmt.Errorf("no file was changed: %w", err)
+	}
+	return files, fixed, err
 }
 
 // writeDiff prints what changed in the files, with their paths relative to
@@ -145,7 +159,10 @@ func writeDiff(stdout, stderr io.Writer, files []fix.File, dir string) error {
 }
 
 // afterFixes is what golyze internal-fixed reads.
-type afterFixes struct{ Fixed []report.Issue }
+type afterFixes struct {
+	Fixed []report.Issue
+	Slow  *memory.Slow
+}
 
 // reportFixed reports what was fixed and what is left, with the same flags as
 // this run, in a golyze that sees the new files.
@@ -170,7 +187,7 @@ func reportFixed(inv invocation, fixed []report.Issue) (int, error) {
 		return 0, err
 	}
 	_ = in.Close()
-	_ = json.NewEncoder(alive).Encode(afterFixes{fixed})
+	_ = json.NewEncoder(alive).Encode(afterFixes{fixed, memory.Report()})
 	err = cmd.Wait()
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		if ee.Exited() {

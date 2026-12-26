@@ -23,7 +23,7 @@ func TestSlowTypeCheck(t *testing.T) {
 		if err := os.WriteFile(path, []byte("package p\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return &load.Package{ID: name, PkgPath: name, Name: "p", ImportMap: map[string]string{}, GoFiles: []string{path}}
+		return &load.Package{ID: name, PkgPath: name, Name: "p", ImportMap: map[string]string{}, Sources: []string{path}}
 	}
 	slow, quick := pkg("slow"), pkg("quick")
 	synctest.Test(t, func(t *testing.T) {
@@ -69,7 +69,7 @@ func TestSlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	synctest.Test(t, func(t *testing.T) {
-		p := &load.Package{ID: "p", PkgPath: "p", Name: "p", ImportMap: map[string]string{}, GoFiles: []string{path}}
+		p := &load.Package{ID: "p", PkgPath: "p", Name: "p", ImportMap: map[string]string{}, Sources: []string{path}}
 		var reported []string
 		sleep := func(name string, d time.Duration) *analysis.Analyzer {
 			return &analysis.Analyzer{Name: name, Run: func(*analysis.Pass) (any, error) {

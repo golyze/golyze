@@ -309,7 +309,7 @@ func parse(data []byte) (Counts, error) {
 		}
 		n := numbers[key]
 		if n < 1 || n > most {
-			return nil, fmt.Errorf("%q has the number %d, and it must be from 1 to %d", e, n, most)
+			return nil, fmt.Errorf(`"%s" has the number %d, and it must be from 1 to %d`, escape.Text(e.String()), n, most)
 		}
 		entries[e] = n
 	}

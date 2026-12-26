@@ -48,6 +48,9 @@ golyze rule add <package>
 
 - The package is not the one with the analyzer. Take one of the packages it lists.
 - The analyzer needs arguments, or there are several. Ask the user which settings they want where that changes what is reported, and write what the message shows.
+- golyze cannot build the rules with the package, because golyze's own copy of `honnef.co/go/tools` leaves out what it needs. No `go` command in `.golyze/rules/` changes that, so do not add it by hand.
+
+A line such as `downgraded github.com/kisielk/errcheck v1.30.0 => v1.8.0` means that the package changed a version that the rules had already, which can change what their analyzers report. Tell the user.
 
 golyze has no list of linters. Look for the package in the documentation of the linter, and do not guess a path.
 
@@ -63,7 +66,7 @@ The name has lower-case letters, digits and `_`, and the ID is `local/<name>`. T
 - Run `go test ./...` in `.golyze/rules/`, as the command prints it. With a `go.work` file in the repository it needs `GOWORK=off`.
 - Compare types and functions by what they are, as the example does with `typeutil.StaticCallee`, not by the text of the code: a file can import a package by another name.
 - Say in the message what to write instead.
-- Report each finding at a position in a Go file. One without a position, or in another file, is left out of `golyze run` at `shadow`, where only `golyze rule sample <rule>` and `golyze rule stats` name it on stderr, and fails the run at `warning` or `error`.
+- Report each finding at a position in a Go file, or in the assembly file (`.s`) that it is about. One without a position, or in another file, is left out of `golyze run` at `shadow`, where only `golyze rule sample <rule>` and `golyze rule stats` name it on stderr, and fails the run at `warning` or `error`.
 - Keep nothing in package variables: golyze skips packages whose results it has, and runs a rule that does on one package at a time, which `golyze run -v` says.
 
 ## 4. Try it at shadow

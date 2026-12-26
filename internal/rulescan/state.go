@@ -63,7 +63,9 @@ func (s *scan) stateful(src *source, roots []*check.Unit) {
 			if !listed {
 				i = -1
 			}
-			r := &rule{Stateful: Stateful{Module: u.Pkg.PkgPath, Rule: i, Group: len(rules)}, found: w.of(newProgram(src, regions))}
+			p := newProgram(src, regions)
+			s.opens(p, u.Pkg.PkgPath, i)
+			r := &rule{Stateful: Stateful{Module: u.Pkg.PkgPath, Rule: i, Group: len(rules)}, found: w.of(p)}
 			rules = append(rules, r)
 			for at, a := range r.found {
 				if at.of == nil {

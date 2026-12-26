@@ -79,7 +79,8 @@ jobs:
           HEAD_INPUT: ${{ inputs.head }}
           BASE_INPUT: ${{ inputs.base }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          SCENARIOS: ${{ inputs.scenarios || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
+          # Cold runs with published analyzers take too long for a pull request.
+          SCENARIOS: ${{ inputs.scenarios || (github.event_name == 'schedule' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold,published-dev-cold') || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
           # The jobs that measure speed-short: short measurements share one, and
           # a long repository has ci-cold in another. A row has all its samples
           # from one runner. A repository that is not here gets its own job.
@@ -108,7 +109,8 @@ jobs:
             | [.repos[] | select(.groups | index($g)) | .name | select(($o | length) == 0 or (. as $n | $o | index($n)))]
           ' bench/corpus.json)
           if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
-          parts=$(jq -cn --argjson repos "$repos" --argjson jobs "$JOBS" --arg scenarios "$SCENARIOS" '
+          stretch=$(jq -c '[.repos[] | select(.groups | index("stretch")) | .name]' bench/corpus.json)
+          parts=$(jq -cn --arg event "$EVENT" --argjson stretch "$stretch" --argjson repos "$repos" --argjson jobs "$JOBS" --arg scenarios "$SCENARIOS" '
             ($scenarios | split(",")) as $all
             | ([$jobs[] | .repos[]] | unique) as $placed
             | [($jobs + [$repos[] | select(IN($placed[]) | not) | {repos: [.]}])[]
@@ -118,6 +120,9 @@ jobs:
             | ([.[] | .repos[] as $r | .scenarios[] as $s | "\($r) \($s)"] | sort) as $got
             | if $got != ([$repos[] as $r | $all[] as $s | "\($r) \($s)"] | sort)
               then error("JOBS does not measure every scenario of every repository once: \($got)") else . end
+            # kubernetes, too large for the other scenarios.
+            | . + (if $event == "schedule" then [{repos: $stretch, scenarios: ["dev-cold", "published-dev-cold"]}] else [] end)
+            | map(. + if any(.repos[]; IN($stretch[])) then {recommended: true, samples: 6} else {} end)
             | map(. + {part: ((.repos + .scenarios) | join("-")), scenarios: (.scenarios | join(","))})
           ')
           {
@@ -196,7 +201,9 @@ jobs:
       HEAD_REV: ${{ needs.plan.outputs.head }}
       BASE_REV: ${{ needs.plan.outputs.base }}
       SCENARIOS: ${{ matrix.scenarios }}
-      SAMPLES: ${{ inputs.samples || 10 }}
+      SAMPLES: ${{ inputs.samples || matrix.samples || 10 }}
+      # The group stretch runs golyze:recommended, as a user would.
+      RECOMMENDED: ${{ matrix.recommended || false }}
       GOLYZE_BENCH_HEAD_DELAY: ${{ inputs.head_delay }}
       GOLYZE_BENCH_DIR: ${{ github.workspace }}/.bench
       GOLYZE_BENCH_MIN_FREE_GB: "5"
@@ -245,7 +252,7 @@ jobs:
       - name: Measure
         run: |
           set -o pipefail
-          "$RUNNER_TEMP/bin/bench" measure -complete -repo "$REPOS" -tools golyze,golyze-base \
+          "$RUNNER_TEMP/bin/bench" measure -complete -recommended="$RECOMMENDED" -repo "$REPOS" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
       # Most failures were noise that a second run did not show. Noise does not
@@ -260,7 +267,7 @@ jobs:
             slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR" -repo "$repo")
             echo "slower on $repo: ${slower:-none}"
             if [ -n "$slower" ]; then
-              "$RUNNER_TEMP/bin/bench" measure -complete -repo "$repo" -tools golyze,golyze-base \
+              "$RUNNER_TEMP/bin/bench" measure -complete -recommended="$RECOMMENDED" -repo "$repo" -tools golyze,golyze-base \
                 -scenario "$slower" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR/again"
             fi
           done
@@ -362,6 +369,8 @@ jobs:
             find "$RUNNER_TEMP/runs" -name meta.json -not -path '*/again/*' | while read -r m; do
               echo "- $(jq -r .repo "$(dirname "$m")/samples.jsonl" | uniq | paste -sd, -) ($(jq -r '.scenarios | join(", ")' "$m")): $(jq -r .host.cpu "$m")"
             done
+            echo
+            "$RUNNER_TEMP/bin/bench" cold -run "$all"
           } >> "$GITHUB_STEP_SUMMARY"
           echo "ALL=$all" >> "$GITHUB_ENV"
       # A wall-time row slower in both measurements fails the run unless

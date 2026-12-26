@@ -1,0 +1,10 @@
+// The Worker that serves golyze.dev. A deployment replaces its files. An
+// administrator added the domain in Cloudflare, so that the token of the
+// workflow needs no access to the DNS records.
+{
+  "name": "golyze-docs",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": ".vitepress/dist", "not_found_handling": "404-page" },
+  "workers_dev": false,
+  "preview_urls": false
+}

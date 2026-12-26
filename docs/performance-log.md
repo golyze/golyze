@@ -2428,8 +2428,8 @@ into the cache under the same key.
 
 ### Pattern rules
 
-`.golyze/rules/<name>.yaml` defines `local/<name>`, with the format in
-[design.md](design.md#pattern-rules): a Go snippet with `$x` (one node),
+`.golyze/rules/<name>.yaml` defines `local/<name>`, with a format that
+[design.md](design.md#only-go-rules) has since dropped: a Go snippet with `$x` (one node),
 `$*x` (any number of list elements) and `$_`, a statement sequence, or a
 declaration; `where` conditions on a metavariable (`type`, `implements`,
 `assignable-to`, `object.in` with a list or `$options.<name>`, `text`,

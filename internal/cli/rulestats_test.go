@@ -233,3 +233,17 @@ func TestMedian(t *testing.T) {
 		t.Errorf("median = %v", got)
 	}
 }
+
+func TestRuleStatsCountsARenamedFindingOnce(t *testing.T) {
+	printlns(t, 12)
+	judgeSample(t, 12, 12)
+	change(t, "a.go", "func F()", "func G()")
+	judgeSample(t, 12, 12)
+	if got := stats(t).Rules[0]; got.Findings != 12 || got.Judged != 12 || got.NotUseful != 12 {
+		t.Errorf("after the function was renamed: %+v", got)
+	}
+	change(t, "a.go", "println(0)", "println(100)")
+	if got := stats(t).Rules[0]; got.Judged != 12 || got.NotUseful != 12 {
+		t.Errorf("after a judged line was edited: %+v", got)
+	}
+}

@@ -3,9 +3,11 @@
 package escape
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // special is what makes a line of output look like others: line breaks,
@@ -18,16 +20,22 @@ func special(r rune) bool {
 // paste.
 func Needed(s string) bool { return strings.ContainsFunc(s, special) }
 
-// Text writes the special characters of a text as Go does.
+// Text writes the special characters of a text, and the bytes that are not
+// UTF-8, as Go does.
 func Text(s string) string {
 	var b strings.Builder
-	for _, r := range s {
-		if special(r) {
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case special(r):
 			q := strconv.QuoteRuneToASCII(r)
 			b.WriteString(q[1 : len(q)-1])
-		} else {
+		default:
 			b.WriteRune(r)
 		}
+		i += size
 	}
 	return b.String()
 }

@@ -6,17 +6,19 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"runtime/pprof"
 	"runtime/trace"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -70,6 +72,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				return 2
 			}
 			fixed = &done.Fixed
+			memory.Note(done.Slow)
 			// The run before this one wrote its own.
 			*timing, *cpuProfile, *memProfile, *traceFile = false, "", "", ""
 		}
@@ -77,7 +80,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
 			return 2
 		}
-		if err := fixes.check(*cfgPath); err != nil {
+		if err := fixes.check(*cfgPath, since.set); err != nil {
 			printError(stderr, err)
 			return 2
 		}
@@ -167,10 +170,10 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		o.Fewer = !fixes.on() && after == nil && *format == "text" && only == nil && coversRecord(dir, inv.args)
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, Fewer: cmp.now.Fewer, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unanalyzed: cmp.unanalyzed, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
+				res = cmp.result()
 			}
 		} else {
-			o.Baseline = true
+			o.Baseline, o.Listed = true, fixes.recorded && after == nil
 			res, err = engine.Run(o)
 		}
 		if err != nil {
@@ -195,9 +198,12 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		var files []fix.File
 		if fixes.on() && after == nil {
-			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0, start: start, warn: warn}
-			var found []report.Issue
-			if files, found, err = f.apply(res.Issues, cmp, stderr); err != nil {
+			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0 && !fixes.recorded, start: start, warn: warn}
+			var found, recorded []report.Issue
+			if fixes.recorded {
+				recorded = res.Hidden
+			}
+			if files, found, err = f.apply(slices.Concat(res.Issues, recorded), cmp, stderr); err != nil {
 				printError(stderr, err)
 				return 2
 			}
@@ -209,6 +215,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				}
 				// It has ended with its own outcome.
 				last = nil
+				memory.Said()
 				return code
 			}
 			fixed = &found
@@ -226,7 +233,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		fixing := fixes.on() || after != nil
 		if !fixing {
-			for _, g := range res.Renamed {
+			for _, g := range res.OfBaseline.Renamed {
 				res.Issues[g.Issue].Note = g.Hint(dir)
 			}
 		}
@@ -254,7 +261,6 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
 		if cmp != nil {
 			extra.Changes = cmp.changes()
-			res.NotLinted = cmp.notLinted
 		}
 		out.NotLinted, out.NotAnalyzed = res.NotLinted, report.NotAnalyzed(res.Unanalyzed)
 		if out.Packages == 0 {
@@ -308,12 +314,20 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
 			}
 		}
-		if len(res.Fewer) > 0 && !fixing && !out.Incomplete {
+		if fixes.recorded && fixed != nil && len(*fixed) > 0 && !fixes.diff && !isJSON {
+			command := baseline.UpdateCommand
+			for _, arg := range inv.args {
+				command += " " + baseline.ShellQuote(arg)
+			}
+			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(command))
+		}
+		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
 			edits := editsBefore(cmp, dir)
 			if edits != nil {
-				writeFewer(stdout, dir, res.Fewer, edits)
+				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits)
 			}
 		}
+		memory.Say(stderr)
 		extra.Outcome = out
 		last = func() {
 			if !isJSON {
@@ -360,7 +374,7 @@ func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, 
 		dirs = append(dirs, in...)
 	}
 	for _, path := range lookup.Misnamed(dirs) {
-		fmt.Fprintf(w, "golyze: %s is not read: rename it to %s\n", printable(rel(path)), config.FileName)
+		fmt.Fprintf(w, "golyze: %s is not read: rename it to %s\n", escape.Text(rel(path)), config.FileName)
 	}
 	var paths []string
 	for _, in := range res.ModuleConfigs {
@@ -370,7 +384,7 @@ func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, 
 	for _, path := range slices.Compact(paths) {
 		// The run has read it, so there is no error left to report.
 		if c, err := lookup.File(path); err == nil && path != "" && len(c.Enabled()) == 0 {
-			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", printable(rel(path)))
+			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", escape.Text(rel(path)))
 		}
 	}
 }
@@ -422,12 +436,10 @@ func trimBudget(run time.Duration) time.Duration {
 	return run / 10
 }
 
-// relativeTo shortens the paths below dir.
-func relativeTo(dir string) func(string) string {
-	return func(p string) string {
-		if r, err := filepath.Rel(dir, p); err == nil && !filepath.IsAbs(r) && len(r) < len(p) {
-			return r
-		}
-		return p
-	}
+var relativeTo = engine.RelativeTo
+
+// shownFrom is relativeTo for text that golyze prints.
+func shownFrom(dir string) func(string) string {
+	rel := relativeTo(dir)
+	return func(p string) string { return escape.Text(rel(p)) }
 }

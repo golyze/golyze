@@ -18,3 +18,14 @@ func TestResolver(t *testing.T) {
 		t.Errorf("resolved %q, want %q", got, want)
 	}
 }
+
+func TestResolverNotUTF8(t *testing.T) {
+	real, link := filepath.FromSlash("/real/repo"), filepath.FromSlash("/link/\xff")
+	resolved := (&Tree{ran: real, typed: link}).resolver()
+	// Another directory, whose name differs only in a byte that is not UTF-8.
+	other := filepath.FromSlash("/link/\xfe/b.go")
+	got := resolved("see " + filepath.Join(link, "a.go") + " and " + other)
+	if want := "see " + filepath.Join(real, "a.go") + " and " + other; got != want {
+		t.Errorf("resolved %q, want %q", got, want)
+	}
+}

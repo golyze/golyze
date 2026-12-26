@@ -34,7 +34,7 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 |---|---|---|
 | `speed-short` | Speed, small enough to run on every change | Every change to the core |
 | `speed` | Speed, the full set that decisions rest on | Before a design decision or a target change |
-| `stretch` | Speed at kubernetes scale | By hand |
+| `stretch` | Speed at kubernetes scale | Every night by the Bench workflow, cold only, and by hand |
 | `diag` | What golyze finds, next to go vet and staticcheck, and on `main` before and after an update of a linter | Every night by the Nightly differences and Nightly findings workflows |
 | `updates` | What golyze finds before and after an update of a linter | By the Linter updates check, or by hand with `go run ./bench findings` |
 
@@ -69,7 +69,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 | `edit-append` | warm | warm | a comment appended to the most-imported own file |
 | `edit-shift` | warm | warm | a line inserted mid-file in that file, shifting later declarations |
 | `edit-api` | warm | warm | a documented exported function appended to that file: the package's API changes, so its importers are checked again (no Goals bound) |
-| `published-warm`, `published-edit-append`, `published-edit-shift`, `published-edit-api` | warm | warm | as without `published-`, with [published analyzers](#published-analyzers) as Go rules |
+| `published-dev-cold`, `published-warm`, `published-edit-append`, `published-edit-shift`, `published-edit-api` | warm | as without `published-` | as without `published-`, with [published analyzers](#published-analyzers) as Go rules |
 
 - The edits are saved as Claude Code and many editors save: written to a temporary file in the same directory and renamed over the original. The rename changes the directory's modification time, which an in-place write does not. Before golyze checked a changed directory's names, such a save made golyze run `go list` again (lazygit: 239ms against 80ms locally).
 
@@ -89,6 +89,8 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 - golyze builds itself again with such rules, and `go run ./bench published` keeps the result in a directory. Without `GOLYZE_BENCH_GOLYZE_PUBLISHED` and `GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED`, which name such directories, a measurement makes them first. The scenarios start the built golyze directly, which leaves out one process start.
 - golyze and golyze-base are built with the same analyzers, those of the checkout that runs the harness.
+- `go run ./bench cold -run <dir>` compares `published-dev-cold` with `dev-cold` in a run: the ratio, which has a target in the same place, and the peak memory. Only the nightly run of the Bench workflow measures it, not pull requests.
+- `measure -recommended` takes `golyze:recommended` in place of the fixed rule set, with and without the analyzers.
 - `cachecheck` and `replay` take `-published` to compare cached results with uncached ones under these rules.
 - `go run ./bench buildtime` times the build itself for golyze and golyze-base, with an empty Go build cache and again with a warm one. It fails when golyze takes over 1.25 times as long. The Bench workflow runs it every night and by hand, not on pull requests: the wait comes once, not after every edit.
 
@@ -112,7 +114,7 @@ golyze runs the analyzers of go vet and staticcheck in its own way: it loads and
 
 A finding has to agree in rule, file, line and text. The comparison knows how the output of the tools differs:
 
-- **Generated files:** golyze reports nothing in them, nor in a template that a `//line` directive names. `ST1000`, for one, differed only there. The table counts what the others find there.
+- **Generated files:** golyze reports nothing in generated Go files, nor in a template that a `//line` directive names. `ST1000`, for one, differed only there. The table counts what the others find there.
 - **`QF` rules:** the `staticcheck` command runs them only with `-debug.run-quickfix-analyzers`, a flag for its developers. `diff` sets it.
 - **Related information:** golyze reports a place that a finding refers to as a finding of its own, for example the other import of `ST1019`. The others put it into the finding, and `diff` takes it out. When the place is in another file, golyze gives the line of the finding.
 - **Comments:** staticcheck honors `//lint:ignore` and golyze does not. `diff` changes these comments in the clone while the tools run, since staticcheck has no option that shows all they hide.
@@ -135,7 +137,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 | Trigger | Group | Head and base |
 |---|---|---|
 | Pull request | `speed-short` | the merge commit against the base branch |
-| Nightly | `speed` | main against main a day earlier (an A/A run when nothing merged) |
+| Nightly | `speed`, and `stretch` cold with `golyze:recommended`, 6 samples | main against main a day earlier (an A/A run when nothing merged) |
 | Manual | any, or chosen repositories | any two commits |
 
 - The first job builds both golyze binaries, `bench` and `benchstat`, and the other jobs download them. `JOBS` in `bench.yaml` says which job measures what: short measurements share a job, and a long repository has `ci-cold` in another one. A repository that `JOBS` does not name runs in its own job. All samples of a row come from one runner, with both builds interleaved; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.

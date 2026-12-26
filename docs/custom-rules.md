@@ -83,7 +83,7 @@ token/token.go:13:9: error: use Clock instead of time.Now (local/clock)
 golyze: fail: 1 error in 4 packages
 ```
 
-- **Positions:** report every finding at a position in a `.go` file or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated files. golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
+- **Positions:** report every finding at a position in a `.go` file, an assembly file (`.s`) or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated Go files (not in generated assembly). golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it.
 - **Declarations in other packages:** do not decide by the line on which another package declares something. A change that only moves the declaration to another line does not make golyze check the importer again, so its cached findings stay; `golyze run --no-cache` shows the current ones. A line number in a message does follow the declaration, when the source of the checked package names what is declared. It does not if `golyze run -v` says that the `Go rules may look up what the source does not refer to`: then a move to another column or file can leave old findings too.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
 - **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`, nor a suggested fix without edits. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
@@ -127,9 +127,11 @@ It takes several packages at once, and then prints the lines for `golyze.yaml` a
 
 - It downloads the package and reads its source, and does not run it. `golyze run` does, once the rule is on.
 - The package has to offer exactly one analyzer: a variable, as most have, or a function that needs no arguments. For any other, golyze does not add it, prints what the package offers and says what to write.
-- Many projects have their analyzer in a package below the one that they are known by. golyze then names the packages of the module that have one.
+- Many projects have their analyzer in a package below the one that they are known by. golyze then names the packages of the module that have one, those below the path that you gave first.
 - A package whose name is taken or says nothing, such as `analyzer`, is imported under the name of its module, such as `cyclop` for `github.com/bkielbasa/cyclop/pkg/analyzer`.
 - The author chose the analyzer's `Name`, so the ID can differ from the last part of the path.
+
+All analyzers are in one module, so adding a package can change the versions of the others, as `go get` does. golyze prints a line, such as `downgraded github.com/kisielk/errcheck v1.30.0 => v1.8.0`, for each changed module that `go.mod` already required directly, which includes those of your other analyzers. It prints none for a module that was marked `// indirect`.
 
 `go.mod` pins the version, so Dependabot and Renovate can update it. An analyzer that needs settings from code goes into the list by hand, next to your own:
 
@@ -188,7 +190,7 @@ A module that has a newer version in the second list is raised.
 
 **One module is golyze's own copy.** golyze links `honnef.co/go/tools`, the module of staticcheck, from a [copy that it changed](../internal/third_party/honnef/GOLYZE.md), so your analyzers get that copy in the version that golyze has, whatever version their `go.mod` requires. Its packages export what those of upstream do. It differs in this:
 
-- It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy.
+- It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy. `golyze rule add` does not add a package that needs one.
 - The analyzers `purity` and `nilness` in `analysis/facts` know nothing about the functions of other modules, except for the standard library, unless your analyzer exports facts of its own. golyze leaves out [facts that need function bodies](design.md#facts-and-dependency-packages) there.
 
 When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `golyze.yaml`.
@@ -208,7 +210,22 @@ A rule that looks past what the package refers to, for example by listing what a
 The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. With empty caches, the first run took 50 seconds on a GitHub Linux runner, 45 of them to compile. With the Go caches of an earlier run it took 2 seconds, so keep those in CI too. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 > [!WARNING]
-> With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
+> With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule held`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule held`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
+
+#### Build from compiled packages
+
+*(experimental)* On a CI runner without caches, most of that time goes to compiling golyze, its dependencies and the standard library. A release has them compiled already:
+
+```sh
+GOLYZE_RULE_BUILD=prebuilt golyze run ./...
+```
+
+golyze then downloads them, about 100 MB, and `go build` compiles the rules alone. With 100 small analyzers and no caches, a run on lazygit took 5 seconds instead of 28 on a GitHub Linux runner, without the time of the download. `GOLYZE_RULE_BUILD=full`, which is the default, compiles everything. Set the variable for all commands that you run, `golyze lsp` included, since each of the two builds has a binary of its own in the cache.
+
+- **The rules run on golyze's Go.** Compiled packages fit only the Go release that compiled them, so the rules are built with the Go that the golyze release was built with, whatever version you have. The release notes and `go version "$(command -v golyze)"` name it. The `go` command downloads it once, about 70 MB, when you have another one. A rule sees that version in `runtime.Version()`, and a finding can change with a fix in the standard library, such as in `go/types`. So a new golyze can bring a new Go to your rules, and with the same golyze they run on the same Go everywhere. `runtime.GOROOT()` stays the directory of your Go.
+- **golyze compiles everything all the same**, and says why on stderr, when the compiled packages do not fit or cannot be had: when your Go is of a later minor version than golyze's, when `go.mod` of the rules asks for a later Go, when a download fails, or when golyze is not from the archive of a release, such as with `go install`.
+- **More is compiled than the rules** when they use cgo, or when their `go.mod` requires a later version of a module that golyze has, such as `golang.org/x/tools`, or replaces one. `golyze rule new` writes the version that golyze has.
+- **Without access to GitHub**, put the file `golyze_<os>_<arch>.gocache` of the release on a server of yours, and set `GOLYZE_PREBUILT_URL` to the address that `/v1.2.3/golyze_linux_amd64.gocache` follows. `file:///some/directory` works too. golyze uses a file only if it has the checksum in its own binary.
 
 ### Rules that keep state
 
@@ -312,11 +329,27 @@ The ID of a rule is in its analyzer, in `golyze.yaml`, in suppression comments, 
 golyze rule rename local/no_time_now local/use_clock
 ```
 
-Change the `Name` of the analyzer first. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
+Change the `Name` of the analyzer first, and nothing else in the rules: any other edit, also of a comment that has the old name, ends the judgments of all of them. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
 
 ## Move a rule to a go.vet file
 
 With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1.
+
+First look at what would come back. Comments, `overrides`, `ignores` and options do not count in a `go.vet` file, and a rule with nothing left in golyze often has findings there:
+
+```sh
+golyze rule held local/errcheck
+```
+
+When it lists nothing, no options and no line about opened files, go on with the steps below. Otherwise:
+
+- **Options:** set the same in an `init` function of the rules, for errcheck `errcheck.DefaultExcludedSymbols = append(…)`, or set the flags of the analyzer there, as [above](#use-a-published-one) for NilAway.
+- **A directory** that `overrides` or `ignores` leaves out: put a second `go.vet` file there, with `disable ./... example.com/shop/rules.Analyzers[errcheck]`.
+- **A comment at the one place that may do it**, such as a wrapper: write the exception into the rule.
+- **Comments in many places, or generated files:** there is no way. Keep the rule in golyze.
+- **A rule that opens files by itself:** keep it in golyze. `go test` fails the package when an analyzer opens a file other than its inputs, reads an environment variable or changes the directory. bodyclose does so for the source of the functions that it follows, and errcheck when its option `exclude` names a file. `pass.ReadFile` may read the files of the package. `golyze explain local/<name>` names the line too, so you can look before you fix the first finding.
+
+Then:
 
 1. Name the rule in a `go.vet` file at the root of the module. `Analyzers` is the list in `.golyze/rules/`, and the name in brackets is the rule's ID without `local/`:
 
@@ -324,21 +357,46 @@ With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` run
    enable ./... example.com/shop/rules.Analyzers[errcheck]
    ```
 
-2. Make the module of the rules a dependency of your project:
+2. Let `go test` find the module of the rules, in one of two ways:
+
+   **With a workspace file**, which leaves `go.mod` as it is. Use it for a module that others import, and wherever the callers of `go test` can set `GOWORK`:
+
+   ```text
+   // .golyze/go.work
+   go 1.27
+
+   use (
+   	..
+   	./rules
+   )
+   ```
+
+   The `go` line is at least that of both modules. Each `go test` then names the file:
+
+   ```sh
+   export GOWORK=$PWD/.golyze/go.work
+   ```
+
+   When `go` writes a `.golyze/go.work.sum` next to it, commit that too. A repository that has a `go.work` file already needs neither: run `go work use ./.golyze/rules` there. With a `vendor` directory, set `GOFLAGS=-mod=readonly` too.
+
+   **With a `replace` in `go.mod`**, for a program that nobody imports. `go test` then needs no `GOWORK`:
 
    ```sh
    go mod edit -replace example.com/shop/rules=./.golyze/rules
    go mod tidy
    ```
 
+   > [!WARNING]
+   > Do not do this in a module that others import. The `go` line of your module, and with it that of each importer, rises to that of the rules, and `go list -m all` fails for them, because a `replace` counts only in the main module and nothing serves the module of the rules.
+
 3. Run `go test ./...`. When it passes, take the rule out of `golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
 
 What changes with the move:
 
-- **`go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
-- **`go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
-- **Findings that golyze left out come back:** those in generated files, those under a `//golyze:ignore` comment, and those in files that `ignores` or `overrides` exclude. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
-- **`options` do not apply.** Set the flags of the analyzer in an `init` function of the rules, as [above](#use-a-published-one) for NilAway.
+- **With a workspace file, `go test` with the experiment needs `GOWORK`, for everyone.** Without it, `go test` does not find the rules and fails. `go mod tidy` with the experiment fails too, with or without `GOWORK`, so run it without the experiment.
+- **With a `replace`, `go mod tidy` needs the experiment, for everyone.** Without it, the command removes the requirement again, and the next `go test` with the experiment fails.
+- **With a `replace`, `go.mod` changes.** It gets the dependencies of the rules, and its `go` line rises to that of `.golyze/rules/go.mod` when that is newer.
+- **Findings that golyze held back come back,** as `golyze rule held` lists them. A `go.vet` file can only turn an analyzer off for a package or a directory tree, with `disable`.
 - **Only `go test` runs it,** on the packages that you name. `go vet` and gopls do not.
 
 ## Sharing rules in a monorepo
@@ -351,5 +409,84 @@ extends:
 ```
 
 Two rules with the same ID are an error, so a module cannot replace a shared rule by accident.
+
+## Share rules and levels between repositories
+
+`extends` reads no configuration from a Go module. A module of the team can hold both parts: each repository imports the rules, and copies the configuration.
+
+**The shared module**, such as `github.com/acme/golyze`, has the analyzers and a configuration file:
+
+```go
+// acme.go
+package golyze
+
+import (
+	"golang.org/x/tools/go/analysis"
+
+	"github.com/acme/golyze/noprint"
+)
+
+var Analyzers = []*analysis.Analyzer{noprint.Analyzer}
+```
+
+```yaml
+# golyze.yaml
+extends:
+  - golyze:recommended
+rules:
+  local/noprint: error
+ignores:
+  - "third_party/**"
+```
+
+**Each repository** takes the list, in a module of its own below `.golyze/rules/`:
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import "github.com/acme/golyze"
+
+var Analyzers = golyze.Analyzers
+```
+
+```sh
+cd .golyze/rules
+go mod init example.com/shop/rules # only when there is no go.mod yet
+go get github.com/acme/golyze@v1.0.0
+go mod tidy
+```
+
+It copies the configuration to its root, commits it, and extends it. The globs in the file are relative to where the copy is. `go list` gives no directory for a module that is not downloaded, so `go mod download` comes first:
+
+```sh
+# at the root of the repository
+set -e
+(cd .golyze/rules && go mod download)
+cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/golyze.yaml" golyze.base.yaml
+chmod u+w golyze.base.yaml
+```
+
+```yaml
+# golyze.yaml
+extends:
+  - ./golyze.base.yaml
+rules:
+  local/noprint: warning # this repository differs here
+```
+
+**To update**, run `go get github.com/acme/golyze@v1.1.0` and `go mod tidy` in `.golyze/rules`, copy the file again with the commands above, and run `golyze run --new` before the commit (`--new=HEAD` in a repository without a remote). It lists what the new version turns off. A bot such as Renovate raises the version, but does not copy the file.
+
+**In CI**, the same commands and a comparison find a forgotten copy. Without `set -e`, a copy that failed would pass:
+
+```sh
+set -e
+(cd .golyze/rules && go mod download)
+cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/golyze.yaml" golyze.base.yaml
+git diff --exit-code golyze.base.yaml
+```
+
+- **The code of the shared module runs in `golyze run`**, with the environment of the user or the CI job. A repository that needs only the levels can copy the file without the module.
+- **A run needs access to the module** when the Go module cache has no copy of it, also when it is private.
 
 See [Custom rules in the design doc](design.md#custom-rules) for the reasoning and the open questions.

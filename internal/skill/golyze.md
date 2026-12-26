@@ -45,11 +45,13 @@ These lines are no findings:
 
 Fix the code whenever you can. Otherwise propose one of these to the user:
 
-- **For one place**, a comment with the exact rule and the reason, at the end of the line or on its own line above the statement. `//nolint` and `#nosec` do nothing here.
+- **For one place**, a comment with the exact rule and the reason, at the end of the line or on its own line above the statement. `//nolint` and `#nosec` do nothing here. When the repository still runs the linter that reads them, such as golangci-lint, keep them, and propose the option `allow` of `golyze/foreign-suppression` to the user: `golyze explain golyze/foreign-suppression` describes it.
 
   ```go
   os.Remove(tmp) //golyze:ignore local/errcheck best-effort cleanup
   ```
+
+- **In an assembly file** (`.s`), no comment suppresses. Propose a glob in `ignores` of `golyze.yaml` for the file, also a generated one, or the record of old findings below.
 
 - **For a rule that does not fit a kind of files**, such as tests, `overrides` in `golyze.yaml` instead of many comments:
 
@@ -86,5 +88,7 @@ Run it after you fixed, renamed or moved code with recorded findings, when golyz
 - It refuses findings in code that you wrote: `not recorded, since this change wrote the code`. Fix those.
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
 - When a merge or rebase conflicts in `.golyze/baseline/`, take the side of the default branch and run the command again.
+
+When the user asks you to fix old findings of a rule, work on one directory at a time: `golyze baseline --rules <rule>` lists how many are where, and `golyze baseline --rules <rule> --findings <path>` lists them. `golyze run --rules <rule> --fix-suggestions --recorded <path>` applies the fixes that the rule offers, which you read in the diff. Fix the rest by hand, then run `golyze baseline update`. Do not apply fixes to old findings otherwise.
 
 When the user wants another name for a rule of `.golyze/rules`, run `golyze rule rename <old> <new>` with both IDs, such as `local/no_time_now`, instead of editing the files. Change only the `Name` of its analyzer first.

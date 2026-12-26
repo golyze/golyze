@@ -2,6 +2,9 @@ package changed
 
 import (
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -44,6 +47,51 @@ func TestRenamedAnalyzers(t *testing.T) {
 			}
 			if strings.Join(got, " ") != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRenamedAnalyzersOfMovedRules(t *testing.T) {
+	const (
+		code  = "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar all = []*analysis.Analyzer{{Name: \"x\", Doc: \"does what it always did\"}}\n"
+		other = "package rules\n\n// more is in every case as it was.\nfunc more() {}\n"
+		mod   = "module rules\n\ngo 1.27\n"
+	)
+	for _, tc := range []struct {
+		name string
+		// moved are the files that the change takes from .golyze/rules to
+		// top/.golyze/rules, and there is what was there before.
+		moved []string
+		there map[string]string
+		want  int
+	}{
+		{"as a whole", []string{"go.mod", "rules.go", "more.go"}, nil, 1},
+		{"without a file", []string{"go.mod", "rules.go"}, nil, 0},
+		{"among others", []string{"go.mod", "rules.go", "more.go"}, map[string]string{"top/.golyze/rules/own.go": "package rules\n"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{".golyze/rules/go.mod": mod, ".golyze/rules/rules.go": code, ".golyze/rules/more.go": other}
+			maps.Copy(files, tc.there)
+			r := newRepo(t, files)
+			ref := r.reference("HEAD")
+			if err := os.MkdirAll(filepath.Join(r.Root, "top/.golyze/rules"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tc.moved {
+				r.run("mv", ".golyze/rules/"+name, "top/.golyze/rules/"+name)
+			}
+			r.write(map[string]string{"top/.golyze/rules/rules.go": strings.Replace(code, `Name: "x"`, `Name: "z"`, 1)})
+			diff, err := r.Diff(ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found, err := r.RenamedRules(ref, diff)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(found) != tc.want {
+				t.Errorf("got %v, want %d", found, tc.want)
 			}
 		})
 	}

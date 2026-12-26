@@ -25,8 +25,6 @@ type Targets struct {
 	// symbolic links resolved.
 	dirs map[string]bool
 	real map[string]string // directory → without symbolic links
-	// joined are directories, without symbolic links, whose go.mod does not count.
-	joined []string
 	// Tags are the build tags of the run; see Result.Tags.
 	Tags []string
 }
@@ -43,16 +41,6 @@ func (t *Targets) Patterns() []string { return t.t.patterns }
 
 // Unlinted says why each named file is not linted, when no package is.
 func (t *Targets) Unlinted() []report.Unlinted { return t.t.nothing() }
-
-// Joining returns the targets as they would be if these directories had no go.mod.
-func (t *Targets) Joining(dirs []string) *Targets {
-	out := *t
-	out.joined = nil
-	for _, dir := range dirs {
-		out.joined = append(out.joined, t.realDir(dir))
-	}
-	return &out
-}
 
 // Covers reports whether a run of the targets alone would report is, whose
 // file must exist.
@@ -114,11 +102,10 @@ func (t *Targets) realDir(dir string) string {
 	return r
 }
 
-// moduleDir returns the nearest directory with a go.mod, from dir upwards, that
-// is none of joined.
-func moduleDir(dir string, joined ...string) string {
+// moduleDir returns the nearest directory with a go.mod, from dir upwards.
+func moduleDir(dir string) string {
 	for {
-		if load.IsModuleRoot(dir) && !slices.Contains(joined, dir) {
+		if load.IsModuleRoot(dir) {
 			return dir
 		}
 		parent := filepath.Dir(dir)
@@ -194,40 +181,6 @@ func (t *Targets) CoversFile(name string) (bool, error) {
 	return slices.ContainsFunc(t.t.whole, func(p string) bool { return t.matches(p, dir) }), nil
 }
 
-// LooksInto reports whether the targets have a directory below the module, or one
-// in it, as far as the names on the way tell: go skips some of those that it
-// comes across, but not one that a pattern starts in or below.
-func (t *Targets) LooksInto(module, dir string) bool {
-	starts := []string{module}
-	switch {
-	case len(t.t.patterns) == 0: // also when only files were named that are never linted
-		starts = append(starts, t.o.Dir)
-	case !slices.ContainsFunc(t.t.whole, func(p string) bool { return !isDirPattern(p) }):
-		starts = nil
-	}
-	for _, p := range t.t.whole {
-		if isDirPattern(p) {
-			if !filepath.IsAbs(p) {
-				p = filepath.Join(t.o.Dir, p)
-			}
-			starts = append(starts, startOf(p))
-		}
-	}
-	for _, f := range t.t.files {
-		starts = append(starts, f.dir)
-	}
-	starts = append(starts, t.t.skipped...)
-	dir = t.realDir(dir)
-	return slices.ContainsFunc(starts, func(start string) bool {
-		start = t.realDir(start)
-		if rel, err := filepath.Rel(dir, start); err == nil && filepath.IsLocal(rel) {
-			return true
-		}
-		rel, err := filepath.Rel(start, dir)
-		return err == nil && filepath.IsLocal(rel) && !leftOutByGo(rel)
-	})
-}
-
 // leftOutByGo reports whether go skips a directory, given by its path from where
 // a pattern such as ./... starts.
 func leftOutByGo(rel string) bool {
@@ -250,16 +203,6 @@ func startOf(pattern string) string {
 	return pattern
 }
 
-// NamesUnlinted reports whether a file at or below dir was named that a run never
-// lints, such as a go.mod, a golyze.yaml or what that one ignores.
-func (t *Targets) NamesUnlinted(dir string) bool {
-	dir = t.realDir(dir)
-	return slices.ContainsFunc(t.t.skipped, func(d string) bool {
-		rel, err := filepath.Rel(dir, t.realDir(d))
-		return err == nil && filepath.IsLocal(rel)
-	})
-}
-
 // matches reports whether a package pattern matches a directory.
 func (t *Targets) matches(pattern, dir string) bool {
 	if pattern == "all" {
@@ -272,13 +215,13 @@ func (t *Targets) matches(pattern, dir string) bool {
 		}
 		from := startOf(pattern)
 		// As go has it, a directory pattern stops at another module.
-		if mod := moduleDir(t.realDir(from), t.joined...); mod != "" && moduleDir(dir, t.joined...) != mod {
+		if mod := moduleDir(t.realDir(from)); mod != "" && moduleDir(dir) != mod {
 			return false
 		}
 		// dir has no symbolic links, so the pattern must have none.
 		pattern = filepath.ToSlash(t.realDir(from) + pattern[len(from):])
 	} else {
-		mod := moduleDir(dir, t.joined...)
+		mod := moduleDir(dir)
 		data, err := os.ReadFile(filepath.Join(mod, "go.mod"))
 		rel, relErr := filepath.Rel(mod, dir)
 		if mod == "" || err != nil || relErr != nil {
@@ -295,7 +238,9 @@ func patternRegexp(pattern string) *regexp.Regexp {
 	if p, ok := strings.CutSuffix(re, "/.*"); ok {
 		re = p + "(/.*)?"
 	}
-	return regexp.MustCompile("^" + re + "$")
+	// A path can hold bytes that are not UTF-8, which regexp refuses in an
+	// expression and matches in a name as U+FFFD, as []rune turns them.
+	return regexp.MustCompile("^" + string([]rune(re)) + "$")
 }
 
 // Lints reports whether a run checks the Go file name of the module, were it

@@ -44,6 +44,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | `bench` | The benchmark corpus and the harness that measures golyze on it, and compares it with go vet and staticcheck ([README](bench/README.md)) |
 | `release` | The command and the build script that the release workflows run ([Releases](#releases)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
+| `site` | The configuration of the site that shows the pages of `docs` |
 
 Read the relevant section of the [design doc](docs/design.md) before you change behavior, and update it when a decision changes.
 
@@ -69,6 +70,27 @@ A test loads the YAML examples and the complete Go files in the README, `docs` a
 
 Other tests compare what is written by hand with the code: the commands, flags and defaults in `docs/cli.md`, and every rule that a page names. A command that does not work yet has `(planned)` in its row.
 
+### The documentation site
+
+`site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.mjs` lists the published pages. A link to any other file leads to GitHub.
+
+```sh
+nix develop --command just site-dev     # serve the site, and reload it when a page changes
+nix develop --command just site-check   # build it, and check its links and anchors as CI does
+```
+
+Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
+
+The Site workflow uploads a preview of a pull request that changes the site, and the pull request links to it as a deployment. A pull request from a fork gets none; its built site is the artifact `site` of the workflow run. A merge into `main` publishes the site on [golyze.dev](https://golyze.dev).
+
+When a bad version is out, a maintainer brings the one before it back, and reverts the cause on `main`, because the next deployment publishes `main` again:
+
+```sh
+nix develop --command just site-install
+npx --prefix site wrangler login
+npx --prefix site wrangler rollback --name golyze-docs
+```
+
 ## The cache
 
 With the cache of earlier runs, golyze has to report the same as with an empty cache. `TestCachedEdits` in `internal/cli` makes a table of edits to a small module, and compares the two after each edit and again after taking it back. When a cached run was wrong, add its edit to the table. A case that needs a rule written in Go belongs in a test of its own, in `internal/worker` or `internal/cli`, because golyze builds a binary for it.
@@ -81,6 +103,16 @@ After a change to what golyze keeps in the cache, or to how it finds out that a 
 go run ./internal/cachetest/generate
 go run ./internal/cachetest/generate -run 'm/embed/'  # only the edits whose names match
 ```
+
+## Crashes of rules
+
+A rule meets code in the tests of other projects that its own tests never show it. `just crash-check` takes the Go files below the `testdata` directories of the modules that `go.mod` requires directly and of `go/types`, makes each a package of its own, and lints them with every built-in rule. It fails when golyze crashes. [A workflow](.github/workflows/crash-check.yaml) runs it on a pull request that changes a linter, what loads or checks the code, or the toolchain.
+
+Fix what it finds. A failure that cannot be fixed yet goes in [`internal/crashcheck/known.yaml`](internal/crashcheck/known.yaml), which says how to write an entry.
+
+## Data races
+
+`just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain.
 
 ## Linters and copied code
 
@@ -116,8 +148,6 @@ The test reads the options, flags and rules from the code of each linter's modul
         - reason: golyze.yaml turns rules on and off.
           items: [option Config.Checks]
   ```
-
-Do not add to `unreviewed`. It holds what nobody had judged when the records began, [issue #191](https://github.com/golyze/golyze/issues/191) lists it, and the test fails when it grows. After judging one, move it, and lower `max-unreviewed` at the top of `options.yaml`; do the same after removing a linter that had some.
 
 It works in the other direction too: the test names an option or rule of golyze that it does not find in the module. Add it to `offered-as` when the module has it under another name, and to `not-found`, with where it is, when the module defines it in a way that the test cannot read, such as a parameter of a function. Remove the records of an option that upstream or golyze removed.
 
@@ -268,9 +298,19 @@ A pull request that adds an analyzer with facts, changes the options of one or m
 Merging the release pull request is all it takes to release. The [Release](.github/workflows/release.yaml) workflow opens and updates that pull request, which changes only `VERSION`, after CI has run on `main`. Its CI also runs [Go rules](docs/custom-rules.md#analyzers) in a release build on macOS, which other pull requests do not wait for. The workflow acts as the `golyze-release` GitHub App, through [workload federation](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app), so no key is stored. After the merge:
 
 1. The first commit on `main` that passes CI gets the tag. If CI fails, nothing is tagged; merge a fix, and leave `VERSION` as it is.
-2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
+2. The [Publish](.github/workflows/publish.yaml) workflow builds the archives and the [compiled packages](docs/custom-rules.md#build-from-compiled-packages) for Go rules, signs them with an attestation and publishes the release, which cannot be changed afterwards. If it fails, re-run its failed jobs; the next push to `main` starts it again too. To give up on a version, delete its draft release after the next version is tagged.
 3. The [Homebrew](.github/workflows/homebrew.yaml) workflow starts the update of [golyze/homebrew-tap](https://github.com/golyze/homebrew-tap), which verifies the release and commits its formula. It acts as the `golyze-tap` GitHub App, which can start and stop workflows of the tap but not write to it. An update that fails, mostly because GitHub has no macOS runner, is tried up to four times. After that, each push to `main` that passes CI starts it again until the formula is at the latest release; `gh workflow run homebrew.yaml` does so at once.
 4. The [Install](.github/workflows/install.yaml) workflow installs the release with mise and Nix on every platform. Then it writes the flake in [`release/nix`](release/nix), with the hashes of the archives, to the branch `nix`, as the `golyze-release` App. The flake cannot be on `main`: the archives contain the commit they are built from, so no commit can hold their hashes. A failed update is tried again as for Homebrew. mise reads the releases by itself.
+
+### Follow the releases of Go
+
+A release is built with the Go of the `toolchain` line in `go.mod`, which is the latest stable one, and its notes name it. With [`GOLYZE_RULE_BUILD=prebuilt`](docs/custom-rules.md#build-from-compiled-packages), the Go rules of users run on it too.
+
+- **After a patch release of Go,** update the `toolchain` line soon, in a pull request with the type `fix`, which calls for a release. Users with another Go version download golyze's.
+- **Before a new minor version of Go,** compare the findings of golyze built with the release candidate and with the current Go, on repositories of the [corpus](bench/README.md), with built-in rules and with Go rules. Release with `1.N.0` only when each difference has an explanation. Until such a release, users who have the new Go compile everything.
+- **When a release of Go breaks rules,** users can go back with `GOLYZE_RULE_BUILD=full` and a Go of their choice. Release golyze with the Go before it, or with the fix.
+
+### What calls for a release
 
 A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. Other commits are part of the next release.
 

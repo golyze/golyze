@@ -144,7 +144,7 @@ func (w *weakerChange) module(module, was string) error {
 			}
 		}
 		if !config.Exists(now) {
-			if hasGoFilesBelow(filepath.Dir(now)) {
+			if hasGoFilesBelow(module, filepath.Dir(now)) {
 				w.add(now, "this configuration is gone")
 			}
 			continue
@@ -167,8 +167,8 @@ func (w *weakerChange) module(module, was string) error {
 			in = filepath.Join(was, rel)
 		}
 		above := w.was.Path(in)
-		if above == "" {
-			continue // nothing was configured
+		if above == "" || load.IgnoredByGoMod(was, in) {
+			continue // nothing was configured, or nothing was checked
 		}
 		name := "this module"
 		if rel, err := filepath.Rel(module, dir); err == nil && rel != "." {
@@ -212,13 +212,8 @@ func (w *weakerChange) configsIn(module string) []string {
 	if path := w.was.GoModPath(module); path != "" {
 		out = append(out, path)
 	}
-	_ = filepath.WalkDir(module, func(path string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return nil
-		case d.IsDir() && path != module && (load.IsModuleRoot(path) || load.SkippedDir(d.Name())):
-			return filepath.SkipDir
-		case !d.IsDir() && d.Name() == config.FileName && !slices.Contains(out, path):
+	_ = load.WalkListed(module, module, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && d.Name() == config.FileName && !slices.Contains(out, path) {
 			out = append(out, path)
 		}
 		return nil
@@ -290,7 +285,7 @@ func (w *weakerChange) newModules(added []string) {
 			continue
 		}
 		rel, err := filepath.Rel(module, dir)
-		if err != nil || slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir) {
+		if err != nil || slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir) || load.IgnoredByGoMod(module, dir) {
 			continue // no run looked there
 		}
 		if name, ok := w.repo.Rel(filepath.Join(dir, "go.mod")); ok && w.diff.Old(name) != name && w.diff.Old(name) != "" {
@@ -301,13 +296,17 @@ func (w *weakerChange) newModules(added []string) {
 	}
 }
 
-func hasGoFilesBelow(dir string) bool {
+// hasGoFilesBelow reports whether a Go file is in or below dir, which can be above
+// the module, outside what a pattern leaves out of module by name or in its go.mod.
+// Unlike load.WalkListed, it looks into other modules.
+func hasGoFilesBelow(module, dir string) bool {
+	ignored := load.Ignores(module)
 	found := false
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return nil
-		case d.IsDir() && path != dir && load.SkippedDir(d.Name()):
+		case d.IsDir() && (isBelow(module, path) && ignored(path) || path != dir && load.SkippedDir(d.Name())):
 			return filepath.SkipDir
 		case !d.IsDir() && filepath.Ext(path) == ".go":
 			found = true

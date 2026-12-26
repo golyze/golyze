@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/gob"
 	"errors"
+	"fmt"
 	"go/types"
 	"io/fs"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -51,7 +53,10 @@ type pkgEntry struct {
 	// Untyped: see pkgState.untyped.
 	Untyped bool
 	Refs    []byte // an encoded refSet
-	// Headers are load.Package.Headers, without which the entry does not hold.
+	// Config is scope.wholeKey, when the entry depends on more of the
+	// configurations than its key covers.
+	Config cache.Key
+	// Headers are load.Built.Headers, without which the entry does not hold.
 	Headers []load.Header
 }
 
@@ -147,6 +152,40 @@ func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
 	if gob.NewEncoder(&buf).Encode(e) == nil {
 		_ = store.Put(cache.Package, k, buf.Bytes())
 	}
+}
+
+// pkgKey is the key of a package's entry. That of one with shipped facts holds
+// only the others.
+func pkgKey(p *load.Package, config, build, src cache.Key, root, shipped bool) cache.Key {
+	return cache.NewHasher("pkg").Key(config).Key(build).Key(src).String(p.ID).Int(boolInt(root)).Int(boolInt(shipped)).Sum()
+}
+
+// readsGoMod reports whether go.mod is in the source hash of a package.
+func readsGoMod(checks []*linters.Check) bool {
+	return slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
+}
+
+// mostlyCached reports whether the cache has an entry with all rules for most
+// roots, by a look at some of them all over the module. A run then computes
+// little more than an edit changed.
+func (s *scope) mostlyCached(o Options, store *cache.Store, g *load.Graph, ft *files, tags []string) bool {
+	if store == nil {
+		return false
+	}
+	const looks = 50
+	_, rootKey := s.keys(o)
+	build, goMod := buildKey(g, tags), readsGoMod(s.checks)
+	looked, found := 0, 0
+	for i := 0; i < len(g.Roots); i += 1 + len(g.Roots)/looks {
+		p := g.Roots[i]
+		looked++
+		if src, ok := sourceHash(p, g, ft, goMod); ok {
+			if _, ok := store.Get(cache.Package, pkgKey(p, rootKey(p), build, src, true, false)); ok {
+				found++
+			}
+		}
+	}
+	return found > looked/2
 }
 
 // apiHash hashes what a package offers the type check of its importers,
@@ -517,31 +556,17 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 // sourceHash identifies a package's own inputs. goMod adds the contents of
 // its module's go.mod, for checks that may read the file.
 //
-// The names of the packages it imports are among them. The driver finds by
-// name which imports the source refers to (keptImports), and the entry lists
-// no others as dependencies: one that lost its name with its last file, or got
-// another one, would not be compared once it has the name again.
-//
-// So is why an import is refused. An edit of another package can begin or end
-// an import cycle, and the entry does not list a refused import either.
+// What the listing says of its imports is among them. The entry lists only the
+// imports that the source refers to by name, and none that is refused, so an
+// edit that gives one of the others its name back, or ends an import cycle,
+// would not be compared.
 func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
 	h := cache.NewHasher("src").String(p.ID)
 	if !p.Standard {
 		h.Int(int64(len(p.SrcImports)))
 		for _, path := range p.SrcImports {
-			name := ""
-			if d := g.ByID[p.ImportMap[path]]; d != nil {
-				name = d.Name
-			}
-			h.String(path).String(name).String(p.Refused[path])
-			// Why go has no file of an import is in the findings, and can
-			// change while the name stays empty.
-			if d := g.ByID[p.ImportMap[path]]; d != nil && len(d.Sources) == 0 {
-				h.Int(int64(len(d.Errors)))
-				for _, e := range d.Errors {
-					h.String(e)
-				}
-			}
+			// %#v writes every field, also one added later.
+			h.String(path).String(fmt.Sprintf("%#v", p.Stated(path)))
 		}
 	}
 	if c, err := g.PkgConfig(p); err != nil {

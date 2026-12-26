@@ -332,6 +332,25 @@ func TestChangedWithARename(t *testing.T) {
 	}
 }
 
+// A change that moves the module and renames the rule reports what each of the two
+// alone would: nothing, also for a file that is too short for git to see its move.
+func TestChangedWithAMoveAndARename(t *testing.T) {
+	const short = "package m\n\nimport \"os\"\n\nfunc A() {\n\t//golyze:ignore local/noexit the program ends here and nothing is deferred\n\tos.Exit(1)\n}\n"
+	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded + "rules:\n  local/noexit: error\n", rulesFile: noExit, "sub/a.go": short, "sub/b.go": "package m\n\nimport \"os\"\n\nfunc B() { os.Exit(2) }\n"})
+	recordSome(t, "--rules", "local/noexit")
+	commitAll(t)
+	if err := os.Mkdir("top", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, "mv", "go.mod", "golyze.yaml", ".golyze", "sub", "top")
+	t.Chdir("top")
+	renames(t)
+	nothingNew(t)
+	if _, stdout, _ := run("run", "--new=HEAD"); strings.Contains(stdout, "weaker:") {
+		t.Errorf("--new: %s", stdout)
+	}
+}
+
 // Two modules share the rule, each with a baseline, and a third has another rule
 // with the ID.
 func TestRenameSharedRule(t *testing.T) {
@@ -673,5 +692,45 @@ func TestRenameGoRule(t *testing.T) {
 	golyze(0, "renamed local/lax to local/loose", "rule", "rename", "local/lax", "local/loose")
 	if out := golyze(0, "0 new since HEAD (1 existing not shown)", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
 		t.Errorf("--new, two renamed: %s", out)
+	}
+}
+
+func TestRenameJudgments(t *testing.T) {
+	bin := goRuleModule(t, callRule("println", "no println"))
+	// The test binary cannot build Go rules.
+	golyze := func(args ...string) (string, string) {
+		t.Helper()
+		var stdout, stderr strings.Builder
+		cmd := exec.Command(bin, args...)
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("golyze %q: %v, stdout %q, stderr %q", args, err, stdout.String(), stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+	put(t, map[string]string{
+		"golyze.yaml": "rules:\n  local/call: warning\n",
+		"main.go":     "package main\n\nfunc main() {\n\tprintln(1)\n}\n",
+	})
+	ownGit(t)
+	git(t, "init", "-q")
+	golyze("feedback", "local/call", "main.go:4", "--useful")
+	judged, err := filepath.Glob(".golyze/feedback/*.yaml")
+	if err != nil || len(judged) != 1 {
+		t.Fatal(judged, err)
+	}
+	rename := func(old, id string) string {
+		t.Helper()
+		change(t, rulesFile, fmt.Sprintf("Name: %q", old), fmt.Sprintf("Name: %q", id))
+		_, stderr := golyze("rule", "rename", "local/"+old, "local/"+id)
+		return stderr
+	}
+	if stderr := rename("call", "calls"); strings.Contains(stderr, "count") {
+		t.Errorf("only the Name changed: %s", stderr)
+	}
+	change(t, rulesFile, "package rules", "// Edited.\npackage rules")
+	want := "1 judgment of local/called does not count, since the source of the rules differs from what was judged in more than the string after Name:\n" + filepath.ToSlash(judged[0]) + "\n"
+	if stderr := rename("calls", "called"); !strings.Contains(filepath.ToSlash(stderr), want) {
+		t.Errorf("a comment changed too: %q, want %q", stderr, want)
 	}
 }

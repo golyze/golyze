@@ -27,23 +27,47 @@ var GoRulesStateful []StatefulRule
 func StatefulRules(found []rulescan.Stateful, modules []string, counts []int) []StatefulRule {
 	var out []StatefulRule
 	for _, s := range found {
-		m := slices.Index(modules, s.Module)
-		if m < 0 || m >= len(counts) {
-			continue
-		}
-		first := 0
-		for _, n := range counts[:m] {
-			first += n
-		}
-		if s.Rule >= 0 {
-			out = append(out, StatefulRule{first + s.Rule, s.Group, s.Writes})
-			continue
-		}
-		for i := range counts[m] {
-			out = append(out, StatefulRule{first + i, s.Group, s.Writes})
+		for _, i := range rulesAt(s.Module, s.Rule, modules, counts) {
+			out = append(out, StatefulRule{i, s.Group, s.Writes})
 		}
 	}
 	return out
+}
+
+// GoRulesOpening says, for each of GoRules that can open files by itself, where (see
+// rulescan.Opening).
+var GoRulesOpening map[int][]string
+
+// OpeningRules is StatefulRules for the rules that open files by themselves.
+func OpeningRules(found []rulescan.Opening, modules []string, counts []int) map[int][]string {
+	out := map[int][]string{}
+	for _, o := range found {
+		for _, i := range rulesAt(o.Module, o.Rule, modules, counts) {
+			out[i] = o.Uses
+		}
+	}
+	return out
+}
+
+// rulesAt returns the places in the list of all rules of the one that a scan names by
+// its module and its place there, or of all rules of the module when that is negative.
+func rulesAt(module string, rule int, modules []string, counts []int) []int {
+	m := slices.Index(modules, module)
+	if m < 0 || m >= len(counts) {
+		return nil
+	}
+	first := 0
+	for _, n := range counts[:m] {
+		first += n
+	}
+	if rule >= 0 {
+		return []int{first + rule}
+	}
+	var all []int
+	for i := range counts[m] {
+		all = append(all, first+i)
+	}
+	return all
 }
 
 // statefulGroups returns driver.Options.Alone for checks, and what to log about it.

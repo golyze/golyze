@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"runtime/debug"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
@@ -19,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cli"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/worker"
 )
 
@@ -50,6 +50,7 @@ func RuleModules(analyzers ...int) {
 	engine.IsWorker, engine.GoRuleCounts = true, analyzers
 	engine.GoRulesHeld, engine.GoRulesFollow, engine.GoRuleModules = info.Held, info.Follows, info.RuleDirs
 	engine.GoRulesStateful = engine.StatefulRules(info.Stateful, info.Modules, analyzers)
+	engine.GoRulesOpening = engine.OpeningRules(info.Opening, info.Modules, analyzers)
 }
 
 // validateRules refuses what go vet refuses, before anything reads the
@@ -106,18 +107,12 @@ func SourceDir() string {
 
 func init() { engine.SourceDir = SourceDir }
 
-// tuneGC turns off proportional GC for this short-lived process and
-// collects only past a memory limit. A run allocates its whole working set
-// up front and keeps most of it to the end, so the default GOGC=100 spends
-// a third of the CPU on collections that free little.
+// tuneGC has a process that lints and ends collect garbage only past a limit (see
+// package memory).
 func tuneGC() {
-	if os.Getenv("GOGC") != "" || os.Getenv("GOMEMLIMIT") != "" {
-		return
+	if memory.Start() {
+		// The whole limit: 2GiB left prometheus's and tailscale's larger heaps
+		// 4 to 5% slower.
+		engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(memory.Limit) })
 	}
-	const limit = 3 << 30
-	debug.SetGCPercent(-1)
-	debug.SetMemoryLimit(limit)
-	// The whole limit: 2GiB left prometheus's and tailscale's larger heaps
-	// 4 to 5% slower.
-	engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(limit) })
 }

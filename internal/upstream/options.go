@@ -87,23 +87,6 @@ func (r *Records) CheckOptions(code Code, modules map[string]map[Item]string) []
 	return p
 }
 
-// CheckUnreviewed fails when the number of unreviewed items is not
-// MaxUnreviewed, so that it only goes down.
-func (r *Records) CheckUnreviewed() []string {
-	limit, n := r.MaxUnreviewed, 0
-	for _, o := range r.Options {
-		n += len(o.Unreviewed)
-	}
-	var p problems
-	switch {
-	case n > limit:
-		p.add("%s has %d items under unreviewed, and %d are allowed: that list is for what was there when the records began. Offer the new ones, or move them to not-offered with the reason", OptionsFile, n, limit)
-	case n < limit:
-		p.add("%s has %d items under unreviewed: lower max-unreviewed there from %d to %d, so that the number cannot grow again", OptionsFile, n, limit, n)
-	}
-	return p
-}
-
 // offers is what golyze has of a module.
 type offers struct {
 	// rules and settings are the names, simplified, under which a rule and any
@@ -215,9 +198,6 @@ func (r *Records) checkModule(p *problems, code Code, m string, items map[Item]s
 		for _, item := range d.Items {
 			record("not-offered", item)
 		}
-	}
-	for _, item := range rec.Unreviewed {
-		record("unreviewed", item)
 	}
 
 	rules, settings := map[string]bool{}, map[string]bool{}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -52,27 +53,11 @@ var rootless = map[string]string{
 
 // proxy serves published and rootless in the versions v1.0.0 and v1.1.0 beside
 // what the go command has.
-func proxy(t *testing.T) {
+func proxy(t *testing.T) string {
 	t.Helper()
 	out := t.TempDir()
 	for name, files := range map[string]map[string]string{"lints": published, "rootless": rootless} {
-		src, path := t.TempDir(), "example.com/"+name
-		write(t, src, files)
-		at := filepath.Join(out, "example.com", name, "@v")
-		if err := os.MkdirAll(at, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for _, v := range []string{"v1.0.0", "v1.1.0"} {
-			f, err := os.Create(filepath.Join(at, v+".zip"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := errors.Join(zip.CreateFromDir(f, module.Version{Path: path, Version: v}, src), f.Close()); err != nil {
-				t.Fatal(err)
-			}
-			write(t, at, map[string]string{v + ".mod": files["go.mod"], v + ".info": `{"Version":"` + v + `","Time":"2026-01-01T00:00:00Z"}`})
-		}
-		write(t, at, map[string]string{"list": "v1.0.0\nv1.1.0\n"})
+		publish(t, out, name, map[string]map[string]string{"v1.0.0": files, "v1.1.0": files})
 	}
 	before, err := exec.Command("go", "env", "GOPROXY", "GOMODCACHE").Output()
 	if err != nil {
@@ -85,6 +70,31 @@ func proxy(t *testing.T) {
 	t.Setenv("GOMODCACHE", t.TempDir())
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Setenv("GOSUMDB", "off")
+	return out
+}
+
+// publish puts the versions v1.0.0 and v1.1.0 of example.com/name, with the
+// files of each, into the proxy at out.
+func publish(t *testing.T, out, name string, versions map[string]map[string]string) {
+	t.Helper()
+	path := "example.com/" + name
+	at := filepath.Join(out, "example.com", name, "@v")
+	if err := os.MkdirAll(at, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for v, files := range versions {
+		src := t.TempDir()
+		write(t, src, files)
+		f, err := os.Create(filepath.Join(at, v+".zip"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(zip.CreateFromDir(f, module.Version{Path: path, Version: v}, src), f.Close()); err != nil {
+			t.Fatal(err)
+		}
+		write(t, at, map[string]string{v + ".mod": files["go.mod"], v + ".info": `{"Version":"` + v + `","Time":"2026-01-01T00:00:00Z"}`})
+	}
+	write(t, at, map[string]string{"list": "v1.0.0\nv1.1.0\n"})
 }
 
 func write(t *testing.T, dir string, files map[string]string) {
@@ -431,6 +441,66 @@ func TestStepsBesideOthers(t *testing.T) {
 	}
 }
 
+// The module that the same change makes is added to, not written again, whether
+// the package was refused before or after the one that was added.
+func TestStepsBesideAdded(t *testing.T) {
+	proxy(t)
+	for _, queries := range [][]string{
+		{"example.com/lints/one", "example.com/lints/config"},
+		{"example.com/lints/config", "example.com/lints/one"},
+	} {
+		dir := filepath.Join(t.TempDir(), "rules")
+		change, _, refused, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "there/rules"}, queries, nil)
+		if err != nil || change == nil || len(refused) != 1 {
+			t.Fatalf("%v: %v, refused %v", queries, err, refused)
+		}
+		byHand, ok := errors.AsType[*ByHandError](refused[0].Err)
+		if !ok {
+			t.Fatalf("%v: %v", queries, refused[0].Err)
+		}
+		const want = "in the package in there/rules, import \"example.com/lints/config\", and add to Analyzers"
+		if !strings.HasPrefix(byHand.Steps, want) || strings.Contains(byHand.Steps, "go mod init") {
+			t.Errorf("%v:\n%s", queries, byHand.Steps)
+		}
+	}
+}
+
+// Without an analyzer to add, only the first steps write the file.
+func TestStepsForSeveral(t *testing.T) {
+	proxy(t)
+	dir := t.TempDir()
+	queries := []string{"example.com/lints/config", "example.com/lints/fails", "example.com/lints/many"}
+	change, _, refused, err := Add(Module{Dir: filepath.Join(dir, "no"), Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, queries, nil)
+	if err != nil || change != nil || len(refused) != len(queries) {
+		t.Fatalf("%v, refused %v", err, refused)
+	}
+	for i, r := range refused {
+		byHand, ok := errors.AsType[*ByHandError](r.Err)
+		if !ok {
+			t.Fatalf("%s: %v", r.Query, r.Err)
+		}
+		writes := strings.HasPrefix(byHand.Steps, "write ")
+		if writes != (i == 0) || strings.Contains(byHand.Steps, "go mod init") != (i == 0) {
+			t.Errorf("%s:\n%s", r.Query, byHand.Steps)
+		}
+	}
+}
+
+// A module that only has a go.mod is not initialized again.
+func TestStepsWithGoModOnly(t *testing.T) {
+	proxy(t)
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"go.mod": "module example.com/m/rules\n\ngo 1.26\n"})
+	_, _, err := addOne(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0", Shown: "rules"}, "example.com/lints/config")
+	byHand, ok := errors.AsType[*ByHandError](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(byHand.Steps, "write ") || strings.Contains(byHand.Steps, "go mod init") {
+		t.Errorf("%s", byHand.Steps)
+	}
+}
+
 // Flags of the user do not send what the go command writes to another file.
 func TestGoFlags(t *testing.T) {
 	proxy(t)
@@ -495,6 +565,15 @@ func TestNew(t *testing.T) {
 			test.Dir = dir
 			if out, err := test.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: Test"+camel(name)) {
 				t.Errorf("%v\n%s", err, out)
+			}
+			// A rename replaces the Name. Another mention of it would be left behind,
+			// and changing it would end the judgments of the rule.
+			src, err := os.ReadFile(filepath.Join(dir, strings.ReplaceAll(name, "_", "")+".go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(src), "local/") != 0 || strings.Count(string(src), strconv.Quote(name)) != 1 {
+				t.Errorf("the rule repeats its ID:\n%s", src)
 			}
 			if names, err := Names([]string{dir}); err != nil || !slices.Equal(names, []string{name}) {
 				t.Errorf("the names are %q, %v", names, err)
@@ -603,6 +682,22 @@ func TestWrite(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a file that is a link stays one", func(t *testing.T) {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{"real.go": "old"})
+		if err := os.Symlink("real.go", filepath.Join(dir, "a.go")); err != nil {
+			t.Skip(err)
+		}
+		if err := Write(dir, dir, &Change{Files: Files{"a.go": []byte("new")}, before: Files{"a.go": []byte("old")}}); err != nil {
+			t.Fatal(err)
+		}
+		if to, err := os.Readlink(filepath.Join(dir, "a.go")); err != nil || to != "real.go" {
+			t.Errorf("a.go leads to %q, %v", to, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "real.go")); err != nil || string(got) != "new" {
+			t.Errorf("real.go is %q, %v", got, err)
+		}
+	})
 	t.Run("a file that is there", func(t *testing.T) {
 		dir := t.TempDir()
 		before := map[string]string{"a.go": "old"}
@@ -618,7 +713,7 @@ func TestWrite(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, now)
 			err := Write(dir, dir, &Change{Files: files, before: Files{"a.go": []byte("old")}})
-			if err == nil || !strings.Contains(err.Error(), "changed in the meantime") {
+			if err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
 				t.Errorf("err = %v", err)
 			}
 			unchanged(t, dir, now)

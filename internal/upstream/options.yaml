@@ -30,20 +30,12 @@
 #   offered-as    Items that golyze offers under another name, with that name: an
 #                 option, or a rule without its linter.
 #   not-offered   Items that golyze does not offer, by the reason.
-#   unreviewed    Items that nobody has judged since the records began.
-#                 https://github.com/golyze/golyze/issues/191 lists them.
 #   not-found     Options and rules of golyze that no item stands for, with where
 #                 the module has them. The test cannot tell when upstream changes
 #                 one of these.
 #
 # Settings whose default golyze changes are under defaults in linters.yaml and need
 # no entry here.
-#
-# max-unreviewed is the number of items under unreviewed, of all modules. It
-# only goes down, when one is judged or its linter is removed: something new
-# upstream needs a decision.
-
-max-unreviewed: 3
 
 modules:
   golang.org/x/tools:
@@ -62,9 +54,14 @@ modules:
         items: [rule usesgenerics]
       - reason: An example of an analyzer with facts about packages.
         items: [rule pkgfact]
-    unreviewed:
-      - rule gofixdirective
-      - rule scannererr
+      - reason: >-
+          Misses the bar for the core: of 15 judged findings in public repositories, 4 were
+          not worth a change, and at most 10% may be. go vet of Go 1.27.5 does not run it. A
+          repository can add it with golyze rule add
+          golang.org/x/tools/go/analysis/passes/scannererr.
+        items: [rule scannererr]
+      - reason: govet/inline reports the same places with the same messages.
+        items: [rule gofixdirective]
     not-found:
       ignore-names: golyze's own option of shadow.
 
@@ -81,7 +78,10 @@ modules:
         items: [option Config.Checks]
       - reason: "Broken: it panics when it runs, and staticcheck leaves it out."
         items: [rule SA5011]
-    unreviewed:
-      - option Options.ExportedIsUsed
+      - reason: >-
+          Turned off, unused also reports exported identifiers. golyze analyzes one package at
+          a time, so it would report each one that its own package does not use, test
+          functions included: 41,609 findings instead of 38 in 8 public repositories.
+        items: [option Options.ExportedIsUsed]
     not-found:
       ignore-symbols: golyze's own option of SA1019.

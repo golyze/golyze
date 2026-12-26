@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -71,12 +72,23 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	if err != nil {
 		return fail(err)
 	}
-	if code, failed := lintWithGoRules(lookup, root, command, inv.line, stderr); failed {
+	toBuild := lookup
+	if command == "rule held" {
+		// The run turns the rule on everywhere, so a Go rule that is off needs
+		// its golyze all the same.
+		toBuild = lookup.Everywhere(rule)
+	}
+	if code, failed := lintWithGoRules(toBuild, root, command, inv.line, stderr); failed {
 		return nil, code, true
 	}
 	// Compare keeps every finding, also those at shadow, those that the baseline
 	// allows and those that share a line with another rule's.
-	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: only}
+	o := engine.Options{Dir: root, Config: lookup.Every(), Configs: lookup, Warn: stderr, CacheDir: cache.DefaultDir(), Compare: true, Golyzes: &golyzes{stderr: stderr}, Rules: only, Sole: only != nil, Held: command == "rule held"}
+	if o.Held {
+		// The run keeps only the findings of these rules, and HeldBack has to know
+		// which comments suppress nothing.
+		o.Rules = append(o.Rules, linters.InvalidSuppression)
+	}
 	res, err := engine.Run(o)
 	if err != nil {
 		return fail(err)
@@ -106,10 +118,39 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	if rule == "" {
 		return j, 0, false
 	}
-	if j.findings, err = res.Findings(root, rule, j.lines); err != nil {
+	if j.findings, err = j.findingsOf(rule); err != nil {
 		return fail(err)
 	}
 	return j, 0, false
+}
+
+// findingsOf returns the findings of a rule, or of the rules with its ID.
+func (j *judging) findingsOf(rule string) ([]engine.Finding, error) {
+	return j.res.Findings(j.root, rule, j.lines, func(is report.Issue) (string, error) {
+		return j.homeOf(is.Written().Filename, rule)
+	})
+}
+
+// homeOf tells apart the rules of the repository that have one ID, each in a
+// directory of rules that the other's files do not see: it is that directory for
+// the file, and "" for a built-in rule.
+func (j *judging) homeOf(file, rule string) (string, error) {
+	if !strings.HasPrefix(rule, "local/") {
+		return "", nil
+	}
+	c, err := j.lookup.In(filepath.Dir(file))
+	if err != nil {
+		return "", err
+	}
+	return j.homeIn(c, rule), nil
+}
+
+// homeIn is homeOf for the files of a configuration.
+func (j *judging) homeIn(c *config.Config, rule string) string {
+	if home := j.rules.HomeOf(j.root, c, rule); home != "" {
+		return real(home)
+	}
+	return ""
 }
 
 // sayUnshown names, for the rule of j or for every rule, what golyze run leaves
@@ -451,5 +492,5 @@ func placeArg(arg string) (file string, line int, err error) {
 			return strings.Join(parts[:n-1], ":"), line, nil
 		}
 	}
-	return "", 0, fmt.Errorf("%q is no place (want <file>:<line>)", arg)
+	return "", 0, fmt.Errorf(`"%s" is no place (want <file>:<line>)`, escape.Text(arg))
 }

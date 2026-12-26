@@ -26,7 +26,7 @@ func LoadFindings(root string) ([]FindingRecord, error) {
 	var file struct {
 		Modules map[string]map[string]map[string]string `yaml:"modules"`
 	}
-	if err := read(filepath.Join(root, FindingsFile), &file); err != nil {
+	if err := read(filepath.Join(root, FindingsFile), &file, true); err != nil {
 		return nil, err
 	}
 	var out []FindingRecord

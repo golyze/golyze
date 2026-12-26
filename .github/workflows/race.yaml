@@ -1,0 +1,47 @@
+name: Race detector
+
+# The packages that load, type-check and analyze do so concurrently, and a data
+# race there passes every other check (see #623). The race detector makes their
+# tests take three times as long, so they run with it only when a pull request
+# changes one of these packages or what they are built with.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/race.yaml
+      - go.mod
+      - internal/check/**
+      - internal/driver/**
+      - internal/engine/**
+      - internal/linters/**
+      - internal/load/**
+      - justfile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  race:
+    name: race (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: engine, shard: 1/2 }
+          - { part: engine, shard: 2/2 }
+          - { part: others }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: just test-race -count=1 -vet=off
+        env:
+          PART: ${{ matrix.part }}
+          SHARD: ${{ matrix.shard }}

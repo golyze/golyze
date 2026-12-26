@@ -112,7 +112,7 @@ func record(t *testing.T, code int, want string, args ...string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Write(); err != nil {
+	if err := baseline.Write(u); err != nil {
 		t.Fatal(err)
 	}
 	out := next
@@ -343,17 +343,32 @@ func TestBaselineLists(t *testing.T) {
 	want("govet/unusedresult  2\n")
 	record(t, 0, "recorded 20 findings in FILE\n")
 	want("govet/unusedresult  11\nlocal/f             11\n")
-	want("p  9\n.  2\n", "--rules", "local/f")
+	want("p/...  9\n.      2\n", "--rules", "local/f")
 	want("govet/unusedresult  3\nlocal/f             3\n", "p")
 	want("govet/unusedresult  3\nlocal/f             3\n", "p/p.go")
-	want(".  3\n", "--rules", "local/f", "p")
-	want("x  6\n.  3\n", "--rules", "local/f", "p/...")
+	want("p  3\n", "--rules", "local/f", "p")
+	want("p/x/...  6\np        3\n", "--rules", "local/f", "p/...")
+	want("p/x        3\np/x/y/...  3\n", "--rules", "local/f", "p/x/...")
+	t.Chdir("p")
+	want("./...  9\n..     2\n", "--rules", "local/f")
+	want("x/...  6\n.      3\n", "--rules", "local/f", "./...")
+	t.Chdir("..")
+	// The findings themselves, which golyze run leaves out.
+	if code, stdout, stderr := run("baseline", "--findings", "--rules", "govet/unusedresult", "p"); code != 0 || strings.Count(stdout, "\n") != 4 ||
+		!strings.HasPrefix(stdout, "p/p.go:6:2: unusedresult: result of errors.New call not used (govet/unusedresult)\n") || !strings.HasSuffix(stdout, "\n3 recorded findings\n") {
+		t.Errorf("--findings: exit %d\n%s%s", code, stdout, stderr)
+	}
 	want("govet/unusedresult  2\n", "--rules", "govet/unusedresult,staticcheck/SA4006", ".")
 	want("no recorded violations\n", "--rules", "staticcheck/SA4006")
 
 	// What is fixed is not left, and what golyze cannot see is as it was recorded.
 	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: off\n"})
 	want("local/f             11 (off)\ngovet/unusedresult   9\n")
+	want("0 recorded findings; 11 more in the record, of rules that are off or in code that this run did not check\n", "--findings", "--rules", "local/f")
+	// One that the change adds in another function is not recorded.
+	if _, stdout, _ := run("baseline", "--findings"); strings.Contains(stdout, "p/p.go:16") || !strings.Contains(stdout, "\n9 recorded findings; 11 more") {
+		t.Errorf("--findings lists\n%s", stdout)
+	}
 	put(t, map[string]string{"p/x/y/y.go": in("y") + "\nvar x int = \"\"\n"})
 	if code, stdout, stderr := run("baseline"); code != 1 || !strings.HasSuffix(stdout, "govet/unusedresult   9\n") || !strings.Contains(stderr, "p/x/y/y.go:14:") {
 		t.Errorf("a type error: exit %d, stdout %q, stderr %q", code, stdout, stderr)

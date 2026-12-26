@@ -62,7 +62,6 @@ func TestOptions(t *testing.T) {
 	}
 	report(t, r.CheckScopes(sources))
 	report(t, r.CheckOptions(code, items))
-	report(t, r.CheckUnreviewed())
 }
 
 func TestFindings(t *testing.T) {

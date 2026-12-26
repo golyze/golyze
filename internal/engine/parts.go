@@ -10,6 +10,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -204,6 +205,9 @@ func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
 	if len(whole.elsewhere) == 0 {
 		return whole, nil, nil
 	}
+	if !ps.o.Part {
+		ps.shareMemory(whole, g)
+	}
 	var here []*load.Package
 	var others []*part
 	for _, p := range g.Roots {
@@ -221,6 +225,19 @@ func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
 	g.Roots = here
 	own, err := newScope(ps.o, whole.lookup, here)
 	return own, others, err
+}
+
+// shareMemory divides the memory among the golyzes that will lint at once.
+func (ps *parts) shareMemory(whole *scope, g *load.Graph) {
+	here, others := 0, map[string]bool{}
+	for _, p := range g.Roots {
+		if dirs, elsewhere := whole.elsewhere[whole.files[p]]; elsewhere {
+			others[strings.Join(dirs, "\x00")] = true
+		} else {
+			here = 1 // else it only waits
+		}
+	}
+	memory.Divide(here + min(len(others), cap(ps.slots)))
 }
 
 // collected is what the runs of other golyzes found, besides their findings.
@@ -323,6 +340,15 @@ func distinctErrors(errs []error) []error {
 	})
 }
 
+// sortErrors puts errs in the order of their package and then their rule, the
+// first two fields of the text: packages are done in another order on each run.
+// The whole text as one string would put p10 before p1.
+func sortErrors(errs []error) {
+	slices.SortStableFunc(errs, func(a, b error) int {
+		return slices.Compare(strings.SplitN(a.Error(), ": ", 3), strings.SplitN(b.Error(), ": ", 3))
+	})
+}
+
 // golyzesOf lists the golyzes of parts for the manifest.
 func golyzesOf(others []*part) []golyzeWith {
 	var out []golyzeWith
@@ -344,17 +370,17 @@ func GoRuleNames() []string {
 // HasGoRule reports whether id is a Go rule of a golyze of the run.
 func (r *Result) HasGoRule(id string) bool {
 	name, local := strings.CutPrefix(id, "local/")
-	return local && (slices.Contains(GoRuleNames(), name) || slices.ContainsFunc(r.golyzes, func(g golyzeWith) bool { return slices.Contains(g.Rules, name) }))
+	return local && (slices.Contains(GoRuleNames(), name) || slices.ContainsFunc(r.Golyzes, func(g golyzeWith) bool { return slices.Contains(g.Rules, name) }))
 }
 
 // OtherGoRuleDirs returns the directories of the Go rules that c sees, if no
 // golyze of the run has all of them.
 func (r *Result) OtherGoRuleDirs(c *config.Config) []string {
 	built := slices.Clone(GoRuleModules)
-	for _, g := range r.golyzes {
+	for _, g := range r.Golyzes {
 		built = append(built, g.Dirs...)
 	}
-	mods := goModules(c.RuleDirs)
+	mods := GoModules(c.RuleDirs)
 	if slices.ContainsFunc(mods, func(m string) bool { return !slices.Contains(built, m) }) {
 		return mods
 	}

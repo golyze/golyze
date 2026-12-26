@@ -32,9 +32,7 @@ type Records struct {
 	Libraries map[string]string
 	Linters   map[string]Linter  // by golyze's name
 	Options   map[string]Options // by the path of a module that Linters names
-	// MaxUnreviewed is the number of items under unreviewed of all Options.
-	MaxUnreviewed int
-	Copies        map[string]Copy // by the directory's name in CopiesDir
+	Copies    map[string]Copy    // by the directory's name in CopiesDir
 }
 
 // Module is an upstream at a version.
@@ -60,7 +58,6 @@ type Options struct {
 	// OfferedAs maps an item of the module to golyze's name for it.
 	OfferedAs  map[Item]string `yaml:"offered-as"`
 	NotOffered []Decision      `yaml:"not-offered"`
-	Unreviewed []Item          `yaml:"unreviewed"`
 	// NotFound are golyze's options and rules that no item stands for, with
 	// where they are upstream.
 	NotFound map[string]string `yaml:"not-found"`
@@ -119,7 +116,13 @@ func (c Copy) Upstream(path string) []string {
 }
 
 // Load reads the records of the repository at root.
-func Load(root string) (*Records, error) {
+func Load(root string) (*Records, error) { return loadRecords(root, true) }
+
+// LoadEarlier reads the records of an earlier commit, whose files can have fields that
+// are gone since.
+func LoadEarlier(root string) (*Records, error) { return loadRecords(root, false) }
+
+func loadRecords(root string, strict bool) (*Records, error) {
 	var linters struct {
 		Libraries map[string]string `yaml:"libraries"`
 		Linters   map[string]Linter `yaml:"linters"`
@@ -127,35 +130,33 @@ func Load(root string) (*Records, error) {
 	var copies struct {
 		Copies map[string]Copy `yaml:"copies"`
 	}
-	if err := read(filepath.Join(root, LintersFile), &linters); err != nil {
+	if err := read(filepath.Join(root, LintersFile), &linters, strict); err != nil {
 		return nil, err
 	}
 	var options struct {
-		MaxUnreviewed int                `yaml:"max-unreviewed"`
-		Modules       map[string]Options `yaml:"modules"`
+		Modules map[string]Options `yaml:"modules"`
 	}
-	if err := read(filepath.Join(root, OptionsFile), &options); err != nil {
+	if err := read(filepath.Join(root, OptionsFile), &options, strict); err != nil {
 		return nil, err
 	}
-	if err := read(filepath.Join(root, CopiesFile), &copies); err != nil {
+	if err := read(filepath.Join(root, CopiesFile), &copies, strict); err != nil {
 		return nil, err
 	}
 	return &Records{
-		Libraries:     linters.Libraries,
-		Linters:       linters.Linters,
-		Options:       options.Modules,
-		MaxUnreviewed: options.MaxUnreviewed,
-		Copies:        copies.Copies,
+		Libraries: linters.Libraries,
+		Linters:   linters.Linters,
+		Options:   options.Modules,
+		Copies:    copies.Copies,
 	}, nil
 }
 
-func read(name string, dst any) error {
+func read(name string, dst any, strict bool) error {
 	data, err := os.ReadFile(name)
 	if err != nil {
 		return err
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
+	dec.KnownFields(strict)
 	if err := dec.Decode(dst); err != nil && !errors.Is(err, io.EOF) {
 		return fmt.Errorf("%s: %w", name, err)
 	}

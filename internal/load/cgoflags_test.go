@@ -200,10 +200,10 @@ func TestCgoFlagsReachCompiler(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch p := g.ByID["example.com/m/a"]; {
-			case tc.err == "" && !p.Compiled:
+			case tc.err == "" && !p.Built().Compiled:
 				t.Error("the package has no files from cgo")
-			case tc.err != "" && (len(p.CgoErrors) != 1 || !strings.HasPrefix(p.CgoErrors[0].Msg, tc.err)):
-				t.Errorf("errors %v, want %q", p.CgoErrors, tc.err)
+			case tc.err != "" && (len(p.Built().CgoErrors) != 1 || !strings.HasPrefix(p.Built().CgoErrors[0].Msg, tc.err)):
+				t.Errorf("errors %v, want %q", p.Built().CgoErrors, tc.err)
 			}
 			b, err := os.ReadFile(log)
 			if err != nil && !os.IsNotExist(err) {

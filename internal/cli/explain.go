@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 var explainCommand = command{
@@ -53,12 +53,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 			}
 			return code
 		}
-		printExplanation(stdout, x, func(p string) string {
-			if r, err := filepath.Rel(dir, p); err == nil {
-				return printable(filepath.ToSlash(r))
-			}
-			return printable(p)
-		})
+		printExplanation(stdout, x, shownFrom(dir))
 		if *cfgPath == "" {
 			noteRuleBelow(stderr, dir, cfg, inv.args[0], x.DefinedIn)
 		}
@@ -69,11 +64,11 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) string) {
 	if x.Rules != nil {
 		for _, r := range x.Rules {
-			fmt.Fprintf(w, "%s%s\t%s\n", printable(r.ID), recommendedMark(r.Recommended), printable(r.Doc))
+			fmt.Fprintf(w, "%s%s\t%s\n", escape.Text(r.ID), recommendedMark(r.Recommended), escape.Text(r.Doc))
 		}
 		return
 	}
-	fmt.Fprint(w, printable(x.ID))
+	fmt.Fprint(w, escape.Text(x.ID))
 	if x.Summary != "" {
 		fmt.Fprint(w, ": ", printableLines(x.Summary, ""))
 	}
@@ -104,7 +99,7 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 
 	var options strings.Builder
 	for _, o := range x.Options {
-		fmt.Fprintf(&options, "  %s (%s, default %s)", printable(o.Name), o.Type, formatValue(o.Default))
+		fmt.Fprintf(&options, "  %s (%s, default %s)", escape.Text(o.Name), o.Type, formatValue(o.Default))
 		if o.Usage != "" {
 			fmt.Fprintf(&options, ": %s", printableLines(strings.TrimSpace(o.Usage), "    "))
 		}
@@ -131,7 +126,7 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	}
 	level.WriteString("\n")
 	for _, o := range x.Overrides {
-		globs := printable(strings.Join(o.Place.Overrides, ", "))
+		globs := escape.Text(strings.Join(o.Place.Overrides, ", "))
 		o.Place.Overrides = nil
 		fmt.Fprintf(&level, "  %s in %s (%s)\n", o.Level, globs, formatPlace(o.Place, rel))
 	}
@@ -144,7 +139,26 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	if x.DefinedIn != "" {
 		fmt.Fprintf(&level, "Defined in: %s\n", rel(x.DefinedIn))
 	}
+	if at := opensAt(x.Opens, rel); at != "" {
+		fmt.Fprintf(&level, "In a go.vet file: go test fails a package when the rule opens a file or reads the environment by itself, as it can here: %s\n", at)
+	}
 	section(w, level.String())
+}
+
+// opensAt names the first of the places where a rule opens files, or "".
+func opensAt(places []string, rel func(string) string) string {
+	if len(places) == 0 {
+		return ""
+	}
+	file, use := places[0], ""
+	if i := strings.LastIndex(file, ": "); i >= 0 {
+		file, use = file[:i], file[i:]
+	}
+	at := rel(file) + escape.Text(use)
+	if n := len(places) - 1; n > 0 {
+		at += fmt.Sprintf(", and %d more", n)
+	}
+	return at
 }
 
 // section writes lines after a blank line, unless there are none.
@@ -163,14 +177,14 @@ func printError(w io.Writer, err error) {
 	fmt.Fprintln(w, "golyze:", printableLines(err.Error(), "  "))
 }
 
-// printableLines is printable for text of several lines, each but the first
+// printableLines is escape.Text for text of several lines, each but the first
 // behind indent. Tabs stay, since Go code is indented with them.
 func printableLines(s, indent string) string {
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
 		parts := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
 		for j := range parts {
-			parts[j] = printable(parts[j])
+			parts[j] = escape.Text(parts[j])
 		}
 		lines[i] = strings.Join(parts, "\t")
 		if i > 0 && lines[i] != "" {

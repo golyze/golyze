@@ -35,14 +35,11 @@ type Module struct {
 // variant-qualified import path ("p [p.test]"), which is the only unique key
 // once -test is given.
 type Package struct {
-	ID      string
-	PkgPath string
-	Name    string
-	Dir     string
-	// GoFiles are absolute paths. The cgo step, which may run in the background,
-	// replaces them when RunsCgo: before Graph.WaitCgo, read Sources instead.
-	GoFiles    []string
-	Sources    []string // the Go files as written, even when GoFiles are cgo's output
+	ID         string
+	PkgPath    string
+	Name       string
+	Dir        string
+	Sources    []string // the absolute paths of the Go files as written (see Built)
 	OtherFiles []string // non-Go sources (assembly, C), for asmdecl and friends
 	Ignored    []string // files excluded by build constraints, for buildtag
 	Invalid    []string // Go files that go cannot open or parse, some of them in Sources too
@@ -51,35 +48,27 @@ type Package struct {
 	Standard   bool
 	ForTest    string
 	Errors     []string
-	// ErrorAt is where go puts Errors[0] when that is in GoFiles; without
+	// ErrorAt is where go puts Errors[0] when that is in Sources; without
 	// one, its Filename is empty.
-	ErrorAt  token.Position
-	Target   bool // matched by the patterns, not only a dependency
-	Cgo      bool // has files that import "C"
-	RunsCgo  bool // is checked from cgo's output (see chooseCgo)
-	Compiled bool // GoFiles are cgo's output
-	// CgoErrors say why GoFiles are not cgo's output for a package with RunsCgo.
-	// They are known once WaitCgo returns.
-	CgoErrors []CgoError
-	// Headers are what the C compiler read for the files of cgo's, when the
-	// load keeps them. With HeadersUnknown they can differ from the headers as
-	// they are, so no result of the package can be kept. Both are known once
-	// WaitCgo returns.
-	Headers        []Header
-	HeadersUnknown bool
+	ErrorAt token.Position
+	Target  bool // matched by the patterns, not only a dependency
+	Cgo     bool // has files that import "C"
+	RunsCgo bool // is checked from cgo's output (see chooseCgo)
 
 	// ImportMap maps an import path as written in source to the ID of the
 	// package it resolves to.
 	ImportMap map[string]string
 	Imports   []*Package
-	// Refused maps the import paths, as written in source, that Imports leaves
-	// out because of an import cycle to what is wrong.
-	Refused map[string]string
 	// SrcImports are the import paths as written in the package's files.
 	SrcImports []string
 
+	// refused maps the import paths, as written in source, that Imports leaves
+	// out because of an import cycle to what is wrong.
+	refused   map[string]string
 	toolchain string
 	cgo       cgoInfo
+	built     Built
+	cgoStep   <-chan struct{} // closed when built is final; nil without RunsCgo
 }
 
 // GoVersion is the language version the package is type-checked with:
@@ -133,7 +122,7 @@ type Graph struct {
 
 // WaitCgo waits until the packages that use cgo have the files cgo
 // generates, which with Options.AsyncCgo may come after Load returns. A
-// package without them has CgoErrors; the error is one that no package is to
+// package without them has Built.CgoErrors; the error is one that no package is to
 // blame for.
 func (g *Graph) WaitCgo() error {
 	if g.cgo == nil {
@@ -183,6 +172,11 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 	g.stopCgo = cancel
 	g.pkgConfigs = newPkgConfigs(ctx, o.Env, g.GoEnv["PKG_CONFIG"])
 	chooseCgo(g, o)
+	for _, p := range g.Packages {
+		if p.RunsCgo {
+			p.cgoStep = g.cgo
+		}
+	}
 	compile := func() {
 		defer close(g.cgo)
 		if g.cgoErr = compileCgo(ctx, g, o, spec); g.cgoErr != nil {
@@ -190,7 +184,7 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 		}
 		g.lacksCgo = map[*Package]bool{}
 		for _, p := range g.Packages { // in dependency order
-			if len(p.CgoErrors) > 0 || slices.ContainsFunc(p.Imports, func(d *Package) bool { return g.lacksCgo[d] }) {
+			if len(p.built.CgoErrors) > 0 || slices.ContainsFunc(p.Imports, func(d *Package) bool { return g.lacksCgo[d] }) {
 				g.lacksCgo[p] = true
 			}
 		}
@@ -694,8 +688,7 @@ func build(all []*listed, tests bool) *Graph {
 		}
 		// Cgo files are type-checked as written, with `import "C"` faked:
 		// running cgo for CompiledGoFiles would compile C code.
-		p.GoFiles = abs(l.GoFiles, l.CgoFiles)
-		p.Sources = p.GoFiles
+		p.Sources = abs(l.GoFiles, l.CgoFiles)
 		p.cgo = cgoInfo{files: abs(l.CgoFiles), cflags: l.CgoCFLAGS, cppflags: l.CgoCPPFLAGS, pkgConfig: l.CgoPkgConfig}
 		p.Cgo = len(l.CgoFiles) > 0
 		p.OtherFiles = abs(l.CFiles, l.CXXFiles, l.MFiles, l.HFiles, l.FFiles, l.SFiles, l.SwigFiles, l.SwigCXXFiles, l.SysoFiles)
@@ -771,7 +764,7 @@ func (g *Graph) placeErrors(o Options) {
 		}
 		fi, err := os.Stat(name)
 		p := g.ByID[l.ImportPath]
-		i := slices.IndexFunc(p.GoFiles, func(f string) bool {
+		i := slices.IndexFunc(p.Sources, func(f string) bool {
 			if f == name {
 				return true
 			}
@@ -779,7 +772,7 @@ func (g *Graph) placeErrors(o Options) {
 			return err == nil && otherErr == nil && os.SameFile(fi, other)
 		})
 		if i >= 0 {
-			p.ErrorAt = token.Position{Filename: p.GoFiles[i], Line: line, Column: column}
+			p.ErrorAt = token.Position{Filename: p.Sources[i], Line: line, Column: column}
 		}
 	}
 }
@@ -806,10 +799,10 @@ func mergeCopies(g *Graph) {
 	for i, p := range g.Packages {
 		h := sha256.New()
 		var refused []string
-		for _, path := range slices.Sorted(maps.Keys(p.Refused)) {
-			refused = append(refused, path, p.Refused[path])
+		for _, path := range slices.Sorted(maps.Keys(p.refused)) {
+			refused = append(refused, path, p.refused[path])
 		}
-		for _, s := range [][]string{{p.PkgPath, p.Name, p.Dir, fmt.Sprint(p.Standard, p.Cgo)}, p.GoFiles, p.OtherFiles, p.Ignored, p.Embed, p.Errors, refused} {
+		for _, s := range [][]string{{p.PkgPath, p.Name, p.Dir, fmt.Sprint(p.Standard, p.Cgo)}, p.Sources, p.OtherFiles, p.Ignored, p.Embed, p.Errors, refused} {
 			for _, x := range s {
 				h.Write([]byte(x))
 				h.Write([]byte{0})
@@ -860,6 +853,12 @@ func mergeCopies(g *Graph) {
 			}
 		}
 		r.Imports = imps
+		// Package.Import looks in Imports for the ID that ImportMap has.
+		for path, id := range r.ImportMap {
+			if d := g.ByID[id]; d != nil {
+				r.ImportMap[path] = d.ID
+			}
+		}
 		out = append(out, r)
 	}
 	g.Packages = out
