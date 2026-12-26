@@ -209,6 +209,9 @@ func keepImportedOnce(read func(string) ([]byte, error), issues []report.Issue) 
 			continue
 		}
 		for name, edits := range f.ByFile() {
+			if !fix.CanImport(edits) {
+				continue
+			}
 			file, ok := files[name]
 			if !ok {
 				src, _ := read(name)

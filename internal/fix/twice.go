@@ -3,11 +3,13 @@ package fix
 import (
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"maps"
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/golyze/golyze/internal/report"
 )
@@ -22,23 +24,41 @@ type Imported struct {
 	end int
 }
 
-// ParseImported parses the imports of src.
+// ParseImported parses the imports of src, and reads no further: every run
+// looks at the files with a fix, which can be large.
 func ParseImported(src []byte) *Imported {
 	fset := token.NewFileSet()
-	// What does not parse gives the declarations before the error, and the
-	// type check reports it.
-	f, _ := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
+	// What does not parse gives the imports before the error, and the type
+	// check reports it.
+	f, _ := parser.ParseFile(fset, "", src, parser.ImportsOnly)
 	out := &Imported{src: src, counts: importCounts(f), end: len(src)}
-	if f == nil {
+	if f == nil || f.Name == nil {
 		return out
 	}
-	for _, d := range f.Decls {
-		if gd, ok := d.(*ast.GenDecl); !ok || gd.Tok != token.IMPORT {
-			out.end = fset.PositionFor(d.Pos(), false).Offset
-			break
+	after := f.Name.End()
+	if n := len(f.Decls); n > 0 {
+		after = f.Decls[n-1].End()
+	}
+	at := min(fset.PositionFor(after, false).Offset, len(src))
+	var s scanner.Scanner
+	rest := token.NewFileSet().AddFile("", -1, len(src)-at)
+	s.Init(rest, src[at:], nil, 0)
+	for {
+		switch pos, tok, _ := s.Scan(); tok {
+		case token.SEMICOLON:
+		case token.EOF:
+			return out
+		default:
+			out.end = at + rest.Offset(pos)
+			return out
 		}
 	}
-	return out
+}
+
+// CanImport reports whether edits can write an import, which takes a quote.
+// Most fixes write none, and their files are not read for this.
+func CanImport(s []report.Edit) bool {
+	return slices.ContainsFunc(s, func(e report.Edit) bool { return strings.ContainsAny(e.Text, "\"`") })
 }
 
 // Second returns a path that the file imports a second time once it has the
@@ -46,7 +66,7 @@ func ParseImported(src []byte) *Imported {
 // staticcheck/ST1019, a blank import does not count.
 func (x *Imported) Second(fix []report.Edit) string {
 	fix = x.head(fix)
-	if len(fix) == 0 || fix[len(fix)-1].End > len(x.src) {
+	if !CanImport(fix) || fix[len(fix)-1].End > len(x.src) {
 		return ""
 	}
 	// What follows is not copied for each of thousands of fixes.
