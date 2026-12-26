@@ -14,6 +14,8 @@ on:
       - internal/scheduled/**
       - internal/upstream/*.go
       - internal/upstream/copies/**
+      - bench/diff.go
+      - bench/found.go
       - bench/tools.go
       - bench/versions.go
       - bench/vettool/**
@@ -81,7 +83,7 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: ${{ runner.temp }}/findings
-          key: findings-${{ matrix.comparison.ID }}-${{ matrix.comparison.From }}-${{ matrix.comparison.To }}-${{ hashFiles('go.mod', 'bench/corpus.json', 'bench/tools.go', 'bench/versions.go', 'bench/vettool/main.go') }}
+          key: findings-${{ matrix.comparison.ID }}-${{ matrix.comparison.From }}-${{ matrix.comparison.To }}-${{ hashFiles('go.mod', 'bench/corpus.json', 'bench/diff.go', 'bench/found.go', 'bench/tools.go', 'bench/versions.go', 'bench/vettool/main.go') }}
       - id: compare
         if: steps.cache.outputs.cache-hit != 'true'
         # A run on main has a token that writes the caches other workflows restore.

@@ -24,10 +24,17 @@ differences:
   - rule: staticcheck/ST1016
     only: staticcheck
     repo: nats-server
-    text: methods on the same type should have the same receiver name
+    file: server/filestore.go
+    text: (seen 1x "cfs",
     reason: >-
       golyze checks a package once, together with its tests, and staticcheck also
       without them. The same finding then counts fewer methods.
+  - rule: staticcheck/ST1016
+    only: staticcheck
+    repo: nats-server
+    file: server/server.go
+    text: (seen 1x "srv",
+    reason: As for server/filestore.go.
   - rule: staticcheck/ST1023
     only: staticcheck
     repo: vault

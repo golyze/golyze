@@ -116,7 +116,7 @@ func (u *upstreamState) issue() scheduled.Issue {
 		if why := u.incomparable(); why != "" {
 			line("**The findings could not be compared**, so they may differ: %s.", why)
 		} else {
-			line("Every rule of the module ran without golyze, once with %s and once with %s.\n\n%s", code(u.oldest()), code(u.Latest.Version), scheduled.FindingsMark)
+			line("Every rule of the module that golyze has ran without golyze, once with %s and once with %s.\n\n%s", code(u.oldest()), code(u.Latest.Version), scheduled.FindingsMark)
 		}
 	}
 	u.done(line)

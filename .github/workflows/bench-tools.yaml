@@ -275,6 +275,7 @@ jobs:
           all="$RUNNER_TEMP/all"
           mkdir -p "$all"
           echo "ALL=$all" >> "$GITHUB_ENV"
+          set -o pipefail
           # With one artifact, download-artifact unpacks it without its
           # directory, so the files are found wherever they landed.
           find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
