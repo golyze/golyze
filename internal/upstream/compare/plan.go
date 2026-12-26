@@ -33,7 +33,7 @@ type Plan struct {
 // writePlan compares the checkouts of two commits and writes the plan to out.
 // The program is built from the head commit, whose linters it has compiled in.
 func writePlan(baseRoot, root, out string) error {
-	base, err := upstream.Load(baseRoot)
+	base, err := upstream.LoadEarlier(baseRoot)
 	if err != nil {
 		return err
 	}

@@ -88,6 +88,10 @@ A rule meets code in the tests of other projects that its own tests never show i
 
 Fix what it finds. A failure that cannot be fixed yet goes in [`internal/crashcheck/known.yaml`](internal/crashcheck/known.yaml), which says how to write an entry.
 
+## Data races
+
+`just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain.
+
 ## Linters and copied code
 
 golyze runs linters from other projects, and holds copies of some of their code in `internal/third_party`. These files record where each comes from and what golyze does not take, so that a change upstream can be noticed:

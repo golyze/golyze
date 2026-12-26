@@ -15,4 +15,14 @@
 # rewrites, or for the issue, one added on main since the commit it names. The
 # others stay as a history.
 
-modules: {}
+modules:
+  honnef.co/go/tools:
+    # Changes of golyze itself, since 0f41143.
+    v0.8.2:
+      staticcheck/SA4006: Finds dead values behind a call that never returns when the function is in another package of the main module (#581). logrus sets ExitFunc in the test, which the analysis cannot see; its authors silence the same finding of staticcheck.
+      staticcheck/SA4017: Knows that a function of another package of the main module, or of the workspace, has no side effects (#581). The result of vault's NewBuildContext is overwritten before it is read.
+      staticcheck/SA4023: Knows that a function of another package of the main module never returns nil (#581). go-libp2p's RunServer returns only with an error, so the comparison is always true.
+      golyze/foreign-suppression: The message says what to do about a comment that no code follows, where //golyze:ignore would suppress nothing (#692). The findings are the same.
+      golyze/missing-baseline: Removed with the approval of suppressions (#696). golyze run --new lists what is recorded.
+      golyze/new-suppression: Removed with the approval of suppressions (#696). golyze/suppression-reason asks for a reason, and golyze run --new lists new suppressions.
+      golyze/weakened-config: Removed with the approval of suppressions (#696). golyze run --new lists a configuration that got weaker.
