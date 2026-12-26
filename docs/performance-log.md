@@ -641,6 +641,14 @@ Adopted:
   ten analyzers takes 0.67s instead of 1.15s on zap, 0.63s instead of 1.04s on
   cobra and 2.13s instead of 2.43s on lazygit.
 
+- **A golyze that is installed again is the same build.** `engine.BinaryID`
+  was the path, size and modification time of the executable. After `touch`
+  of an unchanged golyze, a run with every cache in place built the rules
+  again and linted every package (cobra: 2.0s instead of 0.04s), as it would
+  in a CI job that restores golyze's cache and installs golyze anew. It is now
+  the build ID that the Go linker writes into the executable, and the old form
+  only for an executable without one.
+
 The findings are the same before and after on the nine repositories of
 `speed-short`, and `bench cachecheck -published` finds cached runs equal to
 fresh ones there.
@@ -709,11 +717,6 @@ Open, each with what was measured:
   ctrlflow that it requires reads those of 52 to 143, which the shipped facts
   of the original could answer. Without contextcheck and exhaustive the
   published analyzers take 0.36s on zap and 1.68s on lazygit.
-- **The identity of the binary.** `engine.BinaryID` is the path, size and
-  modification time of the executable. After `touch` of an unchanged golyze,
-  a run with every cache in place built the rules again and linted every
-  package (cobra: 2.0s instead of 0.04s). A CI job that restores golyze's
-  cache and installs golyze with `go install` loses the cache this way.
 
 ### 2026-12-24: golyze lsp shows findings about as fast as golyze run
 

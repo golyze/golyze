@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/gob"
 	"errors"
 	"fmt"
@@ -1251,18 +1252,57 @@ func BinaryID() string {
 	return binaryIDOf(exe)
 }
 
-// binaryIDOf resolves links because an upgrade with Nix changes nothing else:
-// every file in its store has the same modification time, and two builds can
-// have the same size. macOS reports the link as the path of the executable.
+// binaryIDOf is the ID that the Go linker wrote into the executable, which
+// follows from its content: a golyze that a CI job installs again is the same
+// build, although its file is new. Without one, it is the path, the size and
+// the modification time. Links are resolved because an upgrade with Nix, which
+// builds without the ID, changes nothing else: every file in its store has the
+// same modification time, and two builds can have the same size. macOS reports
+// the link as the path of the executable.
 func binaryIDOf(exe string) string {
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
+	}
+	if id := goBuildID(exe); id != "" {
+		return "go build ID " + id
 	}
 	fi, err := os.Stat(exe)
 	if err != nil {
 		return exe
 	}
 	return fmt.Sprintf("%s %d %d", exe, fi.Size(), fi.ModTime().UnixNano())
+}
+
+// goBuildID returns the build ID of a Go executable, or "" when the start of
+// the file has none. The linker writes it into an ELF note, and at the start
+// of the text of other formats; the go command finds both in the first 32 KiB
+// in most executables, and that is as far as this looks.
+func goBuildID(exe string) string {
+	f, err := os.Open(exe)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	buf := make([]byte, 32<<10)
+	n, _ := io.ReadFull(f, buf)
+	buf = buf[:n]
+	// An ELF note: the sizes of the name and of the ID, the type 4, and the name.
+	const elfName = "\x04\x00\x00\x00Go\x00\x00"
+	if i := bytes.Index(buf, []byte(elfName)); i >= 8 && bytes.HasPrefix(buf, []byte("\x7fELF")) {
+		size := int(binary.LittleEndian.Uint32(buf[i-4:]))
+		if id := buf[i+len(elfName):]; binary.LittleEndian.Uint32(buf[i-8:]) == 4 && size > 0 && size <= len(id) {
+			return string(id[:size])
+		}
+		return ""
+	}
+	const prefix, suffix = "\xff Go build ID: \"", "\"\n \xff"
+	if i := bytes.Index(buf, []byte(prefix)); i >= 0 {
+		id := buf[i+len(prefix):]
+		if j := bytes.Index(id, []byte(suffix)); j > 0 {
+			return string(id[:j])
+		}
+	}
+	return ""
 }
 
 // relevantEnv lists the environment that can change what go list reports

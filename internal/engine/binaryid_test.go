@@ -2,10 +2,40 @@ package engine
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+// A CI job that restores golyze's cache installs golyze anew: the file has
+// another modification time, and can have another path.
+func TestBinaryIDOfGoExecutable(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("go", "tool", "buildid", exe).Output()
+	if err != nil {
+		t.Skipf("go tool buildid: %v", err)
+	}
+	want := "go build ID " + strings.TrimSpace(string(out))
+	if got := binaryIDOf(exe); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(t.TempDir(), "copy")
+	if err := os.WriteFile(copied, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := binaryIDOf(copied); got != want {
+		t.Errorf("a copy has the ID %q, want %q", got, want)
+	}
+}
 
 // A Nix profile is a link into a store whose files all have the same
 // modification time.
