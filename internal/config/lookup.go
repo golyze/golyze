@@ -66,13 +66,7 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 		if p == "" {
 			return Default("", presets)
 		}
-		c, err := load(p, from, nil)
-		// The cache of a package tells configurations apart by the content of
-		// their files, also of one that they extend.
-		if err == nil && slices.Contains(c.Files, path) {
-			c.Unsaved = map[string][]byte{path: data}
-		}
-		return c, err
+		return load(p, from, nil)
 	})
 	onDisk := l.exists
 	l.exists = func(p string) bool { return p == path || onDisk(p) }
@@ -113,7 +107,7 @@ func (l *Lookup) Edited(files map[string][]byte, presets Presets) (*Lookup, erro
 // nothing may take a result of this lookup for one of the files, or the
 // reverse.
 func (l *Lookup) Unsaved() bool {
-	return l.unsaved || l.every != nil && l.every.Unsaved != nil
+	return l.unsaved || l.every != nil && l.every.Unsaved
 }
 
 // NearestIn is Nearest for a copy of files, of which at tells where to read one.
@@ -174,6 +168,47 @@ func (l *Lookup) WithOldIDs(ids map[string]map[string]string) *Lookup {
 		return put(c), nil
 	})
 	out.exists, out.place, out.placeKey = l.exists, l.place, l.placeKey
+	return out
+}
+
+// Everywhere returns the lookup with the rule id on in every file that has it in its
+// configuration, at error, and with nothing ignored. An override that has it off
+// without options gets those of the configuration, as many rules cannot have others in
+// some files.
+func (l *Lookup) Everywhere(id string) *Lookup {
+	on := func(rules map[string]Rule, options map[string]any) map[string]Rule {
+		r, ok := rules[id]
+		if !ok {
+			return rules
+		}
+		if r.Level == Off && len(r.Options) == 0 {
+			r.Options = options
+		}
+		rules = maps.Clone(rules)
+		r.Level = Error
+		rules[id] = r
+		return rules
+	}
+	put := func(c *Config) *Config {
+		all := *c
+		all.Ignores, all.Unsaved = nil, true
+		all.Rules, all.Overrides = on(c.Rules, nil), slices.Clone(c.Overrides)
+		for i, o := range all.Overrides {
+			all.Overrides[i].Rules = on(o.Rules, c.Rules[id].Options)
+		}
+		return &all
+	}
+	if l.every != nil {
+		return &Lookup{every: put(l.every), place: l.place, placeKey: l.placeKey}
+	}
+	out := newLookup(func(path string) (*Config, error) {
+		c, err := l.load(path)
+		if err != nil {
+			return nil, err
+		}
+		return put(c), nil
+	})
+	out.exists, out.place, out.placeKey, out.unsaved = l.exists, l.place, l.placeKey, true
 	return out
 }
 

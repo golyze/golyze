@@ -52,8 +52,9 @@ type comment struct {
 type ruleUse struct {
 	Pos  token.Position
 	Rule string
-	// Unused: golyze/unused-suppression is on, the rule ran on the file, and
-	// the comment covered none of its findings.
+	// Unused: golyze/unused-suppression is on, the rule is needed for the
+	// package, and the comment covered no finding of it. What the levels say
+	// of it is for unusedSuppressions, as a cache entry holds at others.
 	Unused bool
 	// Used: the comment covered a finding of the rule, at any level.
 	Used  bool
@@ -215,7 +216,7 @@ func (s *suppressions) uses(decls *declFinder) []ruleUse {
 			}
 			for i, r := range c.Rules {
 				chk, _ := s.find(s.config, r.ID)
-				unused := judged && !c.used[i] && s.config.LevelFor(r.ID, name) > config.Shadow && !s.retired[u.Pkg][chk]
+				unused := judged && !c.used[i] && !s.retired[u.Pkg][chk] && (chk == nil || s.wants(chk))
 				if listed || c.used[i] {
 					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, Used: c.used[i]}
 					use.Place = decls.at(r.Pos)
@@ -246,6 +247,9 @@ func unusedSuppressions(l *config.Lookup, uses []ruleUse, read func(string) ([]b
 			// A package of the run holds the file, so its configuration was
 			// read without an error.
 			c, _ := l.In(filepath.Dir(u.Pos.Filename))
+			if c.LevelFor(u.Rule, u.Pos.Filename) <= config.Shadow {
+				continue
+			}
 			is := ownIssue(linters.UnusedSuppression, c.LevelFor(linters.UnusedSuppression, u.Pos.Filename), u.Pos, u.Rule+" suppresses nothing here; remove it")
 			is.Place = u.Place
 			if read != nil {

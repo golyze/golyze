@@ -42,15 +42,18 @@ func TestSkillCommands(t *testing.T) {
 
 // filled has the commands that a skill names without the arguments they need.
 var filled = map[string][]string{
-	"golyze explain <rule>":           {"explain", "govet/unusedresult"},
-	"golyze rule new":                 {"rule", "new", "no_sleep"},
-	"golyze rule add":                 {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
-	"golyze rule add <package>":       {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
-	"golyze rule new <name>":          {"rule", "new", "no_sleep"},
-	"golyze rule rename <old> <new>":  {"rule", "rename", "local/no_time_now", "local/use_clock"},
-	"golyze rule sample <rule>":       {"rule", "sample", "local/no_time_now"},
-	"golyze run --new --rules <rule>": {"run", "--new", "--rules", "local/no_time_now"},
-	`golyze feedback local/no_time_now internal/db/db.go:42 --useful`:                                            {"feedback", "local/no_time_now", "clock.go:5", "--useful"},
+	"golyze baseline --rules <rule>":                                  {"baseline", "--rules", "govet/unusedresult"},
+	"golyze baseline --rules <rule> --findings <path>":                {"baseline", "--rules", "govet/unusedresult", "--findings", "./..."},
+	"golyze run --rules <rule> --fix-suggestions --recorded <path>":   {"run", "--rules", "govet/unusedresult", "--fix-suggestions", "--recorded", "./..."},
+	"golyze explain <rule>":                                           {"explain", "govet/unusedresult"},
+	"golyze rule new":                                                 {"rule", "new", "no_sleep"},
+	"golyze rule add":                                                 {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
+	"golyze rule add <package>":                                       {"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()},
+	"golyze rule new <name>":                                          {"rule", "new", "no_sleep"},
+	"golyze rule rename <old> <new>":                                  {"rule", "rename", "local/no_time_now", "local/use_clock"},
+	"golyze rule sample <rule>":                                       {"rule", "sample", "local/no_time_now"},
+	"golyze run --new --rules <rule>":                                 {"run", "--new", "--rules", "local/no_time_now"},
+	`golyze feedback local/no_time_now internal/db/db.go:42 --useful`: {"feedback", "local/no_time_now", "clock.go:5", "--useful"},
 	`golyze feedback local/no_time_now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"`: {"feedback", "local/no_time_now", "clock.go:5", "--not-useful", "--reason", "r"},
 }
 

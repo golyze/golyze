@@ -55,6 +55,7 @@ var commands = []command{
 	ruleAddCommand,
 	ruleRenameCommand,
 	ruleSampleCommand,
+	ruleHeldCommand,
 	ruleStatsCommand,
 	ruleDemoteCommand,
 	baselineUpdateCommand, // before the one whose name it starts with

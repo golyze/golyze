@@ -23,7 +23,7 @@ import (
 
 var baselineCommand = command{
 	name:    "baseline",
-	usage:   "golyze baseline [--rules <rules>] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
+	usage:   "golyze baseline [--rules <rules>] [--findings] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
 	about:   "List the recorded violations that are left",
 	maxArgs: anyArgs,
 	setup:   setupBaseline,
@@ -35,6 +35,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 	cfgPath := fs.String("config", "", "use this configuration for every file, as golyze run does")
 	var only []string
 	rulesFlag(fs, &only, "list only these `rules`, separated by commas, and of a single one its directories")
+	findings := fs.Bool("findings", false, "list the recorded findings themselves, as golyze run lists others")
 	return func(inv invocation) int {
 		fail := func(err error) int {
 			printError(inv.stderr, err)
@@ -101,12 +102,14 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		maps.DeleteFunc(counts, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
-		if len(only) == 1 {
+		if *findings {
+			left.writeFindings(inv.stdout, counts, relativeTo(dir))
+		} else if len(only) == 1 {
 			from := module
 			if len(inv.args) == 1 {
 				from = engine.FirstDir(dir, inv.args)
 			}
-			writeNumbers(inv.stdout, byDirectory(module, from, counts), nil)
+			writeNumbers(inv.stdout, byDirectory(dir, module, from, counts), nil)
 		} else {
 			writeNumbers(inv.stdout, counts.Totals(), left.isOff)
 		}
@@ -120,6 +123,8 @@ type baselineLeft struct {
 	module  string
 	record  *baseline.Record
 	targets *engine.Targets // nil for all
+	// covered are the findings that the targets cover, once counts has run.
+	covered []report.Issue
 }
 
 // isOff reports whether no linted file has a rule on.
@@ -130,6 +135,7 @@ func (l *baselineLeft) isOff(rule string) bool { return l.res.RuleLevels[rule] =
 func (l *baselineLeft) counts() (baseline.Counts, error) {
 	there, missing := l.res.StillThere()[l.module], l.res.Missing(l.module)
 	covered := there
+	l.covered = l.res.Issues
 	if l.targets != nil {
 		in := engine.Result{Kept: engine.Kept{ModuleDirs: l.res.ModuleDirs}}
 		for _, is := range l.res.Issues {
@@ -141,7 +147,7 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 				in.Issues = append(in.Issues, is)
 			}
 		}
-		covered = in.StillThere()[l.module]
+		covered, l.covered = in.StillThere()[l.module], in.Issues
 	}
 	out := baseline.Counts{}
 	for e, n := range l.record.Violations {
@@ -166,18 +172,51 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 	return out, nil
 }
 
-// byDirectory adds up the entries in each directory directly below one, whose own
-// files are in ".".
-func byDirectory(module, from string, counts baseline.Counts) map[string]int {
+// writeFindings lists the findings of the entries in counts. Where the code has more
+// than the record, nothing tells which are the old ones, so it lists them all.
+func (l *baselineLeft) writeFindings(w io.Writer, counts baseline.Counts, rel func(string) string) {
+	var found []report.Issue
+	there := baseline.Counts{}
+	for _, is := range report.Distinct(l.covered) {
+		if e, ok := l.res.StillEntryOf(is, l.module); ok && counts[e] > 0 {
+			found = append(found, is)
+			there[e]++
+		}
+	}
+	report.WriteText(w, found, rel)
+	unseen := 0
+	for e, n := range counts {
+		unseen += max(0, n-there[e])
+	}
+	line := count(len(found), "recorded finding")
+	if unseen > 0 {
+		line += fmt.Sprintf("; %d more in the record, of rules that are off or in code that this run did not check", unseen)
+	}
+	fmt.Fprintln(w, line)
+}
+
+// byDirectory adds up the entries in each directory directly below from, by the
+// target that names them for a command in dir: all below the directory, or the files
+// in from itself.
+func byDirectory(dir, module, from string, counts baseline.Counts) map[string]int {
 	out := map[string]int{}
 	for e, n := range counts {
-		dir := filepath.Join(module, filepath.FromSlash(e.Dir))
-		rel, err := filepath.Rel(from, dir)
+		base, in := from, filepath.Join(module, filepath.FromSlash(e.Dir))
+		rel, err := filepath.Rel(base, in)
 		if err != nil || !filepath.IsLocal(rel) {
-			rel = filepath.FromSlash(e.Dir)
+			base, rel = module, filepath.FromSlash(e.Dir)
 		}
-		first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-		out[first] += n
+		target := below(dir, base)
+		if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); first == "." {
+			target = strings.TrimSuffix(target, "/...")
+		} else {
+			target = below(dir, filepath.Join(base, first))
+		}
+		// One that starts with a dash would be a flag.
+		if short := strings.TrimPrefix(target, "./"); !strings.HasPrefix(short, "-") && !strings.HasPrefix(short, "...") {
+			target = short
+		}
+		out[target] += n
 	}
 	return out
 }

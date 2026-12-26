@@ -113,6 +113,9 @@ func Run(o Options) (*Result, error) {
 	defer ed.close()
 	o.read = ed.read
 	lookup := ed.lookup(o.lookup())
+	if o.Held {
+		lookup, o.Sole = lookup.Everywhere(o.Rules[0]), true
+	}
 	var store *cache.Store
 	if o.CacheDir != "" {
 		if store, err = cache.Open(o.CacheDir); err != nil {
@@ -317,6 +320,10 @@ func Run(o Options) (*Result, error) {
 	if configs != full || o.Part {
 		configs.retire(g.Roots)
 	}
+	if o.Sole && (o.Held || !configs.mostlyCached(o, store, g, ft, lopts.Tags)) {
+		logf("only %s runs", strings.Join(o.Rules, ", "))
+		configs.keep(o.Rules)
+	}
 	checks := configs.checks
 	analyzers := make([]*analysis.Analyzer, 0, len(checks))
 	for _, c := range checks {
@@ -401,7 +408,7 @@ func Run(o Options) (*Result, error) {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
 	}
 	state := make(map[*load.Package]*pkgState, len(order))
-	goModInKey := slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })
+	goModInKey := readsGoMod(checks)
 	var lookups sync.WaitGroup
 	var mu sync.Mutex
 	sem := make(chan struct{}, lookupLimit)
@@ -425,13 +432,12 @@ func Run(o Options) (*Result, error) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			src, ok := sourceHash(p, g, ft, goModInKey)
-			// The entry of a package with shipped facts holds only the others.
-			k := cache.NewHasher("pkg").Key(cfgKey).Key(buildKey).Key(src).String(p.ID).Int(boolInt(roots[p])).Int(boolInt(shipped)).Sum()
+			k := pkgKey(p, cfgKey, buildKey, src, roots[p], shipped)
 			var e *pkgEntry
 			if ok {
 				e = readEntry(store, k)
 			}
-			if e != nil && !load.SameHeaders(e.Headers) {
+			if e != nil && !load.SameHeaders(e.Headers) || e != nil && e.Config != (cache.Key{}) && e.Config != configs.wholeKey(p) {
 				e = nil
 			}
 			mu.Lock()
@@ -479,6 +485,9 @@ func Run(o Options) (*Result, error) {
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
 	proc := &report.Processor{Generated: report.GeneratedStrict, UniqByLine: true, Fset: fset, ReadFile: o.read}
+	if o.Held {
+		proc.Generated = report.GeneratedOff
+	}
 	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
@@ -515,6 +524,7 @@ func Run(o Options) (*Result, error) {
 				st.setBeyond(st.entry.Beyond)
 				st.issues, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
 				st.atShadow = st.entry.Unshown
+				configs.relevel(st.issues, p)
 				if st.rewrite && store != nil {
 					e := *st.entry
 					e.Deps = depRefs(p, state)
@@ -652,6 +662,9 @@ func Run(o Options) (*Result, error) {
 			}
 			decls := newDeclFinder(f.Unit, fset)
 			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
+			if o.Held {
+				proc.Ignore = nil
+			}
 			var issues []report.Issue
 			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
 			st.issues = proc.Filter(issues)
@@ -703,6 +716,10 @@ func Run(o Options) (*Result, error) {
 			}
 			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Built().Headers}
 			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
+			// A finding that golyze cannot show is an error at another level.
+			if _, outside := configs.outside.Load(p); outside || len(st.atShadow) > 0 {
+				e.Config = configs.wholeKey(p)
+			}
 			pr := cut.refsOf(p)
 			key := st.key
 			writes.Go(func() {
@@ -849,7 +866,7 @@ func Run(o Options) (*Result, error) {
 	res.ModuleConfigs = compared
 	// A comparison matches all findings, and narrows them itself.
 	var only []string
-	if !o.Compare {
+	if !o.Compare || o.Sole {
 		only = o.Rules
 	}
 	var hidden []report.Issue
@@ -898,6 +915,10 @@ func Run(o Options) (*Result, error) {
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
 		res.Suppressions = suppressionsOf(uses)
 		res.Unshown = distinctUnshown(res.Unshown)
+		if o.Sole { // whether the others ran is up to the cache
+			res.Suppressions = slices.DeleteFunc(res.Suppressions, func(s Suppression) bool { return !slices.Contains(o.Rules, s.Rule) })
+			res.Unshown = slices.DeleteFunc(res.Unshown, func(u Unshown) bool { return !slices.Contains(o.Rules, u.Rule) })
+		}
 		for _, p := range g.Packages {
 			if p.Target {
 				res.Excluded = append(res.Excluded, p.Ignored...)
@@ -1005,6 +1026,9 @@ func missingTypeIssues(u *check.Unit, pl *placer) []report.Issue {
 // without a reason, and for a package that has only ignored files.
 func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report.Processor) *report.Issue {
 	c := s.files[u.Pkg]
+	for _, is := range reasons {
+		s.of(is.Pos.Filename, u.Pkg) // notes a file of another package
+	}
 	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
@@ -1249,7 +1273,7 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, p := range t.whole {
 		h.String(p)
 	}
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held))
 	h.String(o.lookup().Key())
 	h.Int(int64(len(o.Rules)))
 	for _, id := range o.Rules {

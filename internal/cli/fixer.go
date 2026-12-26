@@ -57,7 +57,11 @@ type fixer struct {
 	// before the first one that says it.
 	packages map[string]engine.Package
 	dropped  map[ruleIn]bool
-	steps    []step
+	// wrong are the single fixes that are dropped, and alike what tells them in a
+	// later pass, which finds them again in other places.
+	wrong map[report.Issue]bool
+	alike map[wrongFix]bool
+	steps []step
 	// last are the findings of the last run, and lost the comments that the fix
 	// of a finding deletes.
 	last []report.Issue
@@ -78,14 +82,29 @@ type ruleIn struct{ dir, rule string }
 
 func of(is report.Issue) ruleIn { return ruleIn{filepath.Dir(is.Fix().Edits[0].File), is.Rule} }
 
+// wrongFix is a fix by what it changes, and not by where.
+type wrongFix struct{ file, rule, before, after string }
+
 // run applies the fixes of the findings.
 func (f *fixer) run(issues []report.Issue) error {
-	f.steps = []step{{now: f.now, dropped: len(f.dropped)}}
+	f.steps = []step{{now: f.now, dropped: f.droppedSoFar()}}
 	for pass := 0; ; pass++ {
 		f.last = issues
 		a, err := f.try(f.pick(issues))
 		if err != nil {
 			return err
+		}
+		for len(a.fixed) > 0 && len(a.broken) > 0 {
+			dropped, err := f.dropWriters(a)
+			if err != nil {
+				return err
+			}
+			if !dropped {
+				break
+			}
+			if a, err = f.try(f.pick(issues)); err != nil {
+				return err
+			}
 		}
 		if len(a.fixed) > 0 && len(a.broken) > 0 {
 			if a, err = f.isolate(f.pick(issues), a); err != nil {
@@ -98,7 +117,7 @@ func (f *fixer) run(issues []report.Issue) error {
 		if len(a.fixed) == 0 {
 			return nil
 		}
-		next := step{now: a.edited, pass: a.pass, fixed: a.fixed, dropped: len(f.dropped)}
+		next := step{now: a.edited, pass: a.pass, fixed: a.fixed, dropped: f.droppedSoFar()}
 		if i := slices.IndexFunc(f.steps, func(s step) bool { return f.same(s, next) }); i >= 0 {
 			f.settle(i, next)
 			return nil
@@ -107,12 +126,103 @@ func (f *fixer) run(issues []report.Issue) error {
 			fmt.Fprintf(f.stderr, "golyze: fixes are left after %d passes; run the command again\n", maxPasses)
 			return nil
 		}
+		if err := f.remember(issues); err != nil {
+			return err
+		}
 		f.now, f.packages = a.edited, byID(a.res.Packages)
 		f.steps = append(f.steps, next)
 		if issues, err = f.stillAdded(a); err != nil {
 			return err
 		}
 	}
+}
+
+func (f *fixer) droppedSoFar() int { return len(f.dropped) + len(f.wrong) }
+
+// dropWriters drops the single fixes that wrote the code with a type error, and
+// says so. It is false when no error tells which fix that is.
+func (f *fixer) dropWriters(a *attempt) (bool, error) {
+	errs := map[report.Issue]*engine.TypeError{}
+	var at []report.Issue
+	told := false
+	for i, e := range a.res.TypeErrors {
+		// One that goes on from another, such as with the place of the other
+		// declaration, only counts when that one tells nothing.
+		if !a.breaks(e) || told && strings.HasPrefix(e.Message, "\t") {
+			continue
+		}
+		j, ok := a.pass.Wrote(e.File, e.Offset)
+		if told = ok; ok {
+			is := a.fixed[j]
+			if first := errs[is]; first == nil {
+				at = append(at, is)
+			} else if e.Offset >= first.Offset {
+				continue
+			}
+			errs[is] = &a.res.TypeErrors[i]
+		}
+	}
+	report.Sort(at)
+	for _, is := range at {
+		if f.wrong == nil {
+			f.wrong = map[report.Issue]bool{}
+		}
+		f.wrong[is] = true
+		fmt.Fprintf(f.stderr, "golyze: the fix of %s is left out at %s: the code does not type-check with it", escape.Text(is.Rule), f.at(is))
+		e := errs[is]
+		if strings.HasPrefix(e.Message, "\t") {
+			e = a.firstError()
+		}
+		f.writeError(a, e)
+	}
+	return len(at) > 0, nil
+}
+
+// remember notes how to tell the fixes that this pass dropped in the next one.
+func (f *fixer) remember(issues []report.Issue) error {
+	for _, is := range issues {
+		if f.wrong[is] {
+			w, err := f.contentOf(is)
+			if err != nil {
+				return err
+			}
+			if f.alike == nil {
+				f.alike = map[wrongFix]bool{}
+			}
+			f.alike[w] = true
+		}
+	}
+	return nil
+}
+
+func (f *fixer) contentOf(is report.Issue) (wrongFix, error) {
+	w := wrongFix{file: is.Pos.Filename, rule: is.Rule}
+	for _, e := range is.Fix().Edits {
+		text, err := f.read(e.File)
+		if err != nil {
+			return w, err
+		}
+		if e.End > len(text) {
+			return w, fmt.Errorf("%s: the file changed while golyze ran", e.File)
+		}
+		w.before += string(text[e.Start:e.End]) + "\x00"
+		w.after += e.Text + "\x00"
+	}
+	return w, nil
+}
+
+// isWrong reports whether the fix of a finding was dropped alone.
+func (f *fixer) isWrong(is report.Issue) bool {
+	if f.wrong[is] || len(f.alike) == 0 {
+		return f.wrong[is]
+	}
+	w, err := f.contentOf(is)
+	return err == nil && f.alike[w]
+}
+
+// at names the place of a finding.
+func (f *fixer) at(is report.Issue) string {
+	return fmt.Sprintf("%s:%d", escape.Text(relativeTo(f.dir)(is.Pos.Filename)), is.Pos.Line)
 }
 
 // same reports whether the passes that follow two steps do the same.
@@ -231,7 +341,7 @@ func (f *fixer) pick(issues []report.Issue) []report.Issue {
 		if removesID(is) && (len(f.now) > 0 || f.unsaved[is.Pos.Filename] != nil) || f.only != "" && is.Pos.Filename != f.only {
 			continue
 		}
-		if fx := is.Fix(); fx != nil && is.Level != "shadow" && (fx.Safe || f.suggestions) && !f.dropped[of(is)] {
+		if fx := is.Fix(); fx != nil && is.Level != "shadow" && (fx.Safe || f.suggestions) && !f.dropped[of(is)] && !f.isWrong(is) {
 			out = append(out, is)
 		}
 	}
@@ -269,16 +379,61 @@ func (f *fixer) apply(issues []report.Issue) (*fix.Pass, []report.Issue, error) 
 	for i, is := range issues {
 		if pass.Made[i] != nil {
 			fixed = append(fixed, is)
-			if len(pass.Lost[i]) > 0 && !removesID(is) {
+			lost, err := f.unasked(is, pass.Lost[i])
+			if err != nil {
+				return nil, nil, err
+			}
+			if len(lost) > 0 {
 				if f.lost == nil {
 					f.lost = map[report.Issue][]string{}
 				}
-				f.lost[is] = pass.Lost[i]
+				f.lost[is] = lost
 			}
 		}
 	}
 	pass.Made = slices.DeleteFunc(pass.Made, func(edits []report.Edit) bool { return edits == nil })
 	return pass, fixed, nil
+}
+
+// unasked returns the comments, of those that a fix deletes, that the finding is not
+// about. One about comments starts at the first of them.
+func (f *fixer) unasked(is report.Issue, lost []string) ([]string, error) {
+	if len(lost) == 0 || removesID(is) {
+		return nil, nil
+	}
+	at := is.Written()
+	text, err := f.read(at.Filename)
+	if err != nil {
+		return nil, err
+	}
+	from := offsetOf(text, at.Line, at.Column)
+	about := text[from:]
+	if !bytes.HasPrefix(about, []byte("//")) && !bytes.HasPrefix(about, []byte("/*")) {
+		return lost, nil
+	}
+	to := offsetOf(text, is.End.Line, is.End.Column)
+	return slices.DeleteFunc(slices.Clone(lost), func(comment string) bool {
+		if to > from {
+			return bytes.Contains(text[from:to], []byte(comment))
+		}
+		return bytes.HasPrefix(about, []byte(comment))
+	}), nil
+}
+
+// offsetOf returns the offset of a line and column, or 0 without one.
+func offsetOf(text []byte, line, column int) int {
+	if line < 1 {
+		return 0
+	}
+	at := 0
+	for range line - 1 {
+		next := bytes.IndexByte(text[at:], '\n')
+		if next < 0 {
+			return len(text)
+		}
+		at += next + 1
+	}
+	return min(at+max(column-1, 0), len(text))
 }
 
 // read returns the text of a file after the fixes so far.
@@ -635,7 +790,12 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package, a *attempt) {
 		}
 	}
 	fmt.Fprintf(f.stderr, "golyze: the fixes of %s in %s are left out: the code does not type-check with them", escape.Text(u.rule), escape.Text(name))
-	if e := a.firstError(); e != nil {
+	f.writeError(a, a.firstError())
+}
+
+// writeError ends a line with a type error of the code with some fixes, if any.
+func (f *fixer) writeError(a *attempt, e *engine.TypeError) {
+	if e != nil {
 		text, ok := a.edited[e.File]
 		if !ok {
 			text, _ = f.read(e.File)
@@ -651,7 +811,7 @@ func (f *fixer) drop(u ruleIn, packages map[string]engine.Package, a *attempt) {
 func (a *attempt) firstError() *engine.TypeError {
 	var first *engine.TypeError
 	for i, e := range a.res.TypeErrors {
-		if !slices.ContainsFunc(a.broken, func(p engine.Package) bool { return p.Dir == filepath.Dir(e.File) }) {
+		if !a.breaks(e) || strings.HasPrefix(e.Message, "\t") { // it goes on from another one
 			continue
 		}
 		if first == nil || cmp.Or(strings.Compare(e.File, first.File), e.Offset-first.Offset) < 0 {
@@ -661,6 +821,11 @@ func (a *attempt) firstError() *engine.TypeError {
 	return first
 }
 
+// breaks reports whether an error is in a package that broke.
+func (a *attempt) breaks(e engine.TypeError) bool {
+	return slices.ContainsFunc(a.broken, func(p engine.Package) bool { return p.Dir == filepath.Dir(e.File) })
+}
+
 // maxPlaces is how many findings a line about their fixes names.
 const maxPlaces = 3
 
@@ -668,9 +833,6 @@ const maxPlaces = 3
 // the fixes that golyze did not apply because of what they edit, and the comments
 // that the applied ones delete.
 func (f *fixer) writeNotes(fixed []report.Issue) {
-	at := func(is report.Issue) string {
-		return fmt.Sprintf("%s:%d", escape.Text(relativeTo(f.dir)(is.Pos.Filename)), is.Pos.Line)
-	}
 	type leftOut struct{ rule, why string }
 	places := map[leftOut][]string{}
 	var order []leftOut
@@ -683,7 +845,7 @@ func (f *fixer) writeNotes(fixed []report.Issue) {
 		if places[key] == nil {
 			order = append(order, key)
 		}
-		places[key] = append(places[key], at(is))
+		places[key] = append(places[key], f.at(is))
 	}
 	for _, key := range order {
 		in, more, what := places[key], "", "fixes of %s are"
@@ -698,7 +860,7 @@ func (f *fixer) writeNotes(fixed []report.Issue) {
 	for _, is := range fixed {
 		for _, text := range f.lost[is] {
 			text, _, _ = strings.Cut(text, "\n")
-			fmt.Fprintf(f.stderr, "golyze: %s: the fix of %s deletes the comment %s\n", at(is), escape.Text(is.Rule), escape.Text(text))
+			fmt.Fprintf(f.stderr, "golyze: %s: the fix of %s deletes the comment %s\n", f.at(is), escape.Text(is.Rule), escape.Text(text))
 		}
 	}
 }

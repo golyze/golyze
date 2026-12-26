@@ -50,13 +50,14 @@ var Kept = 10
 // Info is what a golyze built with Go rules knows of its build.
 type Info struct {
 	RuleDirs []string
-	// Held, Follows and Stateful are what rulescan.Scan says of the rules.
+	// Held, Follows, Stateful and Opening are what rulescan.Scan says of the rules.
 	Held    []string
 	Follows rulescan.Follows
 	// Modules are the import paths of the modules in RuleDirs, by which Stateful
-	// names them.
+	// and Opening name them.
 	Modules  []string
 	Stateful []rulescan.Stateful
+	Opening  []rulescan.Opening
 	// To build golyze with other rules as this one was.
 	SourceDir, BuildID string
 	Published          Published
@@ -193,7 +194,7 @@ func main() {
 			why := fmt.Sprintf("the source could not be checked: %v", err)
 			res = rulescan.Result{Held: []string{why}, Stateful: rulescan.AllStateful(mods, why)}
 		}
-		info.Follows, info.Held, info.Stateful = res.Follows, res.Held, res.Stateful
+		info.Follows, info.Held, info.Stateful, info.Opening = res.Follows, res.Held, res.Stateful, res.Opening
 	}()
 	// The main package has no profile of its own, which golyze's command is
 	// optimized with. A cache inside the user's repository would otherwise have

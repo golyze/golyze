@@ -857,7 +857,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 		const two = "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(\"x\")\n\tlog.Fatal(\"x\")\n}\n"
 		put(t, map[string]string{"main.go": two, "golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/broken: { level: error, fix: safe }\n"})
 		code, out := golyze("--fix")
-		const said = "golyze: the fixes of local/broken in example.com/m are left out: the code does not type-check with them (main.go:7 with the fixes: undefined: log.Nope)\n"
+		const said = "golyze: the fix of local/broken is left out at main.go:7: the code does not type-check with it (main.go:7 with the fixes: undefined: log.Nope)\n"
 		if code != 1 || !strings.Contains(out, said) || !strings.Contains(out, "main.go:7:6: use Nope (local/broken)\n") || !strings.Contains(out, "main.go:6:6: fixed: use Print (local/r)\n") || strings.Contains(out, "can be fixed") {
 			t.Errorf("exit %d\n%s", code, out)
 		}
@@ -889,7 +889,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 		// Only lib breaks at first, and main without the fix of lib.
 		const taken = lib + "\nfunc New(name string) {}\n"
 		put(t, map[string]string{"main.go": api, "lib/lib.go": taken})
-		if code, out := golyze("--fix"); code != 1 || strings.Count(out, "left out") != 2 || !strings.Contains(out, "local/api in example.com/m are left out: ") || !strings.Contains(out, "local/api in example.com/m/lib are left out: ") {
+		if code, out := golyze("--fix"); code != 1 || strings.Count(out, "left out") != 2 || !strings.Contains(out, "local/api in example.com/m are left out: ") || !strings.Contains(out, "the fix of local/api is left out at lib/lib.go:5: the code does not type-check with it (lib/lib.go:9 with the fixes: New redeclared in this block)\n") {
 			t.Errorf("the importer holds only with the fix: exit %d\n%s", code, out)
 		}
 		wantFiles(t, map[string]string{"main.go": api, "lib/lib.go": strings.Replace(taken, "Println", "Print", 1)})
@@ -985,6 +985,65 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	}
 }
 
+// One of the fixes of a rule does not type-check, and the code of another one is
+// the same but for its types.
+func TestRunFixLeavesOutOneFix(t *testing.T) {
+	textFormat(t)
+	bin := goRuleModule(t, `package rules
+
+import (
+	"go/ast"
+	"go/token"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+// is replaces x == y by is(x, y).
+func is(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			if b, ok := n.(*ast.BinaryExpr); ok && b.Op == token.EQL {
+				pass.Report(analysis.Diagnostic{Pos: b.Pos(), Message: "call is", SuggestedFixes: []analysis.SuggestedFix{{TextEdits: []analysis.TextEdit{
+					{Pos: b.Pos(), End: b.Pos(), NewText: []byte("is(")},
+					{Pos: b.X.End(), End: b.Y.Pos(), NewText: []byte(", ")},
+					{Pos: b.End(), End: b.End(), NewText: []byte(")")},
+				}}}})
+			}
+			return true
+		})
+	}
+	return nil, nil
+}
+
+var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
+`)
+	const src = "package main\n\nimport \"io\"\n\nfunc main() {}\n\nfunc is(a, b error) bool { return a != nil && a.Error() != b.Error() }\n\n" +
+		"func good(v error) bool { return v == io.EOF }\n\nfunc bad(v any) bool { return v == io.EOF }\n\nfunc also(v error) bool { return io.EOF == v }\n"
+	put(t, map[string]string{"main.go": src, "golyze.yaml": "rules:\n  local/is: { level: error, fix: safe }\n"})
+	cmd := exec.Command(bin, "run", "--fix")
+	out, _ := cmd.CombinedOutput()
+	const want = "golyze: the fix of local/is is left out at main.go:11: the code does not type-check with it (main.go:11 with the fixes: cannot use v (variable of interface type any) as error value in argument to is: "
+	if !strings.HasPrefix(string(out), want) || strings.Count(string(out), "left out") != 1 || strings.Count(string(out), ": fixed: ") != 2 {
+		t.Errorf("%s", out)
+	}
+	wantFiles(t, map[string]string{"main.go": strings.NewReplacer("(v error) bool { return v == io.EOF", "(v error) bool { return is(v, io.EOF)", "io.EOF == v", "is(io.EOF, v)").Replace(src)})
+}
+
+// The finding is about the comment that its fix deletes.
+func TestRunFixDeletesTheCommentItIsAbout(t *testing.T) {
+	const code = "\npackage m\n"
+	for name, head := range map[string]string{"one": "// +build linux\n", "two": "// +build linux\n// +build amd64\n"} {
+		textModule(t, map[string]string{
+			"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  modernize/plusbuild: error\n",
+			"a.go": "//go:build linux && amd64\n" + head + code,
+		})
+		code, stdout, stderr := run("run", "--fix")
+		if code != 0 || !strings.Contains(stdout, ": fixed: ") || stderr != "" {
+			t.Errorf("%s: exit %d\n%sstderr: %s", name, code, stdout, stderr)
+		}
+	}
+}
+
 func TestRunFixKeepsWhatDoesNotTypeCheck(t *testing.T) {
 	const broken = "package m\n\nfunc F(x interface{}) { nope() }\n"
 	textModule(t, map[string]string{
@@ -1025,6 +1084,38 @@ func TestRunFixWithABaseline(t *testing.T) {
 	wantFiles(t, want)
 	wantFixRun(t, "--fix", 0, "0 findings (1 in the baseline not shown)\n", "")
 	wantFiles(t, want)
+}
+
+// --recorded fixes what the baseline hides, and leaves the record as it is.
+func TestRunFixRecorded(t *testing.T) {
+	const config = "rules:\n  modernize/any: error\n  govet/unusedresult: error\n"
+	textModule(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": config, "a.go": anyParam, "c.go": removeA, "p/p.go": strings.Replace(anyParam, "package m", "package p", 1),
+	})
+	record(t, 0, "recorded 4 findings in FILE\n")
+	refused := func(want string, args ...string) {
+		t.Helper()
+		if code, _, stderr := run(append([]string{"run", "--recorded"}, args...)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("%q: exit %d, stderr %q, want %q", args, code, stderr, want)
+		}
+	}
+	refused("--recorded needs --fix")
+	refused("use one of them", "--fix", "--new")
+	if code, stdout, stderr := run("run", "--fix", "--recorded", "--diff"); code != 0 || strings.Count(stdout, "\n+++ ") != 2 {
+		t.Errorf("--diff: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := run("run", "--fix", "--recorded", "."); code != 0 || !strings.HasPrefix(stdout, "a.go:3:10: fixed: "+anyText+" (modernize/any)\nto take what was fixed out of the record, run: golyze baseline update '.'\n") || strings.Contains(stdout, "p/p.go") {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	wantFiles(t, map[string]string{"a.go": anyFixed, "c.go": removeA, "p/p.go": strings.Replace(anyParam, "package m", "package p", 1)})
+	if code, stdout, _ := update(t, "."); code != 0 || stdout != "modernize/any: 1 fewer\n"+matches {
+		t.Errorf("update: exit %d, %q", code, stdout)
+	}
+	// Nothing is left to fix, and the rest stays hidden.
+	if code, stdout, stderr := run("run", "--fix", "--recorded", "--rules", "govet/unusedresult"); code != 0 || strings.Contains(stdout, "fixed") {
+		t.Errorf("without a fix: exit %d\n%s%s", code, stdout, stderr)
+	}
 }
 
 // The baseline counts by declaration. A fix that renames one does not make what

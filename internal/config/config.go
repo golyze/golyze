@@ -169,9 +169,9 @@ type Config struct {
 	RuleDirs []string
 	// Files lists every configuration file read, extended ones included.
 	Files []string
-	// Unsaved holds, by path, the content of those of Files that did not come
-	// from disk. A file there can hold something else or not exist.
-	Unsaved map[string][]byte
+	// Unsaved: the content of one of Files did not come from disk. The file
+	// can hold something else or not exist.
+	Unsaved bool
 }
 
 // BuildTags returns the tags that builds sets for a run, and none when GOFLAGS
@@ -215,7 +215,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.Unsaved = map[string][]byte{abs: data}
+	c.Unsaved = true
 	return c, c.limitToCode()
 }
 

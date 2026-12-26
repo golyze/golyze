@@ -184,6 +184,13 @@ func (r *Result) StillThere() map[string]baseline.Counts {
 	return countEntries(stillThere(r.Issues), r.modules())
 }
 
+// StillEntryOf returns the entry that StillThere counts a finding in, for the module
+// in dir.
+func (r *Result) StillEntryOf(is report.Issue, dir string) (baseline.Entry, bool) {
+	module, e, ok := entryOf(stillThere([]report.Issue{is})[0], r.modules())
+	return e, ok && module == dir
+}
+
 // Missing tells of the entries of the module in dir, one of ModuleDirs, whether the
 // run could have left out findings of them that are in the code. The run needs
 // Options.Fresh.

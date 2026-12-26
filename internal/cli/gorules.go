@@ -138,6 +138,12 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 	if o.Fresh || o.Fewer {
 		args = append(args, "-fresh")
 	}
+	if o.Sole {
+		args = append(args, "-sole", strings.Join(o.Rules, ","))
+	}
+	if o.Held {
+		args = append(args, "-held")
+	}
 	if g.group != nil {
 		var done func()
 		ctx, done = g.group.enter(ctx)

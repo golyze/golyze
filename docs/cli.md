@@ -16,6 +16,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | [`golyze rule add <package>[@version] ...`](#golyze-rule-add) | Add published analyzers to the rules of the repository |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
 | [`golyze rule sample <rule>`](#golyze-rule-sample) | Print the findings of a rule to read, to judge whether it is right |
+| [`golyze rule held <rule>`](#golyze-rule-held) | List the findings of a rule that `golyze run` holds back, and why |
 | [`golyze rule stats [<rule>]`](#golyze-rule-stats) | Print what is known about the usefulness of each rule, and name those that are often not useful |
 | [`golyze rule demote`](#golyze-rule-demote) | Lower style rules that are often judged not useful from `error` to `warning` |
 | [`golyze feedback <rule> <file>:<line>`](#golyze-feedback) | Record whether a finding was useful |
@@ -47,6 +48,8 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 - for a rule of the repository, where it is defined.
 
 For `local`, or a name that starts with `local/`, it builds the modules of the rules and runs them first, also when none of the rules is on. This [runs code of the repository](custom-rules.md#analyzers). `--config FILE` reads another configuration, as for `golyze run`. An unknown name exits with code 2 and suggests the nearest one.
+
+For a rule of the repository that opens files or reads the environment by itself, it names the first line that can, since `go test` fails a package for that when a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file) names the rule.
 
 It describes the rule that the configuration of the current directory sees. When a [`golyze.yaml` below it](configuration.md#several-configurations) has a rule of its own with this ID, which a run from here applies to the files there, stderr names the command that explains that one:
 
@@ -183,6 +186,28 @@ To request a [code owner's review](configuration.md#new-suppressions-and-weaker-
 .golyze/               @your-org/lint-owners
 **/.golyze/feedback/
 ```
+
+## `golyze rule held`
+
+A rule without a finding in `golyze run` can still find something, which comes back where golyze does not run the rule, such as in `go test` with a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). This lists it.
+
+```console
+$ golyze rule held local/errcheck
+db/migrate/run.go:31:2: unchecked error
+    off: golyze.yaml:9 (overrides: db/migrate/**)
+store/close.go:18:9: unchecked error
+    comment at line 17: the file is only read
+
+golyze holds back 2 findings of local/errcheck
+options, which only golyze applies: exclude (golyze.yaml:5)
+```
+
+It lints the module and lists each finding that a `//golyze:ignore` comment, a level in `overrides`, a glob in `ignores` or a generated file keeps out of `golyze run`, with every reason that it has. With none, it says so, and exits with 0 in both cases.
+
+- **Not held back** are findings that `golyze run` reports, that the baseline has or that the rule has at `shadow` everywhere. It only counts them.
+- **Options** that `golyze.yaml` sets are named with their lines. What an option leaves out, golyze cannot tell.
+- **For a rule that opens files by itself**, it names the line, as [`golyze explain`](#golyze-explain) does.
+- **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 
 ## `golyze rule stats`
 
@@ -489,15 +514,16 @@ golyze: pass: 0 findings in 1 package
 
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `golyze.yaml` can change it.
 
-- **Which findings:** those at `warning` and `error` that the run would report. Findings that are suppressed, in generated Go files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline) or, with `--new`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link, and any for a file that imports `"C"`.
+- **Which findings:** those at `warning` and `error` that the run would report. Findings that are suppressed, in generated Go files or under `ignores` are not fixed, and neither are those in the [baseline](#with-a-baseline), unless `--recorded` is there, or, with `--new`, those that existed before. A fix that also edits such a file, a file of another package or, when the targets are files, one that they do not name, is left out. So is one for a file of another module, vendored ones included, for a file that is a symbolic link or that one in another package leads to, and for a module that `go.work` names by a symbolic link, and any for a file that imports `"C"`.
+- **Old findings:** with `--recorded`, both flags also fix what the baseline has. Narrow it with `--rules` and paths, and run `golyze baseline update` afterwards, which takes what is gone out of the record. It does not go with `--new`.
 - **Left out:** a line on stderr names the rule, the first places and the reason when golyze leaves out a fix that the flags ask for.
-- **Comments:** a fix can delete a comment along with the code that it replaces. A line on stderr gives each one, so that you can write it again.
+- **Comments:** a fix can delete a comment along with the code that it replaces. A line on stderr gives each one, so that you can write it again. There is none for a comment that the finding is about, such as an outdated `// +build` line.
 - **Renamed declarations:** the baseline counts by declaration. When a fix renames one, the findings that the baseline had for it are not fixed in that run, but are reported from then on, and the next `--fix` fixes them. [`golyze baseline update`](#golyze-baseline-update) keeps them in the baseline.
 - **Suppressions:** a fix never makes a `//golyze:ignore` cover other code. An import that it adds gets a declaration of its own where the comment would cover it. A fix that cannot keep to this, such as one that removes the code below a comment and leaves the comment, is left out. So is one that rewrites code under a comment and removes code elsewhere in the file, which it could move under the comment. The findings stay reported, and golyze does not count such a fix as one that `--fix` can apply.
 - **Advice:** a suggested fix without edits is no fix, and golyze does not print it.
 - **Repeated:** the same edit from two fixes, such as an added import, is made once. Of fixes that overlap or touch otherwise, one is applied. golyze then lints the new code and applies what it finds there, ten times at most. When fixes are left after that, a line on stderr says to run the command again. When fixes undo each other, as two checks that contradict each other do, golyze stops instead: a line on stderr names their rules, the file and the lines to change by hand, and another run changes nothing there. Each time reads the configuration too, so `--config` has to name a file and not a pipe.
 - **Imports:** golyze removes an import that the fixes left unused, and adds one of the standard library that they need.
-- **The code still compiles:** when fixes break a package that type-checked before, or a package of the run that imports it, golyze drops the fixes of the rule at fault there and applies those of the others. A line on stderr names the rule, the package and the first error that the code has with the fixes, and the findings are reported as usual. Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
+- **The code still compiles:** when fixes break a package that type-checked before, or a package of the run that imports it, golyze leaves out what is at fault and applies the rest. When the error is in code that one fix wrote, that is this fix, and a line on stderr names the place of its finding. Otherwise it is every fix of the rule at fault in the package, and the line names the rule and the package. Both give the first error that the code has with the fixes, and the findings are reported as usual. Packages that the run leaves out, because the targets do not name them or the build tags exclude them, are not checked.
 - **Formatting:** a file that `gofmt` accepts stays so, unless `gofmt` would sort another import under a `//golyze:ignore`. One with `\r\n` at the end of every line counts as accepted when only they are in the way, and keeps them. Other files are not reformatted: a fix that adds or removes blank lines keeps the indentation of the code, but the lines that another fix writes can lack theirs. Added lines end as those around them.
 - **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2.
 - **Exit codes** are those of `golyze run` for the findings that are left: 0 when everything was fixed.
@@ -577,12 +603,19 @@ staticcheck/ST1003        1119
 staticcheck/SA1019        1090
 errcheck/unchecked-error   139
 $ golyze baseline --rules staticcheck/SA1019
-service   838
-common    145
-tests      88
+service/...   838
+common/...    145
+tests/...      88
+$ golyze baseline --rules staticcheck/SA1019 --findings tests/...
+tests/api_test.go:12:2: error: SA1019: "io/ioutil" has been deprecated since Go 1.19 (staticcheck/SA1019)
+...
+88 recorded findings
 ```
 
-It lints the module and lists how many [recorded violations](configuration.md#old-violations) are still in the code, most first. With one rule in `--rules`, it lists the directories directly below the module, or below the path that was given, where `.` stands for the files directly in it.
+It lints the module and lists how many [recorded violations](configuration.md#old-violations) are still in the code, most first. With one rule in `--rules`, it lists the directories directly below the module, or below the path that was given. Each is a target for the next command, with the same number: `service/...` for all below the directory, and `service` for the files directly in it.
+
+- **`--findings`** lists the violations themselves, with file, line and message, and last their number. Of a declaration that has more than the record, it lists all, since nothing tells which are old. What the run cannot see, such as the violations of a rule that is off, is only counted.
+- **To fix them**, [`golyze run --fix --recorded`](#fixes) applies the fixes that the rules offer.
 
 - **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list.
 - **The number** of an entry is the smaller one of the record and the code. A rule that is off has its recorded number and `(off)`.
@@ -609,7 +642,7 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 
 A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
 
-**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package.
+**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package, since the record counts whole packages.
 
 | Flag | Meaning |
 |---|---|
