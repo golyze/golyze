@@ -59,7 +59,10 @@ replace those of the upstream test data.
 
 The redundant type checks, QF1011 and ST1023, report nothing for a declaration
 whose expression does not type-check on its own, such as `h[int]` when the
-declared type gives the other type argument. Upstream panics there.
+declared type gives the other type argument. Upstream panics there. Nor do
+they for one whose expression is a generic function without type arguments,
+such as `slices.Compare`, which upstream reports although the code does not
+compile without the declared type.
 `internal/third_party/staticcheck/testdata/redundanttype` holds the example.
 
 SA4013 offers "Remove double negation" before "Turn into single negation",
