@@ -41,7 +41,7 @@ type targets struct {
 	words map[string]string
 	// whole holds the package patterns, whose findings are all reported.
 	whole []string
-	// files are the named Go files to report on.
+	// files are the named Go and assembly files to report on.
 	files []namedFile
 	// unlinted are the named files that are never linted, with why.
 	unlinted []report.Unlinted
@@ -260,7 +260,7 @@ func skipReason(dir string, l *config.Lookup, file string) (string, error) {
 	// own module, which `./...` never reaches.
 	name := filepath.Base(file)
 	switch {
-	case !strings.HasSuffix(name, ".go"):
+	case !strings.HasSuffix(name, ".go") && !report.IsAssembly(name):
 		return "it is not a Go file", nil
 	case strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"):
 		return `go skips files whose name starts with "." or "_"`, nil
@@ -276,8 +276,20 @@ func skipReason(dir string, l *config.Lookup, file string) (string, error) {
 		return "it is a generated file", nil
 	case ruleFile(file):
 		return "it is part of a rule under .golyze/rules", nil
+	case report.IsAssembly(name) && noGoFiles(filepath.Dir(file)):
+		// go lists no package there, which would be a usage error.
+		return "it is in a directory without Go files", nil
 	}
 	return "", nil
+}
+
+// noGoFiles reports whether dir has no file that go takes for a Go file.
+func noGoFiles(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	return err == nil && !slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		name := e.Name()
+		return !e.IsDir() && strings.HasSuffix(name, ".go") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_")
+	})
 }
 
 func generatedFile(file string) bool {
@@ -458,8 +470,12 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 		holds := func(files []string) bool {
 			return slices.ContainsFunc(files, func(name string) bool { return sameFile(name, f.info) })
 		}
-		if slices.ContainsFunc(g.Roots, func(p *load.Package) bool { return holds(p.Sources) }) ||
+		if slices.ContainsFunc(g.Roots, func(p *load.Package) bool { return holds(analyzedFiles(p)) }) ||
 			slices.ContainsFunc(g.Packages, func(p *load.Package) bool { return holds(p.Ignored) }) {
+			continue
+		}
+		// go builds no assembly where the constraints leave out every Go file.
+		if report.IsAssembly(f.path) && allExcluded(g, f.dir) {
 			continue
 		}
 		var errs []string
@@ -495,7 +511,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 		// root with every directory by stat grows with their product.
 		case slices.Contains(wholeDirs, p.Dir) || slices.ContainsFunc(wholeDirs, inDir):
 		// Not Built, which would wait for cgo.
-		case slices.ContainsFunc(p.Sources, t.isNamed) || slices.ContainsFunc(unbuilt, inDir) || slices.ContainsFunc(external, inDir):
+		case slices.ContainsFunc(analyzedFiles(p), t.isNamed) || slices.ContainsFunc(unbuilt, inDir) || slices.ContainsFunc(external, inDir):
 			t.partial[p] = true
 		default:
 			continue
@@ -504,6 +520,22 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 	}
 	g.Roots = roots
 	return nil
+}
+
+// allExcluded reports whether the build leaves out every Go file of the
+// package in dir, of which go then builds nothing.
+func allExcluded(g *load.Graph, dir string) bool {
+	excluded := false
+	for _, p := range g.Packages {
+		if !p.Target || !sameDir(p.Dir, dir) {
+			continue
+		}
+		if len(p.Sources) > 0 {
+			return false
+		}
+		excluded = excluded || slices.ContainsFunc(p.Ignored, func(name string) bool { return strings.HasSuffix(name, ".go") })
+	}
+	return excluded
 }
 
 func sameDir(a, b string) bool {

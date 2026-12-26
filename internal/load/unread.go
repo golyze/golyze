@@ -75,7 +75,7 @@ func LeavesOut(env map[string]string, tags []string, file string) bool {
 	// Opening another file of the directory might not end, if it is a pipe.
 	ctxt.ReadDir = func(string) ([]fs.FileInfo, error) { return []fs.FileInfo{namedInfo{fi, name}}, nil }
 	p, _ := ctxt.ImportDir(filepath.Dir(file), 0)
-	return p != nil && slices.Contains(p.IgnoredGoFiles, name)
+	return p != nil && (slices.Contains(p.IgnoredGoFiles, name) || slices.Contains(p.IgnoredOtherFiles, name))
 }
 
 // namedInfo has the name of a link, with the rest of what the link leads to.

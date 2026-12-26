@@ -11,6 +11,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // Place is where a value of the configuration is written.
@@ -55,13 +56,15 @@ type Shown struct {
 	// empty.
 	NotLinted string
 	// Note says when a run does not report on the file although Rules apply.
-	Note  string
+	Note string
+	// Kind names the file when it is no Go file: go.mod or assembly.
+	Kind  string
 	Rules []ShownRule
 }
 
 // Show resolves what a run from dir with this configuration applies to file,
-// a Go file or a go.mod, which must exist. Like a run, it rejects a mistake
-// anywhere in the configuration.
+// a Go file, an assembly file or a go.mod, which must exist. Like a run, it
+// rejects a mistake anywhere in the configuration.
 func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	options, err := configureOne(c)
 	if err != nil {
@@ -73,6 +76,13 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		return out, err
 	}
 	goMod := filepath.Base(file) == "go.mod"
+	asm := report.IsAssembly(file)
+	switch {
+	case goMod:
+		out.Kind = "go.mod"
+	case asm:
+		out.Kind = "assembly"
+	}
 	if out.NotLinted != "" {
 		return out, nil
 	}
@@ -97,7 +107,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		if err != nil {
 			return nil, &ConfigError{err}
 		}
-		if goMod && !reportsInGoMod(chk) {
+		if goMod && !reportsInGoMod(chk) || asm && !reportsInAssembly(chk) {
 			continue
 		}
 		s := ShownRule{ID: id, Level: r.Level, Place: placeOf(c, r, override), DefinedIn: defined[id], Fix: r.Fix, Unchecked: chk == nil && defined[id] == ""}
@@ -120,7 +130,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 	for _, l := range linters.All() {
 		for _, chk := range l.Checks {
 			// The one that is always on reads comments of Go files.
-			if chk.AlwaysOn && !goMod {
+			if chk.AlwaysOn && !goMod && !asm {
 				out.Rules = append(out.Rules, ShownRule{ID: chk.ID(), Level: config.Error})
 			}
 		}
@@ -133,6 +143,13 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 // A nil chk is a name that may be of a Go rule.
 func reportsInGoMod(chk *linters.Check) bool {
 	return chk == nil || isGoRule(chk)
+}
+
+// reportsInAssembly says whether a run can report a finding of chk in an
+// assembly file: of the built-in ones, those that read the other files of a
+// package. A nil chk is a name that may be of a Go rule.
+func reportsInAssembly(chk *linters.Check) bool {
+	return chk == nil || isGoRule(chk) || slices.Contains([]string{"govet/asmdecl", "govet/buildtag", "govet/directive", "govet/framepointer"}, chk.ID())
 }
 
 // listedPath is file as go lists it from dir, which is what a run matches
