@@ -1,109 +1,145 @@
 # Benchmarks
 
-Times on 19 open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. All of them ran in [one workflow run](https://github.com/golyze/golyze/actions/runs/51032102421) on 2026-12-22.
+How long golyze takes on 19 open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. All of them ran in [one workflow run](https://github.com/golyze/golyze/actions/runs/51877311728) on 2026-12-26.
 
-- **CI with empty caches:** 16 to 76 times faster than golangci-lint, 38 times in geometric mean.
-- **After an edit to one file:** 0.03 to 0.29 seconds.
-- **With nothing changed:** 0.02 to 0.06 seconds.
+- **After an edit to one file:** 0.04 to 0.25 seconds.
+- **After the same edits, with 11 published analyzers added:** 0.16 seconds in the median repository after a comment, and 0.21 after a new exported function. The slowest took 14.8.
+- **With nothing changed:** 0.01 to 0.06 seconds, with or without them.
 
-## CI with empty caches
+## What the columns run
 
-The first lint on a fresh machine, with module downloads already done. Seconds, median of 3 runs:
+| Column | Rules |
+|---|---|
+| golyze | The 35 rules that go vet runs by default and the 141 that staticcheck runs by default |
+| golyze with published analyzers | The same, and [11 published analyzers](../bench/README.md#published-analyzers) such as errcheck, bodyclose and exhaustive, added as Go rules |
+| go vet | The 35 of go vet |
+| staticcheck | The 141 of staticcheck |
 
-| Repository | golangci-lint | golyze | |
-|---|---|---|---|
-| tailscale | 609.1 | 8.18 | 74× |
-| prometheus | 374.2 | 4.92 | 76× |
-| fyne | 139.3 | 8.78 | 16× |
-| containerd | 102.0 | 2.57 | 40× |
-| opentelemetry-go | 61.3 | 1.90 | 32× |
-| golangci-lint | 52.1 | 0.72 | 72× |
-| go-sqlite3 | 46.0 | 1.05 | 44× |
-| sentry-go | 44.7 | 0.71 | 63× |
-| text | 42.0 | 2.68 | 16× |
-| ebiten | 40.6 | 1.38 | 30× |
-| ent | 37.4 | 0.67 | 56× |
-| lazygit | 36.8 | 1.14 | 32× |
-| tools | 34.3 | 1.20 | 29× |
-| protobuf-go | 27.9 | 1.13 | 25× |
-| lo | 17.8 | 0.48 | 37× |
-| sys | 16.2 | 0.45 | 36× |
-| zap | 12.9 | 0.28 | 47× |
-| cobra | 12.5 | 0.39 | 32× |
-| wireguard-go | 11.7 | 0.27 | 43× |
-
-Both tools report the same issues on all 19 repositories when golyze [honors comments such as `//nolint`](../bench/README.md#comments-of-other-tools), which it does only for the comparison. Most of golangci-lint's time here goes into compiling dependencies, so it is much closer when a CI job restores the Go build cache.
+A run of golyze does the work of go vet and staticcheck together, so compare it with both of them, one after the other. No other tool ran the published analyzers.
 
 ## After an edit
 
-golyze keeps results between runs and checks again only what an edit can affect. Each edit changes one file in the package that the most other packages import: a comment or a line added, or a new exported function. Seconds, median of 20 runs:
+Each edit changes one file in the package that the most other packages import. Every tool has checked the repository before the edit and then checks all of it again. Seconds, median of 20 runs.
 
-| Repository | No change | Comment or line | New exported function |
+A comment at the end of the file:
+
+| Repository | golyze | golyze with published analyzers | go vet | staticcheck |
+|---|---|---|---|---|
+| tailscale | 0.20 | 14.2 | 1.58 | 18.9 |
+| prometheus | 0.15 | 0.21 | 0.76 | 7.55 |
+| containerd | 0.13 | 0.16 | 0.58 | 4.86 |
+| golangci-lint | 0.15 | 0.22 | 0.66 | 2.90 |
+| ebiten | 0.23 | 0.29 | 1.46 | 4.11 |
+| lazygit | 0.25 | 0.32 | 0.87 | 6.93 |
+| text | 0.11 | 0.14 | 0.45 | 5.13 |
+| fyne | 0.13 | 0.16 | 0.51 | 5.73 |
+| sentry-go | 0.23 | 0.30 | 1.40 | 2.45 |
+| opentelemetry-go | 0.10 | 0.12 | 0.57 | 5.55 |
+| tools | 0.08 | 0.10 | 0.32 | 1.76 |
+| sys | 0.08 | 0.09 | 0.17 | 0.30 |
+| protobuf-go | 0.08 | 0.11 | 0.29 | 3.57 |
+| lo | 0.04 | 0.05 | 0.11 | 1.94 |
+| ent | 0.08 | 0.10 | 0.28 | 0.97 |
+| wireguard-go | 0.12 | 0.14 | 0.24 | 0.84 |
+| zap | 0.12 | 0.14 | 0.54 | 0.99 |
+| cobra | 0.15 | 0.28 | 0.31 | 1.01 |
+| go-sqlite3 | 0.20 | 0.26 | 28.6 | 30.1 |
+| **median** | 0.13 | 0.16 | 0.54 | 3.57 |
+
+A new exported function at the end of the file, which changes what other packages can use:
+
+| Repository | golyze | golyze with published analyzers | go vet | staticcheck |
+|---|---|---|---|---|
+| tailscale | 0.23 | 14.8 | 106.5 | 247.0 |
+| prometheus | 0.17 | 0.21 | 12.8 | 34.2 |
+| containerd | 0.14 | 0.17 | 6.49 | 13.6 |
+| golangci-lint | 0.17 | 1.87 | 6.54 | 12.5 |
+| ebiten | 0.24 | 0.30 | 6.05 | 13.5 |
+| lazygit | 0.25 | 0.33 | 17.9 | 30.8 |
+| text | 0.11 | 0.14 | 4.81 | 9.26 |
+| fyne | 0.14 | 0.17 | 15.9 | 22.6 |
+| sentry-go | 0.23 | 0.93 | 2.33 | 4.01 |
+| opentelemetry-go | 0.11 | 0.13 | 8.45 | 39.7 |
+| tools | 0.09 | 0.11 | 3.47 | 5.56 |
+| sys | 0.08 | 0.09 | 0.18 | 0.33 |
+| protobuf-go | 0.09 | 0.11 | 7.24 | 11.6 |
+| lo | 0.04 | 0.05 | 0.50 | 6.15 |
+| ent | 0.08 | 0.73 | 1.57 | 3.00 |
+| wireguard-go | 0.12 | 0.48 | 0.76 | 1.65 |
+| zap | 0.18 | 0.20 | 1.52 | 2.10 |
+| cobra | 0.15 | 0.33 | 0.38 | 1.09 |
+| go-sqlite3 | 0.20 | 0.28 | 29.7 | 31.0 |
+| **median** | 0.14 | 0.21 | 6.05 | 11.6 |
+
+- On tailscale, the times after a new exported function are the median of 14 runs for go vet and staticcheck and 19 for golyze. The disk of the runner was full after that, and their later runs failed.
+- go vet and staticcheck read what the compiler writes about each package, so their time includes compiling the edited package and those that depend on it. golyze reads the source.
+- The file edited in go-sqlite3 is in a package with SQLite's C code. The go command compiles that again after each edit, and go vet and staticcheck wait for it.
+- A line inserted in the middle of the file takes as long as a comment at its end, with one exception: with the published analyzers, fyne takes 1.17 seconds.
+- The target of golyze is [0.3 seconds](design.md#goals). The rules of go vet and staticcheck meet it in every repository here. The published analyzers miss it in some, mostly after a new exported function. tailscale is far above it after every edit, for a reason that is not known yet.
+
+golyze's own time also depends on the edit. [The performance log](performance-log.md#where-users-wait) has the times for 234 commits, replayed as edits.
+
+## With nothing changed
+
+Seconds, median of 20 runs:
+
+| Repository | golyze | golyze with published analyzers | go vet | staticcheck |
+|---|---|---|---|---|
+| tailscale | 0.03 | 0.06 | 1.44 | 1.77 |
+| prometheus | 0.02 | 0.03 | 0.77 | 0.91 |
+| containerd | 0.03 | 0.03 | 0.59 | 0.72 |
+| golangci-lint | 0.02 | 0.02 | 0.49 | 0.53 |
+| ebiten | 0.03 | 0.03 | 0.50 | 0.60 |
+| lazygit | 0.05 | 0.05 | 0.42 | 0.57 |
+| text | 0.02 | 0.02 | 0.22 | 0.29 |
+| fyne | 0.02 | 0.03 | 0.28 | 0.37 |
+| sentry-go | 0.02 | 0.02 | 0.25 | 0.30 |
+| opentelemetry-go | 0.02 | 0.02 | 0.24 | 0.45 |
+| tools | 0.02 | 0.02 | 0.28 | 0.39 |
+| sys | 0.02 | 0.02 | 0.10 | 0.18 |
+| protobuf-go | 0.02 | 0.02 | 0.18 | 0.29 |
+| lo | 0.02 | 0.02 | 0.10 | 0.15 |
+| ent | 0.02 | 0.01 | 0.14 | 0.18 |
+| wireguard-go | 0.02 | 0.02 | 0.10 | 0.14 |
+| zap | 0.02 | 0.02 | 0.12 | 0.16 |
+| cobra | 0.02 | 0.02 | 0.07 | 0.11 |
+| go-sqlite3 | 0.02 | 0.02 | 0.08 | 0.12 |
+| **median** | 0.02 | 0.02 | 0.24 | 0.30 |
+
+## The first run
+
+Nothing is cached except the compiled dependencies, as on a machine that has built the repository but not checked it yet. Seconds, median of 5 runs:
+
+| Repository | golyze | go vet | staticcheck |
 |---|---|---|---|
-| tailscale | 0.06 | 0.27 | 0.29 |
-| prometheus | 0.03 | 0.17 | 0.18 |
-| fyne | 0.03 | 0.10 | 0.11 |
-| containerd | 0.06 | 0.17 | 0.17 |
-| opentelemetry-go | 0.03 | 0.09 | 0.10 |
-| golangci-lint | 0.02 | 0.15 | 0.15 |
-| go-sqlite3 | 0.02 | 0.19 | 0.19 |
-| sentry-go | 0.02 | 0.21 | 0.22 |
-| text | 0.03 | 0.12 | 0.13 |
-| ebiten | 0.03 | 0.15 | 0.16 |
-| ent | 0.03 | 0.11 | 0.11 |
-| lazygit | 0.03 | 0.16 | 0.17 |
-| tools | 0.03 | 0.08 | 0.08 |
-| protobuf-go | 0.03 | 0.08 | 0.09 |
-| lo | 0.02 | 0.04 | 0.03 |
-| sys | 0.03 | 0.07 | 0.07 |
-| zap | 0.02 | 0.09 | 0.15 |
-| cobra | 0.03 | 0.18 | 0.18 |
-| wireguard-go | 0.02 | 0.07 | 0.07 |
+| tailscale | 4.57 | 39.3 | 52.4 |
+| prometheus | 3.47 | 22.6 | 33.7 |
+| containerd | 1.73 | 12.1 | 16.4 |
+| golangci-lint | 0.67 | 11.3 | 11.5 |
+| ebiten | 1.59 | 8.74 | 11.4 |
+| lazygit | 1.43 | 7.45 | 11.2 |
+| text | 1.83 | 6.12 | 10.7 |
+| fyne | 1.35 | 7.11 | 10.3 |
+| sentry-go | 0.51 | 6.67 | 7.91 |
+| opentelemetry-go | 1.89 | 4.31 | 7.35 |
+| tools | 1.04 | 4.62 | 6.98 |
+| sys | 0.33 | 1.91 | 6.87 |
+| protobuf-go | 1.03 | 3.52 | 5.41 |
+| lo | 0.47 | 2.20 | 4.48 |
+| ent | 0.33 | 3.34 | 4.25 |
+| wireguard-go | 0.26 | 2.67 | 3.32 |
+| zap | 0.21 | 2.44 | 3.04 |
+| cobra | 0.19 | 1.14 | 1.85 |
+| go-sqlite3 | 0.25 | 1.12 | 1.73 |
+| **median** | 1.03 | 4.62 | 7.35 |
 
-These edits are small. An edit that changes an API other packages use takes longer, because those packages are checked again. For a picture closer to daily work, 234 recent commits that touch a single file were replayed on the same repositories:
-
-| Edit | Share of edits | Median | 95th percentile |
-|---|---|---|---|
-| Comment | 16% | 0.07 | 0.10 |
-| Function body | 29% | 0.07 | 0.17 |
-| Test file | 32% | 0.10 | 0.27 |
-| Unexported declaration | 15% | 0.07 | 0.30 |
-| Exported API | 8% | 0.12 | 0.50 |
-
-The [performance log](performance-log.md#where-users-wait) has the details.
-
-## guff
-
-[guff](https://github.com/dakimura/guff) is another fast Go linter, written in Rust, that runs golangci-lint's linters. This compares the first run of each tool on a machine where the Go build cache is warm. Seconds, median of 7 runs:
-
-| Repository | guff | golyze |
-|---|---|---|
-| tailscale | 8.72 | 7.97 |
-| prometheus | 5.19 | 4.72 |
-| fyne | 1.52 | 1.18 |
-| containerd | 2.75 | 2.43 |
-| opentelemetry-go | 2.06 | 1.76 |
-| golangci-lint | 1.12 | 0.62 |
-| go-sqlite3 | 0.28 | 0.23 |
-| sentry-go | 0.97 | 0.56 |
-| text | 3.78 | 2.60 |
-| ebiten | 1.43 | 1.20 |
-| ent | 0.81 | 0.56 |
-| lazygit | 1.19 | 1.06 |
-| tools | 1.21 | 1.06 |
-| protobuf-go | 1.22 | 1.02 |
-| lo | 0.53 | 0.39 |
-| sys | 0.71 | 0.34 |
-| zap | 0.30 | 0.19 |
-| cobra | 0.28 | 0.24 |
-| wireguard-go | 0.23 | 0.17 |
-
-The two are close: golyze took 0.76 of guff's time in geometric mean, between 0.47 and 0.91. On other CPUs the order can change on some repositories. The number of issues they report also differs on some, so the work is not exactly the same.
+The first run after an analyzer is added or changed takes longer, because golyze then builds itself again with it. These tables do not include that. The time is [recorded every night](../bench/README.md#published-analyzers).
 
 ## Conditions
 
 - **Machine:** GitHub's hosted `ubuntu-24.04` runners with 4 CPUs. Each repository ran on one runner with the tools taking turns. CPU models differ between runners, so compare tools within a row, not times between rows.
-- **Rules:** golangci-lint's five default linters (errcheck, govet, ineffassign, staticcheck and unused), with tests included. golyze had all five built in then. It no longer has errcheck and ineffassign.
-- **Versions:** golyze [`90e046c`](https://github.com/golyze/golyze/commit/90e046c99493cac48bedc89733713809cd39c9e5), golangci-lint [`a6dc024`](https://github.com/golangci/golangci-lint/commit/a6dc024d78db02da42e6ded2fe2ec910e88322c4), guff [`e41112e`](https://github.com/dakimura/guff/commit/e41112eac6d207690728bf0f5d432d58bf52a89c), Go 1.27.5 with `CGO_ENABLED=0`.
+- **Code:** All packages of each repository, tests included.
+- **Findings:** For the rules they share, golyze reports what go vet and staticcheck report. [A nightly comparison](../bench/README.md#comparison-with-go-vet-and-staticcheck) checks that, and [the known differences](../bench/differences.yaml) have their reasons.
+- **Versions:** golyze [`d6936d5`](https://github.com/golyze/golyze/commit/d6936d5), the go vet of Go 1.27.5, staticcheck v0.8.2. `CGO_ENABLED=0` except where a repository needs cgo.
 
 To run it yourself, see the [benchmark corpus and harness](../bench/README.md). The history of measurements is in the [performance log](performance-log.md).
