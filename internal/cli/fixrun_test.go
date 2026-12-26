@@ -68,6 +68,29 @@ func TestRunFixSaysWhatItLeavesOutAndDeletes(t *testing.T) {
 	}
 }
 
+// A fix that a declaration makes import a package again, under another name, is
+// left out, also when a later pass finds it, and the finding stays.
+func TestRunFixImportsOnce(t *testing.T) {
+	const (
+		src   = "package m\n\nfunc A(out, m map[string]int) {\n\tfor k, v := range m {\n\t\tout[k] = v\n\t}\n}\n\nfunc B(maps []map[string]int, out map[string]int) {\n\tfor _, m := range maps {\n\t\tfor k, v := range m {\n\t\t\tout[k] = v\n\t\t}\n\t}\n}\n"
+		fixed = "package m\n\nimport \"maps\"\n\nfunc A(out, m map[string]int) {\n\tmaps.Copy(out, m)\n}\n\nfunc B(maps []map[string]int, out map[string]int) {\n\tfor _, m := range maps {\n\t\tfor k, v := range m {\n\t\t\tout[k] = v\n\t\t}\n\t}\n}\n"
+		left  = "a.go:12:4: mapsloop: Replace m[k]=v loop with maps.Copy (modernize/mapsloop)\n"
+		note  = "golyze: the fix of modernize/mapsloop is left out at a.go:12: it imports \"maps\" a second time\n"
+	)
+	textModule(t, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.27\n",
+		"golyze.yaml": "rules:\n  modernize/mapsloop: error\n  staticcheck/ST1019: error\n",
+		"a.go":        src,
+	})
+	wantFixRun(t, "--fix", 1, "a.go:5:3: fixed: mapsloop: Replace m[k]=v loop with maps.Copy (modernize/mapsloop)\n"+left, note)
+	wantFiles(t, map[string]string{"a.go": fixed})
+	// Now the import is there from the start, and the finding counts as one
+	// that --fix cannot fix.
+	wantFixRun(t, "", 1, left, "")
+	wantFixRun(t, "--fix", 1, left, note)
+	wantFiles(t, map[string]string{"a.go": fixed})
+}
+
 // errorfRules replace fmt.Errorf by errors.New and leave the imports to golyze.
 const errorfRules = `package rules
 

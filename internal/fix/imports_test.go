@@ -128,6 +128,18 @@ func TestImports(t *testing.T) {
 			"package a\n\nimport (\"fmt\"; \"os\")\n\nvar _, _, _ = errors.New, fmt.Sprint, os.Args\n",
 			"package a\n\nimport (\n\t\"errors\"\n\t\"fmt\"; \"os\")\n\nvar _, _, _ = errors.New, fmt.Sprint, os.Args\n",
 		},
+		"one that is imported under another name": {
+			"package a\n\nimport x \"errors\"\n\nvar _, _ = x.New, errors.New\n",
+			"package a\n\nimport x \"errors\"\n\nvar _, _ = x.New, errors.New\n",
+		},
+		"one whose other name goes": {
+			"package a\n\nimport x \"errors\"\n\nvar _ = errors.New\n",
+			"package a\n\nimport \"errors\"\n\nvar _ = errors.New\n",
+		},
+		"one that is imported for its effects": {
+			"package a\n\nimport _ \"errors\"\n\nvar _ = errors.New\n",
+			"package a\n\nimport (\n\t\"errors\"\n\t_ \"errors\"\n)\n\nvar _ = errors.New\n",
+		},
 		"more than one package": {
 			"package a\n\nvar _ = rand.Int\n",
 			"package a\n\nvar _ = rand.Int\n",
