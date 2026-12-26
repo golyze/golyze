@@ -54,3 +54,16 @@ differences:
     repo: hcl
     file: hclsyntax/scan_tokens.go
     reason: *line
+  - rule: unused/unused-object
+    only: golyze
+    repo: loki
+    file: pkg/logql/log/pattern/lexer.rl.go
+    reason: &path >-
+      Ragel's //line directives name this file by a path from the root of the
+      repository, which staticcheck appends to the directory of the file. golyze
+      gives the path as it is.
+  - rule: unused/unused-object
+    only: staticcheck
+    repo: loki
+    file: pkg/logql/log/pattern/pkg/logql/log/pattern/lexer.rl.go
+    reason: *path

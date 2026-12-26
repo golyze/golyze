@@ -35,7 +35,7 @@ Fast iterations matter more than exhaustive ones, so checks are tiered by cost a
 | `speed-short` | Speed, small enough to run on every change | Every change to the core |
 | `speed` | Speed, the full set that decisions rest on | Before a design decision or a target change |
 | `stretch` | Speed at kubernetes scale | By hand |
-| `diag` | What golyze finds on `main` before and after an update of a linter | Every night by the Nightly findings workflow |
+| `diag` | What golyze finds, next to go vet and staticcheck, and on `main` before and after an update of a linter | Every night by the Nightly differences and Nightly findings workflows |
 | `updates` | What golyze finds before and after an update of a linter | By the Linter updates check, or by hand with `go run ./bench findings` |
 
 Speed groups use the fixed rule set in [`golyze-default.yaml`](golyze-default.yaml): the rules that go vet and staticcheck run without a configuration, tests included. It is the set the time targets in [docs/design.md](../docs/design.md#goals) are stated for. The set changed twice on 2026-12-26, so baselines from before then are not comparable: it had `errcheck` and `ineffassign`, which golyze no longer has built in, and rules that golangci-lint turns on.
@@ -47,7 +47,7 @@ A repository stays in a group only while `admit` shows that:
 - `go list -deps -test` reports no package errors under the pinned toolchain and environment;
 - `go vet` type-checks every package, so the run is not a single type-check failure that measures nothing.
 
-A repository that fails moves to `excluded` in `corpus.json` with the reason `admit` reported.
+A repository that fails moves to `excluded` in `corpus.json` with the reason that `admit` or `diff` reported.
 
 `without` of a repository names linters that `findings` leaves out there, because they fail in it, each with the reason.
 
