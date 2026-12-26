@@ -774,6 +774,23 @@ and Go's releases shelved the first and the third as they are:
   and about 16s instead of 23s with an empty cache, before the types are
   checked a second time. It was not built. That is near the 8s that the
   review asked of it, for a second binary whose cache serves no later run.
+- **The build waits for a chain, not for CPUs.** The longest chain of
+  compilations up to the link is 10.7s of the 14.7s build with the standard
+  library in the cache (`golang.org/x/tools/internal/stdlib`, honnef's `go/ir`
+  2.1s, `internal/linters`, `internal/engine` 2.2s, `internal/cli` 1.7s, the
+  main package, the link) and 21.4s of 23 to 25s with an empty cache, where
+  `runtime` and `go/types` come first. Without the built-in linters it is
+  still 9.3s and 19.5s, since `internal/load`, `config`, `fix`, `baseline`,
+  `engine` and `cli` follow one another, so that build saves less than the
+  second check of the types costs. A program with only `internal/driver`,
+  `internal/load`, `internal/cache` and the 11 analyzers (211 packages)
+  builds in 5.2s after the user's build and in 11.5s with an empty cache.
+  That is what a process of its own for Go rules would wait for, if the
+  released golyze kept the configuration, the suppressions, the baseline and
+  the built-in linters and asked that process for the findings and facts of
+  the rules: about 8s instead of 19.0s for the first run on lazygit, and about
+  14.5s instead of 25.6s with everything empty, by adding the 3s of the lint.
+  Only the build was measured; nothing runs in that program.
 - **Facts of the standard library on demand.** contextcheck has every package
   of the standard library checked in full and built to SSA: 2.7s of zap's 3.0s
   of CPU time, 3.4s of lazygit's 10s. It reads the facts of 0 packages there
