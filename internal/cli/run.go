@@ -167,7 +167,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		o.Fewer = !fixes.on() && after == nil && *format == "text" && only == nil && coversRecord(dir, inv.args)
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = &engine.Result{Issues: cmp.added, Errors: cmp.errors, Times: cmp.times, Fewer: cmp.now.Fewer, NotNeeded: cmp.notNeeded, Checked: cmp.packages, Unanalyzed: cmp.unanalyzed, Unlinted: cmp.unlinted, RuleLevels: cmp.ruleLevels, Configs: cmp.configs, ModuleConfigs: cmp.moduleConfigs, Packages: cmp.modulePackages}
+				res = cmp.result()
 			}
 		} else {
 			o.Baseline = true
@@ -226,7 +226,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		fixing := fixes.on() || after != nil
 		if !fixing {
-			for _, g := range res.Renamed {
+			for _, g := range res.OfBaseline.Renamed {
 				res.Issues[g.Issue].Note = g.Hint(dir)
 			}
 		}
@@ -254,7 +254,6 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
 		if cmp != nil {
 			extra.Changes = cmp.changes()
-			res.NotLinted = cmp.notLinted
 		}
 		out.NotLinted, out.NotAnalyzed = res.NotLinted, report.NotAnalyzed(res.Unanalyzed)
 		if out.Packages == 0 {
@@ -308,10 +307,10 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
 			}
 		}
-		if len(res.Fewer) > 0 && !fixing && !out.Incomplete {
+		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
 			edits := editsBefore(cmp, dir)
 			if edits != nil {
-				writeFewer(stdout, dir, res.Fewer, edits)
+				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits)
 			}
 		}
 		extra.Outcome = out

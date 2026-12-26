@@ -56,14 +56,24 @@ func TestIssueListKeepsEveryField(t *testing.T) {
 	}
 }
 
+// TestKeptHasOnlyExportedFields: gob leaves out the others, so that a run with
+// no change would be without them.
+func TestKeptHasOnlyExportedFields(t *testing.T) {
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[Kept]()) {
+		if !f.IsExported() {
+			t.Errorf("Kept.%s is not exported", f.Name)
+		}
+	}
+}
+
 // TestManifestKeepsOfBaseline also checks that a run without them does not pay
 // for reading their types.
 func TestManifestKeepsOfBaseline(t *testing.T) {
-	want := ofBaseline{
+	want := OfBaseline{
 		Renamed: []Renamed{{Renamed: baseline.Renamed{Module: "/shop", Old: baseline.Entry{Dir: "cart", Decl: "Old"}, New: baseline.Entry{Dir: "cart", Decl: "New"}}, Issue: 2}},
 		Fewer:   map[string]baseline.Fewer{"/shop": {"a": 3}},
 	}
-	for _, o := range []ofBaseline{want, {}} {
+	for _, o := range []OfBaseline{want, {}} {
 		var buf bytes.Buffer
 		if err := gob.NewEncoder(&buf).Encode(manifest{OfBaseline: o}); err != nil {
 			t.Fatal(err)

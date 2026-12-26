@@ -95,24 +95,27 @@ func (l *issueList) GobDecode(data []byte) error {
 	return nil
 }
 
-// ofBaseline is what a manifest has of Result.Renamed and Result.Fewer. Most
+// OfBaseline is what the baseline says of the findings. Most
 // runs have neither, and gob prepares to read the types of all fields, also of
 // those that are left out. This hides the types from it until there is something to read.
-type ofBaseline struct {
+type OfBaseline struct {
+	// Renamed are the entries of the baseline that the ones above it may have been.
 	Renamed []Renamed
-	Fewer   map[string]baseline.Fewer
+	// Fewer are the entries of the baseline, by the directory of the module, that the
+	// code has fewer findings of, and how many: only what the run could see.
+	Fewer map[string]baseline.Fewer
 }
 
-type plainOfBaseline ofBaseline
+type plainOfBaseline OfBaseline
 
 // GobEncode is not called for the zero value, which gob leaves out.
-func (o ofBaseline) GobEncode() ([]byte, error) {
+func (o OfBaseline) GobEncode() ([]byte, error) {
 	var buf bytes.Buffer
 	err := gob.NewEncoder(&buf).Encode(plainOfBaseline(o))
 	return buf.Bytes(), err
 }
 
 // GobDecode reads what GobEncode wrote.
-func (o *ofBaseline) GobDecode(data []byte) error {
+func (o *OfBaseline) GobDecode(data []byte) error {
 	return gob.NewDecoder(bytes.NewReader(data)).Decode((*plainOfBaseline)(o))
 }
