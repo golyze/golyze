@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/golyze/golyze/internal/cache"
 )
@@ -286,6 +287,14 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	// listing before it got faster); it starts once that listing builds.
 	reach := spec.reach(g)
 	wait := spec != nil && !slices.ContainsFunc(jobs, func(j *cgoJob) bool { return !reach[j.p] })
+	// Every way out needs the headers, so they are read while the listing runs.
+	for _, j := range jobs {
+		if j.scan != nil {
+			go j.scan()
+		}
+	}
+	// Closed when the listing has ended and its files are not enough.
+	needTool := make(chan struct{})
 	type result struct {
 		*compiled
 		err error
@@ -301,7 +310,7 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 		if wait {
 			select {
 			case <-spec.building:
-			case <-spec.done:
+			case <-needTool:
 			case <-toolCtx.Done():
 			}
 		}
@@ -319,9 +328,13 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	ordered := false // the reasons in byList do not depend on chance
 	select {
 	case byList = <-list:
-		if byList.err == nil && len(without(jobs, byList.files)) == 0 && !anyNeedsTool(jobs) {
-			return &compiled{files: store(root, jobs, byList.files)}, nil
+		if byList.err == nil && len(without(jobs, byList.files)) == 0 {
+			if !anyNeedsTool(jobs) {
+				return &compiled{files: store(root, jobs, byList.files)}, nil
+			}
+			lim.set(len(jobs)) // nothing runs beside the tool anymore
 		}
+		close(needTool)
 		byTool = <-tool
 	case byTool = <-tool:
 		switch left := without(jobs, byTool.files); {
@@ -390,13 +403,6 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 // anyNeedsTool reports whether what go has cached of a package can be older
 // than its headers (see headerScan).
 func anyNeedsTool(jobs []*cgoJob) bool {
-	var wg sync.WaitGroup
-	for _, j := range jobs {
-		if j.scan != nil {
-			wg.Go(func() { j.scan() })
-		}
-	}
-	wg.Wait()
 	return slices.ContainsFunc(jobs, func(j *cgoJob) bool { return j.scan != nil && !j.scan().storesGoList() })
 }
 
@@ -437,6 +443,10 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 			continue
 		}
 		if j.scan != nil && !j.scan().storesGoList() {
+			continue
+		}
+		// The tool makes root too, but may not have run.
+		if err := os.MkdirAll(root, 0o755); err != nil {
 			continue
 		}
 		tmp, err := cache.MkdirTemp(root)
@@ -746,7 +756,8 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 	j := &cgoJob{p: p, dir: filepath.Join(root, hex.EncodeToString(h.Sum(nil))[:32])}
 	j.files = []string{filepath.Join(j.dir, "_cgo_gotypes.go")}
 	j.args = append([]string{"-objdir", "", "-importpath", p.PkgPath, "--", "-I", ""}, flags...)
-	j.scan = sync.OnceValue(func() headerScan { return scanHeaders(ctx, g, o, p, flags) })
+	since := time.Now()
+	j.scan = sync.OnceValue(func() headerScan { return scanHeaders(ctx, g, o, p, flags, since) })
 	for _, f := range p.cgo.files {
 		base := filepath.Base(f)
 		j.files = append(j.files, filepath.Join(j.dir, strings.TrimSuffix(base, ".go")+".cgo1.go"))
@@ -826,9 +837,6 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	overlaid := filepath.Join(tmp, "overlay")
 	if args, err = overlayCgo(args, o.overlay, j, overlaid); err != nil {
 		return "", err
-	}
-	if j.scan != nil {
-		go j.scan() // beside the tool, which reads the same headers
 	}
 	cmd := exec.CommandContext(ctx, filepath.Join(tooldir, "cgo"), args...)
 	cmd.Dir = j.p.Dir

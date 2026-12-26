@@ -1,12 +1,15 @@
 package load
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The output of cgo is of a header that no key of golyze or of go covers.
@@ -28,6 +31,7 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 		"p/sub/s.h": "typedef int other;\n",
 		"p/p.go":    "package p\n\n/*\n" + preamble + "*/\nimport \"C\"\n\nvar R C.result\n",
 	})
+	writeAged(t, filepath.Join(root, "p", "sub", "s.h"), "typedef int other;\n", time.Hour)
 	header := filepath.Join(root, "inc", "h.h")
 	load := func(t *testing.T, cgoDir string) (*Graph, *Package) {
 		t.Helper()
@@ -55,14 +59,12 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 			if kept {
 				dir = t.TempDir()
 			}
-			for _, tc := range []struct{ header, want string }{
+			for i, tc := range []struct{ header, want string }{
 				{"typedef int result;\n", "type _Ctype_result = _Ctype_int"},
 				{"typedef char result;\n", "type _Ctype_result = _Ctype_char"},
 				{"typedef int result;\n", "type _Ctype_result = _Ctype_int"},
 			} {
-				if err := os.WriteFile(header, []byte(tc.header), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				writeAged(t, header, tc.header, time.Duration(3-i)*time.Hour)
 				g, p := load(t, dir)
 				if got := output(t, p); !strings.Contains(got, tc.want) {
 					t.Fatalf("with %q, no %q in %s", tc.header, tc.want, got)
@@ -84,6 +86,29 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 				}
 			}
 		})
+	}
+}
+
+// writeAged writes a file as one that was last changed age ago.
+func writeAged(t *testing.T, path, content string, age time.Duration) {
+	t.Helper()
+	at := time.Now().Add(-age)
+	if err := errors.Join(os.WriteFile(path, []byte(content), 0o644), os.Chtimes(path, at, at)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The compiler may have read what a header had before a change during the run.
+func TestScanOfAHeaderChangedDuringTheRun(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"p.go": "package p\n\n// #include \"h.h\"\nimport \"C\"\n", "h.h": ""})
+	g := &Graph{GoEnv: map[string]string{"CC": "cc"}}
+	p := &Package{Dir: root, cgo: cgoInfo{files: []string{filepath.Join(root, "p.go")}}}
+	for age, ok := range map[time.Duration]bool{0: false, time.Hour: true} {
+		writeAged(t, filepath.Join(root, "h.h"), "typedef int result;\n", age)
+		if s := scanHeaders(context.Background(), g, Options{}, p, nil, time.Now()); s.ok != ok {
+			t.Errorf("header changed %v before the run: known %v, want %v", age, s.ok, ok)
+		}
 	}
 }
 
@@ -109,5 +134,61 @@ func TestLineMarker(t *testing.T) {
 	name, flags, ok := lineMarker(`# 1 "/a \"b\"/c.h" 1 3 4` + "\n")
 	if !ok || name != `/a "b"/c.h` || !slices.Equal(flags, []string{"1", "3", "4"}) {
 		t.Errorf("%q %q %v", name, flags, ok)
+	}
+}
+
+func TestIncludeKey(t *testing.T) {
+	const want = "#include \"a.h\"\n#define B \\\n 1\n"
+	for _, preamble := range []string{want, "int x;\n#include \"a.h\"\n// y\n#define B \\\n 1\nstatic void f(void) {}\n"} {
+		if got := includeKey(preamble); got != want {
+			t.Errorf("includeKey(%q) = %q, want %q", preamble, got, want)
+		}
+	}
+	for _, preamble := range []string{
+		"/*\n#include \"a.h\"\n*/\n",
+		"%:include \"a.h\"\n",
+		"??=include \"a.h\"\n",
+		"// \\\n#include \"a.h\"\n",
+	} {
+		if got := includeKey(preamble); got != preamble {
+			t.Errorf("includeKey(%q) = %q, want the preamble", preamble, got)
+		}
+	}
+}
+
+func TestSameHeaders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "h.h")
+	write := func(content string, age time.Duration) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-age).Truncate(time.Second)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, age := range []time.Duration{0, time.Hour} {
+		write("#define A 1\n", age)
+		h, err := readHeader(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !SameHeaders([]Header{h}) {
+			t.Errorf("age %v: unchanged header differs", age)
+		}
+		write("#define A 2\n", age+time.Minute)
+		if SameHeaders([]Header{h}) {
+			t.Errorf("age %v: changed header is the same", age)
+		}
+		if h.Recent { // the size and time of the other content can be equal
+			write("#define A 2\n", 0)
+			if err := os.Chtimes(path, time.Unix(0, h.MTime), time.Unix(0, h.MTime)); err != nil {
+				t.Fatal(err)
+			}
+			if SameHeaders([]Header{h}) {
+				t.Error("a change within the time of the file is missed")
+			}
+		}
 	}
 }

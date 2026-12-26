@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/golyze/golyze/internal/config"
 )
@@ -25,6 +26,15 @@ func TestResultsFollowAHeaderOutsideThePackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	header := filepath.Join(dir, "inc", "h.h")
+	// Results are not kept of a header that changed just before the run.
+	age := func(d time.Duration) {
+		t.Helper()
+		at := time.Now().Add(-d)
+		if err := os.Chtimes(header, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age(2 * time.Hour)
 	run := func(t *testing.T, cacheDir string) []string {
 		t.Helper()
 		res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir})
@@ -50,6 +60,7 @@ func TestResultsFollowAHeaderOutsideThePackage(t *testing.T) {
 	if err := os.WriteFile(header, []byte("typedef char *result;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	age(time.Hour)
 	check(t, "with the header changed", "govet/printf")
 	if err := os.Remove(header); err != nil {
 		t.Fatal(err)
