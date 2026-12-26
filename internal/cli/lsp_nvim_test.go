@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -207,9 +209,17 @@ func neovimSetup(t *testing.T, with ...string) *neovim {
 	if err := os.Mkdir(n.bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(exe, filepath.Join(n.bin, "golyze")); err != nil {
+	held := filepath.Join(home, "held")
+	if err := syscall.Mkfifo(held, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	golyze := "#!/bin/sh\nexec 9<>\"$TEST_HELD\" \"$TEST_GOLYZE\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(n.bin, "golyze"), []byte(golyze), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_HELD", held)
+	t.Setenv("TEST_GOLYZE", exe)
+	t.Cleanup(func() { wantNobodyHolds(t, held) })
 	t.Setenv("PATH", n.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", home)
 	t.Setenv("GOLYZE_CACHE", filepath.Join(home, "cache"))
@@ -219,6 +229,29 @@ func neovimSetup(t *testing.T, with ...string) *neovim {
 	t.Setenv("TEST_AS_GOLYZE", "1")
 	t.Setenv("TEST_PROJECT", n.project)
 	return n
+}
+
+// wantNobodyHolds waits until no golyze that Neovim started, and nothing that
+// one started, has the named pipe open, which they inherit.
+//
+// Neovim ends without waiting for its language servers, and a check can outlive
+// its server. While one writes to the cache, removing the home can fail.
+func wantNobodyHolds(t *testing.T, pipe string) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		// Without a reader this fails with ENXIO.
+		f, err := os.OpenFile(pipe, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if errors.Is(err, syscall.ENXIO) {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+		if time.Now().After(deadline) {
+			t.Fatal("a golyze that Neovim started is left")
+		}
+	}
 }
 
 // run runs a script in Neovim, and reads the JSON that it writes.
