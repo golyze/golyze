@@ -539,6 +539,50 @@ func TestLSPThroughALink(t *testing.T) {
 	}
 }
 
+// Where case does not count, an editor can open a file by another name than the
+// disk has.
+func TestLSPOtherCase(t *testing.T) {
+	const src = "package pkg\n\nvar V interface{}\n"
+	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/any: error\n", "pkg/a.go": src, "pkg/b.go": "package pkg\n"})
+	if _, err := os.Stat("PKG/A.go"); err != nil {
+		t.Skip("case counts here")
+	}
+	dir := workingDir(t)
+	for _, name := range []string{"pkg/A.go", "PKG/a.go"} {
+		e := startEditor(t, "", false, dir)
+		// Its check sends the findings of a.go under the name on disk.
+		e.opens(filepath.Join(dir, "pkg/b.go"), "package pkg\n")
+		e.settle()
+		path := filepath.Join(dir, name)
+		e.opens(path, "// Unsaved.\n"+src)
+		e.settle()
+		want := []string{path + ":4:6: error: any: interface{} can be replaced by any (modernize/any)"}
+		if got := e.shows(); !slices.Equal(got, want) {
+			t.Errorf("%s: shows %q, want %q", name, got, want)
+		}
+		for _, kind := range []string{"quickfix", fixAllKind} {
+			got := e.actions(path, kind)
+			if len(got) != 1 {
+				t.Fatalf("%s: %s: %+v, want one; messages %q", name, kind, got, e.messages)
+			}
+			if text := e.with(e.chooses(got[0]), path, "// Unsaved.\n"+src); text != "// Unsaved.\npackage pkg\n\nvar V any\n" {
+				t.Errorf("%s: %s gives %q", name, kind, text)
+			}
+		}
+		// The name that the document was opened by leads nowhere any more.
+		if err := os.Remove("pkg/a.go"); err != nil {
+			t.Fatal(err)
+		}
+		e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
+		e.settle()
+		if got := e.shows(); len(got) > 0 {
+			t.Errorf("%s: shows %q after it was closed", name, got)
+		}
+		e.quit()
+		put(t, map[string]string{"pkg/a.go": src})
+	}
+}
+
 func TestLSPChecksOnlyWithAConfiguration(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod + "\nignore ./gen\n", "a.go": "package m\n\nfunc unused() {}\n", "gen/golyze.yaml": "rules: {}\n", "gen/g.go": "package gen\n", "testdata/golyze.yaml": "rules: {}\n", "testdata/x.go": "package x\n"})
 	dir := workingDir(t)
