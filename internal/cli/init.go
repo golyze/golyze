@@ -145,7 +145,12 @@ func runInit(inv invocation, own bool) int {
 	for _, note := range plan.notes {
 		fmt.Fprintln(stdout, note)
 	}
-	writeIgnored(stdout, repo, plan, first, rel)
+	writeIgnored(stdout, repo, plan, rel)
+	records := map[string][]string{}
+	for _, f := range first {
+		records[f.module] = f.update.Paths()
+	}
+	writeIgnoredRecord(stdout, real, records)
 	writeOtherModules(stdout, place, lookup, inv.stderr)
 	writeNotSetUp(stdout, place, lookup)
 	return 0
@@ -201,8 +206,9 @@ func findWhereCode(o engine.Options, stderr io.Writer) (unrecorded, error) {
 	return findUnrecorded(o, stderr)
 }
 
-// writeIgnored names the files of golyze init that git leaves out of a commit.
-func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, rel func(string) string) {
+// writeIgnored names the files of golyze init, besides the record, that git leaves
+// out of a commit.
+func writeIgnored(w io.Writer, dir string, plan *initPlan, rel func(string) string) {
 	repo, err := changed.Open(dir)
 	if err != nil {
 		return // not in git
@@ -211,35 +217,16 @@ func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, 
 	for _, f := range plan.files {
 		paths = append(paths, f.Name)
 	}
-	// The first file stands for the record, unless a pattern is about one rule.
-	records := map[string]string{}
-	for _, f := range first {
-		for _, p := range f.update.Paths() {
-			paths, records[p] = append(paths, p), baseline.Path(f.module)
-		}
-	}
 	ignored, err := repo.Ignored(paths)
 	if err != nil {
 		return
 	}
-	type reason struct {
-		what, source string
-		line         int
-	}
-	said := map[reason]bool{}
 	for _, i := range ignored {
-		what, then := i.Path, ""
-		if record, ok := records[i.Path]; ok {
-			what, then = record, "Without it, golyze run reports the recorded findings on other machines, such as in CI."
-		} else if filepath.Base(i.Path) == config.FileName {
+		then := ""
+		if filepath.Base(i.Path) == config.FileName {
 			then = "Other machines, such as CI, run without it and without the rules that it will turn on."
 		}
-		r := reason{what, i.Source, i.Line}
-		if said[r] {
-			continue
-		}
-		said[r] = true
-		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", rel(what), escape.Text(i.Pattern), rel(i.Source), i.Line)
+		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", rel(i.Path), escape.Text(i.Pattern), rel(i.Source), i.Line)
 		fmt.Fprintln(w, strings.TrimSuffix(line+" "+then, " "))
 	}
 }

@@ -939,6 +939,7 @@ A violation is in new code when the code before the change did not have it, and 
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 | `--drop-off-rules` | Also drop the records of files where their rule is off |
 
+- **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
 - **`--drop-off-rules`** is for a rule that is meant to stay off somewhere, such as with an override for code that nobody will change. It drops the entries that [`golyze baseline`](#golyze-baseline) counts as `(off)`, and the line of the rule says how many. With the override below, the rule is finished once the rest is fixed:
 

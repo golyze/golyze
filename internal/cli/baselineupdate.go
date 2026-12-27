@@ -114,7 +114,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
-		return u.write(inv.stdout, relativeTo(dir), outside)
+		return u.write(inv.stdout, dir, updates, outside)
 	}
 }
 
@@ -476,9 +476,10 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 	return found, nil
 }
 
-// write prints what became of the records, and returns the exit code. outside are
-// findings that are in none of them.
-func (u *recordUpdate) write(w io.Writer, rel func(string) string, outside []report.Issue) int {
+// write prints what became of the records, and returns the exit code. dir is where
+// golyze runs, updates has that of each module, and outside are findings that are in none of them.
+func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update, outside []report.Issue) int {
+	rel := relativeTo(dir)
 	var refused []report.Issue
 	for _, m := range u.modules {
 		refused = append(refused, m.refused...)
@@ -499,6 +500,11 @@ func (u *recordUpdate) write(w io.Writer, rel func(string) string, outside []rep
 		}
 		m.writeRules(w, in)
 	}
+	written := map[string][]string{}
+	for i, m := range u.modules {
+		written[m.dir] = updates[i].Paths()
+	}
+	writeIgnoredRecord(w, dir, written)
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	switch n := len(refused); {
 	case n == 1:

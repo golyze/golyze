@@ -225,7 +225,8 @@ func TestInitNamesWhatGitIgnores(t *testing.T) {
 	}
 
 	initGit(t, map[string]string{"go.mod": goMod, "a.go": old + "\nfunc B() {\n\terrors.New(\"b\") //nolint\n}\n", ".gitignore": ".golyze\n"})
-	out = wantInit(t, 0, "git ignores .golyze/baseline, by the pattern .golyze in .gitignore:1. Without it, golyze run reports the recorded findings on other machines")
+	out = wantInit(t, 0, "git ignores these files of the record, by the pattern .golyze in .gitignore:1, so they will not be committed. Without them, golyze run reports the recorded findings on other machines",
+		"\n  .golyze/baseline/golyze/foreign-suppression.yaml\n", "\n  .golyze/baseline/govet/unusedresult.yaml\n")
 	if n := strings.Count(out, "git ignores"); n != 1 {
 		t.Errorf("%d lines about git for the files of two rules, want 1:\n%s", n, out)
 	}
@@ -233,6 +234,22 @@ func TestInitNamesWhatGitIgnores(t *testing.T) {
 	initGit(t, map[string]string{"go.mod": goMod, "a.go": old, ".gitignore": "*.yaml\n!*.yaml\n"})
 	if out := wantInit(t, 0); strings.Contains(out, "git ignores") {
 		t.Errorf("git ignores nothing, but golyze init printed\n%s", out)
+	}
+}
+
+// A pattern such as local/ ignores the records of the repository's own rules alone.
+func TestBaselineUpdateNamesIgnoredRecord(t *testing.T) {
+	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	initGit(t, map[string]string{
+		"go.mod": goMod, "a.go": old, ".golyze.yaml": "extends: [golyze:recommended]\n",
+		".gitignore": "govet/\n",
+	})
+	git(t, "add", "-A")
+	git(t, "commit", "-qm", "init")
+	const line = "git ignores .golyze/baseline/govet/unusedresult.yaml, by the pattern govet/ in .gitignore:1, so it will not be committed."
+	code, stdout, stderr := run("baseline", "update")
+	if code != 0 || !strings.Contains(stdout, line) {
+		t.Errorf("golyze baseline update: exit %d, want %q in\n%s%s", code, line, stdout, stderr)
 	}
 }
 
