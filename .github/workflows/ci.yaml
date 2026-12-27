@@ -98,13 +98,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-        with:
-          cache: ${{ matrix.part == 'release' }}
       # These tests build golyze and Go rules in ways that no other job does, so
       # they have a cache of their own. A shard that lacks what the other one
       # compiled loses a few seconds.
       - id: cache
-        if: matrix.part != 'release'
         uses: actions/cache/restore@v6.1.0
         with:
           path: |
@@ -121,7 +118,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
       # Not from pull requests: each that updates a dependency would add hundreds
       # of megabytes, and push out what the others use.
-      - if: github.event_name == 'push' && matrix.part != 'release' && matrix.shard != '2/2' && steps.cache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && matrix.shard != '2/2' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
