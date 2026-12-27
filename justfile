@@ -36,15 +36,17 @@ yaml-extension:
         exit 1
     fi
 
-# CI runs these four in jobs of their own, test-cli in several. One
+# CI runs these three in jobs of their own, test-cli in two. One
 # `go test ./...` would run internal/cli in one process, which can pass go
 # test's limit of 10 minutes.
-test *args: (test-others args) (test-release args) (test-engine args) (test-cli args)
+test *args: (test-others args) (test-release args) (test-cli args)
 
+# Everything that test-release and test-cli leave out. The longest package,
+# internal/engine, uses the cores that the copied code leaves idle.
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    packages=$(go list ./... | grep -v -e '/internal/cli$' -e '/internal/engine$' -e '/internal/third_party/')
+    packages=$(go list ./... | grep -v '/internal/cli$')
     go test {{ args }} -skip '^TestReleasedGolyze$' $packages
     (cd .golyze/rules && go test {{ args }} ./...)
 
@@ -60,15 +62,10 @@ test-release *args:
 test-docs *args:
     go test {{ args }} ./internal/doctest
 
-# The copied code leaves cores idle, which the longest of the other packages
-# uses.
-test-engine *args:
-    go test {{ args }} ./internal/engine ./internal/third_party/...
-
 # internal/cli takes as long as all other packages together. Its tests change
 # the working directory and the environment, which rules out t.Parallel except
 # below a test that does neither, so they are spread over processes instead.
-# SHARD=1/4 runs a quarter of them, for a job of CI.
+# SHARD=1/2 runs half of them, for a job of CI.
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail

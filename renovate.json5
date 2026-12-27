@@ -64,7 +64,7 @@
       "customType": "regex",
       "managerFilePatterns": ["/^\\.github/workflows/ci\\.yaml$/"],
       "matchStrings": [
-        "# The current version\\.[^\\n]*\\n\\s*- nvim: (?<currentValue>\\S+)\\s+sha256: (?<currentDigest>[a-f0-9]{64})",
+        "CURRENT_NVIM: (?<currentValue>\\S+)\\s+CURRENT_NVIM_SHA256: (?<currentDigest>[a-f0-9]{64})",
       ],
       "depNameTemplate": "neovim/neovim",
       "datasourceTemplate": "github-release-attachments",

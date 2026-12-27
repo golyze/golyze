@@ -21,6 +21,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# All pull requests share the 20 jobs that GitHub runs at once, and wait for each
+# other beyond that. So a job here is worth its runner only when the gate would
+# end later without it: each starts with half a minute of setup, and compiles
+# what the others do.
 jobs:
   # The part of lint and test that a change of the documentation can fail.
   docs:
@@ -37,17 +41,7 @@ jobs:
       - run: just conflict-markers
       - run: just test-docs -count=1 -vet=off
 
-  format:
-    if: ${{ !inputs.docs-only }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6.0.2
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup
-      - run: just format-check
-
+  # Each step runs even if one before it failed, to report everything at once.
   lint:
     if: ${{ !inputs.docs-only }}
     runs-on: ubuntu-24.04
@@ -59,7 +53,32 @@ jobs:
       - uses: $/.github/actions/setup
         with:
           cache: "true"
+      - run: just format-check
       - run: just lint
+        if: ${{ !cancelled() }}
+      # The jdx/arbitre action does not verify what it downloads. Renovate
+      # updates both values together (see renovate.json5).
+      - name: Install arbitre
+        if: ${{ !cancelled() }}
+        env:
+          ARBITRE_VERSION: v3.1.0
+          ARBITRE_SHA256: 158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9
+        run: |
+          archive="arbitre_${ARBITRE_VERSION#v}_linux_amd64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "https://github.com/jdx/arbitre/releases/download/$ARBITRE_VERSION/$archive"
+          echo "$ARBITRE_SHA256  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" arbitre
+          sudo install -m 755 arbitre /usr/local/bin/arbitre
+      - run: just arbitre
+        if: ${{ !cancelled() }}
+      # The action holds the zizmor version it runs and its checksum.
+      - uses: zizmorcore/zizmor-action@v0.9.2
+        if: ${{ !cancelled() }}
+        with:
+          inputs: .github
+          online-audits: "false"
+          advanced-security: "false"
 
   test:
     if: ${{ !inputs.docs-only }}
@@ -68,11 +87,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: cli, shard: 1/4 }
-          - { part: cli, shard: 2/4 }
-          - { part: cli, shard: 3/4 }
-          - { part: cli, shard: 4/4 }
-          - { part: engine }
+          - { part: cli, shard: 1/2 }
+          - { part: cli, shard: 2/2 }
           - { part: others }
           - { part: release }
     runs-on: ubuntu-24.04
@@ -83,7 +99,19 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
         with:
-          cache: "true"
+          cache: ${{ matrix.part == 'release' }}
+      # These tests build golyze and Go rules in ways that no other job does, so
+      # they have a cache of their own. A shard that lacks what the other one
+      # compiled loses a few seconds.
+      - id: cache
+        if: matrix.part != 'release'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: test-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.golyze/rules/go.sum') }}
+          restore-keys: test-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-
       # Some tests build golyze from its source, which go does not track as
       # their input, so a result from the restored cache could be stale. The
       # job lint vets the tests too, with more analyzers.
@@ -91,21 +119,19 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           SHARD: ${{ matrix.shard }}
+      # Not from pull requests: each that updates a dependency would add hundreds
+      # of megabytes, and push out what the others use.
+      - if: github.event_name == 'push' && matrix.part != 'release' && matrix.shard != '2/2' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The configuration of docs/editors.md in the Neovim versions it is for. A
   # change of that page alone can break it, so this runs for documentation too.
   neovim:
-    name: neovim (${{ matrix.nvim }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # The oldest version that docs/editors.md names.
-          - nvim: v0.11.0
-            sha256: fe0a5bc79e64c5e4d9f844cd96157ebd3919ef1343b329e9ebc3f455924cc7d6
-          # The current version. Renovate updates both values together.
-          - nvim: v0.13.0
-            sha256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -115,28 +141,35 @@ jobs:
       - uses: $/.github/actions/setup
         with:
           cache: "true"
-      - name: Install Neovim
+      - name: Test with the oldest and the current Neovim
         env:
-          NVIM_VERSION: ${{ matrix.nvim }}
-          NVIM_SHA256: ${{ matrix.sha256 }}
+          # The oldest version that docs/editors.md names.
+          OLDEST_NVIM: v0.11.0
+          OLDEST_NVIM_SHA256: fe0a5bc79e64c5e4d9f844cd96157ebd3919ef1343b329e9ebc3f455924cc7d6
+          # Renovate updates both values together (see renovate.json5).
+          CURRENT_NVIM: v0.13.0
+          CURRENT_NVIM_SHA256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
         run: |
           archive=nvim-linux-x86_64.tar.gz
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -O "https://github.com/neovim/neovim/releases/download/$NVIM_VERSION/$archive"
-          echo "$NVIM_SHA256  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive"
-          echo "GOLYZE_TEST_NVIM=$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" >> "$GITHUB_ENV"
-      - run: just test-neovim -count=1 -vet=off -v
+          failed=0
+          while read -r version sha256; do
+            echo "::group::Neovim $version"
+            dir="$RUNNER_TEMP/nvim-$version"
+            mkdir "$dir"
+            curl -fsSL --retry 3 -o "$dir/$archive" "https://github.com/neovim/neovim/releases/download/$version/$archive"
+            echo "$sha256  $dir/$archive" | shasum -a 256 -c -
+            tar -xzf "$dir/$archive" -C "$dir"
+            GOLYZE_TEST_NVIM="$dir/nvim-linux-x86_64/bin/nvim" just test-neovim -count=1 -vet=off -v < /dev/null || failed=1
+            echo "::endgroup::"
+          done <<< "$OLDEST_NVIM $OLDEST_NVIM_SHA256
+          $CURRENT_NVIM $CURRENT_NVIM_SHA256"
+          exit "$failed"
 
-  # The other jobs build for Linux on amd64 only. A tag cannot be taken back,
-  # so a platform that does not build has to fail before it.
+  # The platforms of a release besides Linux on amd64, which the part release of
+  # the job test builds with the same script. A tag cannot be taken back, so a
+  # platform that does not build has to fail before it.
   build:
     if: ${{ !inputs.docs-only }}
-    name: build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [darwin, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -144,9 +177,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - run: release/build.sh "$OS/amd64" "$OS/arm64"
-        env:
-          OS: ${{ matrix.os }}
+      - run: release/build.sh darwin/amd64 darwin/arm64 linux/arm64
 
   # The job test covers Linux. Only macOS shows whether a release for it builds
   # and runs a golyze with Go rules, and a tag cannot be taken back. A macOS
@@ -174,36 +205,6 @@ jobs:
         shell: bash # with pipefail
         env:
           GOLYZE_TEST_SPELLINGS: "1"
-
-  lint-actions:
-    if: ${{ !inputs.docs-only }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6.0.2
-        with:
-          persist-credentials: false
-      - uses: $/.github/actions/setup
-      # The jdx/arbitre action does not verify what it downloads. Renovate
-      # updates both values together (see renovate.json5).
-      - name: Install arbitre
-        env:
-          ARBITRE_VERSION: v3.1.0
-          ARBITRE_SHA256: 158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9
-        run: |
-          archive="arbitre_${ARBITRE_VERSION#v}_linux_amd64.tar.gz"
-          cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -O "https://github.com/jdx/arbitre/releases/download/$ARBITRE_VERSION/$archive"
-          echo "$ARBITRE_SHA256  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" arbitre
-          sudo install -m 755 arbitre /usr/local/bin/arbitre
-      - run: just arbitre
-      # The action holds the zizmor version it runs and its checksum.
-      - uses: zizmorcore/zizmor-action@v0.9.2
-        with:
-          inputs: .github
-          online-audits: "false"
-          advanced-security: "false"
 
   # A pull request is where a person or an agent looks. It cannot repair a
   # scheduled check, so this job warns and does not fail.
