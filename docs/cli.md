@@ -610,6 +610,7 @@ An issue is not new when the code before the change had:
 | A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
 | Other issues are now under an old `//nolint` | The comment is not new |
+| An old `//nolint` or other comment of another tool was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
 | The change raised the `go` line of `go.mod` | The old issues that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](#lines-before-the-outcome) has their number |
 | The change turned a rule on | Its old violations are not new, in a nested `.golyze.yaml` too |

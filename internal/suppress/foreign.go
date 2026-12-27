@@ -183,6 +183,31 @@ func (c ForeignComment) Except(tools []string) (ForeignComment, bool) {
 	return c, true
 }
 
+// Within reports whether the comment starts as another one does and is for no more
+// linters and checks than that.
+func (c ForeignComment) Within(other ForeignComment) bool {
+	return c.Form == other.Form && subset(c.Checks, other.Checks) && !slices.ContainsFunc(c.Readings, func(r Foreign) bool {
+		return !slices.ContainsFunc(other.Readings, r.within)
+	})
+}
+
+func (f Foreign) within(other Foreign) bool {
+	switch {
+	case len(other.Names) == 0 && (f.Reader == other.Reader || other.Reader == Nolint):
+		return true
+	case f.Reader == other.Reader:
+		return len(f.Names) > 0 && subset(f.Names, other.Names)
+	}
+	// contextcheck reads a //nolint by itself.
+	return other.Reader == Nolint && subset([]string{f.Reader}, other.Names)
+}
+
+func subset(names, of []string) bool {
+	return !slices.ContainsFunc(names, func(name string) bool {
+		return !slices.ContainsFunc(of, func(n string) bool { return strings.EqualFold(n, name) })
+	})
+}
+
 // each reads the comments of a group one by one.
 func each(read func(text string) (Foreign, bool)) func(*ast.CommentGroup) []Foreign {
 	return func(g *ast.CommentGroup) []Foreign {

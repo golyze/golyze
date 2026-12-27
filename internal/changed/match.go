@@ -3,6 +3,8 @@ package changed
 import (
 	"bytes"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 // Match divides the findings on the working tree into those the change since
@@ -39,7 +42,8 @@ import (
 // whose old name is taken for the new one in messages and lines. The declaration comes first
 // because the baseline counts by it: of two lines with the same text, the one that a
 // change records has to be the added one. A golyze/foreign-suppression is known by its
-// comment, as in NewSuppressions: its message follows the findings under it.
+// comment, as in NewSuppressions: its message follows the findings under it. One that
+// is left after these steps goes through pairEdited.
 //
 // text returns a file of the reference as its lines are to be compared: with the new
 // IDs of the rules that a comment on the line of a finding names.
@@ -82,6 +86,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 		news = append(news, f)
 	}
 	pair(news, olds, texts)
+	texts.pairEdited(news, olds)
 	for i, f := range news {
 		if f.matched {
 			existing = append(existing, now[i])
@@ -208,6 +213,87 @@ func (t lineTexts) foreign(f *finding, is report.Issue) {
 	f.message = withoutNumbers(string(bytes.TrimSpace(line[at:])))
 	f.alone = len(bytes.TrimSpace(line[:at])) == 0
 	f.wholeFile = is.WholeFile
+}
+
+// pairEdited marks the comments of other tools that pair left and that name no more
+// than one did in the same declaration. The code at the comment has to be the same:
+// otherwise one that was removed would stand for one added elsewhere in the
+// declaration.
+func (t lineTexts) pairEdited(news, olds []*finding) {
+	type key struct{ decl, code string }
+	files := map[string]map[int][]foreignComment{}
+	find := func(f *finding) (k key, c foreignComment, ok bool) {
+		if f.matched || f.rule != linters.ForeignSuppression || f.decl == "" {
+			return key{}, foreignComment{}, false
+		}
+		if files[f.path] == nil {
+			files[f.path] = foreignByLine(bytes.Join(t[f.path], []byte("\n")))
+		}
+		// New names in an old line move its columns, so they do not tell which
+		// of several comments it is.
+		at := files[f.path][f.pathLine]
+		if len(at) != 1 {
+			return key{}, foreignComment{}, false
+		}
+		k = key{f.decl, at[0].code}
+		if f.alone {
+			k.code += "\n" + string(t.below(f))
+		}
+		return k, at[0], true
+	}
+	type candidate struct {
+		*finding
+		comment foreignComment
+	}
+	var added []*finding
+	for _, f := range news {
+		if _, _, ok := find(f); ok {
+			added = append(added, f)
+		}
+	}
+	if len(added) == 0 {
+		return
+	}
+	left := map[key][]candidate{}
+	for _, f := range olds {
+		if k, c, ok := find(f); ok {
+			left[k] = append(left[k], candidate{f, c})
+		}
+	}
+	for _, f := range added {
+		k, c, _ := find(f)
+		for _, old := range left[k] {
+			if !old.matched && c.Within(old.comment.ForeignComment) {
+				f.matched, old.matched = true, true
+				break
+			}
+		}
+	}
+}
+
+// foreignComment is a comment of another tool with the code on its lines.
+type foreignComment struct {
+	suppress.ForeignComment
+	code string
+}
+
+// foreignByLine returns the comments of other tools in a file by the line on which
+// they start.
+func foreignByLine(data []byte) map[int][]foreignComment {
+	out := map[int][]foreignComment{}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", data, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return out
+	}
+	for _, c := range suppress.ForeignComments(f) {
+		start, end := fset.PositionFor(c.Comment.Pos(), false), fset.PositionFor(c.Comment.End(), false)
+		before := data[start.Offset-start.Column+1 : start.Offset]
+		after, _, _ := bytes.Cut(data[end.Offset:], []byte("\n"))
+		code := string(bytes.TrimSpace(before)) + "\n" + string(bytes.TrimSpace(after))
+		out[start.Line] = append(out[start.Line], foreignComment{c, code})
+	}
+	return out
 }
 
 // closing matches a line that only closes what stands above it.

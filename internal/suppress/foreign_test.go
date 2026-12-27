@@ -94,3 +94,43 @@ func TestParseForeign(t *testing.T) {
 		}
 	}
 }
+
+func TestForeignCommentWithin(t *testing.T) {
+	for _, tc := range []struct {
+		comment, other string
+		want           bool
+	}{
+		{"//nolint:errcheck", "//nolint:errcheck,gosec", true},
+		{"//nolint:errcheck,gosec", "//nolint:errcheck", false},
+		{"//nolint:gosec, errcheck // a reason", "// nolint:Errcheck,gosec", true},
+		{"//nolint:errcheck", "//nolint", true},
+		{"//nolint", "//nolint:errcheck", false},
+		{"//nolint:all", "//nolint", true},
+		{"//nolint:contextcheck", "//nolint:contextcheck,gosec", true},
+		{"//nolint:contextcheck", "//nolint", true},
+		{"//nolint:contextcheck", "//nolint:gosec", false},
+		{"// #nosec G104", "// #nosec G104 G304", true},
+		{"// #nosec", "// #nosec G104", false},
+		{"// #nosec G104", "//nolint:gosec", false},
+		{"//lint:ignore SA1019 a reason", "//lint:ignore SA1019,U1000 a reason", true},
+		{"//lint:ignore U1000 a reason", "//lint:ignore SA1019 a reason", false},
+		{"//lint:file-ignore SA1019 a reason", "//lint:ignore SA1019 a reason", false},
+		{"//revive:disable:exported", "//revive:disable", true},
+		{"//revive:disable", "//revive:disable-line", false},
+	} {
+		var cs []ForeignComment
+		for _, text := range []string{tc.comment, tc.other} {
+			f, err := parser.ParseFile(token.NewFileSet(), "a.go", "package p\n\n"+text+"\nvar x int\n", parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cs = append(cs, ForeignComments(f)...)
+		}
+		if len(cs) != 2 {
+			t.Fatalf("%q, %q: %d comments", tc.comment, tc.other, len(cs))
+		}
+		if got := cs[0].Within(cs[1]); got != tc.want {
+			t.Errorf("%q within %q: %t", tc.comment, tc.other, got)
+		}
+	}
+}

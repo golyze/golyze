@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -284,6 +285,42 @@ func TestRunChangedJSON(t *testing.T) {
 	}
 	if _, stdout, _ := run("run", "--format", "json"); strings.Contains(stdout, "Reference") {
 		t.Errorf("without --new: %s", stdout)
+	}
+}
+
+// An edited comment of another tool stays old while it names no more linters and
+// the code at it is the same.
+func TestRunChangedForeignSuppressionThatWasEdited(t *testing.T) {
+	const old = "0 new since HEAD (2 existing not shown)\n"
+	added := func(line int) string {
+		return fmt.Sprintf("a/a.go:%d golyze/foreign-suppression\n1 new since HEAD (1 existing not shown)\n", line)
+	}
+	for name, test := range map[string]struct {
+		before, after string // the body of a function
+		code          int
+		want          string
+	}{
+		"fewer linters":           {before: "x := 2 //nolint:errcheck,gosec", after: "x := 2 //nolint:errcheck", want: old},
+		"fewer than all":          {before: "x := 2 //nolint", after: "x := 2 //nolint:errcheck", want: old},
+		"another reason":          {before: "x := 2 //nolint:errcheck", after: "x := 2 //nolint:errcheck // why", want: old},
+		"above the code":          {before: "//nolint:errcheck,gosec\nx := 2", after: "//nolint:errcheck\nx := 2", want: old},
+		"before the code":         {before: "/* #nosec G104 G304 */ x := 2", after: "/* #nosec G104 */ x := 2", want: old},
+		"more linters":            {before: "x := 2 //nolint:errcheck", after: "x := 2 //nolint:errcheck,gosec", code: 1, want: added(4)},
+		"another linter":          {before: "x := 2 //nolint:errcheck", after: "x := 2 //nolint:gosec", code: 1, want: added(4)},
+		"at other code":           {before: "x := 2 //nolint\nx++", after: "x := 2\nx++ //nolint:errcheck", code: 1, want: added(5)},
+		"above other code":        {before: "//nolint\nx := 2\nx++", after: "x := 2\n//nolint:errcheck\nx++", code: 1, want: added(5)},
+		"at code that is now two": {before: "x := 2\nx++ //nolint", after: "x := 2\nx++ //nolint:errcheck\nx++ //nolint:errcheck", code: 1, want: "a/a.go:6 golyze/foreign-suppression\n1 new since HEAD (2 existing not shown)\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			in := func(body string) map[string]string {
+				return map[string]string{"a/a.go": "package a\n\nfunc F() int {\n" + body + "\nreturn x\n}\n"}
+			}
+			put(t, in(test.before))
+			commitAll(t)
+			put(t, in(test.after))
+			wantSinceHead(t, test.code, test.want)
+		})
 	}
 }
 
