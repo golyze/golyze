@@ -50,6 +50,7 @@ func TestGlobsThroughLinks(t *testing.T) {
 		{"repo", "repo/out/o.go", "out/o.go"},
 		{"link", "repo/out/sub/o.go", "out/sub/o.go"},
 		{"repo", "link/out/o.go", "out/o.go"},
+		{"repo/sub", "link/out/o.go", "../out/o.go"},
 		{"repo/out", "repo/api/a.go", "../repo/api/a.go"},
 
 		{"plain-link/api", "plain/api/a.go", "a.go"},
@@ -125,15 +126,21 @@ func TestGlobsBySeveralPaths(t *testing.T) {
 
 func TestGlobsByAPathOfNoFile(t *testing.T) {
 	top := RealDir(t.TempDir())
-	for _, dir := range []string{"repo/api/sub", "repo/lint", "other"} {
+	for _, dir := range []string{"repo/api/sub", "repo/lint/sub", "other"} {
 		write(t, top, dir+"/a.go", "")
 	}
-	for link, to := range map[string]string{"link": "repo", "repo/alias": "api", "repo/ext": "../other", "repo/api/l.go": "a.go"} {
+	for link, to := range map[string]string{"link": "repo", "repo/alias": "api", "repo/ext": "../other", "repo/tools": "lint/sub", "repo/shared": "../other", "repo/api/l.go": "a.go"} {
 		if err := os.Symlink(to, filepath.Join(top, link)); err != nil {
 			t.Skip(err)
 		}
 	}
 	for _, tc := range []struct{ dir, glob, want string }{
+		// The directory of the globs is a link itself.
+		{"repo/tools", "../api/**", "../api is ../../api without symbolic links and \"..\", so write \"../../api/**\""},
+		{"repo/tools", "../../api/**", ""},
+		{"repo/shared", "../api/**", "so write \"../repo/api/**\""},
+		// A link out of the repository keeps its name, also from beside it.
+		{"repo/lint", "../ext/**", ""},
 		{"repo", "alias/**", "line 1: the glob \"alias/**\" matches no file: alias is api without symbolic links and \"..\", so write \"api/**\""},
 		{"repo", "alias", "so write \"api\""},
 		{"repo", "./alias/sub/*.go", "so write \"api/sub/*.go\""},
