@@ -261,7 +261,7 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	// The rest of a rule that is off is not known.
 	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
 	updates(t, 0, matches, kept)
-	git(t, "clean", "-qf", ".golyze.yaml")
+	git(t, "checkout", "-q", ".golyze.yaml")
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 	updates(t, 0, lowered+"1 fewer\n"+matches, "app:ReadAll:govet/unusedresult 2\n")
 	wantRun(t, "taken out", 0, "0 findings (2 in the baseline not shown)\n")
@@ -405,7 +405,7 @@ func TestBaselineUpdateAfterAConflictKeepsWhatTheBranchRecorded(t *testing.T) {
 	git(t, "switch", "-q", "-c", "ours", "start")
 	put(t, map[string]string{
 		"lib/lib.go":   libHead + remove("One", "a") + "\nvar x = 1\n" + remove("Two"),
-		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  modernize/any: error\n",
+		".golyze.yaml": dropped + "  modernize/any: error\n",
 	})
 	succeed(t, "baseline", "update", "--base=start")
 	commitAll(t)
