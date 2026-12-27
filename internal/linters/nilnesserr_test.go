@@ -16,6 +16,8 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
+	"golang.org/x/tools/go/analysis/passes/ctrlflow"
+	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -26,6 +28,39 @@ func TestNilnesserr(t *testing.T) {
 		t.Fatal(err)
 	}
 	analysistest.Run(t, filepath.Join(strings.TrimSpace(string(dir)), "testdata"), nilnesserrLinter().Checks[0].Analyzer, "nilnesserr", "cgo")
+}
+
+// TestPartialSSA compares the functions of partialSSA with those of buildssa, for
+// packages that call functions and methods of others in many ways.
+func TestPartialSSA(t *testing.T) {
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.LoadAllSyntax}, "net/http", "encoding/json", "go/types", "golang.org/x/tools/go/packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions := func(s *buildssa.SSA) string {
+		var b strings.Builder
+		for _, fn := range s.SrcFuncs {
+			fn.WriteTo(&b)
+		}
+		return b.String()
+	}
+	for _, p := range pkgs {
+		if len(p.Errors) > 0 {
+			t.Fatal(p.Errors)
+		}
+		pass := &analysis.Pass{Fset: p.Fset, Files: p.Syntax, Pkg: p.Types, TypesInfo: p.TypesInfo, ResultOf: map[*analysis.Analyzer]any{ctrlflow.Analyzer: new(ctrlflow.CFGs)}}
+		full, err := buildssa.Analyzer.Run(pass)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := functions(full.(*buildssa.SSA))
+		if len(want) < 10000 {
+			t.Errorf("%s: only %d bytes of SSA", p.PkgPath, len(want))
+		}
+		if got := functions(partialSSA(pass)); got != want {
+			t.Errorf("%s: the functions differ", p.PkgPath)
+		}
+	}
 }
 
 // TestNilnesserrFilter compares usesCheckedErrorLater with the whole analysis on

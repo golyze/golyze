@@ -78,6 +78,16 @@ func TestBlankBodies(t *testing.T) {
 	}
 }
 
+// TestBlankBodiesBuffer checks that a buffer used before changes nothing.
+func TestBlankBodiesBuffer(t *testing.T) {
+	want := string(BlankBodies([]byte(skimSrc)))
+	for _, buf := range [][]byte{nil, make([]byte, 3), bytes.Repeat([]byte("x"), 2*len(skimSrc))} {
+		if got := string(blankBodies([]byte(skimSrc), buf)); got != want {
+			t.Errorf("with a buffer of %d bytes:\n%s", len(buf), got)
+		}
+	}
+}
+
 // TestBlankBodiesKeepsTypes checks the API of real packages: their
 // declarations, type-checked without bodies, must come out the same from
 // the blanked source.
@@ -145,7 +155,7 @@ func declTypes(t *testing.T, name string, src []byte) string {
 // module cache.
 func TestBlankBodiesBytes(t *testing.T) {
 	compare := func(name string, src []byte) bool {
-		got, ok := blankBodiesBytes(src)
+		got, ok := blankBodiesBytes(src, nil)
 		if !ok {
 			return false
 		}
@@ -176,7 +186,7 @@ func TestBlankBodiesBytes(t *testing.T) {
 		}
 	}
 	for _, src := range []string{"package p\nvar é = 1\nfunc f() {}", "package p\n/* open", "package p\nvar s = \"open\n"} {
-		if _, ok := blankBodiesBytes([]byte(src)); ok {
+		if _, ok := blankBodiesBytes([]byte(src), nil); ok {
 			t.Errorf("%q: read, want a fall back", src)
 		}
 	}

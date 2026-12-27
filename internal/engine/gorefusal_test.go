@@ -64,6 +64,38 @@ func TestGoRefusal(t *testing.T) {
 			files: map[string]string{"a/a.go": "package a\n\n// int f(void);\nimport \"C\"\nimport _ \"embed\"\n\n//go:embed nothing.txt\nvar s string\n"},
 			want:  []string{"a/a.go:7:12 golyze/typecheck " + noFile},
 		},
+		"what only the compiler refuses": {
+			files: map[string]string{
+				"a/a.go": "package a\n\n//go:embed nothing.txt\nvar s string\n\nfunc F() { s = s }\n",
+				"b/b.go": "package b\n\nimport _ \"embed\"\n\n//go:embed b.go\nvar i int\n\n//go:embed b.go\nfunc F() int\n\nvar (\n\t//go:embed b.go\n\ts string\n\t//go:embed b.go\n\tt, u string\n)\n",
+				"c/c.go": "package c\n\n//go:linkname nanotime runtime.nanotime\nfunc nanotime() int64\n",
+				"d/d.go": "package d\n\nimport _ \"unsafe\"\n\n//go:linkname nanotime runtime.nanotime\nfunc nanotime() int64\n", // right
+				"e/e.go": "package e\n\nfunc F()\n", "e/e.s": "",                                                                 // it can have the body
+				"e/x/x.go": "package x\n\nfunc F()\n", "e/x/x.h": "",
+			},
+			want: []string{
+				"a/a.go:3:3 golyze/typecheck go:embed requires import \"embed\"", "a/a.go:6:12 govet/assign",
+				"b/b.go:14:4 golyze/typecheck go:embed cannot apply to multiple vars", // sorted as text
+				"b/b.go:6:5 golyze/typecheck go:embed cannot apply to var of type int",
+				"b/b.go:8:3 golyze/typecheck misplaced go:embed directive", "b/b.go:9:6 golyze/typecheck missing function body",
+				"c/c.go:3:3 golyze/typecheck //go:linkname only allowed", "c/c.go:4:6 golyze/typecheck missing function body",
+				"e/x/x.go:3:6 golyze/typecheck missing function body",
+			},
+		},
+		"tests that go test refuses": {
+			files: map[string]string{
+				"a/a.go":      "package a\n",
+				"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) { m.Run() }\n\nfunc TestX(t *testing.T) int { return 0 }\n\nfunc Testing() {}\n\nfunc BenchmarkX(t *testing.T) {}\n",
+				"a/b_test.go": "package a_test\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) { m.Run() }\n",
+				"b/b.go":      "package b\n\nfunc TestMain() {}\n",
+				"b/b_test.go": "package b_test\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) { m.Run() }\n",
+			},
+			want: []string{
+				"a/a_test.go:11:6 golyze/typecheck wrong signature for BenchmarkX, must be: func BenchmarkX(b *testing.B)",
+				"a/a_test.go:7:6 golyze/typecheck wrong signature for TestX, must be: func TestX(t *testing.T)",
+				"a/b_test.go:5:6 golyze/typecheck multiple definitions of TestMain",
+			},
+		},
 		"in generated files": {
 			files: map[string]string{"a/a.go": generated + private, "b/b.go": generated + missing, "b/c.go": "package a\n"},
 			want:  []string{"a/a.go:5:8 golyze/typecheck " + refused, "b/b.go:5:8 golyze/typecheck " + noMod},
@@ -137,6 +169,34 @@ func TestGoRefusalWithCache(t *testing.T) {
 			want := slices.Sorted(slices.Values(step.want))
 			if !slices.EqualFunc(fresh, want, strings.HasPrefix) {
 				t.Fatalf("%s, %s: got %q, want %q", step.name, run, fresh, want)
+			}
+		}
+	}
+}
+
+// The second TestMain is in a package whose cache entry does not know of the
+// first.
+func TestSecondTestMainWithCache(t *testing.T) {
+	const (
+		first  = "package a\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) { m.Run() }\n"
+		second = "package a_test\n\nimport \"testing\"\n\nfunc TestMain(m *testing.M) { m.Run() }\n"
+		said   = "a/b_test.go:5:6 golyze/typecheck multiple definitions of TestMain"
+	)
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/assign: error\n",
+		"a/a.go":       "package a\n",
+		"a/b_test.go":  second,
+	})
+	for _, step := range []struct {
+		first string
+		want  []string
+	}{{"package a\n", nil}, {first, []string{said}}, {first + "\n", []string{said}}, {"package a\n", nil}} {
+		writeTree(t, dir, map[string]string{"a/a_test.go": step.first})
+		for _, run := range []string{"after the edit", "without a change"} {
+			if fresh, _ := cachetest.Check(t, run, cacheDir, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) }); !slices.Equal(fresh, step.want) {
+				t.Errorf("%q, %s: got %q, want %q", step.first, run, fresh, step.want)
 			}
 		}
 	}

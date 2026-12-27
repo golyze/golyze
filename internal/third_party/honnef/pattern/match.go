@@ -95,11 +95,25 @@ type Matcher struct {
 	bindingsMapping []string
 
 	setBindings []uint64
+
+	spare State // golyze: an empty one, from Reset
+}
+
+// Reset makes a matcher that nothing refers to ready for another match.
+// golyze: added.
+func (m *Matcher) Reset() {
+	if m.State != nil {
+		clear(m.State)
+		m.spare = m.State
+	}
+	m.TypesInfo, m.State, m.bindingsMapping = nil, nil, nil
 }
 
 func (m *Matcher) set(b Binding, value any) {
 	if m.State == nil {
-		m.State = State{}
+		if m.State, m.spare = m.spare, nil; m.State == nil {
+			m.State = State{}
+		}
 	}
 	m.State[b.Name] = value
 	m.setBindings[len(m.setBindings)-1] |= 1 << b.idx

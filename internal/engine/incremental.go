@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
@@ -53,7 +54,9 @@ type pkgEntry struct {
 	Fixes []byte
 	// Untyped: see pkgState.untyped.
 	Untyped bool
-	Refs    []byte // an encoded refSet
+	// TestMain: see pkgState.testMain.
+	TestMain token.Position
+	Refs     []byte // an encoded refSet
 	// Config is scope.wholeKey, when the entry depends on more of the
 	// configurations than its key covers.
 	Config cache.Key
@@ -70,12 +73,13 @@ type depRef struct {
 
 // pkgState is a package's standing during one run.
 type pkgState struct {
-	key     cache.Key
-	entry   *pkgEntry // the entry found by key, valid or not
-	decided bool      // api, digest and facts are final
-	miss    bool      // computed in this run
-	api     cache.Key
-	digest  cache.Key
+	testMain token.Position // of check.Unit.TestMain
+	key      cache.Key
+	entry    *pkgEntry // the entry found by key, valid or not
+	decided  bool      // api, digest and facts are final
+	miss     bool      // computed in this run
+	api      cache.Key
+	digest   cache.Key
 	// beyond stands for what a Go rule can find in the package and in all it
 	// imports without a reference to it (see refCutoff.look).
 	// Nil when none does. withBeyond is the digest together with it.
@@ -255,10 +259,9 @@ func deepAPI(own cache.Key, foreign []*types.TypeName, oh *objectHasher) cache.K
 	return h.Sum()
 }
 
-// pkgsByPath indexes the packages p depends on, directly or not, by path:
+// addPkgsByPath adds to out the packages p depends on, directly or not, by path:
 // the package a type of p's dependencies names is among them.
-func pkgsByPath(p *load.Package) map[string]*load.Package {
-	out := map[string]*load.Package{}
+func addPkgsByPath(out map[string]*load.Package, p *load.Package) {
 	var walk func(q *load.Package)
 	walk = func(q *load.Package) {
 		for _, d := range deps(q) {
@@ -269,7 +272,6 @@ func pkgsByPath(p *load.Package) map[string]*load.Package {
 		}
 	}
 	walk(p)
-	return out
 }
 
 // fileStamp records a file as last seen, so an unchanged file is not read
@@ -546,8 +548,7 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 	default:
 		return frozenKey{}
 	}
-	ds := deps(p)
-	slices.SortFunc(ds, func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
+	ds := slices.SortedFunc(slices.Values(deps(p)), func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
 	h := cache.NewHasher("frozen").Key(base)
 	for _, d := range ds {
 		k := f.visit(d)
@@ -695,7 +696,11 @@ func skipUnreferenced(g *load.Graph, order []*load.Package, state map[*load.Pack
 	}
 }
 
+// deps returns the packages p imports. The caller must not change the list.
 func deps(p *load.Package) []*load.Package {
+	if !slices.ContainsFunc(p.Imports, (*load.Package).IsTestMain) {
+		return p.Imports
+	}
 	return slices.DeleteFunc(slices.Clone(p.Imports), func(d *load.Package) bool { return d.IsTestMain() })
 }
 

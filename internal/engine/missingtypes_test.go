@@ -401,8 +401,7 @@ func (u U) Convert(err error) { u.s = string(err) }
 		"own/p.go:31 declared and not used: x",
 		"own/p.go:33 cannot convert err (variable of interface type error) to type string",
 		"own/r/r.go:5 array length unsafe.Sizeof(B{}) (value of type uintptr) must be constant",
-		"own/r/r.go:5 invalid recursive type A",
-		"own/r/r.go:7 \tB refers to A",
+		"own/r/r.go:5 invalid recursive type A (B refers to A at r.go:7)",
 	}
 	slices.Sort(own)
 

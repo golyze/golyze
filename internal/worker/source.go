@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -153,6 +154,13 @@ func download(env []string, modules ...string) ([]string, error) {
 	return dirs, nil
 }
 
+// tooOld matches what the go command says of a module that needs a later Go, when
+// GOTOOLCHAIN keeps it from getting one.
+var tooOld = regexp.MustCompile(`requires go >= (\S+) \(running go ([^\s;)]+)`)
+
 func downloadError(reason string) error {
+	if m := tooOld.FindStringSubmatch(reason); m != nil {
+		return fmt.Errorf("golyze needs Go %s or later to build Go rules, and the go command is of Go %s:\n%s\nInstall a later Go, or let the go command download it with GOTOOLCHAIN=auto. For golyze from the archive of a release, %s=%s does so too", m[1], m[2], reason, buildEnv, BuildPrebuilt)
+	}
 	return fmt.Errorf("Go rules are built together with golyze's own source, and the go command could not download it:\n%s\nThe first run with Go rules needs access to %s through GOPROXY (see go env GOPROXY)", reason, modulePath) //golyze:ignore staticcheck/ST1005 Go is the name of the language
 }

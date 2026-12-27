@@ -64,6 +64,8 @@ func TestRunChangedInAssembly(t *testing.T) {
 
 func TestBaselineOfAssembly(t *testing.T) {
 	asmModule(t, asmBad)
+	// Without assembly for arm64, the compiler misses the function's body there.
+	put(t, map[string]string{"add_arm64.s": "#include \"textflag.h\"\n"})
 	git(t, "init", "-q", "-b", "main")
 	wantUpdate(t, "record", "govet/asmdecl: 1 more\n")
 	wantRun(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n")

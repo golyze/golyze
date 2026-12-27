@@ -114,14 +114,14 @@ go run ./internal/cachetest/generate -run 'm/embed/'  # only the edits whose nam
 
 ## Both builds of Go rules
 
-golyze has to report the same with Go rules whichever way [`GOLYZE_RULE_BUILD`](docs/custom-rules.md#build-from-compiled-packages) builds them. Two checks compare `full` and `prebuilt`, and fail when golyze fell back to the full build:
+golyze has to report the same with Go rules whichever way [`GOLYZE_RULE_BUILD`](docs/custom-rules.md#build-from-compiled-packages) builds them. Two checks compare `full` and `prebuilt`, and fail when golyze fell back to the full build. Both also run the default, `auto`, with an empty build cache and with a full one, and fail when it picks the slower build:
 
-- `just test-release` builds a release of your checkout and lints with it. It has a table of rule modules that a build can get wrong, such as one with cgo or one that reads a file next to its source. It also runs golyze's own lint, and the [published analyzers of the benchmark](bench/README.md#published-analyzers) on golyze. CI runs it on every pull request, and on macOS for the one of the release.
+- `just test-release` builds a release of your checkout and lints with it. It has a table of rule modules that a build can get wrong, such as one with cgo or one that reads a file next to its source. It also runs golyze's own lint, with `auto`, and the [published analyzers of the benchmark](bench/README.md#published-analyzers) on golyze. CI runs it on every pull request, and on macOS for the one of the release.
 - [`release/check-rule-builds.sh`](release/check-rule-builds.sh) does it with a published release, which downloads its compiled packages as it does for users. The Install workflow runs it on every platform after a release.
 
 When the two differed for someone's rule, add what is special about its module to the table, `prebuiltCases` in `internal/worker/prebuilt_test.go`.
 
-The job lint of CI does not set `GOLYZE_RULE_BUILD`: it builds golyze from the checkout, for which no release has compiled packages.
+The job lint of CI builds golyze from the checkout, for which no release has compiled packages, so `auto` always takes the full build there. `golyze run -v` says how the golyze that lints was built, and why.
 
 ## Crashes of rules
 
@@ -323,7 +323,7 @@ Merging the release pull request is all it takes to release. The [Release](.gith
 
 ### Follow the releases of Go
 
-A release is built with the Go of the `toolchain` line in `go.mod`, which is the latest stable one, and its notes name it. With [`GOLYZE_RULE_BUILD=prebuilt`](docs/custom-rules.md#build-from-compiled-packages), the Go rules of users run on it too.
+A release is built with the Go of the `toolchain` line in `go.mod`, which is the latest stable one, and its notes name it. Where golyze builds from [compiled packages](docs/custom-rules.md#build-from-compiled-packages), the Go rules of users run on it too.
 
 - **After a patch release of Go,** update the `toolchain` line soon, in a pull request with the type `fix`, which calls for a release. Users with another Go version download golyze's.
 - **Before a new minor version of Go,** compare the findings of golyze built with the release candidate and with the current Go, on repositories of the [corpus](bench/README.md), with built-in rules and with Go rules. Release with `1.N.0` only when each difference has an explanation. Until such a release, users who have the new Go compile everything.

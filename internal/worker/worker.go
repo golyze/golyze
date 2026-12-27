@@ -62,9 +62,21 @@ type Info struct {
 	SourceDir, BuildID string
 	Published          Published
 	Release            Release
-	// Compiled are the packages that a build with Options.Prebuilt compiled. It is
-	// nil for one that compiled everything.
+	// Compiled are the packages that a build from the packages of Release compiled. It
+	// is nil for a full build, and InFull says why it was one.
 	Compiled []string
+	InFull   string
+}
+
+// Build says how the binary was built, for the log.
+func (i Info) Build() string {
+	switch {
+	case i.Compiled != nil:
+		return fmt.Sprintf("built from the compiled packages of %s, with %s; packages compiled: %d", i.Published.Version, i.Release.Go, len(i.Compiled))
+	case i.InFull != "":
+		return "built in full: " + i.InFull
+	}
+	return "built in full"
 }
 
 // Options for a build.
@@ -73,10 +85,10 @@ type Options struct {
 	RuleDirs  []string // rule directories that hold a go.mod
 	SourceDir string   // golyze's module root; empty to download the source of Published
 	Published Published
-	Prebuilt  bool // build from the compiled packages of Release where that works
+	RuleBuild string // BuildAuto, BuildPrebuilt or, also when empty, BuildFull
 	Release   Release
 	BuildID   string          // identifies the running golyze build
-	InFull    func(why error) // told when Prebuilt is set and everything was compiled all the same
+	InFull    func(why error) // told when a build with BuildPrebuilt was a full one all the same
 	Env       []string        // environment for the go command; nil is the current one
 	Log       io.Writer       // where to say why the first build of a release takes long; nil for nowhere
 }
@@ -87,10 +99,6 @@ type Options struct {
 func Build(o Options) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Published)
-	if o.Prebuilt {
-		// Both binaries stay in the cache, to compare them.
-		fmt.Fprintf(h, "prebuilt\x00%q\x00", o.Release)
-	}
 	var files []*modfile.File
 	var mods []string
 	var rules []ruleModule
@@ -121,16 +129,34 @@ func Build(o Options) (string, error) {
 	if err := hashInputs(h, rules, replaced, env); err != nil {
 		return "", err
 	}
-	key := hex.EncodeToString(h.Sum(nil))[:32]
 	root := cache.Worker.In(o.CacheDir)
-	dir := filepath.Join(root, key)
-	bin := filepath.Join(dir, binFile)
-	if cache.UseDir(dir, binFile) {
-		return bin, nil
+	fullKey := hex.EncodeToString(h.Sum(nil))[:32]
+	// Both binaries stay in the cache, to compare them.
+	fmt.Fprintf(h, "prebuilt\x00%q\x00", o.Release)
+	preKey := hex.EncodeToString(h.Sum(nil))[:32]
+	keys := []string{fullKey}
+	switch o.RuleBuild {
+	case BuildPrebuilt:
+		keys = []string{preKey}
+	case BuildAuto:
+		keys = []string{preKey, fullKey}
+	}
+	for _, key := range keys {
+		if dir := filepath.Join(root, key); cache.UseDir(dir, binFile) {
+			return filepath.Join(dir, binFile), nil
+		}
 	}
 	// Only now: a binary in the cache needs neither the source nor the network.
 	defer sayIfSlow(o)()
 	src, err := findSource(o, env)
+	if err != nil && o.RuleBuild == BuildPrebuilt {
+		// The user's Go can be too old for golyze's source.
+		if pre, unfit := fitting(o, goVersion(files), env); unfit == nil {
+			if again, e := findSource(o, pre.env(env)); e == nil {
+				src, err = again, nil
+			}
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -198,12 +224,22 @@ func main() {
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
 	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published, Release: o.Release}
 	fullEnv := env
+	fullFlags := []string{"-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}
 	var pre *prebuilt
 	var inFull error // why
-	if o.Prebuilt {
-		if pre, inFull = findPrebuilt(o, goVersion(files), env); inFull == nil {
+	if o.RuleBuild == BuildAuto || o.RuleBuild == BuildPrebuilt {
+		pre, inFull = fitting(o, goVersion(files), env)
+		if inFull == nil && o.RuleBuild == BuildAuto {
+			inFull = pre.worth(o, real, golyze, env, fullFlags)
+		}
+		if inFull == nil {
+			inFull = pre.fetch(o, env)
+		}
+		if inFull == nil {
 			defer pre.close()
 			env = pre.env(env)
+		} else {
+			pre = nil
 		}
 	}
 	scanned := make(chan bool)
@@ -223,40 +259,46 @@ func main() {
 	var out bytes.Buffer
 	build := func(env []string, flags ...string) error {
 		out.Reset()
-		args := slices.Concat([]string{"build", "-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}, flags, []string{"-o", binFile, "."})
+		args := slices.Concat([]string{"build"}, fullFlags, flags, []string{"-o", binFile, "."})
 		cmd := exec.Command("go", args...)
 		cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = real, env, &out, &out
 		return cmd.Run()
 	}
+	said := ""
+	broken := false // the rules, whichever way they are built
 	if pre != nil {
-		flags, flagEnv, err := pre.flags(real, mods, golyze, env)
-		if err == nil {
-			if err = build(flagEnv, flags...); err != nil {
-				err = fmt.Errorf("%w\n%s", err, strings.TrimSpace(out.String()))
+		var flags, flagEnv []string
+		if flags, flagEnv, err = pre.flags(real, mods, golyze, env); err == nil {
+			err = build(flagEnv, flags...)
+			said, info.Compiled = withoutPackages(out.String())
+			if err != nil {
+				broken = rulesFault(said, mods)
+				err = fmt.Errorf("%w\n%s", err, strings.TrimSpace(said))
 			}
 		}
 		inFull = err
-		for line := range strings.Lines(out.String()) {
-			// Others say what is downloaded.
-			if line = strings.TrimSpace(line); err == nil && line != "" && !strings.Contains(line, " ") {
-				info.Compiled = append(info.Compiled, line)
-			}
-		}
 	}
-	if pre == nil || inFull != nil {
+	key := preKey
+	if !broken && (pre == nil || inFull != nil) {
 		// When it is the rules that do not build, this says so.
 		err = build(fullEnv)
-		if err == nil && inFull != nil && o.InFull != nil {
+		said, info.Compiled = out.String(), nil
+		if inFull != nil {
+			info.InFull = inFull.Error()
+		}
+		if o.RuleBuild != BuildPrebuilt {
+			key = fullKey
+		} else if err == nil && inFull != nil && o.InFull != nil {
 			o.InFull(inFull)
 		}
 	}
 	if err != nil {
 		for i, dir := range o.RuleDirs {
-			if err := wrongPackage(dir, fmt.Sprintf("rules%d.Analyzers", i), out.String()); err != nil {
+			if err := wrongPackage(dir, fmt.Sprintf("rules%d.Analyzers", i), said); err != nil {
 				return "", err
 			}
 		}
-		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(out.String()), ownCopy(golyze, files, out.String()))
+		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(said), ownCopy(golyze, files, said))
 	}
 	<-scanned
 	encoded, err := json.Marshal(info)
@@ -266,6 +308,7 @@ func main() {
 	if err := os.WriteFile(filepath.Join(real, infoFile), encoded, 0o644); err != nil {
 		return "", err
 	}
+	dir := filepath.Join(root, key)
 	if err := os.Rename(tmp, dir); err != nil && !cache.UseDir(dir, binFile) {
 		// What is there has lost its binary.
 		if err := errors.Join(os.RemoveAll(dir), os.Rename(tmp, dir)); err != nil {
@@ -273,7 +316,7 @@ func main() {
 		}
 	}
 	cache.Worker.KeepLast(o.CacheDir, key, Kept)
-	return bin, nil
+	return filepath.Join(dir, binFile), nil
 }
 
 // wrongPackage says what is wrong with the package of a rule module that did not

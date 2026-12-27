@@ -871,6 +871,10 @@ func Run(g *load.Graph, o Options) *Result {
 			nodes[p].parse.after(nodes[d].parse)
 		}
 	}
+	// Only the graph refers to the tasks from here on, and lets go of those done.
+	for _, n := range nodes {
+		n.actions = nil
+	}
 	execute(append(tasks, separateReruns(o.Reruns, actionTasks)...), procs)
 	res.Errors = append(res.Errors, factErrors(order, nodes)...)
 	res.Failed = failedAnalyzers(order, nodes, enabled)
@@ -1086,7 +1090,7 @@ func (n *node) done(diags []Diagnostic) bool {
 		return false
 	}
 	if !n.root {
-		n.unit.Files, n.unit.Info = nil, nil
+		n.unit.Release()
 	}
 	return true
 }
@@ -1095,7 +1099,8 @@ func (n *node) done(diags []Diagnostic) bool {
 // last one.
 func (n *node) release() {
 	if n.root && n.readers.Add(-1) == 0 {
-		n.unit.Files, n.unit.Info, n.files = nil, nil, nil
+		n.unit.Release()
+		n.files = nil
 	}
 }
 

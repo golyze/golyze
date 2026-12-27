@@ -47,6 +47,9 @@ type Unit struct {
 	// GoErrors are what the go command refuses the package for and go/types
 	// accepts. The types are complete all the same.
 	GoErrors []types.Error
+	// TestMain is where the files of a test declare the function that go test
+	// allows once for a package and its external test package.
+	TestMain token.Pos
 	// DepErrors is set when an imported package failed to parse or check.
 	DepErrors bool
 	// DepTypeErrors is set when an imported package, also an indirect one,
@@ -203,6 +206,9 @@ func parseUnit(o Options, u *Unit) {
 	u.ParseErrors = append(u.ParseErrors, errs...)
 }
 
+// blankedText has buffers for sources without function bodies.
+var blankedText = sync.Pool{New: func() any { return new([]byte) }}
+
 // ParseError is the syntax errors of one file. Their positions are where
 // //line directives put them, which can be a file that golyze shows nothing of.
 type ParseError struct {
@@ -231,6 +237,9 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	var errs []error
 	var made []cgoFile
 	var last token.Pos
+	// The text without bodies is read once, and syntax has copies of its parts.
+	blanked := blankedText.Get().(*[]byte)
+	defer blankedText.Put(blanked)
 	add := func(f *ast.File, err error) {
 		var list scanner.ErrorList
 		if errors.As(err, &list) && len(list) > 0 && f != nil {
@@ -260,11 +269,16 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 			continue
 		}
 		if m != ModeFull {
-			src = BlankBodies(src)
+			if out := blankBodies(src, *blanked); len(out) > 0 && &out[0] != &src[0] {
+				src, *blanked = out, out
+			}
 		}
 		f, err := parser.ParseFile(o.Fset, name, src, mode)
 		if f != nil && built.Compiled && !slices.Contains(p.Sources, name) {
 			made = append(made, cgoFile{o.Fset.File(f.FileStart), src})
+			if m != ModeFull {
+				*blanked = nil // made keeps it
+			}
 		}
 		add(f, err)
 	}
@@ -392,10 +406,14 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		u.TypeErrors = first
 	}
 	u.addGoReasons(o.Fset)
+	u.addCompilerReasons(o.Fset)
 	u.placeCgoErrors(o.Fset)
 	u.addBrokenImports(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)
+	}
+	if u.Mode == ModeAPI {
+		dropLocals(pkg)
 	}
 	if u.Mode == ModeDecl {
 		for _, f := range u.Files {

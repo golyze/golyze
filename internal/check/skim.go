@@ -15,8 +15,11 @@ import (
 // A body that starts with `return &` is kept, so the driver can still tell
 // new-like functions (`return &x`) that make it check the bodies after all.
 // src is not modified.
-func BlankBodies(src []byte) []byte {
-	if out, ok := blankBodiesBytes(src); ok {
+func BlankBodies(src []byte) []byte { return blankBodies(src, nil) }
+
+// blankBodies is BlankBodies that writes to buf when it is large enough.
+func blankBodies(src, buf []byte) []byte {
+	if out, ok := blankBodiesBytes(src, buf); ok {
 		return out
 	}
 	return blankBodiesScanner(src)

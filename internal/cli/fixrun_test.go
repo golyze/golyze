@@ -68,6 +68,26 @@ func TestRunFixSaysWhatItLeavesOutAndDeletes(t *testing.T) {
 	}
 }
 
+// Comments that go with an import that the fixes leave unused.
+func TestRunFixSaysWhichImportCommentsItDeletes(t *testing.T) {
+	const (
+		head  = "package m\n\nimport (\n\t\"fmt\" // twice\n"
+		tail  = ")\n\nfunc F(x []int) {\n\t%s\n\tfmt.Println(x)\n}\n"
+		order = "sort.Slice(x, func(i, j int) bool { return x[i] < x[j] })"
+		line  = "removing an import that the fixes left unused deletes the comment "
+	)
+	textModule(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/slicessort: error\n",
+		"m.go":         head + "\t// TODO: drop sort.\n\t/* stable */ \"sort\" // twice\n" + fmt.Sprintf(tail, order),
+	})
+	want := "golyze: m.go: " + line + "// twice\ngolyze: m.go:5: " + line + "// TODO: drop sort.\ngolyze: m.go:6: " + line + "/* stable */\n"
+	if code, _, stderr := run("run", "--fix"); code != 0 || stderr != want {
+		t.Errorf("exit %d\n%swant\n%s", code, stderr, want)
+	}
+	wantFiles(t, map[string]string{"m.go": strings.Replace(head, "\t\"fmt", "\t\"slices\"\n\t\"fmt", 1) + fmt.Sprintf(tail, "slices.Sort(x)")})
+}
+
 // A fix that a declaration makes import a package again, under another name, is
 // left out, also when a later pass finds it, and the finding stays.
 func TestRunFixImportsOnce(t *testing.T) {
@@ -998,7 +1018,7 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 				"b/b.go:6:2: fixed: unwrap (local/unwrap)\nb/b.go:7:7: fixed: use Print (local/r)\nlib/lib.go:3:6: fixed: use New (local/api)\n",
 			map[string]string{"lib/lib.go": strings.Replace(lib, "Old", "New", 1), "b/a.go": "package b\n\nvar a int\n", "b/b.go": fixed}},
 		{"a fix breaks a package of the other", use, 1,
-			"golyze: the fixes of local/api in example.com/m/lib are left out: the code does not type-check with them\n" +
+			"golyze: the fixes of local/api in example.com/m/lib are left out: the code does not type-check with them (b/a.go:5 with the fixes: undefined: lib.Old)\n" +
 				"b/b.go:6:2: fixed: unwrap (local/unwrap)\nb/b.go:7:7: fixed: use Print (local/r)\nlib/lib.go:3:6: use New (local/api)\n",
 			map[string]string{"lib/lib.go": lib, "b/a.go": use, "b/b.go": fixed}},
 	} {
@@ -1083,6 +1103,47 @@ var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
 		t.Errorf("%s", out)
 	}
 	wantFiles(t, map[string]string{"main.go": strings.NewReplacer("(v error) bool { return v == io.EOF", "(v error) bool { return is(v, io.EOF)", "io.EOF == v", "is(io.EOF, v)").Replace(src)})
+}
+
+// A fix breaks only a package that no fix edits, which has the error to name,
+// also when an earlier run left that package in the cache.
+func TestRunFixNamesTheErrorOfAnotherPackage(t *testing.T) {
+	textFormat(t)
+	bin := goRuleModule(t, `package rules
+
+import (
+	"go/ast"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+func rename(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "Old" {
+				pass.Report(analysis.Diagnostic{Pos: fn.Name.Pos(), Message: "rename", SuggestedFixes: []analysis.SuggestedFix{{TextEdits: []analysis.TextEdit{
+					{Pos: fn.Name.Pos(), End: fn.Name.End(), NewText: []byte("New")},
+				}}}})
+			}
+		}
+	}
+	return nil, nil
+}
+
+var Analyzers = []*analysis.Analyzer{{Name: "rename", Doc: "rename", Run: rename}}
+`)
+	put(t, map[string]string{
+		"main.go":      "package main\n\nimport \"example.com/m/p\"\n\nfunc main() { p.Old() }\n",
+		"p/p.go":       "package p\n\nfunc Old() {}\n",
+		".golyze.yaml": "rules:\n  local/rename: { level: error, fix: safe }\n",
+	})
+	const want = "golyze: the fixes of local/rename in example.com/m/p are left out: the code does not type-check with them (main.go:5 with the fixes: undefined: p.Old)\n"
+	for range 2 {
+		out, _ := exec.Command(bin, "run", "--fix").CombinedOutput()
+		if !strings.HasPrefix(string(out), want) {
+			t.Errorf("%swant\n%s", out, want)
+		}
+	}
 }
 
 // The finding is about the comment that its fix deletes.

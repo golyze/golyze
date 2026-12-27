@@ -17,6 +17,8 @@ import (
 	"honnef.co/go/tools/go/ir"
 	"honnef.co/go/tools/go/types/typeutil"
 	"honnef.co/go/tools/staticcheck/sa4006"
+
+	"github.com/golyze/golyze/internal/importuse"
 )
 
 // Analyzer is upstream's buildir analyzer, which is internal to staticcheck.
@@ -67,7 +69,7 @@ func run(pass *analysis.Pass) (any, error) {
 	prog := ir.NewProgram(pass.Fset, ir.GlobalDebug)
 	prog.SetNoReturn(cfgs.NoReturn)
 
-	used := referenced(pass)
+	used := importuse.Referenced(pass)
 	for _, p := range pass.Pkg.Imports() {
 		if p == types.Unsafe {
 			// Its scope holds builtins, which only types.Unsafe may.
@@ -107,42 +109,6 @@ func run(pass *analysis.Pass) (any, error) {
 	res.Elem().FieldByName("Pkg").Set(reflect.ValueOf(irpkg))
 	res.Elem().FieldByName("SrcFuncs").Set(reflect.ValueOf(funcs))
 	return res.Interface(), nil
-}
-
-// referenced returns, per imported package, the package-level functions
-// and variables the package refers to, and the type names of the methods
-// it refers to.
-func referenced(pass *analysis.Pass) map[*types.Package][]types.Object {
-	seen := map[types.Object]bool{}
-	out := map[*types.Package][]types.Object{}
-	add := func(obj types.Object) {
-		if obj.Pkg() == nil || obj.Pkg() == pass.Pkg || obj.Parent() != obj.Pkg().Scope() || seen[obj] {
-			return
-		}
-		seen[obj] = true
-		out[obj.Pkg()] = append(out[obj.Pkg()], obj)
-	}
-	for _, obj := range pass.TypesInfo.Uses {
-		switch obj := obj.(type) {
-		case *types.Func:
-			obj = obj.Origin()
-			recv := obj.Signature().Recv()
-			if recv == nil {
-				add(obj)
-				continue
-			}
-			t := recv.Type()
-			if p, ok := t.(*types.Pointer); ok {
-				t = p.Elem()
-			}
-			if n, ok := types.Unalias(t).(*types.Named); ok {
-				add(n.Origin().Obj())
-			}
-		case *types.Var:
-			add(obj)
-		}
-	}
-	return out
 }
 
 // rekey moves the IR package created for from to the key to.

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"go/version"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -40,8 +41,39 @@ const (
 	// objectsDir holds, in an entry of cache.Objects, the build cache of the go
 	// command that a release offers.
 	objectsDir = "gocache"
-	// fetchWait limits each download. The full build takes less.
-	fetchWait = 2 * time.Minute
+	// failedSuffix ends the name of a file beside an entry of cache.Objects. It says
+	// since when the entry cannot be had.
+	failedSuffix = ".failed"
+	// failedFor is how long BuildAuto does not try again.
+	failedFor = time.Hour
+
+	// worthwhile is how many packages the compiled ones of a release have to spare the
+	// go command, for BuildAuto to download them: that and the unpacking take as long.
+	worthwhile = 100
+)
+
+// The values of buildEnv.
+const (
+	BuildAuto     = "auto"     // the faster one of the two others, as far as golyze can tell
+	BuildPrebuilt = "prebuilt" // from the compiled packages of Options.Release where that works
+	BuildFull     = "full"     // compiles everything that the go command has not compiled yet
+)
+
+// patience limits the downloads.
+type patience struct {
+	all     time.Duration // of the archive and Go
+	connect time.Duration
+	answer  time.Duration
+	// after is when to give a download up that would not end within all at the speed it
+	// has had. It is 0 to wait for all.
+	after time.Duration
+}
+
+var (
+	// asked is for a user who chose BuildPrebuilt. The full build takes less.
+	asked = patience{all: 2 * time.Minute, connect: 10 * time.Second, answer: 20 * time.Second}
+	// unasked is for BuildAuto, where nobody knows what golyze is waiting for.
+	unasked = patience{all: 30 * time.Second, connect: 5 * time.Second, answer: 5 * time.Second, after: 5 * time.Second}
 )
 
 // prebuiltSum is the checksum of the archive for this platform. release/build.sh
@@ -58,15 +90,15 @@ type Release struct{ Go, Sum string }
 // ThisRelease is the Release of this binary. Its Sum is empty when it is none.
 func ThisRelease() Release { return Release{Go: runtime.Version(), Sum: prebuiltSum} }
 
-// PrebuiltWanted reads buildEnv.
-func PrebuiltWanted() (bool, error) {
+// RuleBuild reads buildEnv.
+func RuleBuild() (string, error) {
 	switch v := os.Getenv(buildEnv); v {
-	case "", "full":
-		return false, nil
-	case "prebuilt":
-		return true, nil
+	case "":
+		return BuildAuto, nil
+	case BuildAuto, BuildPrebuilt, BuildFull:
+		return v, nil
 	default:
-		return false, fmt.Errorf("%s is %q: set it to full or prebuilt", buildEnv, v)
+		return "", fmt.Errorf("%s is %q: set it to auto, prebuilt or full", buildEnv, v)
 	}
 }
 
@@ -76,6 +108,9 @@ type prebuilt struct {
 	goroot    string   // of the user's Go
 	objects   string   // the build cache of the go command
 	held      *os.File // keeps objects
+	// current is false when the go command has to look for a later Go than the user's
+	// for a full build.
+	current bool
 }
 
 func (p *prebuilt) close() { _ = p.held.Close() }
@@ -85,37 +120,57 @@ func (p *prebuilt) env(env []string) []string {
 	return append(slices.Clip(env), "GOTOOLCHAIN="+p.toolchain)
 }
 
-// findPrebuilt downloads what is missing of the archive and of the Go that o.Release
-// names. need is the go line of the build. An error says why it has to be a full
-// build.
-func findPrebuilt(o Options, need string, env []string) (*prebuilt, error) {
+// archiveSettings are what release/build.sh compiles the archive with, by the
+// variable of the go command: other values need other packages.
+func archiveSettings() [][2]string {
+	settings := [][2]string{{"GOEXPERIMENT", ""}, {"GOFIPS140", "off"}}
+	switch runtime.GOARCH {
+	case "amd64":
+		settings = append(settings, [2]string{"GOAMD64", "v1"})
+	case "arm64":
+		settings = append(settings, [2]string{"GOARM64", "v8.0"})
+	}
+	return settings
+}
+
+// goEnv returns what go env prints for names, outside any workspace and where no
+// go.mod asks for another Go.
+func goEnv(ctx context.Context, env []string, names ...string) ([]string, error) {
+	cmd := exec.CommandContext(ctx, "go", append([]string{"env"}, names...)...)
+	cmd.Dir, cmd.Env = string(filepath.Separator), append(slices.Clip(env), "GOWORK=off")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	values := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r", ""), "\n"), "\n")
+	if len(values) != len(names) {
+		return nil, fmt.Errorf("go env printed %q", out)
+	}
+	return values, nil
+}
+
+// fitting tells without the network whether the compiled packages of o.Release fit
+// this environment. need is the go line of the build. An error says why it has to be
+// a full build.
+func fitting(o Options, need string, env []string) (*prebuilt, error) {
 	if o.Release.Sum == "" || o.Published.Version == "" {
 		return nil, errors.New("this golyze is not from the archive of a release, which alone has compiled packages")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), fetchWait)
-	defer cancel()
-	// Outside any workspace, and where no go.mod asks for another Go.
-	env = append(slices.Clip(env), "GOWORK=off")
-	goEnv := func(env []string, names ...string) ([]string, error) {
-		cmd := exec.CommandContext(ctx, "go", append([]string{"env"}, names...)...)
-		cmd.Dir, cmd.Env = string(filepath.Separator), env
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
-		}
-		values := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r", ""), "\n"), "\n")
-		if len(values) != len(names) {
-			return nil, fmt.Errorf("go env printed %q", out)
-		}
-		return values, nil
+	settings := archiveSettings()
+	names := []string{"GOVERSION", "GOROOT", "GOTOOLCHAIN"}
+	for _, s := range settings {
+		names = append(names, s[0])
 	}
-	user, err := goEnv(env, "GOVERSION", "GOROOT")
+	user, err := goEnv(context.Background(), env, names...)
 	if err != nil {
 		return nil, err
 	}
-	p := &prebuilt{toolchain: o.Release.Go, goroot: user[1]}
+	p := &prebuilt{toolchain: o.Release.Go, goroot: user[1], current: version.Compare(user[0], "go"+need) >= 0}
 	// golyze built with a Go cannot check the standard library of a later one.
 	if version.Compare(version.Lang(user[0]), version.Lang(p.toolchain)) > 0 {
 		return nil, fmt.Errorf("the packages of this release are for %s, and you have %s", p.toolchain, user[0])
@@ -123,40 +178,80 @@ func findPrebuilt(o Options, need string, env []string) (*prebuilt, error) {
 	if version.Compare("go"+need, p.toolchain) > 0 {
 		return nil, fmt.Errorf("the packages of this release are for %s, and the rules need go %s", p.toolchain, need)
 	}
+	for i, s := range settings {
+		if got := user[3+i]; got != s[1] {
+			return nil, fmt.Errorf("the packages of this release are for %s=%s, and you have %s=%s", s[0], s[1], s[0], got)
+		}
+	}
+	// Who asked for the packages has asked for their Go too.
+	if choice := user[2]; o.RuleBuild == BuildAuto && user[0] != p.toolchain && choice != "auto" && !strings.HasSuffix(choice, "+auto") {
+		return nil, fmt.Errorf("the packages of this release are for %s, and you have %s with GOTOOLCHAIN=%s", p.toolchain, user[0], choice)
+	}
+	return p, nil
+}
+
+// fetch downloads what is missing of the archive and of the Go that o.Release names.
+// An error says why it has to be a full build.
+func (p *prebuilt) fetch(o Options, env []string) error {
+	wait := asked
+	if o.RuleBuild == BuildAuto {
+		wait = unasked
+	}
+	timeout, cancelTimeout := context.WithTimeoutCause(context.Background(), wait.all, fmt.Errorf("downloading the compiled packages of this release and its Go took longer than %s", wait.all))
+	defer cancelTimeout()
+	// The first of the two that fails ends the other.
+	ctx, cancel := context.WithCancelCause(timeout)
+	defer cancel(nil)
 	var wg sync.WaitGroup
-	var goErr, objectsErr error
 	wg.Go(func() {
 		// The go command downloads and verifies it like a module.
-		got, err := goEnv(p.env(env), "GOVERSION")
+		got, err := goEnv(ctx, p.env(env), "GOVERSION")
 		if err == nil && got[0] != p.toolchain {
 			err = fmt.Errorf("the go command ran %s", got[0])
 		}
 		if err != nil {
-			goErr = fmt.Errorf("%s, which built this release, cannot be used: %w", p.toolchain, err)
+			cancel(fmt.Errorf("%s, which built this release, cannot be used: %w", p.toolchain, err))
 		}
 	})
-	wg.Go(func() { p.objects, p.held, objectsErr = fetchObjects(ctx, o) })
+	wg.Go(func() {
+		var err error
+		if p.objects, p.held, err = fetchObjects(ctx, o, wait); err != nil {
+			cancel(err)
+		}
+	})
 	wg.Wait()
-	if err := errors.Join(goErr, objectsErr); err != nil {
-		p.close()
-		return nil, err
+	err := context.Cause(ctx)
+	// Those of other releases are of no use anymore.
+	root := filepath.Dir(objectsEntry(o))
+	old, _ := fs.Glob(os.DirFS(root), "*"+failedSuffix)
+	for _, name := range old {
+		_ = os.Remove(filepath.Join(root, name))
 	}
-	return p, nil
+	if err != nil {
+		p.close()
+		_ = os.WriteFile(objectsEntry(o)+failedSuffix, nil, 0o644)
+	}
+	return err
 }
 
 // ArchiveName is what release/build.sh calls the archive of a platform. It does
 // not end like an archive, among which installers look for golyze itself.
 func ArchiveName(goos, goarch string) string { return "golyze_" + goos + "_" + goarch + ".gocache" }
 
+// objectsEntry is where the unpacked archive of o.Release is kept.
+func objectsEntry(o Options) string {
+	return filepath.Join(cache.Objects.In(o.CacheDir), o.Release.Sum[:min(32, len(o.Release.Sum))])
+}
+
 // fetchObjects returns the unpacked archive of o.Release, which stays in the cache
 // until held is closed.
-func fetchObjects(ctx context.Context, o Options) (dir string, held *os.File, err error) {
+func fetchObjects(ctx context.Context, o Options, wait patience) (dir string, held *os.File, err error) {
 	sum := o.Release.Sum
 	if len(sum) != sha256.Size*2 {
 		return "", nil, fmt.Errorf("%q is no checksum", sum)
 	}
-	root := cache.Objects.In(o.CacheDir)
-	entry := filepath.Join(root, sum[:32])
+	entry := objectsEntry(o)
+	root := filepath.Dir(entry)
 	dir = filepath.Join(entry, objectsDir)
 	if held, ok := cache.HoldDir(entry, objectsDir); ok {
 		return dir, held, nil
@@ -178,7 +273,7 @@ func fetchObjects(ctx context.Context, o Options) (dir string, held *os.File, er
 		return "", nil, err
 	}
 	archive := filepath.Join(tmp, "archive")
-	if err := fetch(ctx, from, archive, sum); err != nil {
+	if err := fetch(ctx, from, archive, sum, wait); err != nil {
 		return "", nil, fmt.Errorf("the compiled packages of this release cannot be used: %w", err)
 	}
 	if err := unzip(archive, filepath.Join(tmp, objectsDir)); err != nil {
@@ -204,11 +299,13 @@ func cmpErr(err error, or string) error {
 }
 
 // fetch downloads a file that has to have the checksum sum.
-func fetch(ctx context.Context, from, to, sum string) error {
+func fetch(ctx context.Context, from, to, sum string, wait patience) error {
 	u, err := url.Parse(from)
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	var body io.ReadCloser
 	if u.Scheme == "file" {
 		if body, err = os.Open(filepath.FromSlash(u.Path)); err != nil {
@@ -222,9 +319,9 @@ func fetch(ctx context.Context, from, to, sum string) error {
 		// A network that drops packets should not hold a run up.
 		transport := &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   10 * time.Second,
-			ResponseHeaderTimeout: 20 * time.Second,
+			DialContext:           (&net.Dialer{Timeout: wait.connect}).DialContext,
+			TLSHandshakeTimeout:   wait.connect,
+			ResponseHeaderTimeout: wait.answer,
 		}
 		defer transport.CloseIdleConnections()
 		res, err := (&http.Client{Transport: transport}).Do(req)
@@ -232,6 +329,15 @@ func fetch(ctx context.Context, from, to, sum string) error {
 			return err
 		}
 		body = res.Body
+		if wait.after > 0 {
+			counted := &countingBody{ReadCloser: body}
+			body = counted
+			defer time.AfterFunc(wait.after, func() {
+				if n := counted.n.Load(); float64(n)*float64(wait.all) < float64(res.ContentLength)*float64(wait.after) {
+					cancel(fmt.Errorf("it would take longer than %s: %d of %d bytes came in %s", wait.all, n, res.ContentLength, wait.after))
+				}
+			}).Stop()
+		}
 		if res.StatusCode != http.StatusOK {
 			_ = body.Close()
 			return fmt.Errorf("%s: %s", u.Redacted(), res.Status)
@@ -245,12 +351,27 @@ func fetch(ctx context.Context, from, to, sum string) error {
 	h := sha256.New()
 	_, err = io.Copy(io.MultiWriter(f, h), body)
 	if err := errors.Join(err, f.Close()); err != nil {
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
 		return fmt.Errorf("%s: %w", u.Redacted(), err)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
 		return fmt.Errorf("%s has the checksum %s, not %s", u.Redacted(), got, sum)
 	}
 	return nil
+}
+
+// countingBody counts what is read of a download.
+type countingBody struct {
+	io.ReadCloser
+	n atomic.Int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.n.Add(int64(n))
+	return n, err
 }
 
 func unzip(archive, dir string) error {
@@ -326,10 +447,7 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 	}
 	// -v prints what is compiled.
 	flags = append(slices.Clone(PrebuiltFlags), "-v")
-	shared := map[string]bool{golyze.Module.Mod.Path: true}
-	for _, r := range golyze.Require {
-		shared[r.Mod.Path] = true
-	}
+	shared := sharedModules(golyze)
 	done := map[string]bool{}
 	for _, l := range lists[0] {
 		if l.Module == nil || done[l.Module.Path] || shared[l.Module.Path] && l.Module.Replace == nil {
@@ -398,4 +516,113 @@ func sameFiles(a, b []listedPackage) bool {
 		}
 	}
 	return true
+}
+
+// sharedModules are the modules with packages in the archive of a release. golyze is
+// golyze's go.mod.
+func sharedModules(golyze *modfile.File) map[string]bool {
+	shared := map[string]bool{golyze.Module.Mod.Path: true}
+	for _, r := range golyze.Require {
+		shared[r.Mod.Path] = true
+	}
+	return shared
+}
+
+// spared returns how many packages less the go command compiles for the main package
+// in dir with those of the release than in a full build with flags, which finds in
+// the user's build cache what it compiled before. It is negative when that has more
+// of what the rules need than the release.
+func (p *prebuilt) spared(dir string, golyze *modfile.File, env, flags []string) (n int, err error) {
+	if !p.current {
+		// The full build would run another Go. One that is not on this machine yet has
+		// compiled nothing here, and this must not download it.
+		env = append(slices.Clip(env), "GOPROXY=off")
+	}
+	// With -json=Stale and the like, the go command leaves out embedded files, and takes
+	// the packages that have some for stale.
+	const format = "{{.Stale}} {{.Standard}} {{with .Module}}{{.Path}} {{with .Replace}}replaced{{end}}{{end}}"
+	args := slices.Concat([]string{"list", "-e", "-deps", "-f", format}, flags, []string{"."})
+	cmd := exec.Command("go", args...)
+	cmd.Dir, cmd.Env = dir, env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return 0, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	shared := sharedModules(golyze)
+	own := map[string]bool{} // golyze's go.mod has them in a directory
+	for _, r := range golyze.Replace {
+		own[r.Old.Path] = true
+	}
+	for line := range strings.Lines(string(out)) {
+		f := strings.Fields(line)
+		stale := f[0] == "true"
+		inRelease := f[1] == "true" || len(f) > 2 && shared[f[2]] && (len(f) == 3 || own[f[2]])
+		switch {
+		case inRelease && stale:
+			n++
+		case !inRelease && !stale:
+			n--
+		}
+	}
+	return n, nil
+}
+
+// worth returns why BuildAuto takes a full build, although the packages of the
+// release fit: it is no slower, or they could not be had lately. flags are those of
+// the full build.
+func (p *prebuilt) worth(o Options, dir string, golyze *modfile.File, env, flags []string) error {
+	if fi, err := os.Stat(objectsEntry(o) + failedSuffix); err == nil {
+		if since := time.Since(fi.ModTime()); since >= 0 && since < failedFor {
+			return fmt.Errorf("the compiled packages of this release could not be had %s ago", since.Round(time.Second))
+		}
+	}
+	n, err := p.spared(dir, golyze, env, flags)
+	if err != nil {
+		if !p.current {
+			return nil // nothing is there
+		}
+		return err
+	}
+	least := worthwhile
+	if cache.UseDir(objectsEntry(o), objectsDir) {
+		least = 1
+	}
+	if n < least {
+		return errors.New("the build cache of the go command has most packages already")
+	}
+	return nil
+}
+
+// rulesFault reports whether a build from the packages of a release failed at a
+// package of the rules, given in own by import path of their modules, and at no
+// other: a full build would say the same.
+func rulesFault(said string, own []string) bool {
+	found := false
+	for line := range strings.Lines(said) {
+		pkg, ok := strings.CutPrefix(strings.TrimSpace(line), "# ")
+		if !ok {
+			continue
+		}
+		if !slices.ContainsFunc(own, func(m string) bool { return inModule(pkg, m) }) {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// withoutPackages leaves out of what go build -v said the packages that it compiled.
+func withoutPackages(said string) (rest string, compiled []string) {
+	var b strings.Builder
+	for line := range strings.Lines(said) {
+		// Others have a space: they say what is downloaded, or what is wrong.
+		if path := strings.TrimSpace(line); path != "" && !strings.Contains(path, " ") {
+			compiled = append(compiled, path)
+			continue
+		}
+		b.WriteString(line)
+	}
+	return b.String(), compiled
 }
