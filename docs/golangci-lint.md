@@ -1,0 +1,238 @@
+# golyze for golangci-lint users
+
+golyze does not replace golangci-lint. It has fewer linters and no formatters, and does not read `.golangci.yml`. It adds a short loop for coding agents: a run after an edit takes [less than a second](benchmarks.md) and reports only what the change added. An analyzer can also start working while old code still breaks it.
+
+This page is for running golyze next to golangci-lint, and for moving single linters over. What it says about golangci-lint was checked with version 2.16.0.
+
+## Decide
+
+- **Stay with golangci-lint alone** when it already does what you need: its linters are on, old findings are not in the way, and nobody waits for it while editing.
+- **Add golyze** when a coding agent changes the code, when you want to turn on an analyzer that old code breaks, or when you write [rules of your own](custom-rules.md).
+- **Remove golangci-lint** only if you can do without its formatters and [the linters that golyze cannot run](#linters-that-golyze-cannot-run). Of 75 public repositories with a golangci-lint configuration, 65 turn on at least one of those linters.
+
+## What golyze checks without a configuration
+
+Of the five linters that golangci-lint runs by default, golyze runs a part:
+
+| golangci-lint | golyze without a configuration | To get the rest |
+|---|---|---|
+| govet | 29 of its 36 default checks | Turn on the other 7, such as `govet/copylocks` and `govet/lostcancel` |
+| staticcheck | 99 of its 154 default checks | Turn on the other 55, such as `staticcheck/SA1019` and `staticcheck/SA4006` |
+| unused | Nothing | Turn on `unused/unused-object` |
+| errcheck | Nothing | Add it as a rule |
+| ineffassign | Nothing | Add it as a rule |
+
+> [!WARNING]
+> A run of golyze that passes does not mean that golangci-lint passes. Without errcheck, for example, golyze says nothing about an unchecked error.
+
+[The preset](configuration.md#the-preset) says why those checks are off. [The default checks of golangci-lint](#the-default-checks-of-golangci-lint) has a configuration with all of them.
+
+## Run both
+
+1. **[Install golyze](https://github.com/golyze/golyze#installation) and set it up** in the module. It leaves `.golangci.yml` alone. In [Fiber](https://github.com/gofiber/fiber), which has many `//nolint` comments:
+
+   ```console
+   $ golyze init
+   Wrote .golyze.yaml.
+   Wrote .claude/skills/golyze/SKILL.md.
+   Wrote .agents/skills/golyze/SKILL.md.
+   Added a line to AGENTS.md.
+   Recorded 792 findings in .golyze/baseline, which golyze run leaves out from now on.
+   775 of them are comments for other linters, such as //nolint, and golyze run reports each new one. If the repository keeps such a linter, list its comments in the option allow of golyze/foreign-suppression: golyze explain golyze/foreign-suppression describes it.
+   ```
+
+2. **Allow the comments of golangci-lint** in `.golyze.yaml`. Otherwise each new `//nolint` fails `golyze run`:
+
+   ```yaml
+   extends:
+     - golyze:recommended
+
+   rules:
+     golyze/foreign-suppression: { level: error, options: { allow: [nolint, nosec] } }
+   ```
+
+3. **Take those comments out of the record:**
+
+   ```console
+   $ golyze baseline update
+   golyze/foreign-suppression: 768 fewer
+   golyze: pass: the record matches the code
+   ```
+
+   If some are left, `golyze baseline --rules golyze/foreign-suppression --findings` lists them. In Fiber, they are `//revive:disable-line` and the like, so `revive` belongs in `allow` too. [Comments of other tools](configuration.md#comments-of-other-tools) has all names. What it counts as "in code that this run did not check" can stay.
+
+4. **Commit** what `golyze init` wrote. When nothing is left in the record, there is no `.golyze` directory.
+
+5. **In CI, keep the job of golangci-lint** and add [one for golyze](cli.md#pull-requests-in-ci). Once you add analyzers such as errcheck, golyze needs Go 1.27 or later to build them. If the `go` line of your `go.mod` is older, give `actions/setup-go` a `go-version` instead of the `go-version-file`.
+
+6. **Tell agents when to run which.** `golyze init` wrote the first line to `AGENTS.md`. Add one for golangci-lint if there is none, since golyze does not have all of its checks:
+
+   ```md
+   - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
+   - Before finishing, run `golangci-lint run` once.
+   ```
+
+### Accept a finding that both report
+
+golyze does not honor `//nolint`, and golangci-lint does not know `//golyze:ignore`. A line that both report needs both comments, the one for golyze above it:
+
+```go
+//golyze:ignore govet/printf the format is wrong on purpose
+fmt.Printf("%d\n", name) //nolint:govet,staticcheck // the format is wrong on purpose
+```
+
+## Move a linter to golyze
+
+This is worth it for a linter that you cannot turn on because of old findings, or that agents should hear from on every edit. Take one linter at a time:
+
+1. **Turn it on in golyze.** A built-in rule needs only a level in `.golyze.yaml`. The others are added first, for errcheck with `golyze rule add github.com/kisielk/errcheck/errcheck`. [Adopt an analyzer](adopt-an-analyzer.md) goes through all steps with it.
+2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. A default can differ from the one in golangci-lint: errorlint reports `%v` in `fmt.Errorf` only with `options: { errorf: true }`. To see such differences, compare the findings with those of `golangci-lint run --enable-only errcheck`.
+3. **Record the old findings** with `golyze baseline update`. They include what `//nolint` comments and the exclusion presets of golangci-lint hid. In [cobra](https://github.com/spf13/cobra), errcheck has 65 findings in golyze, and none in golangci-lint with the presets of that repository.
+4. **Turn it off in `.golangci.yml`,** and remove its `//nolint` comments. Where a finding is to stay for good, write `//golyze:ignore local/errcheck <reason>`.
+
+| In `.golangci.yml` | In `.golyze.yaml` |
+|---|---|
+| `linters.enable` | An entry under `rules` for each check |
+| `linters.settings` | [`options`](configuration.md#rules) of the rule |
+| `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions |
+| `linters.exclusions.rules` with `path` and `linters` | [`overrides`](configuration.md#options-per-file) that turn the rule `off` |
+| `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
+| `linters.exclusions.presets` | None |
+| `run.build-tags` | [`builds`](configuration.md#files) |
+| `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](cli.md#only-what-a-change-added) |
+| `formatters` | None |
+
+### Linters that golyze can run
+
+These are the linters that at least 13 of the 75 repositories turn on, without the default five. modernize is built in, with [a rule for each check](rules.md#modernize). For the others, run `golyze rule add` with the package:
+
+| Linter | Package |
+|---|---|
+| asciicheck | `github.com/golangci/asciicheck` |
+| bidichk | `github.com/breml/bidichk/pkg/bidichk` |
+| bodyclose | `github.com/timakin/bodyclose/passes/bodyclose` |
+| copyloopvar | `github.com/karamaru-alpha/copyloopvar` |
+| durationcheck | `github.com/charithe/durationcheck` |
+| errorlint | `codeberg.org/polyfloyd/go-errorlint/errorlint` |
+| exhaustive | `github.com/nishanths/exhaustive` |
+| forbidigo | `github.com/ashanbrown/forbidigo/v2/pkg/analyzer` |
+| gocheckcompilerdirectives | `4d63.com/gocheckcompilerdirectives/checkcompilerdirectives` |
+| gocritic | `github.com/go-critic/go-critic/checkers/analyzer` |
+| goprintffuncname | `github.com/golangci/go-printf-func-name/pkg/analyzer` |
+| gosec | `github.com/securego/gosec/v2/goanalysis` |
+| importas | `github.com/julz/importas` |
+| makezero | `github.com/ashanbrown/makezero/v2/pkg/analyzer` |
+| mirror | `github.com/butuzov/mirror` |
+| nilerr | `github.com/gostaticanalysis/nilerr` |
+| noctx | `github.com/sonatard/noctx` |
+| perfsprint | `github.com/catenacyber/perfsprint/analyzer` |
+| predeclared | `github.com/nishanths/predeclared/passes/predeclared` |
+| reassign | `github.com/curioswitch/go-reassign` |
+| rowserrcheck | `github.com/golangci/rowserrcheck/passes/rowserr` |
+| testifylint | `github.com/Antonboom/testifylint/analyzer` |
+| thelper | `github.com/kulti/thelper/pkg/analyzer` |
+| tparallel | `github.com/moricho/tparallel` |
+| usestdlibvars | `github.com/sashamelentyev/usestdlibvars/pkg/analyzer` |
+| usetesting | `github.com/ldez/usetesting` |
+| wastedassign | `github.com/sanposhiho/wastedassign/v2` |
+
+gocritic gets the ID `local/ruleguard`, after the name that its analyzer has.
+
+These need a few lines of Go, because the package has several analyzers or its analyzer takes settings. `golyze rule add` prints what the package offers:
+
+| Linter | Package |
+|---|---|
+| asasalint | `github.com/alingse/asasalint` |
+| depguard | `github.com/OpenPeeDeeP/depguard/v2` |
+| nakedret | `github.com/alexkohler/nakedret/v2` |
+| sqlclosecheck | `github.com/ryanrolds/sqlclosecheck/pkg/analyzer` |
+| whitespace | `github.com/ultraware/whitespace` |
+
+### Linters that golyze cannot run
+
+- **dogsled, dupl, goconst, godot, misspell, prealloc, revive, unconvert and unparam** offer no [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer.
+- **nolintlint** is a part of golangci-lint. For golyze's own comments, there are [`golyze/suppression-reason` and `golyze/unused-suppression`](configuration.md#suppressions).
+
+For a linter that is not on this page, try `golyze rule add` with its package. When it finds no analyzer, it says so and changes nothing.
+
+## The default checks of golangci-lint
+
+This turns on every check that golangci-lint runs without a configuration. On five public repositories, golyze then reported all of the 1,102 lines that golangci-lint did. It reported more, mostly because it does not honor `//nolint`.
+
+```sh
+golyze rule add github.com/kisielk/errcheck/errcheck github.com/gordonklaus/ineffassign/pkg/ineffassign
+```
+
+```yaml
+extends:
+  - golyze:recommended
+
+rules:
+  local/errcheck: error
+  local/ineffassign: error
+  unused/unused-object: error
+  govet/composites: error
+  govet/copylocks: error
+  govet/hostport: error
+  govet/inline: error
+  govet/lostcancel: error
+  govet/stdmethods: error
+  govet/unreachable: error
+  staticcheck/QF1001: error
+  staticcheck/QF1002: error
+  staticcheck/QF1003: error
+  staticcheck/QF1004: error
+  staticcheck/QF1005: error
+  staticcheck/QF1006: error
+  staticcheck/QF1007: error
+  staticcheck/QF1008: error
+  staticcheck/QF1009: error
+  staticcheck/QF1010: error
+  staticcheck/QF1011: error
+  staticcheck/QF1012: error
+  staticcheck/S1002: error
+  staticcheck/S1004: error
+  staticcheck/S1006: error
+  staticcheck/S1008: error
+  staticcheck/S1016: error
+  staticcheck/S1021: error
+  staticcheck/S1023: error
+  staticcheck/S1030: error
+  staticcheck/S1034: error
+  staticcheck/SA1012: error
+  staticcheck/SA1019: error
+  staticcheck/SA1024: error
+  staticcheck/SA1029: error
+  staticcheck/SA2001: error
+  staticcheck/SA2002: error
+  staticcheck/SA4000: error
+  staticcheck/SA4001: error
+  staticcheck/SA4003: error
+  staticcheck/SA4004: error
+  staticcheck/SA4006: error
+  staticcheck/SA4009: error
+  staticcheck/SA4011: error
+  staticcheck/SA4017: error
+  staticcheck/SA4023: error
+  staticcheck/SA5001: error
+  staticcheck/SA5002: error
+  staticcheck/SA5008: error
+  staticcheck/SA5009: error
+  staticcheck/SA6002: error
+  staticcheck/SA6005: error
+  staticcheck/SA9001: error
+  staticcheck/SA9003: error
+  staticcheck/SA9004: error
+  staticcheck/ST1001: error
+  staticcheck/ST1005: error
+  staticcheck/ST1006: error
+  staticcheck/ST1011: error
+  staticcheck/ST1012: error
+  staticcheck/ST1013: error
+  staticcheck/ST1015: error
+  staticcheck/ST1017: error
+  staticcheck/ST1018: error
+  staticcheck/ST1023: error
+```
+
+Keep your entry for `golyze/foreign-suppression` next to them, and record the old findings with `golyze baseline update`.

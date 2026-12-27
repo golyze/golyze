@@ -48,6 +48,7 @@ const menu: MenuGroup[] = [
   {
     title: 'Guides',
     pages: [
+      page('golangci-lint', 'For golangci-lint users'),
       page('adopt-an-analyzer', 'Adopt an analyzer'),
       page('custom-rules', 'Custom rules'),
       page('editors', 'Editors'),

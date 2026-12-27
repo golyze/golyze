@@ -7,6 +7,7 @@ golyze is a Go linter for AI coding agents. A repository adopts analyzers while 
 - [Command line](cli.md): commands, flags, exit codes and output formats
 - [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `.golyze.yaml` and suppression comments
+- [golyze for golangci-lint users](golangci-lint.md): what golyze checks and what it lacks, how to run both, and how to move a linter
 - [Adopt an analyzer](adopt-an-analyzer.md): one analyzer from the first look to a `go.vet` file
 - [Custom rules](custom-rules.md): rules of your own, as `go/analysis` analyzers
 - [Editors](editors.md): the findings and their fixes in Neovim and VS Code, with `golyze lsp`
