@@ -125,7 +125,7 @@ func TestPremiseAcrossConfigurations(t *testing.T) {
 	})
 	n.wantNotNeeded("extended by a nested file", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2 false")
 	n.put(map[string]string{"a/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/r: {level: warning, premise: {go: \"<1.22\"}}\n"})
-	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/.golyze.yaml:3,.golyze.yaml:2 true")
+	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2,a/.golyze.yaml:3 true")
 }
 
 // Removing what the line names must not make the rule report anything, here
@@ -206,7 +206,7 @@ func TestPremiseWithTwoExtendedFiles(t *testing.T) {
 		"a/.golyze.yaml": "extends: [../lint/base.yaml, ../b/.golyze.yaml]\nrules:\n" + own,
 		"lint/base.yaml": removeConfig,
 	})
-	n.wantNotNeeded("chain", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/.golyze.yaml:3,b/.golyze.yaml:3,.golyze.yaml:2 false")
+	n.wantNotNeeded("chain", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2,a/.golyze.yaml:3,b/.golyze.yaml:3 false")
 }
 
 // A rule that is not needed hides nothing, so a comment for it is not one to

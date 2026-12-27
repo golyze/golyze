@@ -133,7 +133,7 @@ func TestRename(t *testing.T) {
 	}
 
 	if got, want := renames(t), []string{
-		"FILE", "a.go", "broken.go", "ci/ci.yaml", "ci/nightly", ".golyze.yaml", "left_out.go",
+		".golyze.yaml", "FILE", "a.go", "broken.go", "ci/ci.yaml", "ci/nightly", "left_out.go",
 	}; !slices.Equal(got, want) {
 		t.Errorf("listed %q, want %q", got, want)
 	}
@@ -393,7 +393,7 @@ func renameShared(t *testing.T, shared string) {
 	commitAll(t)
 	was := outsideGit(t)
 	t.Chdir("b")
-	want := []string{"../a/FILE", "../a/a.go", "../a/.golyze.yaml", "FILE", "b.go", ".golyze.yaml"}
+	want := []string{"../a/.golyze.yaml", "../a/FILE", "../a/a.go", ".golyze.yaml", "FILE", "b.go"}
 	if strings.Contains(shared, "noexit") {
 		want = append(want, "../lint/shared.conf")
 	}

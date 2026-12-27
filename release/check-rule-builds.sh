@@ -23,14 +23,15 @@ func F() time.Time {
 EOF
 golyze rule new own
 golyze rule add github.com/kisielk/errcheck/errcheck@v1.30.0
-printf 'rules:\n  local/own: error\n  local/errcheck: error\n' > .golyze.yaml
+# Passed by path, since the release can look for another name than this commit.
+printf 'rules:\n  local/own: error\n  local/errcheck: error\n' > lint.yaml
 
 for build in full prebuilt; do
   echo "== $build"
   status=0
   # Nothing that one build leaves behind may help the other.
   GOLYZE_RULE_BUILD=$build GOLYZE_CACHE=$dir/$build/golyze GOCACHE=$dir/$build/go \
-    golyze run --format json ./... > "$dir/$build.json" 2> "$dir/$build.err" || status=$?
+    golyze run --config lint.yaml --format json ./... > "$dir/$build.json" 2> "$dir/$build.err" || status=$?
   cat "$dir/$build.err" "$dir/$build.json"
   echo "$status" > "$dir/$build.status"
 done
