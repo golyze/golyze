@@ -13,12 +13,12 @@ func TestNeovimWorkspace(t *testing.T) {
 	n := neovimSetup(t, `cmd = { "golyze", "lsp" }`)
 	ws := filepath.Join(n.project, "ws")
 	for name, text := range map[string]string{
-		"go.work":     "go 1.27\n\nuse (\n\t./app\n\t./lib\n)\n",
-		"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
-		"app/go.mod":  "module example.com/app\n\ngo 1.27\n",
-		"app/main.go": "package main\n\nimport \"example.com/lib\"\n\nfunc main() {\n\t_ = lib.Load()\n}\n",
-		"lib/go.mod":  "module example.com/lib\n\ngo 1.27\n",
-		"lib/lib.go":  "// Package lib loads.\npackage lib\n\n// Load loads.\n//\n// Deprecated: use Read.\nfunc Load() error { return nil }\n\n// Read reads.\nfunc Read() error { return nil }\n",
+		"go.work":      "go 1.27\n\nuse (\n\t./app\n\t./lib\n)\n",
+		".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
+		"app/go.mod":   "module example.com/app\n\ngo 1.27\n",
+		"app/main.go":  "package main\n\nimport \"example.com/lib\"\n\nfunc main() {\n\t_ = lib.Load()\n}\n",
+		"lib/go.mod":   "module example.com/lib\n\ngo 1.27\n",
+		"lib/lib.go":   "// Package lib loads.\npackage lib\n\n// Load loads.\n//\n// Deprecated: use Read.\nfunc Load() error { return nil }\n\n// Read reads.\nfunc Read() error { return nil }\n",
 	} {
 		put(t, map[string]string{filepath.Join(ws, name): text})
 	}
@@ -62,9 +62,9 @@ func TestNeovimPinnedSecondProject(t *testing.T) {
 	}
 	other := filepath.Join(n.home, "src", "other")
 	for name, text := range map[string]string{
-		"go.mod":      "module example.com/other\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a/a.go":      "package a\n\nfunc F(x interface{}) {}\n",
+		"go.mod":       "module example.com/other\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a/a.go":       "package a\n\nfunc F(x interface{}) {}\n",
 	} {
 		put(t, map[string]string{filepath.Join(other, name): text})
 	}
