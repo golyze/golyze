@@ -187,14 +187,21 @@ func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, 
 // writeOtherModules names the modules below module that its new .golyze.yaml applies
 // to and that have findings to record, with what to run in dir for it.
 func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, stderr io.Writer) {
-	workspace, _ := changed.Workspace(module)
+	workspace, inWorkspace := changed.Workspace(module)
 	var together, commands, lines []string
 	for _, m := range engine.OtherModules(module) {
 		if lookup.Path(m) != filepath.Join(module, config.FileName) {
 			continue
 		}
 		name := shownFrom(dir)(m)
-		found, err := findUnrecorded(engine.Options{Dir: m, Configs: lookup, Warn: stderr}, stderr)
+		used := slices.ContainsFunc(workspace, func(d string) bool { return sameFile(d, m) })
+		// The go command loads a module that its workspace does not use only
+		// without the workspace.
+		alone := ""
+		if inWorkspace && !used {
+			alone = "GOWORK=off "
+		}
+		found, err := findInModule(engine.Options{Dir: m, Configs: lookup, Warn: stderr}, alone != "", stderr)
 		var first []firstRecord
 		if err == nil {
 			first, err = found.first()
@@ -203,7 +210,7 @@ func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, s
 			continue // no Go code
 		}
 		if err != nil || len(found.Errors) > 0 {
-			lines = append(lines, fmt.Sprintf("  %s: golyze could not check it; golyze run there says why", name))
+			lines = append(lines, fmt.Sprintf("  %s: golyze could not check it; %sgolyze run there says why", name, alone))
 			continue
 		}
 		for _, f := range first {
@@ -211,10 +218,10 @@ func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, s
 				continue
 			}
 			lines = append(lines, fmt.Sprintf("  %s: %s", name, count(f.number, "finding")))
-			if slices.ContainsFunc(workspace, func(d string) bool { return sameFile(d, m) }) {
+			if used {
 				together = append(together, baseline.ShellQuote(below(dir, m)))
 			} else {
-				commands = append(commands, baseline.CommandAt(dir, m, baseline.UpdateCommand))
+				commands = append(commands, baseline.CommandAt(dir, m, alone+baseline.UpdateCommand))
 			}
 		}
 	}
@@ -229,6 +236,25 @@ func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, s
 	if len(commands) > 0 {
 		fmt.Fprintf(w, "To record what is there, run:\n  %s\n", strings.Join(commands, "\n  "))
 	}
+}
+
+// findInModule is findUnrecorded, alone without the workspace that the module is below.
+func findInModule(o engine.Options, alone bool, stderr io.Writer) (unrecorded, error) {
+	if alone {
+		// All that a run starts reads it, and init runs nothing beside.
+		was, set := os.LookupEnv("GOWORK")
+		if err := os.Setenv("GOWORK", "off"); err != nil {
+			return unrecorded{}, err
+		}
+		defer func() {
+			if set {
+				_ = os.Setenv("GOWORK", was)
+			} else {
+				_ = os.Unsetenv("GOWORK")
+			}
+		}()
+	}
+	return findUnrecorded(o, stderr)
 }
 
 // repositoryRoot returns the root of the Git working tree of a module, where

@@ -47,7 +47,7 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 			reason = importable(pattern).Error()
 		}
 	default:
-		hint = t.instead(o, g, pattern, word)
+		hint = t.instead(o, g, pattern, word, reason)
 	}
 	msg := word + " matches no packages"
 	if reason != "" {
@@ -60,7 +60,7 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 }
 
 // instead proposes what to type for a directory that exists.
-func (t *targets) instead(o load.Options, g *load.Graph, pattern, word string) string {
+func (t *targets) instead(o load.Options, g *load.Graph, pattern, word, reason string) string {
 	modules := load.ReadModuleInputs(o, g.GoEnv).Modules
 	root := load.ModuleRoot(absolute(o.Dir, startOf(pattern)))
 	if root != "" && root != load.ModuleRoot(o.Dir) && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && sameDir(m.Dir, root) }) {
@@ -70,6 +70,16 @@ func (t *targets) instead(o load.Options, g *load.Graph, pattern, word string) s
 			return "it is in another module: run golyze in " + relative(o.Dir, root)
 		}
 		return "it is in another module"
+	}
+	if root != "" && len(modules) > 0 && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && sameDir(m.Dir, root) }) {
+		const alone = "to lint the module by itself, run golyze with GOWORK=off"
+		switch {
+		case strings.HasPrefix(reason, "no Go files"):
+			return ""
+		case strings.Contains(reason, "go work use"):
+			return alone
+		}
+		return "go.work does not use this module: run go work use " + relative(o.Dir, root) + ", or " + alone
 	}
 	below := ""
 	if !severalPackages(pattern) && slices.Contains(t.whole, pattern) {

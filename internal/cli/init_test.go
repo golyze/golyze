@@ -271,6 +271,16 @@ func TestInitNamesOtherModules(t *testing.T) {
 	}
 	wantRun(t, "after the command", 0, "0 findings (3 in the baseline not shown)\n", "./...", "./api/...", "./server/...", "./server/sub/...")
 
+	// The workspace does not have own2, which go only loads without it.
+	initGit(t, map[string]string{
+		"go.work": "go 1.27\n\nuse .\n", "go.mod": goMod, "a.go": "package m\n",
+		"own2/go.mod": mod("own2"), "own2/a.go": code("own2"),
+	})
+	wantInit(t, 0, "  own2: 1 finding\nTo record what is there, run:\n  (cd 'own2' && GOWORK=off golyze baseline update)\n")
+	if v, set := os.LookupEnv("GOWORK"); set {
+		t.Errorf("golyze init left GOWORK=%s", v)
+	}
+
 	// Without the workspace, each module has a command of its own.
 	initGit(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "tools/go.mod": mod("tools"), "tools/a.go": code("tools")})
 	wantInit(t, 0, "  tools: 1 finding\nTo record what is there, run:\n  (cd 'tools' && golyze baseline update)\n")

@@ -285,15 +285,15 @@ func setupRuleSample(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		if err := j.writeSample(inv.stdout, judged); err != nil {
+		if err := j.writeSample(inv.stdout, judged, *cfgPath); err != nil {
 			return fail(err)
 		}
 		return 0
 	}
 }
 
-// plainRuleID is an ID that a shell takes as it is.
-var plainRuleID = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
+// plainWord is an argument, such as a rule ID, that a shell takes as it is.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 // moduleRootOf returns the directory of the module that dir is in.
 func moduleRootOf(dir string) (string, error) {
@@ -306,7 +306,9 @@ func moduleRootOf(dir string) (string, error) {
 // shown is how many lines of code a finding of a sample has, from its own on.
 const shown = 3
 
-func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment) error {
+// writeSample prints the sampled findings and how to judge them. cfgPath is the
+// --config that found them, which a judgment needs too.
+func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment, cfgPath string) error {
 	rel := relativeTo(j.dir)
 	sampled, read := 0, 0
 	for i, f := range j.findings {
@@ -342,7 +344,10 @@ func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment) error {
 	}
 	fmt.Fprintf(w, "%d of %s, %d judged\n", sampled, count(len(j.findings), "finding"), read)
 	if read < sampled {
-		feedback := "      golyze feedback " + shellRuleID(j.rule) + " <file>:<line>"
+		feedback := "      golyze feedback " + shellWord(j.rule) + " <file>:<line>"
+		if cfgPath != "" {
+			feedback += " --config " + shellWord(cfgPath)
+		}
 		fmt.Fprintf(w, "next: for each finding, run\n%s --useful\n%s --not-useful --reason \"...\"\n", feedback, feedback)
 	}
 	return nil

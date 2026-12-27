@@ -82,7 +82,7 @@ func noteRuleBelow(w io.Writer, dir string, cfg *config.Config, id, home string)
 		known = append(known, homes)
 		dirs = append(dirs, b.dir)
 	}
-	printBelow(w, "configurations below have their own rule with this ID:", dir, dirs, "golyze explain "+shellRuleID(id))
+	printBelow(w, "configurations below have their own rule with this ID:", dir, dirs, "golyze explain "+shellWord(id))
 }
 
 // printBelow prints the command to run in each of dirs, seen from dir.
@@ -96,9 +96,9 @@ func printBelow(w io.Writer, what, dir string, dirs []string, command string) {
 	printError(w, errors.New(what))
 }
 
-// shellRuleID is a rule ID as an argument for a POSIX shell.
-func shellRuleID(id string) string {
-	if plainRuleID.MatchString(id) {
+// shellWord is a string as an argument for a POSIX shell, quoted only when it has to be.
+func shellWord(id string) string {
+	if plainWord.MatchString(id) {
 		return id
 	}
 	return baseline.ShellQuote(id)

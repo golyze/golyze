@@ -80,6 +80,12 @@ func TestRuleSampleAndFeedback(t *testing.T) {
 	if first != want {
 		t.Errorf("golyze rule sample:\n%s\nwant:\n%s", first, want)
 	}
+	// What finds them needs the same configuration.
+	put(t, map[string]string{"my strict.yaml": "rules:\n  local/noprintln: error\n"})
+	named := succeed(t, "rule", "sample", "--config", "my strict.yaml", "local/noprintln")
+	if want := "      golyze feedback local/noprintln <file>:<line> --config 'my strict.yaml' --useful\n"; !strings.Contains(named, want) {
+		t.Errorf("with --config:\n%s", named)
+	}
 	put(t, map[string]string{"b/b.go": "package b\n\nfunc G() {}\n"})
 	if again := succeed(t, "rule", "sample", "local/noprintln"); again != first {
 		t.Errorf("after an edit to another file:\n%s", again)

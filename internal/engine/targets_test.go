@@ -416,6 +416,9 @@ func targetsTree(t *testing.T) (root string, lint func(dir string, args ...strin
 		"work/b/go.mod":        "module example.com/b\n\ngo 1.25\n",
 		"work/b/b.go":          src,
 		"work/work/README":     "",
+		"work/unused/go.mod":   "module example.com/unused\n\ngo 1.25\n",
+		"work/unused/u.go":     src,
+		"work/unused/in/i.go":  src,
 	})
 	for _, name := range []string{"sp ace", "g[1]", "ü", "b\\s"} {
 		writeTree(t, root, map[string]string{
@@ -579,6 +582,10 @@ func TestTargetErrorsProposeWhatWorks(t *testing.T) {
 		{dir: "m", arg: "example.com/...", want: " (the directory hides what example.com/... means to the go command: for that, use ./...)", use: []string{"./..."}},
 		{dir: "app", arg: "ap...", want: " (the directory hides what ap... means to the go command: for that, use ./...)", use: []string{"./..."}},
 		{dir: "work", arg: "work", want: none("work/work") + " (the directory hides what work means to the go command: for that, use ./a/... ./b/...)", use: []string{"./a/...", "./b/..."}},
+
+		// The workspace does not use the module.
+		{dir: "work/unused", arg: "./...", want: ": pattern ./...: directory prefix . does not contain modules listed in go.work or their selected dependencies (go.work does not use this module: run go work use ., or to lint the module by itself, run golyze with GOWORK=off)"},
+		{dir: "work/unused/in", arg: "./...", want: ": pattern ./...: directory prefix . does not contain modules listed in go.work or their selected dependencies (go.work does not use this module: run go work use .., or to lint the module by itself, run golyze with GOWORK=off)"},
 	} {
 		t.Run(tc.dir+" "+tc.arg, func(t *testing.T) {
 			var ue *UsageError
