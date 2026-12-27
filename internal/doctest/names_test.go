@@ -20,7 +20,7 @@ var notRules = []string{
 	"golyze/syntax", "golyze/typecheck", // findings without a rule
 	"govet/prinft", // the misspelled name in an example of an error
 	// Rules that the design document says why golyze no longer has.
-	"golyze/nil-wrap", "golyze/late-header", "golyze/new-pointer-comparison", "golyze/scanner-err-in-loop", "golyze/local-time-as-utc",
+	"golyze/nil-wrap", "golyze/late-header", "golyze/new-pointer-comparison", "golyze/local-time-as-utc",
 	"golyze/new-suppression", "golyze/weakened-config", "golyze/missing-baseline",
 }
 

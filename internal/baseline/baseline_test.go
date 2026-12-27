@@ -289,7 +289,7 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 		{"l/c.yaml", "", "the file is empty"},
 		{"l/c.yaml", "\"a:F\": [\n", "yaml"},
 		{"l/c.yaml", "- a\n", "cannot unmarshal"},
-		{"l/c.yaml", "\"a:F\": 1\n<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "conflict of a merge: take the side of the default branch, and run golyze baseline update"},
+		{"l/c.yaml", "\"a:F\": 1\n<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "conflict of a merge: run golyze baseline update without paths, which resolves it"},
 		{"l/c.yaml", "\"a:F\": many\n", "into int"},
 		{"l/c.yaml", "\"a:F\": 1\n\"a:F\": 1\n", "already defined"},
 		{"l/c.yaml", "\"a:F\": 0\n", "from 1 to 1000000"},

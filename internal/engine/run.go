@@ -723,23 +723,29 @@ func Run(o Options) (*Result, error) {
 			// Past the filters, so that no package that does not compile, or is
 			// skipped, passes without a word. They also drop the errors in a
 			// generated or ignored file.
-			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
-			// One that a run leaves out says nothing.
-			if !slices.ContainsFunc(st.issues, func(is report.Issue) bool {
+			told := slices.ContainsFunc(st.issues, func(is report.Issue) bool {
+				// One that a run leaves out says nothing.
 				return (is.Rule == typecheckRule || is.Rule == syntaxRule) && is.ReportedIn == ""
-			}) {
+			})
+			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
+			var syntax []report.Issue
+			if !told || len(f.Unit.ParseErrors) > 0 {
 				// cgo's output is no file to report, and a golyze cache inside the
 				// module makes packages of it.
 				errs := slices.DeleteFunc(compileIssues(f.Unit, st.suppressions.placer), func(is report.Issue) bool {
 					return is.ReportedIn != "" || !report.ShowsIn(is.Pos.Filename) || cgoWrote(f.Unit, fset, is.Pos.Filename)
 				})
-				if len(errs) > 0 {
+				syntax = slices.DeleteFunc(slices.Clone(errs), func(is report.Issue) bool { return is.Rule != syntaxRule })
+				// A missing type is a reason of its own beside an error that is shown.
+				if !told && len(syntax) > 0 {
+					reasons = nil
+				} else if !told && len(errs) > 0 {
 					reasons = errs
 				}
 			}
-			if is := configs.skippedIssue(f.Unit, reasons, proc); is != nil {
+			for _, is := range configs.skippedIssues(f.Unit, syntax, reasons, st.issues, proc) {
 				is.Place = decls.at(is.Written())
-				st.issues = append(st.issues, *is)
+				st.issues = append(st.issues, is)
 			}
 			st.foreign = st.suppressions.reportedForeign(decls)
 			st.uses = st.suppressions.uses(decls)
@@ -930,6 +936,10 @@ func Run(o Options) (*Result, error) {
 	res.Failed = slices.Compact(res.Failed)
 	all = append(all, foreignSuppressions(lookup, foreign, all)...)
 	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
+	if !o.Part {
+		wholly := slices.DeleteFunc(slices.Clone(g.Roots), func(p *load.Package) bool { return t.partial[p] })
+		all = append(all, goModComments(configs, wholly, o.read)...)
+	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 && !o.Part {
 		all = append(all, unusedSuppressions(lookup, uses, o.read)...)
@@ -1170,23 +1180,30 @@ func (s *scope) addSecondTestMains(linted []*load.Package, state map[*load.Packa
 	}
 }
 
-// skippedIssue returns the one of the reasons why u does not compile, or was
-// not analyzed, that is reported when the filters left none: the first outside
-// the files golyze reports nothing in, or else the first of all. It returns nil
-// without a reason, and for a package that has only ignored files.
-func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report.Processor) *report.Issue {
+// skippedIssues returns the reasons why u does not compile, or was not
+// analyzed, that are reported although the filters left them out of shown: every
+// syntax error, since type errors elsewhere often only follow from one, and one
+// of the other reasons, the first outside the files golyze reports nothing in, or
+// else the first of all. A package that has only ignored files gets none.
+func (s *scope) skippedIssues(u *check.Unit, syntax, reasons, shown []report.Issue, proc *report.Processor) []report.Issue {
 	c := s.files[u.Pkg]
-	for _, is := range reasons {
+	for _, is := range slices.Concat(syntax, reasons) {
 		s.of(is.Pos.Filename, u.Pkg) // notes a file of another package
 	}
-	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
+	if !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
-	report.Sort(reasons)
-	i := slices.IndexFunc(reasons, func(is report.Issue) bool {
-		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
+	out := slices.DeleteFunc(syntax, func(is report.Issue) bool {
+		return slices.ContainsFunc(shown, func(o report.Issue) bool { return o.Rule == syntaxRule && o.Pos == is.Pos })
 	})
-	return &reasons[max(i, 0)]
+	if len(reasons) > 0 {
+		report.Sort(reasons)
+		i := slices.IndexFunc(reasons, func(is report.Issue) bool {
+			return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
+		})
+		out = append(out, reasons[max(i, 0)])
+	}
+	return out
 }
 
 // unexplained returns a finding for a run that did not analyze files and has no
@@ -1366,15 +1383,25 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			main := len(issues)
 			issues = append(issues, is)
-			// Related information becomes issues of its own, as golangci-lint
-			// prints it, so suppressions and the baseline can address it.
+			if chk.Linter.Name != "local" {
+				var notes []string
+				for _, rel := range d.Related {
+					if note := relatedNote(sup, pos, rel); note != "" && !slices.Contains(notes, note) {
+						notes = append(notes, note)
+					}
+				}
+				issues[main].Note = strings.Join(notes, "\n")
+				continue
+			}
+			// The related information of a Go rule becomes issues of its own, as
+			// its author can mean other places to look at.
 			for _, rel := range d.Related {
 				rloc, ok := sup.place(rel.Pos, rel.End, asAssigned)
 				lvl := lvl
 				if other := rloc.Pos.Filename; !ok || other != pos.Filename {
-					// Of a Go rule, whose author relies on what it says, it is not
-					// left out without a word.
-					if ok && chk.Linter.Name == "local" {
+					// Its author relies on what it says, so it is not left out
+					// without a word.
+					if ok {
 						there := config.Off
 						if s.holds(u.Pkg, other) && report.ShowsIn(other) && !generated(other) {
 							if c := s.of(other, u.Pkg); !c.Ignored(other) && s.on(c, chk) {
@@ -1411,6 +1438,23 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		left = append(left, Unshown{Rule: id, Package: u.Pkg.PkgPath, Text: atShadow[id]})
 	}
 	return kept, errs, left
+}
+
+// relatedNote is the line of a note for related information of the finding at pos.
+// It is "" on the line of the finding.
+func relatedNote(sup *suppressions, pos token.Position, rel analysis.RelatedInformation) string {
+	loc, ok := sup.place(rel.Pos, rel.End, asAssigned)
+	switch at := loc.Pos; {
+	case !ok:
+		return rel.Message
+	case lineOf(at) == lineOf(pos):
+		return ""
+	case at.Filename == pos.Filename:
+		return fmt.Sprintf("line %d: %s", at.Line, rel.Message)
+	case filepath.Dir(at.Filename) == filepath.Dir(pos.Filename):
+		return fmt.Sprintf("%s:%d: %s", filepath.Base(at.Filename), at.Line, rel.Message)
+	}
+	return rel.Message // no path is the same in every checkout, as the cache needs
 }
 
 // cgoWrote reports whether the file of u is one that cgo wrote.

@@ -1,7 +1,6 @@
 package rename
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"reflect"
@@ -112,90 +111,6 @@ func Lower(data []byte, id string, line int) ([]byte, error) {
 	return checked(apply(data, edits), want)
 }
 
-// AddWarning adds a rule at `warning` under `rules` of a .golyze.yaml that has no
-// entry for it there. It goes to the start, where the text of the other entries, with
-// their comments, does not have to be told apart.
-func AddWarning(data []byte, id string) ([]byte, error) {
-	content, err := contentOf(data)
-	if err != nil {
-		return nil, err
-	}
-	want, ok := content.(map[string]any)
-	if !ok {
-		if content != nil {
-			return nil, errOther
-		}
-		want = map[string]any{}
-	}
-	rules, ok := want["rules"].(map[string]any)
-	if !ok {
-		rules = map[string]any{}
-	}
-	rules[id] = levelWarning
-	want["rules"] = rules
-	out, err := addRule(data, id+": "+levelWarning)
-	if err != nil {
-		return nil, err
-	}
-	return checked(out, want)
-}
-
-func addRule(data []byte, entry string) ([]byte, error) {
-	doc, err := read(data)
-	if err != nil {
-		return nil, err
-	}
-	eol := "\n"
-	if bytes.Contains(data, []byte("\r\n")) {
-		eol = "\r\n"
-	}
-	line := func(indent int) string { return strings.Repeat(" ", indent) + entry + eol }
-	insert := func(at int, text string) []byte { return slices.Concat(data[:at], []byte(text), data[at:]) }
-	base := 0
-	var key, value *yaml.Node
-	if len(doc.Content) > 0 {
-		top := doc.Content[0]
-		if len(top.Content) > 0 {
-			base = top.Content[0].Column - 1
-		}
-		key, value = entryOf(top, "rules")
-	}
-	if key == nil {
-		text := strings.Repeat(" ", base) + "rules:" + eol + line(base+2)
-		if len(data) > 0 && !bytes.HasSuffix(data, []byte("\n")) {
-			text = eol + text
-		}
-		return insert(len(data), text), nil
-	}
-	if value.Style&yaml.FlowStyle != 0 {
-		start := offset(data, value.Line, value.Column)
-		if start < 0 || start >= len(data) || data[start] != '{' {
-			return nil, errOther
-		}
-		if len(value.Content) > 0 {
-			entry += ", "
-		}
-		return insert(start+1, entry), nil
-	}
-	indent := base + 2
-	switch {
-	case value.Kind == yaml.ScalarNode && value.Value == "":
-	case value.Kind == yaml.MappingNode && len(value.Content) > 0 && value.Line > key.Line:
-		indent = value.Content[0].Column - 1
-	default:
-		return nil, errOther
-	}
-	start := offset(data, key.Line, key.Column)
-	if start < 0 {
-		return nil, errOther
-	}
-	end := bytes.IndexByte(data[start:], '\n')
-	if end < 0 {
-		return insert(len(data), eol+line(indent)), nil
-	}
-	return insert(start+end+1, line(indent)), nil
-}
-
 // checked returns the text when it says what it is meant to. An edit where an alias
 // or a merge key leads to can change more.
 func checked(out []byte, want any) ([]byte, error) {
@@ -222,7 +137,7 @@ func member(in any, key string) any {
 }
 
 // Lowered returns the lines of the entries that a .golyze.yaml has for a rule at
-// `warning` and had not before the edits of Lower and AddWarning.
+// `warning` and had not before the edits of Lower.
 func Lowered(before, after []byte, id string) ([]int, error) {
 	was, err := read(before)
 	if err != nil {

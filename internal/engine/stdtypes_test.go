@@ -18,7 +18,7 @@ func TestStdTypes(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
-		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n  staticcheck/SA1019: error\n",
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/printf: error\n  staticcheck/SA4017: error\n  staticcheck/SA1019: error\n",
 		"m.go": `package m
 
 import (

@@ -158,14 +158,22 @@ type RuleState struct {
 	Options map[string]any
 }
 
-// StateOf returns what a rule is for a file under its configuration. from is the
-// directory that relative paths in it start at.
-func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) RuleState {
+// ConfiguredState is StateOf with what the configuration says alone.
+func ConfiguredState(c *config.Config, id, file string) RuleState {
 	if c.LevelFor(id, file) == config.Off || c.Ignored(file) {
 		return RuleState{Off: true}
 	}
 	entry, _, _ := c.OptionsIn(id, c.Matching(file))
-	out := RuleState{Options: entry.Options}
+	return RuleState{Options: entry.Options}
+}
+
+// StateOf returns what a rule is for a file under its configuration. from is the
+// directory that relative paths in it start at.
+func (rr *RuleReader) StateOf(from string, c *config.Config, id, file string) RuleState {
+	out := ConfiguredState(c, id, file)
+	if out.Off {
+		return out
+	}
 	if !strings.HasPrefix(id, "local/") {
 		return out
 	}

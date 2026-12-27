@@ -2,7 +2,7 @@
 
 [`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
 
-Each file uses the nearest `.golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [The preset](#the-preset) says what is in it.
+Each file uses the nearest `.golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [Presets](#presets) says what is in it.
 
 ```yaml
 extends:
@@ -109,30 +109,34 @@ local/pooled is not needed in this module: it applies to go <1.22, and api/go.mo
 
 golyze reads the `require` line of the module's `go.mod`. A `replace` to another version, and a workspace that selects a newer one, are not seen. [Premises](custom-rules.md#premises) has the rest.
 
-## The preset
+## Presets
 
-`golyze:recommended` has the rules that are rarely wrong in any Go repository, and two about [suppression comments](#suppressions): `golyze/foreign-suppression` and `golyze/suppression-reason`. It is the only preset. Every other rule is turned on by its ID.
+golyze has two presets. Each of their rules is an `error`, and what they hold changes only in releases that raise the minor version. [Rules](rules.md) says which rule is in which.
 
-Each of its rules is an `error`. What it holds changes only in releases that raise the minor version.
+- **`golyze:recommended`** has rules about mistakes: code that panics, hangs, loses an error, gives a wrong result or does nothing. Each was shown to be about such a mistake in a program that runs, and ordinary code that is right gets no finding from it as far as is known. Without a `.golyze.yaml`, these rules apply. Two more are about [suppression comments](#suppressions): `golyze/foreign-suppression` and `golyze/suppression-reason`.
+- **`golyze:modern`** has the rules that rewrite code to a newer form of Go, such as `for i := range n`. They are what `go fix` of the Go release that golyze is built with applies, without the two analyzers that `go vet` has too. The code they report works, so they are for a repository that wants one form everywhere.
 
-The rules are about mistakes, and about idioms that the Go project itself describes. Of the findings of each, fewer than 10% were wrong or not worth a change in public repositories. [Rules](rules.md) marks them. The others are built in for the repositories that want them:
+`golyze:recommended` leaves out what `go test` and the compiler report anyway, such as `govet/printf`. For a repository whose agents do not run `go test`, turn those on by their ID.
+
+Every other rule is off, and is turned on by its ID:
 
 ```yaml
 extends:
   - golyze:recommended
+  - golyze:modern
 
 rules:
   unused/unused-object: error # unused constants, variables, functions and types
-  staticcheck/SA1019: warning # deprecated symbols
+  govet/copylocks: error # often right, but the copy is often harmless
 ```
 
-A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry for the rule under `rules` turns it on there too.
+A few rules of `golyze:recommended`, marked "not in tests", are off in `**/*_test.go`, where code that is wrong on purpose is common. An entry for the rule under `rules` turns it on there too.
 
 ## Order
 
 `extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The exceptions are [`premise`](#premises) and [`style`](custom-rules.md#style-rules): only the entry under `rules` has them, and an override does not change them.
 
-`extends` takes `golyze:recommended` and other `.golyze.yaml` files by relative path, which starts with `./` or `../`:
+`extends` takes the [presets](#presets) and other `.golyze.yaml` files by relative path, which starts with `./` or `../`:
 
 ```yaml
 extends:
@@ -152,7 +156,7 @@ To see what applies to one file, and the file and line that set each value, run 
 - **Symbolic links to a directory** are followed before a glob is matched, however golyze was started: with a link `alias` to `api`, `api/**` matches the files of both, and `alias/**` is an error. A link that leads out of the repository keeps its name. The directory of a configuration file counts as the one that it leads to, too: with a link `lint` to `tools/lint`, `../` in `lint/base.yaml` is `tools`.
 - **`{a,b}` in a glob** stands for one glob for each case: `product/*/{module,client}/**` is the same as `product/*/module/**` and `product/*/client/**` in the list, and golyze names these two in what it prints. A case can hold `/`, `*` and more braces, or be empty, as in `api{,_linux}.go`. Braces without a comma or without their other half, a space beside a comma, and a glob that stands for more than 100 are errors.
 - **Generated files** with the `// Code generated ... DO NOT EDIT.` header are skipped. This is about Go files: assembly files (`.s`) are checked also when they are generated, as `go vet` checks them, since the rules that report there, such as `govet/asmdecl`, look for mistakes. `ignores` leaves them out.
-- **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#code-that-does-not-compile). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. It is there only when no other file of the package has such a finding, and never when `ignores` matches every file of the package.
+- **One finding can still be in a generated or ignored file:** that the package does not compile, or that golyze [did not analyze it](cli.md#code-that-does-not-compile). The reason is a type or syntax error, a type that does not exist, cgo, an import cycle, or what the go command refuses the package for. A syntax error is reported in whatever file it is, since it is often the cause of type errors in other files. Any other reason is there only when no other file of the package has such a finding. None is there when `ignores` matches every file of the package.
 - **`builds`** sets the build tags, one in each entry of `tags`, as in `[integration, e2e]`. An entry with a space, a comma or a single quote is an error (exit code 2). One build works today. Several, merged into one report, are *(planned)*. A `-tags` in `GOFLAGS` replaces these tags for the run: `GOFLAGS=-tags=e2e golyze run` lints the build with `e2e` alone, and `GOFLAGS=-tags=` the build without tags. This also holds for a `-tags` set with `go env -w`.
 
 ### Options per file
@@ -274,7 +278,7 @@ package foo
 - **On a line of its own**, it covers the code that starts on the next line, with all of its lines: a statement, a declaration, a struct field, a `case` clause, an argument. The blocks inside that code are left out, so a comment above a function covers its signature and not its body. In a doc comment, it covers the doc comment too.
 - **`//golyze:ignore-file`** before the `package` clause covers the file.
 - **For a finding on a comment that has no code below it**, such as the last comment of a block, only `//golyze:ignore-file` works.
-- **In an assembly file** (`.s`), no comment suppresses. Leave the file out with [`ignores`](#files), or record the finding in the [baseline](#old-violations).
+- **In an assembly file** (`.s`) and in `go.mod`, no comment suppresses. Leave the file out with [`ignores`](#files), turn the rule `off` for it in an [override](#files), or record the finding in the [baseline](#old-violations). A `//golyze:ignore` in `go.mod` is a mistake as below.
 
 A mistake in a comment, such as an unknown rule ID, a space after `//` or after a comma, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `.golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 
@@ -454,7 +458,7 @@ Each rule with recorded violations has one file. It counts by package directory 
 |---|---|
 | A pull request turns a rule on, fixes or moves code with recorded violations, or upgrades golyze | Run `golyze baseline update` in it |
 | A function was renamed or moved to another package | The same: until then, `golyze run` reports its violations and names the command |
-| A pull request conflicts in the record | Take the side of the default branch, and run `golyze baseline update` again |
+| A pull request conflicts in the record | Run `golyze baseline update`, which [resolves the conflict](cli.md#golyze-baseline-update), and `git add` the files that it names |
 | You upgrade from a golyze that had `.golyze/approvals`, and `golyze run` exits with 2 and names the old files | Delete `.golyze/approvals`, `.golyze/baseline` and `.golyze/config`, and run `golyze baseline update` |
 
 - **An agent can run `golyze baseline update` without asking**, since it refuses a violation in code that the change wrote: that one has to be fixed, or [suppressed](#suppressions) with a reason.

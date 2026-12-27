@@ -91,7 +91,8 @@ Run it after you fixed, renamed or moved code with recorded findings, when golyz
 - It cannot record a finding in a file outside the module: `not recorded`, with why. Fix the code that causes it. When you cannot, ask the user before you turn the rule off or down.
 - When it writes nothing because a package `does not type-check` at the base, fix the findings in the declarations that you wrote or edited there, which `golyze run ./pkg` lists, then run `golyze baseline update` again. If some are left, ask the user before you run `golyze baseline update --base <commit> ./pkg`, with a commit where the package type-checks: that also records what the branch wrote in the package. Do not edit the record by hand.
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
-- When a merge or rebase conflicts in `.golyze/baseline/`, take the side of the default branch and run the command again.
+- When a merge or rebase conflicts in `.golyze/baseline/`, resolve the conflicts in the code first, then run the command without paths. It resolves those of the record, whichever side is in the files: do not take a side or edit them. Then run the `git add` that it prints.
+- `recorded what the change did; 1 recorded finding is gone from other code` needs nothing from you. Do not edit the record by hand.
 
 `golyze baseline` marks with `(off)` the records of files where the rule is off. They do no harm. Only when the user asks you to drop them, run `golyze baseline update --drop-off-rules`: once the rule is on there again, their findings fail the run. The flag keeps the records marked `(ignored)`, which removing a line of `ignores` would bring back, and also those of a rule at `shadow` or whose premise does not hold.
 

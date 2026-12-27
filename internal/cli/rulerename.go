@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
@@ -22,6 +24,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/outcomes"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -57,6 +60,9 @@ func setupRuleRename(fs *flag.FlagSet) runFunc {
 		files, err := r.write()
 		if err != nil {
 			return fail(fmt.Errorf("no rule was renamed: %w", err))
+		}
+		if err := r.renameOutcomes(); err != nil {
+			fmt.Fprintf(inv.stderr, "golyze: the next golyze run --new counts the open findings of %s as new: %s\n", r.new, printableLines(err.Error(), "  "))
 		}
 		fmt.Fprintf(inv.stdout, "renamed %s to %s in %s\n", r.old, r.new, count(len(files), "file"))
 		for _, f := range files {
@@ -129,6 +135,8 @@ type renamer struct {
 	records        []*baseline.Update
 	// uncounted are the judgments of the rule that do not count under its new ID.
 	uncounted []string
+	// before and after are the hashes of the Go rules with the old and the new name.
+	before, after string
 	// named tells that something besides the rule had the old ID.
 	named bool
 	// everywhere tells that the configuration came from --config, which applies to
@@ -512,10 +520,9 @@ func (r *renamer) editComments() error {
 // of the rules as they are but for the Name get the new hash and go on counting.
 // The Go rules beside it share one hash, so those of the others get it too.
 func (r *renamer) editJudgments() error {
-	var before, after string
 	if load.IsModuleRoot(r.home) {
-		before = r.goRulesBefore()
-		after = detects.ReadGoModuleAs(r.home, func(path string, data []byte) []byte {
+		r.before = r.goRulesBefore()
+		r.after = detects.ReadGoModuleAs(r.home, func(path string, data []byte) []byte {
 			if f, ok := r.edits[real(path)]; ok {
 				return f.After
 			}
@@ -527,7 +534,7 @@ func (r *renamer) editJudgments() error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.rel(path), err)
 		}
-		rehashed := before != after && j.Detects == before
+		rehashed := r.before != r.after && j.Detects == r.before
 		if j.Rule != r.old && !rehashed {
 			// ownerIn can fail on a configuration that nothing here depends on.
 			continue
@@ -546,10 +553,10 @@ func (r *renamer) editJudgments() error {
 			continue
 		}
 		if rehashed {
-			j.Detects = after
+			j.Detects = r.after
 		}
 		if j.Rule == r.old {
-			if j.Detects != after {
+			if j.Detects != r.after {
 				r.uncounted = append(r.uncounted, path)
 			}
 			entry.Rule, j.Rule = r.new, r.new
@@ -568,6 +575,68 @@ func (r *renamer) editJudgments() error {
 		}
 	}
 	return nil
+}
+
+// renameOutcomes has the findings that are open on this machine in this checkout go
+// on under the new ID, once the files are written.
+func (r *renamer) renameOutcomes() error {
+	state := outcomes.DefaultDir()
+	if state == "" {
+		return nil // golyze run notes none then
+	}
+	var modules []string
+	for _, path := range r.tree.Other {
+		if filepath.Base(path) == "go.mod" {
+			modules = append(modules, filepath.Dir(path))
+		}
+	}
+	var errs []error
+	for _, dir := range modules {
+		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		in, err := outcomes.In(state, modfile.ModulePath(data))
+		if err != nil || !in.HasOpen(dir) {
+			continue // golyze run notes nothing for such a path
+		}
+		errs = append(errs, in.Update(dir, func(open []outcomes.Open, _ *outcomes.Changes) []outcomes.Open {
+			for i := range open {
+				r.renameOutcome(dir, &open[i])
+			}
+			return open
+		}))
+	}
+	return errors.Join(errs...)
+}
+
+// renameOutcome renames the rule of an open finding of the module in dir, if it is
+// this one, and has a rename not count as a change of any rule beside it.
+func (r *renamer) renameOutcome(dir string, o *outcomes.Open) {
+	entry, err := baseline.ParseEntry(o.Entry)
+	if err != nil || !strings.HasPrefix(entry.Rule, local) {
+		return
+	}
+	file := filepath.Join(dir, filepath.FromSlash(o.File))
+	// The files have the new ID by now, and lookup what it read before.
+	if whose, err := r.ownerIn(filepath.Dir(file), r.old); err != nil || whose != ours {
+		return
+	}
+	if c, err := r.lookup.In(filepath.Dir(file)); err == nil {
+		s, level := engine.ConfiguredState(c, entry.Rule, file), c.LevelFor(entry.Rule, file)
+		if !s.Off {
+			s.Detects = r.before
+			if o.Rule == stateHash(s, level) {
+				s.Detects = r.after
+				o.Rule = stateHash(s, level)
+			}
+		}
+	}
+	if entry.Rule == r.old {
+		entry.Rule = r.new
+		o.Entry = entry.String()
+	}
 }
 
 // editRecords gives the recorded violations of the rule its new ID.

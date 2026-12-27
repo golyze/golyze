@@ -189,8 +189,12 @@ func (c *Config) BuildTags() []string {
 // which knows the linters.
 type Presets func(name string) (map[string]Rule, error)
 
-// Recommended is the preset that applies without a .golyze.yaml.
-const Recommended = "golyze:recommended"
+// Recommended is the preset that applies without a .golyze.yaml, and Modern the
+// one with the rules that rewrite code to a newer form.
+const (
+	Recommended = "golyze:recommended"
+	Modern      = "golyze:modern"
+)
 
 // source is what configuration files are read from.
 type source struct {
@@ -421,7 +425,7 @@ func wrongExtends(entry, dir string, from source) string {
 	if first, _, _ := strings.Cut(entry, "/"); strings.Contains(first, ".") && strings.Contains(entry, "/") {
 		return "extends takes no modules: copy the configuration into the repository and write its path, such as ./.golyze.base.yaml"
 	}
-	return "want golyze:recommended, or the path of a configuration file that starts with ./ or ../"
+	return "want golyze:recommended, golyze:modern, or the path of a configuration file that starts with ./ or ../"
 }
 
 // RuleDir is where the rules next to a configuration file are.

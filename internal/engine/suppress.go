@@ -9,9 +9,11 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/suppress"
 )
@@ -183,6 +185,33 @@ func (s *suppressions) findings() []report.Issue {
 				out = append(out, ownIssue(linters.SuppressionReason, reason, c.Pos, "this comment gives no reason; write why after the rule IDs"))
 			} else if pattern != nil && !pattern.MatchString(c.Reason) {
 				out = append(out, ownIssue(linters.SuppressionReason, reason, c.Pos, fmt.Sprintf("the reason %q does not match the pattern %q", c.Reason, pattern)))
+			}
+		}
+	}
+	return out
+}
+
+// goModComments returns a finding for each comment in the go.mod files of the
+// modules that roots, those linted as a whole, are in.
+func goModComments(s *scope, roots []*load.Package, read func(string) ([]byte, error)) []report.Issue {
+	var out []report.Issue
+	seen := map[string]bool{}
+	for _, p := range roots {
+		c := s.goMods[p]
+		if c == nil || seen[p.Module.Dir] {
+			continue
+		}
+		seen[p.Module.Dir] = true
+		name := filepath.Join(p.Module.Dir, "go.mod")
+		data, err := read(name)
+		if err != nil || c.Ignored(name) {
+			continue
+		}
+		for _, comment := range suppress.InGoMod(name, data) {
+			for _, problem := range comment.Problems {
+				is := ownIssue(linters.InvalidSuppression, config.Error, comment.Pos, problem+"; this comment suppresses nothing")
+				is.Place = report.Place{Dir: p.Module.Dir, Decl: baseline.FileMark + "go.mod"}
+				out = append(out, is)
 			}
 		}
 	}

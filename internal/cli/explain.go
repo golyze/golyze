@@ -69,7 +69,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) string) {
 	if x.Rules != nil {
 		for _, r := range x.Rules {
-			fmt.Fprintf(w, "%s%s\t%s\n", escape.Text(r.ID), recommendedMark(r.Recommended), escape.Text(r.Doc))
+			fmt.Fprintf(w, "%s%s\t%s\n", escape.Text(r.ID), presetMark(r.Recommended, r.Modern), escape.Text(r.Doc))
 		}
 		return
 	}
@@ -121,6 +121,9 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 			except = ", but not in test files"
 		}
 		fmt.Fprintf(&level, "In golyze:recommended: %s%s\n", x.Recommended, except)
+		if x.Modern {
+			level.WriteString("In golyze:modern: error\n")
+		}
 	}
 	fmt.Fprintf(&level, "Level here: %s", x.Level)
 	switch place := formatPlace(x.Place, rel); {

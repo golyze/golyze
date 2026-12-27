@@ -164,13 +164,13 @@ func TestRunChangedFollowsGoModAlone(t *testing.T) {
 	if err := os.Mkdir("backend", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"go.mod", ".golyze.yaml", "m.go"} {
+	for _, name := range []string{"go.mod", "m.go"} {
 		if err := os.Rename(name, filepath.Join("backend", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Chdir("backend")
-	if out, err := golyzeProcess("run", "--new=HEAD"); err != nil || out != "0 new since HEAD (1 existing not shown)\n" {
+	if out, err := golyzeProcess("run", "--new=HEAD"); err != nil || withoutNote(out) != "0 new since HEAD (1 existing not shown)\n" {
 		t.Errorf("%v\n%s", err, out)
 	}
 }

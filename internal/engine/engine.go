@@ -293,21 +293,24 @@ type ConfigError struct{ Err error }
 
 func (e *ConfigError) Error() string { return e.Err.Error() }
 
-// Presets resolves golyze's built-in preset, golyze:recommended.
+// Presets resolves golyze's built-in presets, golyze:recommended and golyze:modern.
 func Presets(name string) (map[string]config.Rule, error) {
-	if name != recommended {
+	if name != config.Recommended && name != config.Modern {
 		linter, _ := strings.CutSuffix(strings.TrimPrefix(name, "golyze:"), "/all")
 		text := ""
 		if linters.Get(linter) == nil {
 			text = notBuiltIn
 		}
-		return nil, fmt.Errorf("unknown preset %q: golyze:recommended is the only one, and every other rule is turned on by its ID%s", name, text)
+		return nil, fmt.Errorf("unknown preset %q: there are golyze:recommended and golyze:modern, and every other rule is turned on by its ID%s", name, text)
 	}
 	out := map[string]config.Rule{}
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
-			if c.Recommended() {
+			switch {
+			case name == config.Recommended && c.Recommended():
 				out[c.ID()] = config.Rule{Level: config.Error, Source: name, NotInTests: !c.RecommendedInTests()}
+			case name == config.Modern && c.Modern():
+				out[c.ID()] = config.Rule{Level: config.Error, Source: name}
 			}
 		}
 	}

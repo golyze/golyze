@@ -4,12 +4,16 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -54,7 +58,81 @@ func setupRuleHeld(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		writeHeld(inv.stdout, rule, held, others, options, engine.OpensFiles(rule), relativeTo(dir))
+		elsewhere, err := j.notRun(shownFrom(dir))
+		if err != nil {
+			return fail(err)
+		}
+		for _, line := range elsewhere {
+			fmt.Fprintln(inv.stdout, line)
+		}
 		return 0
+	}
+}
+
+// notRun says where in the module no golyze run runs the rule, so that its findings
+// there are not known.
+func (j *judging) notRun(rel func(string) string) ([]string, error) {
+	var out []string
+	for _, n := range j.res.NotNeeded {
+		if n.Rule == j.rule && sameFile(filepath.Dir(n.GoMod), j.root) {
+			out = append(out, fmt.Sprintf("not run in this module: it applies to %s, and %s %s", escape.Text(n.Premise), rel(n.GoMod), found(n.Found, n.Module)))
+		}
+	}
+	if len(out) > 0 {
+		return out, nil
+	}
+	without := map[string][]string{} // directories by their configuration
+	for module, dirs := range j.res.Packages {
+		if !sameFile(module, j.root) {
+			continue
+		}
+		for _, dir := range dirs {
+			c, err := j.lookup.In(dir)
+			if err != nil {
+				return nil, err
+			}
+			_, has := c.Rules[j.rule]
+			if !has && !slices.ContainsFunc(c.Overrides, func(o config.Override) bool { _, ok := o.Rules[j.rule]; return ok }) {
+				without[c.Path] = append(without[c.Path], dir)
+			}
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(without)) {
+		why := "no .golyze.yaml applies there"
+		if path != "" {
+			why = rel(path) + " does not have it"
+		}
+		out = append(out, fmt.Sprintf("not run in %s: %s", some(without[path], "directory", "directories", rel), why))
+	}
+	var excluded []string
+	for _, f := range j.res.Excluded {
+		if c, err := j.lookup.In(filepath.Dir(f)); err != nil {
+			return nil, err
+		} else if load.ModuleRoot(filepath.Dir(f)) == load.ModuleRoot(j.root) && !c.Ignored(f) {
+			excluded = append(excluded, f)
+		}
+	}
+	if len(excluded) > 0 {
+		slices.Sort(excluded)
+		out = append(out, fmt.Sprintf("not run in %s: the build leaves it out; set GOFLAGS=-tags=... or GOOS=... to look there", some(excluded, "file", "files", rel)))
+	}
+	return out, nil
+}
+
+// some names up to three paths, and the number of the rest.
+func some(paths []string, one, more string, rel func(string) string) string {
+	var out []string
+	for _, p := range paths[:min(len(paths), 3)] {
+		out = append(out, rel(p))
+	}
+	names := strings.Join(out, ", ")
+	switch n := len(paths) - len(out); n {
+	case 0:
+		return names
+	case 1:
+		return names + " and 1 other " + one
+	default:
+		return fmt.Sprintf("%s and %d other %s", names, n, more)
 	}
 }
 

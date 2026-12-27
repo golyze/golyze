@@ -1,6 +1,6 @@
 # Custom rules
 
-Rules of your own live in `.golyze/rules/`, next to `.golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `.golyze.yaml` lists it. [`golyze run --new`](cli.md#only-what-a-change-added) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`.
+Rules of your own live in `.golyze/rules/`, next to `.golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `.golyze.yaml` lists it. [`golyze run --new`](cli.md#only-what-a-change-added) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`, but not one that comes with a new version of a module that the rules require: review that as you do for other dependencies.
 
 A rule is an analyzer in Go, one that you [write](#write-one) or a [published one](#use-a-published-one). golyze [builds them](#how-they-run) by itself and keeps the result.
 
@@ -360,13 +360,16 @@ First look at what would come back. Comments, `overrides`, `ignores` and options
 golyze rule held local/errcheck
 ```
 
-When it lists nothing, no options and no line about opened files, go on with the steps below. Otherwise:
+When it lists nothing, no options, and no line about opened files or places where the rule does not run, go on with the steps below. Otherwise:
 
 - **Options:** set the same in an `init` function of the rules, for errcheck `errcheck.DefaultExcludedSymbols = append(…)`, or set the flags of the analyzer there, as [above](#use-a-published-one) for NilAway.
 - **A directory** that `overrides` or `ignores` leaves out: put a second `go.vet` file there, with `disable ./... example.com/shop/rules.Analyzers[errcheck]`.
 - **A comment at the one place that may do it**, such as a wrapper: write the exception into the rule.
 - **Comments in many places, or generated files:** there is no way. Keep the rule in golyze.
+- **Code where golyze does not run the rule**, in a line that starts with `not run in`: a `go.vet` file covers that too. Turn the rule on there first, or run golyze with the tags of the files, to see what it finds.
 - **A rule that can open files by itself:** go on, and let `go test` in step 3 decide. The line names code that the rule has, not code that a run reaches. `go test` fails the package only when an analyzer does open a file other than the package's own, read an environment variable or change the directory. It then says `analysis of … failed: analyzers must not access files other than their inputs`, or the same about the variable or the directory: keep the rule in golyze. errcheck can move unless its option `exclude` names a file. bodyclose fails where it follows a function into another package, such as `net/http`, and opens its source. A rule that passes can still fail later, when new code or an option makes it open such a file. `golyze explain local/<name>` names the line too, so you can look before you fix the first finding.
+
+One difference shows in no list. `go test` parses the files for a `go.vet` file without resolving identifiers, so that the field `Obj` of an `ast.Ident` is always nil. golyze resolves them. An analyzer that reads the field reports less or more after the move, without a message: with Go 1.28 RC 1, ineffassign finds nothing any more, and errorlint reports comparisons that it allows otherwise. Search the source of the analyzer for `.Obj`, on an identifier of the syntax tree and not on a type, and keep a rule that depends on it in golyze.
 
 Then:
 
@@ -494,7 +497,7 @@ rules:
   local/noprint: warning # this repository differs here
 ```
 
-**To update**, run `go get github.com/acme/golyze@v1.1.0` and `go mod tidy` in `.golyze/rules`, copy the file again with the commands above, and run `golyze run --new` before the commit (`--new=HEAD` in a repository without a remote). It lists what the new version turns off. A bot such as Renovate raises the version, but does not copy the file.
+**To update**, run `go get github.com/acme/golyze@v1.1.0` and `go mod tidy` in `.golyze/rules`, copy the file again with the commands above, and run `golyze run --new` before the commit (`--new=HEAD` in a repository without a remote). It lists what the new version turns off, but not what its analyzers detect less. A bot such as Renovate raises the version, but does not copy the file.
 
 **In CI**, the same commands and a comparison find a forgotten copy. Without `set -e`, a copy that failed would pass:
 

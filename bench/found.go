@@ -15,18 +15,22 @@ import (
 	"github.com/golyze/golyze/internal/upstream/findings"
 )
 
-// related starts the text of a place that a finding refers to. golyze reports
-// such a place as a finding of its own, the others as a part of the finding.
+// related starts the text of a place that a finding refers to, which the
+// comparison takes for a finding of its own.
 const related = "(related information) "
 
-// relatedTo returns the finding that golyze makes of a place that f refers to. A
-// place in another file is reported at f, since a finding belongs to one file.
-func relatedTo(f findings.Finding, file string, line int, text string) findings.Finding {
+// withRelated adds a finding for a place that f refers to. A place in another file
+// is at f, since a finding belongs to one file. One on the line of f is left out, as
+// golyze does.
+func withRelated(found []findings.Finding, f findings.Finding, file string, line int, text string) []findings.Finding {
 	if file == f.File {
+		if line == f.Line {
+			return found
+		}
 		f.Line = line
 	}
 	f.Text = related + strings.TrimSpace(text)
-	return f
+	return append(found, f)
 }
 
 // readStaticcheck reads what staticcheck -f json printed. Its files are
@@ -62,7 +66,7 @@ func readStaticcheck(out []byte) ([]findings.Finding, error) {
 		f := findings.Finding{Rule: rule, File: p.Location.File, Line: p.Location.Line, Text: strings.TrimSpace(p.Message)}
 		found = append(found, f)
 		for _, r := range p.Related {
-			found = append(found, relatedTo(f, r.Location.File, r.Location.Line, r.Message))
+			found = withRelated(found, f, r.Location.File, r.Location.Line, r.Message)
 		}
 	}
 }
@@ -97,7 +101,7 @@ func readVet(out []byte) ([]findings.Finding, error) {
 					for _, r := range d.Related {
 						file, line, relErr := splitPosn(r.Posn)
 						err = cmp.Or(err, relErr)
-						found = append(found, relatedTo(f, file, line, r.Message))
+						found = withRelated(found, f, file, line, r.Message)
 					}
 					if err != nil {
 						return nil, fmt.Errorf("go vet: %s of %s: %w", analyzer, pkg, err)

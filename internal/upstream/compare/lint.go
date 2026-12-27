@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
@@ -17,8 +19,8 @@ import (
 
 // lint prints what the rules that names lists find with their default options in
 // the packages of the current directory. The name of a linter stands for all of
-// its rules. `golyze run` would not do: it leaves out related information on the
-// line of its finding.
+// its rules. `golyze run` would not do: it reads the
+// configuration of the module.
 func lint(names, patterns []string, stdout io.Writer) error {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -73,11 +75,38 @@ func lint(names, patterns []string, stdout io.Writer) error {
 	}
 	for _, is := range res.Issues {
 		if on[is.Rule] {
-			out.Findings = append(out.Findings, findings.Finding{Rule: is.Rule, File: from(is.Pos.Filename), Line: is.Pos.Line, Text: is.Text})
+			f := findings.Finding{Rule: is.Rule, File: from(is.Pos.Filename), Line: is.Pos.Line, Text: is.Text}
+			out.Findings = append(out.Findings, f)
+			out.Findings = append(out.Findings, related(f, is.Note)...)
 		}
 	}
 	for _, f := range res.Untyped {
 		out.Untyped = append(out.Untyped, from(f))
 	}
 	return json.NewEncoder(stdout).Encode(out)
+}
+
+// notedLine is where the note of a finding has related information: on another
+// line of the file, or in another file.
+var notedLine = regexp.MustCompile(`^(?:line (\d+)|[^\s:]+:\d+): `)
+
+// related makes findings of the related information in the note of f, as other
+// tools print it. What is in another file is at f, since a finding is about one file.
+func related(f findings.Finding, note string) (out []findings.Finding) {
+	if note == "" {
+		return nil
+	}
+	_, name, _ := strings.Cut(f.Rule, "/")
+	for text := range strings.SplitSeq(note, "\n") {
+		r := f
+		if at := notedLine.FindStringSubmatch(text); at != nil {
+			text = text[len(at[0]):]
+			if line, err := strconv.Atoi(at[1]); err == nil {
+				r.Line = line
+			}
+		}
+		r.Text = name + "(related information): " + text
+		out = append(out, r)
+	}
+	return out
 }

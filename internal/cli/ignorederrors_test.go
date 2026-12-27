@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // What `ignores` hides of a package must not let the run pass on another one that it
 // could not analyze.
@@ -36,4 +39,29 @@ func TestRunIgnoredTestWithAnotherPackageName(t *testing.T) {
 	wantRun(t, "first", 1, "a/0_test.go:1 golyze/typecheck\n")
 	put(t, map[string]string{"a/0_test.go": "package a\n\nfunc (\n"})
 	wantRun(t, "a syntax error, which go build does not see", 0, "")
+}
+
+// A comment in go.mod hides nothing, and golyze says so instead of nothing.
+func TestRunReportsACommentInGoMod(t *testing.T) {
+	ownGit(t)
+	const comment = "\n//golyze:ignore local/noreplace a local checkout\n"
+	module(t, map[string]string{"go.mod": goMod + comment, "a.go": "package m\n", "b.go": "package m\n"})
+	const want = "go.mod:5 golyze/invalid-suppression\n"
+	for _, what := range []string{"first", "from the cache"} {
+		wantRun(t, what, 1, want)
+	}
+	if code, stdout, _ := run("run", "a.go"); code != 0 || strings.Contains(stdout, "go.mod") {
+		t.Errorf("a named file: exit %d, %s", code, stdout)
+	}
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"go.mod": goMod + "\n// Moved.\n" + comment})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"go.mod": goMod + comment + comment})
+	wantSinceHead(t, 1, "go.mod:7 golyze/invalid-suppression\n1 new since HEAD (1 existing not shown)\n")
+	put(t, map[string]string{"go.mod": goMod + comment, ".golyze.yaml": "ignores: [go.mod]\n"})
+	wantRun(t, "ignored", 0, "")
+	put(t, map[string]string{"go.mod": goMod})
+	wantRun(t, "removed", 0, "")
 }

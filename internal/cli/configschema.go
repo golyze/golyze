@@ -34,7 +34,7 @@ func configSchema(inv invocation) int {
 	enc := json.NewEncoder(inv.stdout)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(config.Schema([]string{"golyze:recommended"}, rules)); err != nil {
+	if err := enc.Encode(config.Schema([]string{config.Recommended, config.Modern}, rules)); err != nil {
 		printError(inv.stderr, err)
 		return 2
 	}

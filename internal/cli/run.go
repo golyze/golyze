@@ -235,7 +235,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		fixing := fixes.on() || after != nil
 		if !fixing {
 			for _, g := range res.OfBaseline.Renamed {
-				res.Issues[g.Issue].Note = g.Hint(dir)
+				res.Issues[g.Issue].AddNote(g.Hint(dir))
 			}
 		}
 		var shown []report.Issue
@@ -323,8 +323,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(command))
 		}
 		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
-			edits := editsBefore(cmp, dir)
-			if edits != nil {
+			if edits, known := editsBefore(cmp, dir); known {
 				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits)
 			}
 		}

@@ -180,14 +180,6 @@ func newDemoter(j *judging) (*demoter, error) {
 // has it at error.
 func (d *demoter) lower(rule oneRule, numbers string) (demotion, error) {
 	id := rule.id
-	if len(d.after) > 0 {
-		// The lines of the files as they are, for the reason why it stays at error.
-		alone := *d
-		alone.before, alone.after = map[string][]byte{}, map[string][]byte{}
-		if _, err := alone.lower(rule, numbers); err != nil {
-			return demotion{}, err
-		}
-	}
 	before, after := maps.Clone(d.before), maps.Clone(d.after)
 	was, err := d.lookup.Edited(d.after, engine.Presets)
 	if err != nil {
@@ -339,41 +331,20 @@ func (d *demoter) entries(rules []config.Rule) (names, verb string) {
 	return out[0], "sets"
 }
 
-// lowerOne lowers one entry, since the lines of the others can move with it. done
-// tells that there is none.
-//
-// Those in files come first: they stay on their lines, and an entry for a preset
-// takes up new ones.
+// lowerOne lowers one entry, since one text can stand for several entries. done tells
+// that there is none. No preset has a style rule, so every entry is in a file.
 func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[loweredAt]bool, id string, before, after map[string][]byte) (done bool, err error) {
-	var preset *config.Config
 	for _, path := range paths {
 		c, err := lookup.File(path)
 		if err != nil {
 			return false, err
 		}
 		for _, r := range atError(c, id) {
-			if !fromPreset(r) {
-				if shared[loweredAt{config.RealPath(r.Source), r.Line}] {
-					return false, notLoweredf("%s:%d sets it for another rule with this ID too", d.name(r.Source), r.Line)
-				}
-				return false, d.edit(r.Source, r.Line, before, after, func(text []byte) ([]byte, error) { return rename.Lower(text, id, r.Line) })
+			if shared[loweredAt{config.RealPath(r.Source), r.Line}] {
+				return false, notLoweredf("%s:%d sets it for another rule with this ID too", d.name(r.Source), r.Line)
 			}
-			if preset == nil {
-				preset = c
-			}
+			return false, d.edit(r.Source, r.Line, before, after, func(text []byte) ([]byte, error) { return rename.Lower(text, id, r.Line) })
 		}
-	}
-	if c := preset; c != nil {
-		r := c.Rules[id]
-		if c.Path == "" {
-			return false, notLoweredf("%s sets it for files without a .golyze.yaml, which golyze init writes", r.Source)
-		}
-		if r.NotInTests {
-			// The entry would need an override that turns the rule off in test files, and
-			// that would win in every file that extends this one.
-			return false, notLoweredf("%s sets it for all files but tests, which one entry in %s cannot say: write the level and an override there", r.Source, d.name(c.Path))
-		}
-		return false, d.edit(c.Path, 0, before, after, func(text []byte) ([]byte, error) { return rename.AddWarning(text, id) })
 	}
 	return true, nil
 }

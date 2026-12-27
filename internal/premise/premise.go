@@ -286,15 +286,19 @@ type Failure struct {
 	Module string
 }
 
-// HoldsForGo reports whether a premise, or a part of one as Failure has it, only
-// asks for a `go` line that a version meets.
-func HoldsForGo(part, goVersion string) bool {
-	text, ok := strings.CutPrefix(part, "go ")
-	if !ok {
-		return false
+// HoldsFor reports whether a version meets a part of a premise, which is about the
+// module with that path, or about the `go` line for "", as Failure has them.
+func HoldsFor(part, module, version string) bool {
+	valid, compare := validModule, semver.Compare
+	if module == "" {
+		module, valid, compare = "go", validGo, compareGo
 	}
-	r, err := parseRange(text, validGo)
-	return err == nil && r.holds(func(b string) int { return compareGo(goVersion, b) })
+	text, ok := strings.CutPrefix(part, module+" ")
+	if !ok {
+		return part == module // any version
+	}
+	r, err := parseRange(text, valid)
+	return err == nil && r.holds(func(b string) int { return compare(version, b) })
 }
 
 // Check returns what of the premise does not hold in the module of f, or nil.

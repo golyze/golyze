@@ -35,7 +35,7 @@ func TestReadStaticcheck(t *testing.T) {
 
 func TestReadVet(t *testing.T) {
 	got, err := readVet([]byte(`{}
-{"r/a": {"printf": [{"posn": "/r/a.go:3:2", "message": "wrong verb"}], "assign": [{"posn": "/r/a.go:9", "message": "self-assignment", "related": [{"posn": "/r/a.go:4:1", "message": "here"}]}]}}
+{"r/a": {"printf": [{"posn": "/r/a.go:3:2", "message": "wrong verb"}], "assign": [{"posn": "/r/a.go:9", "message": "self-assignment", "related": [{"posn": "/r/a.go:4:1", "message": "here"}, {"posn": "/r/a.go:9:5", "message": "on its line"}]}]}}
 `))
 	want := []findings.Finding{
 		{Rule: "assign", File: "/r/a.go", Line: 9, Text: "self-assignment"},

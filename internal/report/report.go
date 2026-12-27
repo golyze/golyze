@@ -46,14 +46,22 @@ type Issue struct {
 	// reports one of them leaves the issue out. It is there for a comparison,
 	// whose targets are wider than what it reports.
 	ReportedIn string `json:",omitempty"`
-	// Related: it only adds to a finding on the same line, whose rule names it
-	// as related information. The baseline counts it, and Finish leaves it out.
+	// Related: it only adds to a finding on the same line, whose rule, a Go rule,
+	// names it as related information. The baseline counts it, and Finish leaves it out.
 	Related bool
-	// Note has the lines that the text format prints below the finding, of a run
-	// that has more to say about it than its rule.
+	// Note has the lines that the text format prints below the finding: the
+	// related information of a built-in rule, and what the run has to say about it.
 	Note string
 
 	fix *Fix // see SetFix
+}
+
+// AddNote adds lines to the note.
+func (is *Issue) AddNote(lines string) {
+	if is.Note != "" {
+		is.Note += "\n"
+	}
+	is.Note += lines
 }
 
 // End is where a finding ends: a line, and a column that counts bytes from 1.
@@ -82,7 +90,7 @@ const OwnLinter = "golyze"
 
 // codeRules are those of them that look at code. Comments and ignores hide
 // their issues like those of any linter.
-var codeRules = map[string]bool{"golyze/nil-wrap": true, "golyze/lost-write": true, "golyze/late-header": true, "golyze/new-pointer-comparison": true, "golyze/scanner-err-in-loop": true, "golyze/local-time-as-utc": true}
+var codeRules = map[string]bool{"golyze/nil-wrap": true, "golyze/lost-write": true, "golyze/late-header": true, "golyze/new-pointer-comparison": true, "golyze/scanner-err-in-loop": true, "golyze/local-time-as-utc": true, "golyze/json-trailing-input": true}
 
 // AboutGolyze reports whether a rule is about golyze's comments or
 // configuration.

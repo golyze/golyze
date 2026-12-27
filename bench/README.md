@@ -109,7 +109,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 golyze runs the analyzers of go vet and staticcheck in its own way: it loads and type-checks the code itself, shares work between analyzers, and changes some of them for speed. `diff` checks that they still find the same. For every rule that golyze shares with one of the two, also those that are off by default, it compares:
 
-- golyze's findings, with the related information that `golyze run` leaves out
+- golyze's findings, with the related information in their notes
 - those of staticcheck as released, at the version in `go.mod`
 - those of go vet with [`vettool`](vettool), a program with the `golang.org/x/tools` analyzers at the version in `go.mod`. The ones that ship with Go can be older, and a difference between two versions would look like a bug in golyze.
 
@@ -117,7 +117,7 @@ A finding has to agree in rule, file, line and text. The comparison knows how th
 
 - **Generated files:** golyze reports nothing in generated Go files, nor in a template that a `//line` directive names. `ST1000`, for one, differed only there. The table counts what the others find there.
 - **`QF` rules:** the `staticcheck` command runs them only with `-debug.run-quickfix-analyzers`, a flag for its developers. `diff` sets it.
-- **Related information:** golyze reports a place that a finding refers to as a finding of its own, for example the other import of `ST1019`. The others put it into the finding, and `diff` takes it out. When the place is in another file, golyze gives the line of the finding.
+- **Related information:** `diff` takes a place that a finding refers to, such as the other import of `ST1019`, for a finding of its own. One in another file gets the line of the finding, and one on the line of its finding is left out, since golyze does not show it.
 - **Comments:** staticcheck honors `//lint:ignore` and golyze does not. `diff` changes these comments in the clone while the tools run, since staticcheck has no option that shows all they hide.
 
 Any other difference is a bug, or needs a reason in [`differences.yaml`](differences.yaml). The [nightly comparison](../CONTRIBUTING.md#the-comparison-with-go-vet-and-staticcheck) runs `diff` on the groups `speed` and `diag`.

@@ -81,7 +81,7 @@ func suppressionLinter() *Linter {
 	reason := check("suppression-reason", "Report a //golyze:ignore comment without a reason.")
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")
 	foreign := check("foreign-suppression", foreignDoc)
-	l := &Linter{Name: "golyze", Checks: []*Check{invalid, reason, unused, foreign, lostWriteCheck()}}
+	l := &Linter{Name: "golyze", Checks: []*Check{invalid, reason, unused, foreign, lostWriteCheck(), scannerErrInLoopCheck(), jsonTrailingInputCheck()}}
 	// The rule ID names the check, so no message repeats its analyzer's name.
 	l.Message = func(_ *Check, msg string) string { return msg }
 	// Declared to be checked; the engine takes them from ReasonPattern and

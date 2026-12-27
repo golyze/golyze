@@ -109,7 +109,7 @@ func TestInitSkillStub(t *testing.T) {
 // golyze run passes right after golyze init, whatever the code already has, and
 // still reports what is added.
 func TestInit(t *testing.T) {
-	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n\terrors.New(\"b\") //golyze:ignore govet/unusedresult old\n\terrors.New(\"c\") //nolint:govet\n}\n"
+	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n\terrors.New(\"b\") //golyze:ignore staticcheck/SA4017 old\n\terrors.New(\"c\") //nolint:govet\n}\n"
 	initRepo(t, map[string]string{
 		"go.mod": goMod,
 		"a.go":   old,
@@ -197,10 +197,10 @@ func TestInitInASecondModule(t *testing.T) {
 func TestInitRecordsNothingBesideARecord(t *testing.T) {
 	initRepo(t, map[string]string{
 		"go.mod": goMod, "a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
-		".golyze/baseline/govet/unusedresult.yaml": "\".:B\": 1\n",
+		".golyze/baseline/staticcheck/SA4017.yaml": "\".:B\": 1\n",
 	})
 	wantInit(t, 0, "Wrote .golyze.yaml.", "Recorded nothing, because there is a record in .golyze already")
-	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "govet/unusedresult") {
+	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "staticcheck/SA4017") {
 		t.Errorf("golyze run: exit %d, %s", code, stdout)
 	}
 }
@@ -226,7 +226,7 @@ func TestInitNamesWhatGitIgnores(t *testing.T) {
 
 	initGit(t, map[string]string{"go.mod": goMod, "a.go": old + "\nfunc B() {\n\terrors.New(\"b\") //nolint\n}\n", ".gitignore": ".golyze\n"})
 	out = wantInit(t, 0, "git ignores these files of the record, by the pattern .golyze in .gitignore:1, so they will not be committed. Without them, golyze run reports the recorded findings on other machines",
-		"\n  .golyze/baseline/golyze/foreign-suppression.yaml\n", "\n  .golyze/baseline/govet/unusedresult.yaml\n")
+		"\n  .golyze/baseline/golyze/foreign-suppression.yaml\n", "\n  .golyze/baseline/staticcheck/SA4017.yaml\n")
 	if n := strings.Count(out, "git ignores"); n != 1 {
 		t.Errorf("%d lines about git for the files of two rules, want 1:\n%s", n, out)
 	}
@@ -241,7 +241,7 @@ func TestInitNamesWhatGitIgnores(t *testing.T) {
 func TestBaselineUpdateNamesIgnoredRecord(t *testing.T) {
 	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
 	initGit(t, map[string]string{
-		"go.mod": goMod, "a.go": old, ".golyze.yaml": "extends: [golyze:recommended]\n",
+		"go.mod": goMod, "a.go": old, ".golyze.yaml": dropped,
 		".gitignore": "govet/\n",
 	})
 	git(t, "add", "-A")

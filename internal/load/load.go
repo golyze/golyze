@@ -567,12 +567,15 @@ func listedDirs(o Options, tests bool) ([]string, error) {
 	return dirs, nil
 }
 
-// Excluded returns the Go files that the build leaves out, by their build
-// constraints or names, in the directories that o.Patterns name.
+// Excluded returns the Go and assembly files that the build leaves out, by their
+// build constraints or names, in the directories that o.Patterns name.
 func Excluded(o Options) ([]string, error) {
 	// Quoted: a file name can hold a line break.
+	// go builds no assembly where the constraints leave out every Go file.
 	const format = `{{$dir := .Dir}}{{range .IgnoredGoFiles}}{{printf "%q" $dir}} {{printf "%q" .}}
-{{end}}`
+{{end}}{{range .IgnoredOtherFiles}}{{printf "%q" $dir}} {{printf "%q" .}}
+{{end}}{{if and .IgnoredGoFiles (not .GoFiles) (not .CgoFiles) (not .TestGoFiles) (not .XTestGoFiles)}}{{range .SFiles}}{{printf "%q" $dir}} {{printf "%q" .}}
+{{end}}{{end}}`
 	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
@@ -589,7 +592,7 @@ func Excluded(o Options) ([]string, error) {
 	var files []string
 	for line := range strings.Lines(string(out)) {
 		var dir, name string
-		if _, err := fmt.Sscanf(line, "%q %q", &dir, &name); err == nil {
+		if _, err := fmt.Sscanf(line, "%q %q", &dir, &name); err == nil && (strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".s")) {
 			files = append(files, filepath.Join(dir, name))
 		}
 	}

@@ -197,25 +197,8 @@ func TestRuleDemoteCannot(t *testing.T) {
 	})
 }
 
-// golyze:recommended leaves ST1008 out of test files, and an entry would end that.
-func TestRuleDemoteKeepsTestFilesOut(t *testing.T) {
-	const config = "extends: [golyze:recommended]\n"
-	var code strings.Builder
-	code.WriteString("package m\n")
-	for i := range 40 {
-		fmt.Fprintf(&code, "\nfunc F%d() (error, int) { return nil, 0 }\n", i)
-	}
-	demotableBuiltIn(t, config, code.String(), "staticcheck/ST1008")
-	const numbers = "31 of 31 judged findings are not useful"
-	wantText(t, "output", demote(t), "staticcheck/ST1008: stays at error, although "+numbers+": golyze:recommended sets it for all files but tests, which one entry in .golyze.yaml cannot say: write the level and an override there\nnothing to lower\n")
-	wantText(t, "status", status(t), "")
-	put(t, map[string]string{".golyze.yaml": config + "rules:\n  staticcheck/ST1008: error\n"})
-	wantText(t, "with an entry", demote(t), "staticcheck/ST1008: error -> warning ("+numbers+")\n  .golyze.yaml:3\n")
-}
-
-// The lines of a refusal are those of the files as they are, whatever was lowered in
-// memory before.
-func TestRuleDemoteNamesTheLineOnDisk(t *testing.T) {
+// A refusal names the line, whatever was lowered in memory before.
+func TestRuleDemoteNamesTheLine(t *testing.T) {
 	var code strings.Builder
 	code.WriteString("package m\n\nimport \"fmt\"\n")
 	for i := range 40 {
@@ -224,12 +207,12 @@ func TestRuleDemoteNamesTheLineOnDisk(t *testing.T) {
 	const why = ": stays at error, although 31 of 31 judged findings are not useful: .golyze.yaml:%d sets it: the level is written in a way that golyze cannot edit: write it plainly\n"
 	const shared = "      govet/unusedresult: &l error\n"
 	t.Run("the same rule", func(t *testing.T) {
-		demotableBuiltIn(t, "extends: [golyze:recommended]\nrules:\n  govet/printf: error\noverrides:\n  - files: [\"b/**\"]\n    rules:\n"+shared+"      staticcheck/S1039: *l\n", code.String(), "staticcheck/S1039")
-		wantText(t, "output", demote(t), "staticcheck/S1039"+fmt.Sprintf(why, 8)+"nothing to lower\n")
+		demotableBuiltIn(t, "rules:\n  staticcheck/S1039: error\noverrides:\n  - files: [\"b/**\"]\n    rules:\n"+shared+"      staticcheck/S1039: *l\n", code.String(), "staticcheck/S1039")
+		wantText(t, "output", demote(t), "staticcheck/S1039"+fmt.Sprintf(why, 7)+"nothing to lower\n")
 	})
 	t.Run("another rule", func(t *testing.T) {
-		demotableBuiltIn(t, "extends: [golyze:recommended]\nrules:\n  govet/printf: &l error\n  staticcheck/ST1003: *l\n", code.String(), "staticcheck/S1039", "staticcheck/ST1003")
-		wantText(t, "output", demote(t), "staticcheck/ST1003"+fmt.Sprintf(why, 4)+"staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  .golyze.yaml:3\n")
+		demotableBuiltIn(t, "rules:\n  staticcheck/S1039: error\n  govet/printf: &l error\n  staticcheck/ST1003: *l\n", code.String(), "staticcheck/S1039", "staticcheck/ST1003")
+		wantText(t, "output", demote(t), "staticcheck/ST1003"+fmt.Sprintf(why, 4)+"staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  .golyze.yaml:2\n")
 	})
 }
 
@@ -257,19 +240,6 @@ func demotableBuiltIn(t *testing.T, config, code string, rules ...string) {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	commitAll(t)
-}
-
-func TestRuleDemoteFromAPreset(t *testing.T) {
-	const config = "extends: [golyze:recommended]\n"
-	var code strings.Builder
-	code.WriteString("package m\n\nimport \"fmt\"\n")
-	for i := range 40 {
-		fmt.Fprintf(&code, "\nvar V%d = fmt.Sprintf(\"x\")\n", i)
-	}
-	demotableBuiltIn(t, config, code.String(), "staticcheck/S1039")
-	wantText(t, "output", demote(t), "staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  .golyze.yaml:3\n")
-	wantText(t, ".golyze.yaml", read(t, ".golyze.yaml"), config+"rules:\n  staticcheck/S1039: warning\n")
-	succeed(t, "run")
 }
 
 // A Go rule has its mark in .golyze.yaml, and every configuration that has it at error

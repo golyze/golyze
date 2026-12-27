@@ -148,7 +148,7 @@ func skillModule(t *testing.T) {
 	t.Helper()
 	changedRepo(t)
 	put(t, map[string]string{
-		".golyze.yaml":      "extends: [golyze:recommended]\nrules:\n  local/no_time_now: shadow\n",
+		".golyze.yaml":      dropped + "  local/no_time_now: shadow\n",
 		rulesFile:           noCalls("no_time_now", "time.Now"),
 		"x_windows.go":      "package m\n",
 		"clock.go":          "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",

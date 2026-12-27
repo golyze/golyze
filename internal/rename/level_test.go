@@ -35,36 +35,17 @@ func TestLower(t *testing.T) {
 	}
 }
 
-func TestAddWarning(t *testing.T) {
-	for _, tc := range []struct{ name, in, want string }{
-		{"no rules", "extends: [x]", "extends: [x]\nrules:\n  a/b: warning\n"},
-		{"an empty file", "", "rules:\n  a/b: warning\n"},
-		{"rules", "rules: # mine\n    # c\n    a/c: error\noverrides:\n- files: [x]\n", "rules: # mine\n    a/b: warning\n    # c\n    a/c: error\noverrides:\n- files: [x]\n"},
-		{"empty rules", "rules:\nignores: [x]\n", "rules:\n  a/b: warning\nignores: [x]\n"},
-		{"flow style", "rules: {a/c: error}\n", "rules: {a/b: warning, a/c: error}\n"},
-		{"empty flow style", "rules: {}\n", "rules: {a/b: warning}\n"},
-		{"CRLF", "rules:\r\n  a/c: error\r\n", "rules:\r\n  a/b: warning\r\n  a/c: error\r\n"},
-		{"an end of the document", "extends: [x]\n...\n", ""},
-		{"rules that are shared", "rules: &r\n  a/c: error\noverrides:\n  - files: [x]\n    rules: *r\n", ""},
-	} {
-		got, err := AddWarning([]byte(tc.in), "a/b")
-		if string(got) != tc.want || (err != nil) != (tc.want == "") {
-			t.Errorf("%s:\n%s%v\nwant:\n%s", tc.name, got, err, tc.want)
+func TestLowered(t *testing.T) {
+	before := []byte("rules:\n  a/b: error\noverrides:\n  - rules:\n      a/b: error\n  - rules:\n      a/b: warning\n")
+	after := before
+	for _, line := range []int{2, 5} {
+		var err error
+		if after, err = Lower(after, "a/b", line); err != nil {
+			t.Fatalf("%v\n%s", err, after)
 		}
 	}
-}
-
-func TestLowered(t *testing.T) {
-	before := []byte("overrides:\n  - rules:\n      a/b: error\n  - rules:\n      a/b: warning\n")
-	after, err := AddWarning(before, "a/b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after, err = Lower(after, "a/b", 3); err != nil {
-		t.Fatalf("%v\n%s", err, after)
-	}
 	lines, err := Lowered(before, after, "a/b")
-	if got := fmt.Sprint(lines, err); got != "[3 7] <nil>" {
+	if got := fmt.Sprint(lines, err); got != "[2 5] <nil>" {
 		t.Errorf("%s\n%s", got, after)
 	}
 }

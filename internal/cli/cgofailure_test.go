@@ -39,6 +39,10 @@ func cgoRunner(t *testing.T) func(t *testing.T, files cachetest.Files, env ...st
 	return func(t *testing.T, files cachetest.Files, env ...string) func(args ...string) []string {
 		t.Helper()
 		dir, cache := t.TempDir(), t.TempDir()
+		if _, ok := files[".golyze.yaml"]; !ok {
+			files = maps.Clone(files)
+			files[".golyze.yaml"] = dropped
+		}
 		if err := files.Write(dir); err != nil {
 			t.Fatal(err)
 		}

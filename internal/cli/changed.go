@@ -47,6 +47,9 @@ type newFlag struct {
 	next string
 	// base: it is --base of a command about the baseline.
 	base bool
+	// load reads the record of a module in place of baseline.Load. It can be in
+	// conflict with base.
+	load func(module string) (*baseline.Record, error)
 }
 
 func (f *newFlag) followedBy(arg string) { f.next = arg }
@@ -401,7 +404,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			shown.NotNeeded = append(shown.NotNeeded, n)
 		}
 	}
-	records, err := newChangedBaseline(now)
+	load := baseline.Load
+	if since.load != nil {
+		load = since.load
+	}
+	records, err := newChangedBaseline(now, load)
 	if err != nil {
 		return nil, err
 	}
@@ -463,14 +470,14 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), goBefore: map[string]string{}, modBefore: map[string]bool{}}
+	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), lowered: map[string]map[string]string{}, modBefore: map[string]bool{}}
 	if c.weaker, err = weaker.find(); err != nil {
 		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, escape.Text(err.Error()))
 	}
 	// Such a rule is not out of date, and the list has the change.
 	shown.NotNeeded = slices.DeleteFunc(shown.NotNeeded, func(n report.NotNeeded) bool {
-		before, lowered := weaker.goBefore[n.GoMod]
-		return lowered && premise.HoldsForGo(n.Premise, before)
+		before, lowered := weaker.lowered[n.GoMod][n.Module]
+		return lowered && premise.HoldsFor(n.Premise, n.Module, before)
 	})
 	for i := range c.weaker {
 		c.weaker[i].Pos.Filename = spell(c.weaker[i].Pos.Filename)
@@ -488,6 +495,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	})
 	if since.base || len(now.OfBaseline.Fewer) > 0 {
 		if c.edits, err = edits(); err != nil {
+			return nil, err
+		}
+	}
+	if since.base {
+		if err := records.resolve(c.reference, c.edits); err != nil {
 			return nil, err
 		}
 	}
@@ -718,7 +730,7 @@ func unparsed(files []string, found []report.Issue) []string {
 	return slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !broken[filepath.Dir(f)] })
 }
 
-// changedFiles finds the changed Go files that are generated or that the build
+// changedFiles finds the changed Go and assembly files that are generated or that the build
 // leaves out, those of the latter that the targets cover, and the suppression
 // comments added to any.
 func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
@@ -744,13 +756,15 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 	generated := (&report.Processor{}).IsGenerated
 	for _, name := range diff.Changed() {
 		file := filepath.Join(top, filepath.FromSlash(name))
-		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") {
+		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") && !report.IsAssembly(file) {
 			continue
 		}
-		all = append(all, file)
+		if !report.IsAssembly(file) { // where no comment suppresses
+			all = append(all, file)
+		}
 		// A run drops the findings of such a file, but its code is still there.
 		// Lints is false for it, so the listing below does not add it again.
-		if generated(file) {
+		if !report.IsAssembly(file) && generated(file) {
 			c.unchecked = append(c.unchecked, name)
 		}
 		module, ok := moduleIn(file)
@@ -792,6 +806,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 		}
 	}
 	slices.Sort(c.notChecked)
+	files = slices.DeleteFunc(files, report.IsAssembly)
 	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files, renamed)
 	return err
 }

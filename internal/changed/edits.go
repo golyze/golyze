@@ -588,6 +588,16 @@ func (e *Edits) Left(module string, entry baseline.Entry, recorded, left int) in
 	case e.Touched(module, entry):
 		return left
 	}
+	before := e.RecordBefore(module)
+	if before == nil {
+		return recorded
+	}
+	return max(left, min(recorded, before[entry]))
+}
+
+// RecordBefore returns the numbers of the baseline that a module had at the
+// reference, with the IDs that its rules have now, or nil when it cannot be read.
+func (e *Edits) RecordBefore(module string) baseline.Counts {
 	before, ok := e.records[module]
 	if !ok {
 		before = e.recordBefore(module)
@@ -596,14 +606,9 @@ func (e *Edits) Left(module string, entry baseline.Entry, recorded, left int) in
 		}
 		e.records[module] = before
 	}
-	if before == nil {
-		return recorded
-	}
-	return max(left, min(recorded, before[entry]))
+	return before
 }
 
-// recordBefore returns the numbers of the baseline that a module had at the
-// reference, or nil when it cannot be read.
 func (e *Edits) recordBefore(module string) baseline.Counts {
 	renames := e.Renames[module]
 	if real, err := filepath.EvalSymlinks(module); err == nil {

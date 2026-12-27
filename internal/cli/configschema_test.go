@@ -87,10 +87,13 @@ func TestConfigSchemaLists(t *testing.T) {
 	}
 	listed := schema.Definitions.Rules.Properties
 	presets := schema.Properties.Extends.Items.AnyOf[0].Enum
-	if !slices.Equal(presets, []string{"golyze:recommended"}) {
+	if !slices.Equal(presets, []string{"golyze:recommended", "golyze:modern"}) {
 		t.Errorf("extends lists %q", presets)
-	} else if _, err := engine.Presets(presets[0]); err != nil {
-		t.Error(err)
+	}
+	for _, p := range presets {
+		if _, err := engine.Presets(p); err != nil {
+			t.Error(err)
+		}
 	}
 	want := 0
 	for _, l := range linters.All() {

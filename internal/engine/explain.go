@@ -34,6 +34,8 @@ type Explanation struct {
 	// Recommended is the level in golyze:recommended, which holds no rule of
 	// the repository.
 	Recommended *config.Level
+	// Modern: the rule is in golyze:modern.
+	Modern bool
 	// NotInTests: golyze:recommended leaves the rule out of test files.
 	NotInTests bool
 	// Style: golyze rule demote can lower the rule.
@@ -58,6 +60,8 @@ type ExplainedRule struct {
 	ID, Doc string
 	// Recommended: the rule is in golyze:recommended.
 	Recommended bool
+	// Modern: it is in golyze:modern.
+	Modern bool
 }
 
 // ExplainedOverride is one entry of overrides that sets the rule.
@@ -127,6 +131,7 @@ func Explain(dir string, c *config.Config, name string) (*Explanation, error) {
 		if !chk.AlwaysOn {
 			level := presets[name].Level
 			out.Recommended, out.NotInTests = &level, presets[name].NotInTests
+			out.Modern = chk.Modern()
 		}
 	}
 	if chk.AlwaysOn {
@@ -191,7 +196,7 @@ func explainLinter(name string) (*Explanation, error) {
 	for _, c := range checks {
 		// Each further line would pass for a rule in the list.
 		doc, _, _ := strings.Cut(strings.TrimSpace(c.Doc), "\n")
-		out.Rules = append(out.Rules, ExplainedRule{ID: c.ID(), Doc: doc, Recommended: c.Recommended()})
+		out.Rules = append(out.Rules, ExplainedRule{ID: c.ID(), Doc: doc, Recommended: c.Recommended(), Modern: c.Modern()})
 	}
 	if name == "golyze" {
 		for id, doc := range errorRules {

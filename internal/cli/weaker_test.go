@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -279,7 +280,7 @@ func TestWeakerThanABrokenConfiguration(t *testing.T) {
 func TestWeakerGoLine(t *testing.T) {
 	textFormat(t)
 	mod := func(v string) string { return "module example.com/m\n\ngo " + v + "\n" }
-	const premised = "extends: [golyze:recommended]\nrules:\n  local/noexit: { level: error, premise: { go: \">=1.25\" } }\n"
+	const premised = "rules:\n  modernize/errorsastype: error\n  modernize/waitgroupgo: error\n  local/noexit: { level: error, premise: { go: \">=1.25\" } }\n"
 	repository(t, map[string]string{"go.mod": mod("1.26"), "a.go": "package m\n", ".golyze.yaml": premised, rulesFile: noExit})
 	for _, tc := range []struct{ now, want string }{
 		{"1.26.3", ""},
@@ -308,5 +309,49 @@ func TestWeakerGoLine(t *testing.T) {
 	put(t, map[string]string{"go.mod": mod("1.17")})
 	if got := weakerLines(t); got != "" {
 		t.Errorf("no rule turned off: %q", got)
+	}
+}
+
+func TestWeakerRequirement(t *testing.T) {
+	textFormat(t)
+	mod := func(require string) string {
+		if require != "" {
+			require = "\nrequire (\n\texample.com/a v1.0.0\n\texample.com/lib " + require + "\n)\n"
+		}
+		return "module example.com/m\n\ngo 1.26\n" + require + "\nreplace (\n\texample.com/lib => ./lib\n\texample.com/a => ./a\n)\n"
+	}
+	premised := func(level, premise string) string {
+		return "rules:\n  local/noexit: { level: " + level + ", premise: { " + premise + " } }\n"
+	}
+	const (
+		from12 = "require: { example.com/lib: \">=v1.2.0\" }"
+		until2 = "require: { example.com/lib: \"<v1.9.0\" }"
+		any    = "require: { example.com/lib: \"\" }"
+		gone   = "go.mod:1: example.com/lib v1.5.0 is no longer required: 1 rule is off\n"
+	)
+	repository(t, map[string]string{
+		"go.mod": mod("v1.5.0"), "a.go": "package m\n", rulesFile: noExit,
+		"lib/go.mod": "module example.com/lib\n\ngo 1.26\n", "a/go.mod": "module example.com/a\n\ngo 1.26\n",
+	})
+	for i, tc := range []struct {
+		name, level, premise, now, want string
+		needed                          bool // no message that the rule is not
+	}{
+		{"lower and still in the range", "error", from12, "v1.4.0", "", true},
+		{"lowered below the range", "error", from12, "v1.1.0", "go.mod:7: example.com/lib went from v1.5.0 to v1.1.0: 1 rule is off\n", true},
+		{"a rule at shadow", "shadow", from12, "v1.1.0", "", true},
+		{"raised above the range", "error", until2, "v1.9.0", "", false},
+		{"dropped", "warning", from12, "", gone, false},
+		{"dropped, for any version", "error", any, "", gone, false},
+	} {
+		put(t, map[string]string{"go.mod": mod("v1.5.0"), "case": fmt.Sprint(i), ".golyze.yaml": premised(tc.level, tc.premise)})
+		commitAll(t)
+		put(t, map[string]string{"go.mod": mod(tc.now)})
+		if got := weakerLines(t); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+		if _, _, stderr := run("run", "--new=HEAD"); strings.Contains(stderr, "no longer needed") == tc.needed {
+			t.Errorf("%s: %s", tc.name, stderr)
+		}
 	}
 }

@@ -11,11 +11,12 @@ interface Row {
   linter: string;
   text: string;
   recommended: boolean;
+  modern: boolean;
   fix: boolean;
 }
 const place = shallowRef<HTMLElement | null>(null);
 const rows = shallowRef<Row[]>([]);
-const initial = { text: '', linter: 'All', recommended: false, fix: false };
+const initial = { text: '', linter: 'All', recommended: false, modern: false, fix: false };
 const filter = reactive({ ...initial });
 const shown = ref(0);
 
@@ -35,14 +36,15 @@ onContentUpdated(() => {
     const table = row.closest('table')!;
     const heading = table.previousElementSibling as HTMLElement;
     const linter = row.id.split('/')[0];
-    const [, what, recommended, fix] = row.cells;
+    const [, what, preset, fix] = row.cells;
     return {
       row,
       table,
       heading,
       linter: heading.id === linter ? linter : 'Others',
       text: `${row.id} ${what.textContent}`.toLowerCase(),
-      recommended: recommended.textContent !== '',
+      recommended: preset.textContent!.startsWith('recommended'),
+      modern: preset.textContent === 'modern',
       fix: fix.textContent !== '',
     };
   });
@@ -58,7 +60,10 @@ watch(
       const match =
         words.every((w) => r.text.includes(w)) &&
         (filter.linter === 'All' || filter.linter === r.linter) &&
-        (!filter.recommended || r.recommended) &&
+        // Both ticked show the rules of either preset.
+        ((!filter.recommended && !filter.modern) ||
+          (filter.recommended && r.recommended) ||
+          (filter.modern && r.modern)) &&
         (!filter.fix || r.fix);
       r.row.hidden = !match;
       if (!match) continue;
@@ -113,6 +118,7 @@ const count = computed(() =>
       /></label>
       <div class="ticks">
         <label><input v-model="filter.recommended" type="checkbox" /><span>Recommended</span></label>
+        <label><input v-model="filter.modern" type="checkbox" /><span>Modern</span></label>
         <label><input v-model="filter.fix" type="checkbox" /><span>Has a fix</span></label>
       </div>
       <div class="linters" role="group" aria-label="Linter">
