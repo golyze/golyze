@@ -558,9 +558,10 @@ func (c *Config) Ignored(file string) bool {
 const TestFiles = "**/*_test.go"
 
 // IgnoresTests reports whether no test file needs loading: `ignores` has the glob
-// TestFiles, in a file whose directory every linted file is below.
-func (c *Config) IgnoresTests() bool {
-	return c.hasTestFiles() && (c.ignoresDir == nil || !c.ignoresDir.belowRoot())
+// TestFiles, in a file whose directory every linted file is below. dir is a directory
+// in their repository.
+func (c *Config) IgnoresTests(dir string) bool {
+	return c.hasTestFiles() && (c.ignoresDir == nil || !c.ignoresDir.belowRoot() && !c.ignoresDir.belowRootOf(dir))
 }
 
 // IgnoresTestsIn is IgnoresTests for the test files in dir.

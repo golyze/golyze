@@ -2,6 +2,7 @@ package check
 
 import (
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
@@ -43,6 +44,22 @@ func (u *Unit) addGoReasons(fset *token.FileSet) {
 	}
 	if pos := adjustedPos(fset, u.Files, at); pos.IsValid() {
 		u.GoErrors = append(u.GoErrors, types.Error{Fset: fset, Pos: pos, Msg: u.Pkg.Errors[0]})
+	}
+}
+
+// addStrayTest reports a test file that go refuses the package for, though the run
+// does not read the tests.
+func (u *Unit) addStrayTest(o Options) {
+	stray := u.Pkg.StrayTest
+	if stray == nil || !u.Pkg.Reported {
+		return
+	}
+	src, err := o.ReadFile(stray.File)
+	if err != nil {
+		return
+	}
+	if f, _ := parser.ParseFile(o.Fset, stray.File, src, parser.PackageClauseOnly); f != nil && f.Package.IsValid() {
+		u.GoErrors = append(u.GoErrors, types.Error{Fset: o.Fset, Pos: f.Package, Msg: "package " + stray.Name + "; expected package " + stray.Want})
 	}
 }
 

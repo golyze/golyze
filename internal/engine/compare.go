@@ -260,7 +260,7 @@ func (t *Targets) Lints(module, name string, loaded bool) bool {
 	if err != nil || reason != "" {
 		return false
 	}
-	if c, _ := l.In(filepath.Dir(name)); c.IgnoresTests() && strings.HasSuffix(name, "_test.go") {
+	if c, _ := l.In(filepath.Dir(name)); c.IgnoresTests(filepath.Dir(name)) && strings.HasSuffix(name, "_test.go") {
 		return false
 	}
 	rel, err := filepath.Rel(module, filepath.Dir(name))

@@ -411,6 +411,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		u.TypeErrors = first
 	}
 	u.addGoReasons(o.Fset)
+	u.addStrayTest(o)
 	u.addCompilerReasons(o.Fset)
 	u.placeCgoErrors(o.Fset)
 	u.addBrokenImports(o.Fset)

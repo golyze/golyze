@@ -26,6 +26,9 @@ type globDir struct {
 	root fs.FileInfo
 	// inRoot has, by directory, the path from the root, or "" outside of it.
 	inRoot map[string]string
+	// around has, by directory of linted files, whether path is below the root of
+	// their repository.
+	around map[string]bool
 }
 
 func newGlobDir(path string) *globDir { return &globDir{path: path} }
@@ -36,7 +39,7 @@ type relPaths struct {
 	// inRepository is "" when it is the same or there is none.
 	inRepository string
 	// outside is true when the file is not below the directory of the globs and
-	// that directory is below the root of its repository.
+	// that directory is below the root of the repository of either.
 	outside bool
 }
 
@@ -70,7 +73,7 @@ func (d *globDir) rel(file string) relPaths {
 				paths.inRepository = in
 			}
 		}
-		paths.outside = !filepath.IsLocal(cmp.Or(paths.inRepository, paths.spelled)) && d.belowRoot()
+		paths.outside = !filepath.IsLocal(cmp.Or(paths.inRepository, paths.spelled)) && (d.belowRoot() || d.belowRootOf(filepath.Dir(file)))
 	}
 	return paths
 }
@@ -83,6 +86,24 @@ func (d *globDir) belowRoot() bool {
 	d.findRoot()
 	from := d.fromRoot(d.path)
 	return from != "" && from != "."
+}
+
+// belowRootOf reports whether the directory of the globs is a subdirectory of the
+// repository of linted files, given by their directory. It can be a repository of its
+// own there, such as a submodule.
+func (d *globDir) belowRootOf(files string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	below, ok := d.around[files]
+	if !ok {
+		rel, err := filepath.Rel(Repository(files), RealDir(d.path))
+		below = err == nil && rel != "." && filepath.IsLocal(rel)
+		if d.around == nil {
+			d.around = map[string]bool{}
+		}
+		d.around[files] = below
+	}
+	return below
 }
 
 // findRoot is called with mu held.
@@ -156,10 +177,13 @@ func Repository(dir string) string {
 // View is what globs relative to Dir know of a directory of files beside the two
 // paths. Rel leads from one to the other in the repository, and is "" when one is
 // outside. Links and the root of the repository decide it, so it can change while no
-// file does.
-type View struct{ Dir, Files, Rel string }
+// file does. Outside is relPaths.outside for the files.
+type View struct {
+	Dir, Files, Rel string
+	Outside         bool
+}
 
-// Holds reports whether Rel is still the same.
+// Holds reports whether Rel and Outside are still the same.
 func (v View) Holds() bool { return v.To(v.Files) == v }
 
 // To returns the view of the files in another directory, as links are now.
@@ -167,7 +191,7 @@ func (v View) To(files string) View { return newGlobDir(v.Dir).view(files) }
 
 func (d *globDir) view(files string) View {
 	rel, _ := d.across(files)
-	return View{d.path, files, filepath.ToSlash(rel)}
+	return View{d.path, files, filepath.ToSlash(rel), d.rel(filepath.Join(files, "a.go")).outside}
 }
 
 // Views returns how the globs of the configuration see the files in dir and, unless

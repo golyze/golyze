@@ -125,10 +125,10 @@ func TestViews(t *testing.T) {
 	if got := views(own, api); len(got) != 0 {
 		t.Errorf("%v for files below the only directory of globs", got)
 	}
-	if got, want := views(both, api), (View{filepath.Dir(base), api, "../api"}); len(got) != 1 || got[0] != want {
+	if got, want := views(both, api), (View{filepath.Dir(base), api, "../api", true}); len(got) != 1 || got[0] != want {
 		t.Errorf("%v, want only %v", got, want)
 	}
-	got, want := views(own, linked), View{filepath.Dir(own), linked, "api"}
+	got, want := views(own, linked), View{filepath.Dir(own), linked, "api", false}
 	if len(got) != 1 || got[0] != want || !got[0].Holds() {
 		t.Fatalf("%v, want only %v", got, want)
 	}
@@ -174,6 +174,24 @@ func TestGlobsOutsideTheDirectory(t *testing.T) {
 		}
 	}
 
+	// A submodule is still a subdirectory of the repository of the linted files.
+	write(t, top, ".git/HEAD", "")
+	write(t, top, "sub/.git", "")
+	for file, want := range map[string]map[string]bool{
+		"pkg/a.go": {"**/*.go": false, "../**/*.go": true, "../pkg": true}, "sub/a.go": {"**/*.go": true}, "../other/a.go": {"**/*.go": true},
+	} {
+		for glob, want := range want {
+			globs, err := CompileGlobs([]string{glob})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := &Config{Ignores: globs, ignoresDir: newGlobDir(filepath.Join(top, "sub"))}
+			if got := c.Ignored(filepath.Join(top, filepath.FromSlash(file))); got != want {
+				t.Errorf("%q in a submodule ignores %s: %v, want %v", glob, file, got, want)
+			}
+		}
+	}
+
 	globs, err := CompileGlobs([]string{TestFiles})
 	if err != nil {
 		t.Fatal(err)
@@ -185,10 +203,12 @@ func TestGlobsOutsideTheDirectory(t *testing.T) {
 		got  bool
 		want bool
 	}{
-		{"below, everywhere", below.IgnoresTests(), false},
+		{"below, everywhere", below.IgnoresTests(top), false},
 		{"below, in its directory", below.IgnoresTestsIn(file("lint/sub")), true},
 		{"below, outside", below.IgnoresTestsIn(file("pkg")), false},
-		{"root, everywhere", root.IgnoresTests(), true},
+		{"submodule, everywhere", (&Config{Ignores: globs, ignoresDir: newGlobDir(file("sub"))}).IgnoresTests(top), false},
+		{"submodule, in it", (&Config{Ignores: globs, ignoresDir: newGlobDir(file("sub"))}).IgnoresTests(file("sub")), true},
+		{"root, everywhere", root.IgnoresTests(top), true},
 		{"root, in a directory", root.IgnoresTestsIn(file("pkg")), true},
 	} {
 		if tc.got != tc.want {

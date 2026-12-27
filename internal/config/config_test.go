@@ -156,7 +156,7 @@ func TestIgnoresTests(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := (&Config{Ignores: globs}).IgnoresTests(); got != tc.want {
+		if got := (&Config{Ignores: globs}).IgnoresTests("."); got != tc.want {
 			t.Errorf("%q: %v, want %v", tc.ignores, got, tc.want)
 		}
 	}

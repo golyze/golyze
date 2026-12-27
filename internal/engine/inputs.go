@@ -95,8 +95,8 @@ type stampedDirs struct {
 	// leftOut are the Go files of directories that the patterns match, but
 	// which go lists no package in: a build constraint leaves each of them out.
 	leftOut []string
-	// invalid are the Go files that go cannot open or parse. The run does not
-	// read them, but a change can make them sources.
+	// invalid are the Go files that go cannot open or parse, and the test files that
+	// the run does not read. A change can make them sources, or go refuse the package.
 	invalid []string
 	// absent are the paths that hold nothing and would be packages of the run.
 	absent []string
@@ -118,7 +118,7 @@ func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
 		if p.Dir != "" && !immutable(p, modcache) {
 			w.listed[p.Dir] = true
 			local = append(local, p)
-			invalid := p.Invalid
+			invalid := slices.Concat(p.Invalid, p.UnreadTests())
 			if len(p.Errors) > 0 {
 				for _, u := range load.Unread(in.g, in.tags, p.Dir) {
 					if !u.Denied() {

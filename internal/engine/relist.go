@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -196,7 +197,11 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 // maps files to those that hold their text (see edited).
 func sameListing(g *load.Graph, edited []string, headers map[string]listingText, texts map[string]string) bool {
 	byFile := map[string][]*load.Package{}
+	byDir := map[string]*load.Package{} // those whose tests are not read
 	for _, p := range g.Packages {
+		if p.Untested {
+			byDir[p.Dir] = p
+		}
 		for _, f := range p.Sources {
 			byFile[f] = append(byFile[f], p)
 		}
@@ -221,6 +226,9 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 	}
 	for _, path := range edited {
 		pkgs := byFile[path]
+		if untested := byDir[filepath.Dir(path)]; len(pkgs) == 0 && untested != nil && strings.HasSuffix(path, "_test.go") && untested.AcceptsTest(cmp.Or(texts[path], path)) {
+			continue
+		}
 		if len(pkgs) == 0 {
 			return false
 		}

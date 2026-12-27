@@ -379,7 +379,7 @@ func (s *scope) wholeKey(p *load.Package) cache.Key {
 		module = p.Module.Dir
 	}
 	for _, v := range s.files[p].Views(p.Dir, module) {
-		h.String("view").String(v.Dir).String(v.Files).String(v.Rel)
+		h.String("view").String(v.Dir).String(v.Files).String(v.Rel).Int(boolInt(v.Outside))
 	}
 	return h.Sum()
 }
@@ -505,7 +505,7 @@ func FirstDir(dir string, targets []string) string {
 // one, or of the configuration where the first target is.
 func guessBuilds(dir string, lookup *config.Lookup, t *targets, prev *manifest) builds {
 	if c := lookup.Every(); c != nil {
-		return builds{tags: c.BuildTags(), tests: !c.IgnoresTests(), by: c}
+		return builds{tags: c.BuildTags(), tests: !c.IgnoresTests(dir), by: c}
 	}
 	if prev != nil {
 		return builds{tags: prev.Tags, tests: prev.Tests}

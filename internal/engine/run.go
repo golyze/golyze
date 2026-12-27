@@ -289,6 +289,11 @@ func Run(o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Such a package says nothing of its errors, so those that import it do.
+	g.Unreport(func(p *load.Package, file string) bool {
+		c, err := lookup.In(p.Dir)
+		return err == nil && c.Ignored(file)
+	})
 	compared := moduleConfigs(lookup, g)
 	if err := full.compare(compared, g); err != nil {
 		return nil, err

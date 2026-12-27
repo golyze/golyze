@@ -55,9 +55,14 @@ type Package struct {
 	// ErrorAt is where go puts Errors[0] when that is in Sources; without
 	// one, its Filename is empty.
 	ErrorAt token.Position
-	Target  bool // matched by the patterns, not only a dependency
+	// StrayTest is set when Errors[0] is about a test file that a run without the
+	// tests does not read.
+	StrayTest *StrayTest
+	// Untested: a target whose test files the run does not read.
+	Untested bool
+	Target   bool // matched by the patterns, not only a dependency
 	// Reported: a run reports the errors of this package, which is a target or
-	// a copy that go made of one for a test.
+	// a copy that go made of one for a test. See Unreport.
 	Reported bool
 	Cgo      bool // has files that import "C"
 	RunsCgo  bool // is checked from cgo's output (see chooseCgo)
@@ -134,6 +139,7 @@ type Graph struct {
 	Sources *Sources
 
 	listed     []*listed
+	edited     map[string]string // Options.Edited
 	pkgConfigs *pkgConfigs
 	cgo        chan struct{} // closed when the cgo packages have their files
 	cgoErr     error
@@ -776,12 +782,39 @@ func build(all []*listed, tests bool, edited map[string]string) *Graph {
 	refuseCycles(g)
 	mergeCopies(g)
 	nameExternalTests(g, edited)
+	g.edited = edited
+	if !tests {
+		for _, p := range g.Packages {
+			p.withoutTests(edited)
+		}
+	}
 	for _, p := range g.Packages {
 		plain := g.ByID[p.PkgPath]
 		p.Reported = p.Target || plain != nil && plain.Target
 	}
 	g.Roots = roots(g, tests)
 	return g
+}
+
+// Unreport takes the packages of which ignored covers every file from those that a run
+// reports the errors of.
+func (g *Graph) Unreport(ignored func(p *Package, file string) bool) {
+	// A package and its copy with the tests have the same errors.
+	key := func(p *Package) string {
+		if p.IsExternalTest() {
+			return p.PkgPath
+		}
+		return cmp.Or(p.ForTest, p.PkgPath)
+	}
+	shown := map[string]bool{}
+	for _, p := range g.Packages {
+		if p.Reported && !shown[key(p)] {
+			shown[key(p)] = slices.ContainsFunc(p.Sources, func(f string) bool { return !ignored(p, f) })
+		}
+	}
+	for _, p := range g.Packages {
+		p.Reported = p.Reported && shown[key(p)]
+	}
 }
 
 // IsExternalTest reports whether p is the package of the _test files that
@@ -967,6 +1000,7 @@ func (g *Graph) DropTests(in func(dir string) bool) {
 	var without []*Package
 	for _, p := range roots(g, false) {
 		if p.ForTest == "" && in(p.Dir) {
+			p.withoutTests(g.edited)
 			without = append(without, p)
 		}
 	}
