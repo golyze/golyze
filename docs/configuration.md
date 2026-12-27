@@ -67,7 +67,11 @@ rules:
 
 [`golyze run --fix`](cli.md#fixes) applies the fixes that are safe, and `--fix-suggestions` the others too. The fixes of these built-in rules are safe:
 
-- `modernize`, except `importcomment`, `reflecttypeassert`, `slicesbackward` and `slicesclip`. These are the fixes that `go fix` applies by default, without the one of `slicesbackward`, which changes what a loop does when its body changes the slice;
+- `modernize`, except `atomictypes`, `importcomment`, `reflecttypeassert`, `slicesbackward`, `slicesclip` and `waitgroupgo`. A fix that `go fix` applies by default is safe, unless its rule is known to change a result, output or what `go vet` reports in code that nobody wrote to show it:
+  - the fix of `atomictypes` can change what a program prints, and make `go vet` report a copied lock;
+  - the fix of `waitgroupgo` can hide a call such as `t.Fatal` in a goroutine from `go vet`.
+
+  The fix of `slicesbackward`, which `go fix` applies too, is not safe either: it changes what a loop does when its body changes the slice;
 - `golyze/unused-suppression`, which removes the rule ID, and the whole comment when it is the last one.
 
 The fixes of other built-in rules and of [the repository's rules](custom-rules.md#offer-a-fix) are suggestions. The key `fix` changes that for a rule:
