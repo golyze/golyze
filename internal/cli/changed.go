@@ -1382,5 +1382,13 @@ func findingsOf(o engine.Options, cfgPath, tree, start string, places *changed.P
 		return engine.Run(o)
 	}
 	o.Configs = o.Configs.For(placedIn(tree, start, places), string(key)).WithOldIDs(places.OldIDs)
-	return engine.Run(o)
+	res, err := engine.Run(o)
+	if err == nil && checkOld != nil {
+		err = checkOld(res, tree, o.Dir)
+	}
+	return res, err
 }
+
+// checkOld looks at each run on the old code in the tests. Users have no such check:
+// a comparison that is a little off helps them more than none.
+var checkOld func(res *engine.Result, tree, dir string) error

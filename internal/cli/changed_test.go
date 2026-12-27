@@ -32,6 +32,7 @@ func TestMain(m *testing.M) {
 		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == findingsCommand.name {
+		checkOld = oldReads
 		if os.Getenv("TEST_SLOW_RULE") != "" {
 			carrySlowRule()
 		}
