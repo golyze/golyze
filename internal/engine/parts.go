@@ -34,6 +34,7 @@ type Golyzes interface {
 type Part struct {
 	Packages        []partPackage
 	Errors, Untyped []string
+	Failed          []string // the rules that could not run on some package
 	Rules           []string // the names of its Go rules
 	Counts          []int    // how many of them each module has
 	Seen            *seen    // with Options.Fresh
@@ -79,6 +80,7 @@ func partOf(ed *edited, configs *scope, linted []*load.Package, state map[*load.
 	for _, err := range res.Errors {
 		part.Errors = append(part.Errors, err.Error())
 	}
+	part.Failed = res.Failed
 	return part
 }
 
@@ -245,6 +247,7 @@ type collected struct {
 	packages int
 	errors   []error
 	untyped  []string
+	failed   []string
 	seen     []*seen // with Options.Fresh
 	// cgoFailed: for one of them, see manifest.CgoFailed.
 	cgoFailed bool
@@ -289,6 +292,7 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 		}
 		all.cgoFailed = all.cgoFailed || p.found.CgoFailed
 		all.untyped = append(all.untyped, p.found.Untyped...)
+		all.failed = append(all.failed, p.found.Failed...)
 		if p.found.Seen != nil {
 			all.seen = append(all.seen, p.found.Seen)
 		}

@@ -160,6 +160,12 @@ type Kept struct {
 	// Untyped are the files of the packages that did not parse or type-check,
 	// where findings can be missing.
 	Untyped []string
+	// ImportsUntyped are the files of the packages that import, directly or
+	// indirectly, one with a file in Untyped, so facts that they take from it
+	// can be missing. Set only with Options.RaiseGo.
+	ImportsUntyped []string
+	// Failed are the rules that could not run on some package.
+	Failed []string
 	// Configs are the golyze.yaml files that apply to a file that the run linted or
 	// to the go.mod of its module.
 	Configs []string

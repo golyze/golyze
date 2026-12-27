@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -199,4 +200,51 @@ func TestRunNewWithAGoLineThatTakesALaterToolchain(t *testing.T) {
 	put(t, map[string]string{"go.mod": withGo(version)})
 	wantRaised(t, 0, "go.mod:3: go went from 1.25 to "+version+", which shows 1 finding in code from before this change (staticcheck/SA1019 1); golyze run fails on it until golyze baseline update records it\n"+
 		"0 new since HEAD (1 existing not shown)\n")
+}
+
+// The findings in a package that imports a broken one can depend on its facts.
+func TestRunNewWithAGoLineThatBreaksADependency(t *testing.T) {
+	version := laterToolchain(t)
+	const wrapper = "package %s\n\nimport %q\n\nfunc Logf(format string, a ...any) { %s.Logf(format, a...) }\n"
+	const caller = "package %s\n\nimport %q\n\nfunc G() { %s.Logf(\"%%d\", \"x\") }\n"
+	const own = "\nfunc H() { fmt.Printf(\"%d\", \"x\") }\n"
+	q := strings.Replace(fmt.Sprintf(caller, "q", "example.com/m/p", "p"), "import ", "import \"fmt\"\nimport ", 1) + own
+	repository(t, map[string]string{
+		"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  govet/printf: error\n  staticcheck/SA1019: error\n",
+		"p/p.go":   "package p\n\nimport \"fmt\"\n\nfunc Logf(format string, a ...any) { fmt.Printf(format, a...) }\n\nfunc F() string { return name }\n",
+		"p/old.go": "//go:build !go1.26\n\npackage p\n\nconst name = \"p\"\n",
+		"q/q.go":   q,
+		"s/s.go":   fmt.Sprintf(wrapper, "s", "example.com/m/p", "p"),
+		"r/r.go":   fmt.Sprintf(caller, "r", "example.com/m/s", "s"),
+		// Only the raise shows this one, in a package that imports neither.
+		"m.go": "package m\n\nimport \"net/http/httputil\"\n\nfunc F(p *httputil.ReverseProxy) { p.Director = nil }\n",
+	})
+	put(t, map[string]string{"go.mod": withGo(version), "p/new.go": "//go:build go1.26\n\npackage p\n\nconst name = \"p\"\n"})
+	line := "go.mod:3: go went from 1.25 to " + version + ", which shows 1 finding in code from before this change (staticcheck/SA1019 1); golyze run fails on it until golyze baseline update records it\n"
+	wantRaised(t, 0, line+"0 new since HEAD (4 existing not shown)\n")
+
+	// The findings of both runs count once, so another one like them is new.
+	put(t, map[string]string{"q/q.go": strings.Replace(q, own, "\nfunc H() {\n\tfmt.Printf(\"%d\", \"x\")\n\tfmt.Printf(\"%d\", \"x\")\n}\n", 1)})
+	wantRaised(t, 1, "q/q.go:10:14: printf: fmt.Printf format %d has arg \"x\" of wrong type string (govet/printf)\n"+line+"1 new since HEAD (4 existing not shown)\n")
+}
+
+func TestRunNewWithAGoLineAndARuleThatFailsWithTheOldOne(t *testing.T) {
+	repository(t, map[string]string{
+		"go.mod": withGo("1.21"), "golyze.yaml": "rules:\n  local/callrule: error\n  modernize/forvar: error\n",
+		rulesFile: rulesOf(callsRule{Name: "callrule", Message: "no calls", FailsAt: "1.21"}), "m.go": copies,
+	})
+	put(t, map[string]string{"go.mod": withGo("1.24")})
+	const failed = "golyze: at HEAD: example.com/m: callrule: cannot read Go 1.21\n"
+	for range 2 { // the second is the cached run
+		code, stdout, stderr := run("run", "--new=HEAD")
+		want := "go.mod:3: go went from 1.21 to 1.24, which shows 1 finding in code from before this change (modernize/forvar 1); golyze run fails on it until golyze baseline update records it\n" +
+			"0 new since HEAD (2 existing not shown)\n"
+		if code != 0 || stdout != want || stderr != failed {
+			t.Errorf("exit %d; stderr %q; got:\n%s", code, stderr, stdout)
+		}
+	}
+	code, stdout, _ := run("run", "--new=HEAD", "--format", "json", "--rules", "local/callrule")
+	if code != 0 || strings.Contains(stdout, "RaisedGo") {
+		t.Errorf("exit %d, json: %s", code, stdout)
+	}
 }

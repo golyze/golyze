@@ -183,6 +183,9 @@ type Result struct {
 	Units       map[*load.Package]*check.Unit
 	Diagnostics []Diagnostic
 	Errors      []error
+	// Failed are the enabled analyzers that could not run on a root that
+	// type-checks, since they or what they require returned an error.
+	Failed []*analysis.Analyzer
 	// CheckDone is when the last type check finished.
 	CheckDone time.Duration
 	// Facts holds, per package that ran analyzers with facts, the facts
@@ -851,6 +854,7 @@ func Run(g *load.Graph, o Options) *Result {
 	}
 	execute(append(tasks, separateReruns(o.Reruns, actionTasks)...), procs)
 	res.Errors = append(res.Errors, factErrors(order, nodes)...)
+	res.Failed = failedAnalyzers(order, nodes, enabled)
 	if o.ExportFacts {
 		res.Facts = map[*load.Package][]byte{}
 		// In dependency order: gob numbers types in the order it first
@@ -869,6 +873,25 @@ func Run(g *load.Graph, o Options) *Result {
 		}
 	}
 	return res
+}
+
+func failedAnalyzers(order []*load.Package, nodes map[*load.Package]*node, enabled map[*analysis.Analyzer]bool) []*analysis.Analyzer {
+	seen := map[*analysis.Analyzer]bool{}
+	var out []*analysis.Analyzer
+	for _, p := range order {
+		n := nodes[p]
+		// An analyzer is skipped on a package that does not type-check.
+		if !n.root || n.unit.Untyped() {
+			continue
+		}
+		for a, failed := range n.failed {
+			if o := n.original(a); failed && enabled[a] && !seen[o] {
+				seen[o] = true
+				out = append(out, o)
+			}
+		}
+	}
+	return out
 }
 
 // heights gives each package an estimate of the work that waits for it, its own

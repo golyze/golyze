@@ -85,14 +85,55 @@ func (f *findings) withoutRaiseWhereItBreaks() *findings {
 	return &out
 }
 
-// shows describes the findings that only the raised lines show.
-func (r *raisedGo) shows(found []report.Issue) []report.RaisedGo {
+// withOldWhereImportsBreak adds what the old lines give for the files whose
+// packages import one that does not type-check with the raised lines: a finding
+// that depends on facts of that one is missing with them.
+func (f *findings) withOldWhereImportsBreak() *findings {
+	if len(f.ImportsUntyped) == 0 {
+		return f
+	}
+	type place struct {
+		file         string
+		line, column int
+		rule         string
+	}
+	at := func(is report.Issue) place {
+		return place{is.Pos.Filename, is.Pos.Line, is.Pos.Column, is.Rule}
+	}
+	affected := map[string]bool{}
+	for _, name := range f.ImportsUntyped {
+		affected[name] = true
+	}
+	have := map[place]int{}
+	for _, is := range f.Issues {
+		have[at(is)]++
+	}
+	out := *f
+	out.Issues = slices.Clone(f.Issues)
+	for _, is := range f.OldGo.Issues {
+		if !affected[is.Pos.Filename] {
+			continue
+		}
+		// A second copy would let a new finding pass as an old one.
+		if have[at(is)] > 0 {
+			have[at(is)]--
+			continue
+		}
+		out.Issues = append(out.Issues, is)
+	}
+	report.Sort(out.Issues)
+	return &out
+}
+
+// shows describes the findings that only the raised lines show, without those of
+// the rules that failed with the old ones, of which golyze cannot tell the number.
+func (r *raisedGo) shows(found []report.Issue, failed []string) []report.RaisedGo {
 	var out []report.RaisedGo
 	for _, l := range r.lines {
 		n, does, byRule := 0, "lists", map[string]int{}
 		for _, is := range found {
 			module, e, ok := r.now.EntryOf(is)
-			if !ok || module != filepath.Dir(l.Pos.Filename) {
+			if !ok || module != filepath.Dir(l.Pos.Filename) || slices.Contains(failed, e.Rule) {
 				continue
 			}
 			if is.Level == "error" {

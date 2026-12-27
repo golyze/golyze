@@ -803,6 +803,11 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		res.Errors = append(res.Errors, dr.Errors...)
+		for _, a := range dr.Failed {
+			for _, c := range rulesOf(configs.checks, a) {
+				res.Failed = append(res.Failed, c.ID())
+			}
+		}
 		for _, p := range misses {
 			state[p].decided = true
 			res.Errors = append(res.Errors, state[p].unshown...)
@@ -861,9 +866,12 @@ func Run(o Options) (*Result, error) {
 		untyped = append(untyped, found.untyped...)
 		slices.Sort(untyped)
 		res.Errors = distinctErrors(append(res.Errors, found.errors...))
+		res.Failed = append(res.Failed, found.failed...)
 		res.Golyzes, saw = golyzesOf(elsewhere), found.seen
 	}
 	sortErrors(res.Errors)
+	slices.Sort(res.Failed)
+	res.Failed = slices.Compact(res.Failed)
 	all = append(all, foreignSuppressions(lookup, foreign, all)...)
 	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
 	// After an error some analyzers may not have run.
@@ -915,6 +923,9 @@ func Run(o Options) (*Result, error) {
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
 	res.Untyped, res.Configs = untyped, full.paths()
+	if len(o.RaiseGo) > 0 && !o.Part {
+		res.ImportsUntyped = ed.originals(importsUntyped(g, untyped))
+	}
 	if o.Rules != nil && !o.Part {
 		if res.RuleLevels, err = ruleLevels(o, t, full, everyRoot, lopts.Tags); err != nil {
 			return nil, err
@@ -1024,6 +1035,38 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 					files = append(files, f)
 				}
 			}
+		}
+	}
+	slices.Sort(files)
+	return slices.Compact(files)
+}
+
+// importsUntyped lists the files of the roots that import, directly or
+// indirectly, a package with a file in untyped.
+func importsUntyped(g *load.Graph, untyped []string) []string {
+	if len(untyped) == 0 {
+		return nil
+	}
+	broken := map[string]bool{}
+	for _, f := range untyped {
+		broken[f] = true
+	}
+	known := map[*load.Package]bool{}
+	var reaches func(p *load.Package) bool
+	reaches = func(p *load.Package) bool {
+		out, ok := known[p]
+		if !ok {
+			out = slices.ContainsFunc(deps(p), func(d *load.Package) bool {
+				return slices.ContainsFunc(d.Sources, func(f string) bool { return broken[f] }) || reaches(d)
+			})
+			known[p] = out
+		}
+		return out
+	}
+	var files []string
+	for _, p := range g.Roots {
+		if reaches(p) {
+			files = append(files, p.Sources...)
 		}
 	}
 	slices.Sort(files)

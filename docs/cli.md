@@ -656,6 +656,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 
 - **What to do:** leave that code as it is, and run [`golyze baseline update`](#golyze-baseline-update). Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
 - **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
+- **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its issues the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 

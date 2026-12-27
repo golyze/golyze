@@ -35,6 +35,7 @@ type callsRule struct {
 	Message string
 	Except  string // a function where the calls are fine
 	Fix     string // what to call instead
+	FailsAt string // a `go` line with which the rule returns an error
 }
 
 const rulesFile = ".golyze/rules/rules.go"
@@ -177,6 +178,9 @@ func carryRules() error {
 }
 
 func (r callsRule) run(pass *analysis.Pass) (any, error) {
+	if r.FailsAt != "" && pass.Module.GoVersion == r.FailsAt {
+		return nil, fmt.Errorf("cannot read Go %s", r.FailsAt)
+	}
 	for _, f := range pass.Files {
 		for _, d := range f.Decls {
 			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == r.Except {

@@ -534,7 +534,13 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	c.before = before.Errors
 	if before.OldGo != nil {
-		before = before.withoutRaiseWhereItBreaks()
+		// What fails only with the old line leaves its number of findings unknown.
+		for _, e := range before.OldGo.Errors {
+			if !slices.Contains(c.before, e) {
+				c.before = append(c.before, e)
+			}
+		}
+		before = before.withoutRaiseWhereItBreaks().withOldWhereImportsBreak()
 	}
 	typesOnly := func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) }
 	before.Issues = slices.DeleteFunc(before.Issues, typesOnly)
@@ -550,7 +556,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		// Of the old findings alone, so that a new one cannot take the place of one.
 		only, _ := changed.Match(diff, c.edits, tree, existing, slices.DeleteFunc(before.OldGo.Issues, typesOnly), c.unchecked, text)
 		only = slices.DeleteFunc(only, func(is report.Issue) bool { return !covered[is] })
-		c.raisedGo = raised.shows(records.unrecorded(only, existing))
+		c.raisedGo = raised.shows(records.unrecorded(only, existing), before.OldGo.Failed)
 		for i := range c.raisedGo {
 			c.raisedGo[i].Pos.Filename = spell(c.raisedGo[i].Pos.Filename)
 		}
@@ -867,6 +873,8 @@ type findings struct {
 	Issues  []report.Issue
 	Errors  []string
 	Untyped []string
+	// ImportsUntyped and Failed are those of the engine's Result.
+	ImportsUntyped, Failed []string
 	// ModuleDirs is that of the engine's Result.
 	ModuleDirs []string
 	// Toolchain is that of the engine's Result.
@@ -1265,6 +1273,7 @@ var findingsCommand = command{
 				found.Config = errors.As(err, &ce)
 			} else if found.Part = res.Part; found.Part == nil {
 				found.Issues, found.Untyped, found.ModuleDirs, found.Toolchain = res.Issues, res.Untyped, res.ModuleDirs, res.Toolchain
+				found.ImportsUntyped, found.Failed = res.ImportsUntyped, res.Failed
 				for _, e := range res.Errors {
 					found.Errors = append(found.Errors, e.Error())
 				}

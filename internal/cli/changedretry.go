@@ -39,6 +39,8 @@ func withoutBreaking(before *findings, tree *changed.Tree, lint func(without []s
 // type-check in found.
 func withoutBroken(before, found *findings) *findings {
 	after := *found
+	after.Failed = union(found.Failed, before.Failed)
+	after.ImportsUntyped = union(found.ImportsUntyped, before.ImportsUntyped)
 	broken, wasBroken := dirsOf(after.Untyped), dirsOf(before.Untyped)
 	if !slices.ContainsFunc(after.Untyped, func(f string) bool { return !wasBroken[filepath.Dir(f)] }) {
 		return &after
@@ -85,6 +87,12 @@ func eachString(v reflect.Value, f func(string) string) {
 			v.SetMapIndex(k, value)
 		}
 	}
+}
+
+func union(a, b []string) []string {
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func dirsOf(files []string) map[string]bool {
