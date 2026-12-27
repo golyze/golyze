@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"testing"
 )
 
@@ -24,6 +25,14 @@ func typeErrors(t *testing.T, src string) []TypeError {
 	}}
 	_, _ = conf.Check("a", fset, []*ast.File{f}, nil)
 	return out
+}
+
+func TestImportsLosesComments(t *testing.T) {
+	const src = "package a\n\nimport (\n\t// Prints.\n\t\"fmt\" // why\n\t/* text */ \"strings\"\n\t// Stays.\n\t\"os\"\n)\n\nvar _ = os.Args\n"
+	_, lost := Imports([]byte(src), typeErrors(t, src))
+	if want := []string{"// Prints.", "// why", "/* text */"}; !slices.Equal(lost, want) {
+		t.Errorf("got %q, want %q", lost, want)
+	}
 }
 
 func TestImports(t *testing.T) {
@@ -47,6 +56,14 @@ func TestImports(t *testing.T) {
 		"an import below a directive": {
 			"package a\n\n//go:generate stringer\nimport \"os\"\n\nvar a int\n",
 			"package a\n\n//go:generate stringer\n\nvar a int\n",
+		},
+		"imports with a comment in front": {
+			"package a\n\n/* why */\nimport \"os\"\n\nimport (\n\t// It prints,\n\t/* in\n\tsteps */ /* or not */ \"fmt\"\n\t\"io\" // for a\n\t/* text */ \"strings\"\n)\n\nvar _ = io.EOF\n",
+			"package a\n\nimport (\n\t\"io\" // for a\n)\n\nvar _ = io.EOF\n",
+		},
+		"one for another with a comment in front": {
+			"package a\n\n/* It formats. */\nimport \"fmt\"\n\nvar _ = errors.New\n",
+			"package a\n\nimport \"errors\"\n\nvar _ = errors.New\n",
 		},
 		"one for another with a comment": {
 			"package a\n\n// It formats.\nimport \"fmt\"\n\nvar _ = errors.New\n",
@@ -154,12 +171,12 @@ func TestImports(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := string(Imports([]byte(tc.src), typeErrors(t, tc.src))); got != tc.want {
-				t.Errorf("got\n%s\nwant\n%s", got, tc.want)
+			if text, _ := Imports([]byte(tc.src), typeErrors(t, tc.src)); string(text) != tc.want {
+				t.Errorf("got\n%s\nwant\n%s", text, tc.want)
 			}
 			src, want := crlf(tc.src), crlf(tc.want)
-			if got := string(Imports([]byte(src), typeErrors(t, src))); got != want {
-				t.Errorf("with CRLF: got %q, want %q", got, want)
+			if text, _ := Imports([]byte(src), typeErrors(t, src)); string(text) != want {
+				t.Errorf("with CRLF: got %q, want %q", text, want)
 			}
 		})
 	}

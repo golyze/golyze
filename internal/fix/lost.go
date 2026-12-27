@@ -64,3 +64,14 @@ func hasComment(text string) bool {
 }
 
 func blank(text []byte) bool { return len(bytes.TrimSpace(text)) == 0 }
+
+// CommentLines returns the lines on which comments with this text start.
+func CommentLines(src []byte, text string) []int {
+	var lines []int
+	for _, c := range (&source{src: src}).find() {
+		if string(src[c[0]:c[1]]) == text {
+			lines = append(lines, 1+bytes.Count(src[:c[0]], []byte("\n")))
+		}
+	}
+	return lines
+}

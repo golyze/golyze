@@ -223,8 +223,9 @@ type Result struct {
 	Part  *Part
 	sight *sight // with Options.Fresh
 	// Listed are the packages of the main modules, set only with
-	// Options.Listed, as are TypeErrors, those in packages with an edited
-	// file, and Hidden, the findings that the baseline allows.
+	// Options.Listed, as are TypeErrors, those in linted packages and in those
+	// with an edited file when there is one, and Hidden, the findings that the
+	// baseline allows.
 	Listed     []Package
 	TypeErrors []TypeError
 	Hidden     []report.Issue
@@ -270,7 +271,7 @@ type Package struct {
 	Imports []string
 }
 
-// TypeError is a type error at an offset in an edited file.
+// TypeError is a type error at an offset in a file.
 type TypeError struct {
 	File    string
 	Offset  int

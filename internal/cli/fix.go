@@ -128,7 +128,7 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 		return nil, nil, err
 	}
 	files, fixed = fx.result()
-	fx.writeNotes(fixed)
+	fx.writeNotes(fixed, fx.lostImports())
 	if f.flags.diff {
 		return files, fixed, nil
 	}

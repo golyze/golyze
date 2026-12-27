@@ -24,15 +24,16 @@ type TypeError struct {
 // Imports removes the imports that a file does not use and adds those of the
 // standard library that it lacks and does not import under another name, both as the type checker found them. It
 // leaves alone what has more than one answer, and returns the text as it is
-// when there is nothing to do.
+// when there is nothing to do. lost are the comments that it deletes along with
+// the imports.
 //
 // Only the import lines change, so that a file that gofmt would change is not
 // formatted, as goimports would do.
-func Imports(src []byte, errs []TypeError) []byte {
+func Imports(src []byte, errs []TypeError) (text []byte, lost []string) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
-		return src
+		return src, nil
 	}
 	offset := func(p token.Pos) int { return fset.PositionFor(p, false).Offset }
 	unused := map[*ast.ImportSpec]bool{}
@@ -55,31 +56,31 @@ func Imports(src []byte, errs []TypeError) []byte {
 	var es edits
 	for _, d := range f.Decls {
 		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {
-			es = append(es, without(src, gd, unused, offset)...)
+			es = append(es, without(src, gd, f.Comments, unused, offset)...)
 		}
 	}
 	es = append(es, importing(src, f, lacking(f, missing(f, undefined, offset), unused), unused, offset)...)
 	if len(es) == 0 {
-		return src
+		return src, nil
 	}
 	slices.SortStableFunc(es, func(a, b report.Edit) int { return cmp.Or(a.Start-b.Start, a.End-b.End) })
 	for i, e := range es[1:] {
 		if e.Start < es[i].End {
-			return src
+			return src, nil
 		}
 	}
 	if !ParseText(src).coversSame(es) {
-		return src
+		return src, nil
 	}
 	ends := newLines(src)
 	for i, e := range es {
 		es[i].Text = withEnds(e.Text, ends.eol(e.Start))
 	}
-	return formatted(src, es.apply(src))
+	return formatted(src, es.apply(src)), (&source{src: src}).lost(es)
 }
 
 // without returns the edits that remove the unused imports of a declaration.
-func without(src []byte, d *ast.GenDecl, unused map[*ast.ImportSpec]bool, offset func(token.Pos) int) []report.Edit {
+func without(src []byte, d *ast.GenDecl, comments []*ast.CommentGroup, unused map[*ast.ImportSpec]bool, offset func(token.Pos) int) []report.Edit {
 	remove := []ast.Node{d}
 	if !allIn(d, unused) {
 		remove = nil
@@ -103,7 +104,7 @@ func without(src []byte, d *ast.GenDecl, unused map[*ast.ImportSpec]bool, offset
 		if ok {
 			doc = s.Doc
 		}
-		start := offset(withDoc(n.Pos(), doc))
+		start := startOf(src, n.Pos(), doc, comments, offset)
 		if doc != nil && start > offset(doc.Pos()) {
 			for _, c := range doc.List {
 				if strings.HasPrefix(c.Text, "//golyze:ignore") {
@@ -125,6 +126,25 @@ func without(src []byte, d *ast.GenDecl, unused map[*ast.ImportSpec]bool, offset
 		out = append(out, report.Edit{Start: from, End: to})
 	}
 	return out
+}
+
+// startOf returns where to remove an import from, with the comments that are
+// about it. go/ast has those in front of it on its line, such as
+// /* a reason */ "sort", for no part of it.
+func startOf(src []byte, pos token.Pos, doc *ast.CommentGroup, comments []*ast.CommentGroup, offset func(token.Pos) int) int {
+	at := offset(withDoc(pos, doc))
+	for _, g := range slices.Backward(comments) {
+		for i, c := range slices.Backward(g.List) {
+			end := offset(c.End())
+			if end > at || bytes.IndexByte(src[end:at], '\n') >= 0 || !blank(src[end:at]) {
+				continue
+			}
+			if at = offset(c.Pos()); i == len(g.List)-1 {
+				at = offset(withDoc(c.Pos(), g))
+			}
+		}
+	}
+	return at
 }
 
 // withDoc returns where to remove an import from: its comment, left there,
@@ -207,7 +227,7 @@ func importing(src []byte, f *ast.File, paths []string, unused map[*ast.ImportSp
 	}
 	d := f.Decls[0].(*ast.GenDecl) // imports are first
 	if allIn(d, unused) {
-		return []report.Edit{insert(offset(withDoc(d.Pos(), d.Doc)), alone)}
+		return []report.Edit{insert(startOf(src, d.Pos(), d.Doc, f.Comments, offset), alone)}
 	}
 	if at, ok := ParseText(src).aside(offset(d.Pos())); ok {
 		return []report.Edit{insert(at, alone+"\n")}

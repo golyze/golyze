@@ -71,12 +71,17 @@ type fixer struct {
 	lost map[report.Issue][]string
 }
 
+// lostComment is a comment that went along with an import that the fixes left
+// unused.
+type lostComment struct{ file, text string }
+
 // step is the code after a pass. The first one of a run is the code as it was,
 // without a pass.
 type step struct {
 	now     map[string][]byte
 	pass    *fix.Pass
 	fixed   []report.Issue // by the pass, in the order of its Made
+	lost    []lostComment  // by removing imports after it
 	dropped int            // how many rules had been dropped
 }
 
@@ -120,7 +125,7 @@ func (f *fixer) run(issues []report.Issue) error {
 		if len(a.fixed) == 0 {
 			return nil
 		}
-		next := step{now: a.edited, pass: a.pass, fixed: a.fixed, dropped: f.droppedSoFar()}
+		next := step{now: a.edited, pass: a.pass, fixed: a.fixed, lost: a.lost, dropped: f.droppedSoFar()}
 		if i := slices.IndexFunc(f.steps, func(s step) bool { return f.same(s, next) }); i >= 0 {
 			f.settle(i, next)
 			return nil
@@ -467,6 +472,7 @@ type attempt struct {
 	edited map[string][]byte
 	pass   *fix.Pass
 	fixed  []report.Issue
+	lost   []lostComment
 	res    *passResult
 	// broken are the packages that type-checked without the fixes.
 	broken []engine.Package
@@ -512,9 +518,12 @@ func (f *fixer) try(issues []report.Issue) (*attempt, error) {
 		}
 		repaired := false
 		for name, errs := range errs {
-			text := fix.Imports(a.edited[name], errs)
+			text, lost := fix.Imports(a.edited[name], errs)
 			repaired = repaired || !bytes.Equal(text, a.edited[name])
 			a.edited[name] = text
+			for _, comment := range lost {
+				a.lost = append(a.lost, lostComment{name, comment})
+			}
 		}
 		if !repaired {
 			a.addNewer(newer)
@@ -935,8 +944,9 @@ const maxPlaces = 3
 
 // writeNotes says what a run that asked for fixes has to know beside the findings:
 // the fixes that golyze did not apply because of what they edit, and the comments
-// that the applied ones delete. It returns the lines about those comments.
-func (f *fixer) writeNotes(fixed []report.Issue) (deleted []string) {
+// that the applied ones delete, with those of imports in lost. It returns the
+// lines about those comments.
+func (f *fixer) writeNotes(fixed []report.Issue, lost []lostComment) (deleted []string) {
 	type leftOut struct{ rule, why string }
 	places := map[leftOut][]string{}
 	var order []leftOut
@@ -969,7 +979,40 @@ func (f *fixer) writeNotes(fixed []report.Issue) (deleted []string) {
 			deleted = append(deleted, line)
 		}
 	}
+	type place struct {
+		lostComment
+		line int // 0 when several comments of the file have the text
+	}
+	var gone []place
+	for _, c := range lost {
+		if lines := fix.CommentLines(f.disk[c.file], c.text); len(lines) == 1 {
+			gone = append(gone, place{c, lines[0]})
+		} else if len(lines) > 1 {
+			gone = append(gone, place{c, 0})
+		} // else a fix wrote it
+	}
+	slices.SortStableFunc(gone, func(a, b place) int { return cmp.Or(strings.Compare(a.file, b.file), a.line-b.line) })
+	for _, c := range gone {
+		at := escape.Text(relativeTo(f.dir)(c.file))
+		if c.line > 0 {
+			at = fmt.Sprintf("%s:%d", at, c.line)
+		}
+		text, _, _ := strings.Cut(c.text, "\n")
+		line := fmt.Sprintf("golyze: %s: removing an import that the fixes left unused deletes the comment %s", at, escape.Text(text))
+		fmt.Fprintln(f.stderr, line)
+		deleted = append(deleted, line)
+	}
 	return deleted
+}
+
+// lostImports returns the comments that went along with imports in the passes
+// that count.
+func (f *fixer) lostImports() []lostComment {
+	var lost []lostComment
+	for _, s := range f.steps {
+		lost = append(lost, s.lost...)
+	}
+	return lost
 }
 
 // result returns the files that the fixes change, by name, and the findings

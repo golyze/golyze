@@ -40,7 +40,7 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 			return nil, err
 		}
 		files, fixed := f.result()
-		deleted := f.writeNotes(fixed)
+		deleted := f.writeNotes(fixed, f.lostImports())
 		return &lsp.FixResult{Files: files, Notes: strings.TrimSpace(notes.String()), Deleted: deleted}, nil
 	}
 	issues := found.issues()
@@ -63,7 +63,7 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 	}
 	f.now = a.edited
 	files, _ := f.result()
-	deleted := f.writeNotes(a.fixed)
+	deleted := f.writeNotes(a.fixed, a.lost)
 	return &lsp.FixResult{Files: files, Notes: strings.TrimSpace(notes.String()), Deleted: deleted}, nil
 }
 

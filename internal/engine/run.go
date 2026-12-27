@@ -474,6 +474,10 @@ func Run(o Options) (*Result, error) {
 			if e != nil && !load.SameHeaders(e.Headers) || e != nil && e.Config != (cache.Key{}) && e.Config != configs.wholeKey(p) {
 				e = nil
 			}
+			// It does not have the errors, which say what a fix broke.
+			if e != nil && e.Untyped && roots[p] && !ed.none() {
+				e = nil
+			}
 			mu.Lock()
 			st.key, st.entry = k, e
 			if !ok {
@@ -686,6 +690,8 @@ func Run(o Options) (*Result, error) {
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
 				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
+			} else if roots[p] && !ed.none() {
+				st.errors = ed.typeErrors(fset, f.Unit.TypeErrors)
 			}
 			if roots[p] {
 				st.suppressions = configs.readSuppressions(o, f.Unit, fset)
