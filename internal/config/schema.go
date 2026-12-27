@@ -81,8 +81,12 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 				"description":   "The build to lint.",
 				"maxProperties": 1,
 				"additionalProperties": object{
-					"type":                 []any{"object", "null"},
-					"properties":           object{"tags": globs},
+					"type": []any{"object", "null"},
+					"properties": object{"tags": object{
+						"type": []any{"array", "null"},
+						// One build tag each, as parse requires.
+						"items": object{"type": "string", "pattern": `^[^\s,']*$`},
+					}},
 					"additionalProperties": false,
 				},
 			},

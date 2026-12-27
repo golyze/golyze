@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -352,7 +353,18 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	if len(f.Builds) > 1 {
 		return nil, fmt.Errorf("%s: builds: the prototype supports one build", path)
 	}
-	for _, b := range f.Builds {
+	for name, b := range f.Builds {
+		for i, tag := range b.Tags {
+			// go list splits such an entry and golyze's own listing does not,
+			// which leaves the files of the tags out without a word.
+			if strings.ContainsFunc(tag, separatesTags) {
+				at := path
+				if i < len(lines.tags) {
+					at = fmt.Sprintf("%s:%d", path, lines.tags[i])
+				}
+				return nil, fmt.Errorf("%s: builds: %s: tags: %q is not one build tag: write each tag as its own entry, without spaces, commas or quotes", at, escape.Text(name), tag)
+			}
+		}
 		c.tags = nil
 		if tags := b.Tags; tags != nil {
 			// Asked only of the runs that reach the build, as it can start go.
@@ -373,6 +385,10 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	}
 	return c, nil
 }
+
+// separatesTags reports whether go can read r in -tags as more than a part of
+// a tag.
+func separatesTags(r rune) bool { return r == ',' || r == '\'' || unicode.IsSpace(r) }
 
 // extended returns the file that an entry of extends in dir names, if it names one
 // by its path.

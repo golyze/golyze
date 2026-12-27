@@ -12,6 +12,9 @@ import (
 
 var goType = regexp.MustCompile(`struct \{|map\[|\[\]|interface \{|\bconfig\.|\bint64\b|\bfloat64\b|into (string|int|bool)\b`)
 
+// oneEach ends the error for an entry of tags that is not one build tag.
+const oneEach = "write each tag as its own entry, without spaces, commas or quotes"
+
 // keys lists the keys of .golyze.yaml that a t holds, as paths in which "*" is
 // a name that the file chooses or an item of a list.
 func keys(t reflect.Type, path string) []string {
@@ -94,6 +97,11 @@ func TestMistakes(t *testing.T) {
 		"builds.*.tags": {
 			{"builds:\n  linux: {tags: a}", ":2: builds: linux: tags: want a list of strings"},
 			{"builds:\n  linux:\n    tags:\n      - {a: b}", ":4: builds: linux: tags: want a string"},
+			// Read after decoding.
+			{"builds:\n  linux: {tags: [e2e integration]}", `:2: builds: linux: tags: "e2e integration" is not one build tag: ` + oneEach},
+			{"builds:\n  linux:\n    tags:\n      - e2e\n      - a,b", `:5: builds: linux: tags: "a,b" is not one build tag: ` + oneEach},
+			{"builds:\n  linux: {tags: [\"e2e\\t\"]}", `:2: builds: linux: tags: "e2e\t" is not one build tag: ` + oneEach},
+			{"builds:\n  linux: {tags: [\"'e2e'\"]}", `:2: builds: linux: tags: "'e2e'" is not one build tag: ` + oneEach},
 		},
 	}
 	all := keys(reflect.TypeFor[file](), "")

@@ -296,6 +296,9 @@ func TestConfigSchemaRejectsWhatGolyzeDoes(t *testing.T) {
 		"ignores: gen/**\n",
 		"builds: {a: {}, b: {}}\n",
 		"builds: {a: {flags: []}}\n",
+		"builds: {a: {tags: [e2e integration]}}\n",
+		"builds: {a: {tags: ['e2e,integration']}}\n",
+		"builds: {a: {tags: [\"'e2e'\"]}}\n",
 		rule("govet/printf", "{level: error, options: {funcs: }}"),
 	} {
 		golyze, schema := loadRejects(t, dir, content), valid(content)

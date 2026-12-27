@@ -16,6 +16,7 @@ type lines struct {
 	rules     map[string]int
 	overrides []map[string]int // the rules of each override
 	ignores   []int
+	tags      []int // those of the one build
 }
 
 func readLines(data []byte) (lines, error) {
@@ -37,6 +38,11 @@ func readLines(data []byte) (lines, error) {
 	}
 	for _, g := range elements(top["ignores"].value) {
 		out.ignores = append(out.ignores, g.Line)
+	}
+	for _, b := range mapping(top["builds"].value) {
+		for _, t := range elements(mapping(b.value)["tags"].value) {
+			out.tags = append(out.tags, t.Line)
+		}
 	}
 	return out, nil
 }
