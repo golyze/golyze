@@ -163,6 +163,17 @@ func planDeps(x *exactCopies, withFacts []*analysis.Analyzer) depPlan {
 	return p
 }
 
+// declOnly reports whether every analyzer of run with facts is one that
+// golyze knows to take them from declarations.
+func declOnly(x *exactCopies, run []*analysis.Analyzer) bool {
+	for _, a := range run {
+		if len(a.FactTypes) > 0 && (!KnownFacts(a) || x.tier(a) != depDecl) {
+			return false
+		}
+	}
+	return true
+}
+
 // needsBodies reports whether a parsed ModeDecl unit holds a function whose
 // facts come from its body: one marked `//go:fix inline` for inline, or one
 // of the form `func f(x T) *T { return &x }` for newexpr. Such a unit is

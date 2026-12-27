@@ -45,7 +45,14 @@ const menu: MenuGroup[] = [
       page('configuration', 'Configuration'),
     ],
   },
-  { title: 'Guides', pages: [page('custom-rules', 'Custom rules'), page('editors', 'Editors')] },
+  {
+    title: 'Guides',
+    pages: [
+      page('adopt-an-analyzer', 'Adopt an analyzer'),
+      page('custom-rules', 'Custom rules'),
+      page('editors', 'Editors'),
+    ],
+  },
   { title: 'Speed', pages: [page('benchmarks', 'Benchmarks')] },
 ];
 const published = new Set(
