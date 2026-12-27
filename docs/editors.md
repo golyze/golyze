@@ -10,7 +10,11 @@ Neovim 0.11 or later starts language servers itself, so golyze needs no plugin. 
 vim.lsp.config("golyze", {
   cmd = { "golyze", "lsp" },
   filetypes = { "go" },
-  root_markers = { "go.work", "go.mod" },
+  -- A go.work above the file is the root, or else its go.mod. With root_markers,
+  -- Neovim 0.11.0 takes the nearest of both and starts a golyze for each module.
+  root_dir = function(bufnr, on_dir)
+    on_dir(vim.fs.root(bufnr, "go.work") or vim.fs.root(bufnr, "go.mod"))
+  end,
   -- Checking a module can run code of its repository.
   init_options = { trusted = { vim.fn.expand("~/src/my-project") } },
 })
@@ -39,7 +43,11 @@ golyze changes nothing on its own. To apply the safe fixes of a file each time y
 vim.api.nvim_create_autocmd("BufWritePre", {
   pattern = "*.go",
   callback = function(args)
-    for _, client in ipairs(vim.lsp.get_clients({ bufnr = args.buf, name = "golyze" })) do
+    local clients = vim.tbl_filter(function(client)
+      -- Each pinned golyze has a name of its own.
+      return vim.startswith(client.name, "golyze")
+    end, vim.lsp.get_clients({ bufnr = args.buf }))
+    for _, client in ipairs(clients) do
       local start = { line = 0, character = 0 }
       -- Saving waits for golyze, which checks the text first, for 5 seconds at most.
       local response = client:request_sync("textDocument/codeAction", {
@@ -72,8 +80,20 @@ vim.lsp.config("golyze", {
   cmd = { "mise", "-C", project, "exec", "--", "golyze", "lsp" },
   filetypes = { "go" },
   root_dir = function(bufnr, on_dir)
-    local dir = vim.uv.fs_realpath(vim.fs.dirname(vim.api.nvim_buf_get_name(bufnr)))
-    if dir and vim.fs.relpath(project, dir) then
+    local name = vim.api.nvim_buf_get_name(bufnr)
+    -- A buffer of a plugin, such as zipfile://... or tarfile:..., is no file, and
+    -- the loop would take it up to ".", the current directory. A drive letter of
+    -- Windows has one letter.
+    if name:find("^%a[%w+.-]+:") then
+      return
+    end
+    local dir = vim.fs.dirname(name)
+    -- A new file can be in a directory that does not exist yet.
+    while not vim.uv.fs_stat(dir) and vim.fs.dirname(dir) ~= dir do
+      dir = vim.fs.dirname(dir)
+    end
+    local real = vim.uv.fs_realpath(dir)
+    if real and vim.fs.relpath(project, real) then
       on_dir(project)
     end
   end,
@@ -82,7 +102,7 @@ vim.lsp.config("golyze", {
 vim.lsp.enable("golyze")
 ```
 
-This golyze starts only for the files of that project, and also runs the `go` that mise picks there. If mise says that the configuration of the project is not trusted, run `mise trust` in it. For another project with a golyze of its own, add a configuration with another name.
+This golyze starts only for the files of that project, and also runs the `go` that mise picks there. If mise says that the configuration of the project is not trusted, run `mise trust` in it. For another project with a golyze of its own, add a configuration with another name that starts with `golyze`, such as `golyze_other`, so that the hook of [Apply fixes](#apply-fixes) takes it too.
 
 Do not use `mise exec` without `-C`, or a command that looks for the version from the directory of the opened file: any repository that you open could then choose the program that Neovim runs.
 

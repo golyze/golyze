@@ -74,7 +74,8 @@ func TestNeovim(t *testing.T) {
 }
 
 // The configuration for a pinned golyze runs mise for the project, also when its
-// path has a symbolic link, and for no other repository. This mise only goes to
+// path has a symbolic link, and for no other repository. It serves a new file in
+// a new directory too. This mise only goes to
 // the directory and runs the command.
 func TestNeovimPinned(t *testing.T) {
 	n := neovimSetup(t, `cmd = { "mise",`)
@@ -97,8 +98,9 @@ func TestNeovimPinned(t *testing.T) {
 	t.Setenv("TEST_OTHER", other)
 	t.Setenv("TEST_MISE_LOG", log)
 	var result struct {
-		Error         string
-		Others, Shown int
+		Error                 string
+		Others, Shown, Plugin int
+		New                   bool
 	}
 	n.run(t, "testdata/neovim-pinned.lua", &result)
 	if result.Error != "" {
@@ -106,6 +108,12 @@ func TestNeovimPinned(t *testing.T) {
 	}
 	if result.Others != 0 || result.Shown == 0 {
 		t.Errorf("%d servers for another repository, want 0, and %d findings in the project, want some", result.Others, result.Shown)
+	}
+	if !result.New {
+		t.Error("no server for a new file in a new directory")
+	}
+	if result.Plugin != 0 {
+		t.Errorf("%d servers for a buffer that is no file, want 0", result.Plugin)
 	}
 	b, err := os.ReadFile(log)
 	if want := filepath.Join(code, "my-project") + "\n"; err != nil || string(b) != want {
