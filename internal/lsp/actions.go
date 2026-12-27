@@ -89,6 +89,7 @@ func (s *server) codeActions(m *message) (any, error) {
 			s.log(severityError, fmt.Sprintf("golyze could not fix %s: %s", path, details))
 		case edit != nil:
 			actions = append(actions, codeAction{Title: "Apply all safe fixes of golyze", Kind: fixAll, Edit: edit})
+			s.tellDeleted(res)
 		}
 		if res != nil && res.Notes != "" {
 			s.log(severityInfo, res.Notes)
@@ -168,9 +169,30 @@ func (s *server) resolve(m *message) (any, error) {
 			return nil, err
 		}
 		fields["edit"] = edit
+		if res.Notes != "" {
+			s.log(severityInfo, res.Notes)
+		}
+		s.tellDeleted(res)
 		return fields, nil
 	})
 	return later, nil
+}
+
+// maxDeleted is how many deleted comments a message names, as many as a line of
+// golyze run names places.
+const maxDeleted = 3
+
+// tellDeleted shows which comments the fixes of an edit delete: an editor applies
+// them on a save without showing what changed, and the log is rarely open.
+func (s *server) tellDeleted(res *FixResult) {
+	lines := res.Deleted
+	if len(lines) == 0 {
+		return
+	}
+	if n := len(lines) - maxDeleted; n > 0 {
+		lines = append(slices.Clip(lines[:maxDeleted]), fmt.Sprintf("golyze: and %d more, which the log of the language server names", n))
+	}
+	s.notify("window/showMessage", map[string]any{"type": severityInfo, "message": strings.Join(lines, "\n")})
 }
 
 // fixing is a request whose fixes are being made.

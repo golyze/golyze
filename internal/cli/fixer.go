@@ -935,14 +935,14 @@ const maxPlaces = 3
 
 // writeNotes says what a run that asked for fixes has to know beside the findings:
 // the fixes that golyze did not apply because of what they edit, and the comments
-// that the applied ones delete.
-func (f *fixer) writeNotes(fixed []report.Issue) {
+// that the applied ones delete. It returns the lines about those comments.
+func (f *fixer) writeNotes(fixed []report.Issue) (deleted []string) {
 	type leftOut struct{ rule, why string }
 	places := map[leftOut][]string{}
 	var order []leftOut
 	for _, is := range f.last {
 		fx := is.OfferedFix()
-		if fx == nil || fx.LeftOut == "" || is.Level == "shadow" || !fx.Safe && !f.suggestions {
+		if fx == nil || fx.LeftOut == "" || is.Level == "shadow" || !fx.Safe && !f.suggestions || f.only != "" && is.Pos.Filename != f.only {
 			continue
 		}
 		key := leftOut{is.Rule, fx.LeftOut}
@@ -964,9 +964,12 @@ func (f *fixer) writeNotes(fixed []report.Issue) {
 	for _, is := range fixed {
 		for _, text := range f.lost[is] {
 			text, _, _ = strings.Cut(text, "\n")
-			fmt.Fprintf(f.stderr, "golyze: %s: the fix of %s deletes the comment %s\n", f.at(is), escape.Text(is.Rule), escape.Text(text))
+			line := fmt.Sprintf("golyze: %s: the fix of %s deletes the comment %s", f.at(is), escape.Text(is.Rule), escape.Text(text))
+			fmt.Fprintln(f.stderr, line)
+			deleted = append(deleted, line)
 		}
 	}
+	return deleted
 }
 
 // result returns the files that the fixes change, by name, and the findings
