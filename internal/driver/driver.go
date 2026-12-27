@@ -1119,7 +1119,11 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 	u := n.unit
 	var module *analysis.Module
 	if m := u.Pkg.Module; m != nil {
-		module = &analysis.Module{Path: m.Path, Version: m.Version, GoVersion: m.GoVersion}
+		module = &analysis.Module{Path: m.Path, Version: m.Version, GoMod: m.GoMod, GoVersion: m.GoVersion}
+		// The form go test gives a rule, which go/version takes: "go1.25".
+		if m.GoVersion != "" {
+			module.GoVersion = "go" + m.GoVersion
+		}
 	}
 	owner := func(pkg *types.Package) *node {
 		if pkg == u.Types {

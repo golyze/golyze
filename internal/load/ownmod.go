@@ -118,7 +118,7 @@ func readMain(gomod string) (*mainModule, *modfile.File, error) {
 	if f.Go == nil {
 		return nil, nil, decline("%s has no go line", gomod)
 	}
-	m := &mainModule{Module: Module{Path: f.Module.Mod.Path, Main: true, Dir: filepath.Dir(gomod), GoVersion: f.Go.Version}, replace: map[string]modfile.Replace{}}
+	m := &mainModule{Module: Module{Path: f.Module.Mod.Path, Main: true, Dir: filepath.Dir(gomod), GoMod: gomod, GoVersion: f.Go.Version}, replace: map[string]modfile.Replace{}}
 	for _, r := range f.Replace {
 		k := r.Old.Path + "@" + r.Old.Version
 		if old, dup := m.replace[k]; dup && old.New != r.New {
@@ -571,6 +571,7 @@ func (ms *moduleSet) moduleDir(path, v string) (string, *Module, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	m.GoMod = f.Syntax.Name
 	if f.Go != nil {
 		m.GoVersion = f.Go.Version
 	}

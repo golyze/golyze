@@ -600,8 +600,14 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 		if m := p.Module; m != nil {
 			h.String(m.Path).String(m.Version).String(m.GoVersion)
 			if goMod && m.Dir != "" {
-				k, _ := f.hash(filepath.Join(m.Dir, "go.mod"))
+				gomod := filepath.Join(m.Dir, "go.mod")
+				k, _ := f.hash(gomod)
 				h.Key(k)
+				// With -modfile, a rule reads that file as pass.Module.GoMod.
+				if m.GoMod != "" && m.GoMod != gomod {
+					k, _ := f.hash(m.GoMod)
+					h.Key(k)
+				}
 			}
 		}
 		return h.Sum(), true

@@ -582,3 +582,41 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		}
 	}
 }
+
+// A Go rule gets the path of go.mod and the go version in the form that go test
+// gives it, and a cached run sees an edit of either.
+func TestGoRuleModule(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import (
+	"go/version"
+	"os"
+	"strings"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	data, err := os.ReadFile(pass.Module.GoMod)
+	if err != nil {
+		return nil, err
+	}
+	if version.Compare(pass.Module.GoVersion, "go1.22") >= 0 && strings.Contains(string(data), "// banned") {
+		pass.Reportf(pass.Files[0].Name.Pos(), "banned at %s", pass.Module.GoVersion)
+	}
+	return nil, nil
+}}}
+`)
+	for _, tc := range []struct{ goMod, want string }{
+		{"go 1.25\n", ""},
+		{"go 1.25\n\n// banned\n", "banned at go1.25"},
+		{"go 1.26\n\n// banned\n", "banned at go1.26"},
+		{"go 1.26\n", ""},
+	} {
+		put(t, map[string]string{"go.mod": "module example.com/m\n\n" + tc.goMod})
+		out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput()
+		if found := strings.Contains(string(out), "banned"); found != (tc.want != "") || !strings.Contains(string(out), tc.want) {
+			t.Errorf("go.mod %q: %v\n%s", tc.goMod, err, out)
+		}
+	}
+}

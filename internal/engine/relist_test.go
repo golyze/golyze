@@ -149,6 +149,16 @@ func TestSourceHash(t *testing.T) {
 		writeTree(t, dir, base)
 	}
 
+	// The file that -modfile names.
+	writeTree(t, dir, map[string]string{"alt.mod": base["go.mod"]})
+	p.Module.GoMod = filepath.Join(dir, "alt.mod")
+	alt := key(newFiles(nil))
+	writeTree(t, dir, map[string]string{"alt.mod": base["go.mod"] + "// edited\n"})
+	if key(newFiles(nil)) == alt {
+		t.Error("alt.mod edited: key unchanged")
+	}
+	p.Module.GoMod = ""
+
 	// Without checks that read go.mod, only the module's identity and go
 	// version count.
 	bare := func() cache.Key {

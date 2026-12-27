@@ -29,6 +29,7 @@ type Module struct {
 	Version   string
 	Main      bool
 	Dir       string
+	GoMod     string
 	GoVersion string
 }
 
