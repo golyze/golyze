@@ -306,8 +306,8 @@ func TestRunDenyWarnings(t *testing.T) {
 	}
 }
 
-// Trying a rule at shadow changes only the json output, and one at warning takes
-// no line from an error.
+// Trying a rule at shadow changes only the json output, and one at warning is
+// shown next to an error.
 func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 	const on = "rules:\n  staticcheck/SA4017: error\n  golyze/foreign-suppression: warning\n  golyze/unused-suppression: error\n"
 	module(t, map[string]string{
@@ -325,7 +325,7 @@ func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 			if level == "off" {
 				alone[format] = stdout
 			}
-			if code != 1 || !strings.Contains(stdout, "a.go:10:20: ") || strings.Contains(stdout, "a.go:10:40: ") || level == "shadow" && stdout != alone[format] {
+			if code != 1 || !strings.Contains(stdout, "a.go:10:20: ") || strings.Contains(stdout, "a.go:10:40: ") != (level == "warning") || level == "shadow" && stdout != alone[format] {
 				t.Errorf("%s %s: exit %d, stdout %q, stderr %q, with the rule off %q", level, format, code, stdout, stderr, alone[format])
 			}
 		}

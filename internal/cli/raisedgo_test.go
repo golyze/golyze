@@ -79,7 +79,7 @@ func TestRunNewWithARaisedGoLine(t *testing.T) {
 	wantRaised(t, 1, "m.go:7:3: forvar: copying variable is unneeded (modernize/forvar)\nrecorded: govet/printf: 1 more existing finding\nrecorded: modernize/forvar: 1 more existing finding\n1 new since HEAD (2 existing not shown)\n")
 }
 
-// Of the findings on a line, golyze run shows one and the baseline counts all.
+// All findings of a line count.
 func TestRunNewCountsWhatARaisedGoLineShowsAsTheBaselineDoes(t *testing.T) {
 	const old = "package m\n\nfunc A(x interface{}) {}\n"
 	repository(t, map[string]string{"go.mod": withGo("1.17"), ".golyze.yaml": "rules:\n  modernize/any: error\n", "m.go": old})
@@ -90,7 +90,7 @@ func TestRunNewCountsWhatARaisedGoLineShowsAsTheBaselineDoes(t *testing.T) {
 	put(t, map[string]string{"go.mod": withGo("1.17"), "m.go": strings.Replace(old, "x interface{}", "x interface{}, y interface{}", 1)})
 	commitAll(t)
 	put(t, map[string]string{"go.mod": withGo("1.24")})
-	wantRaised(t, 0, line+"2 findings in code from before this change (modernize/any 2); golyze run fails on them until golyze baseline update records them\n0 new since HEAD (1 existing not shown)\n")
+	wantRaised(t, 0, line+"2 findings in code from before this change (modernize/any 2); golyze run fails on them until golyze baseline update records them\n0 new since HEAD (2 existing not shown)\n")
 	if code, stdout, stderr := run("baseline", "update", "--base", "HEAD"); code != 0 || !strings.Contains(stdout, "modernize/any: 2 more") {
 		t.Errorf("baseline update: exit %d, %s%s", code, stdout, stderr)
 	}

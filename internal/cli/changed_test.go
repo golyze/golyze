@@ -237,8 +237,7 @@ func TestRunChangedDeniesOnlyAddedWarnings(t *testing.T) {
 	wantChanged(t, 1, one, "--deny-warnings")
 }
 
-// Which finding a line shows can differ between the two sides, but not which
-// of its findings are new.
+// The levels do not change which findings of a line are new.
 func TestRunChangedWithOtherLevels(t *testing.T) {
 	changedRepo(t)
 	levels := func(assign, unused string) map[string]string {
@@ -249,9 +248,9 @@ func TestRunChangedWithOtherLevels(t *testing.T) {
 	put(t, levels("error", "warning"))
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "opens")
-	for _, l := range [][2]string{{"error", "warning"}, {"warning", "error"}, {"error", "shadow"}, {"shadow", "error"}} {
-		put(t, levels(l[0], l[1]))
-		wantChanged(t, 0, "0 new since HEAD (1 existing not shown)\n", "--new=HEAD")
+	for _, l := range []struct{ assign, unused, existing string }{{"error", "warning", "2"}, {"warning", "error", "2"}, {"error", "shadow", "1"}, {"shadow", "error", "1"}} {
+		put(t, levels(l.assign, l.unused))
+		wantChanged(t, 0, "0 new since HEAD ("+l.existing+" existing not shown)\n", "--new=HEAD")
 	}
 
 	// A new error stands on the line of an old warning.

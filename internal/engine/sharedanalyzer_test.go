@@ -106,8 +106,7 @@ func F() {
 				[]string{
 					at("q/q.go", nilLine, "govet/nilfunc", "error"), at("q/q.go", nilLine, "local/nilfunc", "shadow"),
 					at("q/q.go", probeLine, "govet/findcall", "error"),
-					// Both report line 14 there, and the error is kept.
-					at("q/q.go", upperLine, "govet/unusedresult", "error"),
+					at("q/q.go", upperLine, "govet/unusedresult", "error"), at("q/q.go", upperLine, "local/unusedresult", "warning"),
 				}),
 		},
 		// Last: the runs before must leave no option in a variable.

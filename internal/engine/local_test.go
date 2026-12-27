@@ -60,7 +60,8 @@ func tryTree(t *testing.T, dir, cacheDir string, patterns ...string) ([]string, 
 
 // runFixture copies a fixture of testdata to a temporary directory and
 // lints it with the given .golyze.yaml, returning "file:line rule" per issue.
-// expectations below are what golangci-lint reported on them.
+// expectations below are what golangci-lint reported on them, without its limit
+// of one issue per line.
 func runFixture(t *testing.T, name, golyze string) []string {
 	t.Helper()
 	dir := t.TempDir()
@@ -113,6 +114,7 @@ func TestLineDirectivePositions(t *testing.T) {
 		"scan.go:20 staticcheck/SA4006",
 		"scan.go:22 staticcheck/S1010",
 		"scan.go:27 unused/unused-object",
+		"scan.go:9 staticcheck/SA4006",
 		"scan.go:9 unused/unused-object",
 		"tmpl.go:11 staticcheck/S1010",
 		"tmpl.go:6 unused/unused-object",

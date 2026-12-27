@@ -23,7 +23,7 @@ func onlyRulesModule(t *testing.T) {
 
 func TestRunOnlyRules(t *testing.T) {
 	onlyRulesModule(t)
-	wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages") // govet/unusedresult hides modernize/any
+	wantOutcome(t, 1, "golyze: fail: 2 errors in 2 packages")
 	// The second run finds no change.
 	for range 2 {
 		stdout := wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages; only modernize/any", "--rules", "modernize/any")
@@ -33,7 +33,7 @@ func TestRunOnlyRules(t *testing.T) {
 		// The comment of govet/unusedresult is not unused.
 		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only golyze/unused-suppression", "--rules", "golyze/unused-suppression")
 		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only modernize/forvar (at shadow)", "--rules", "modernize/forvar")
-		wantOutcome(t, 1, "golyze: fail: 1 error in 2 packages; only govet/unusedresult, modernize/any", "--rules", "modernize/any,govet/unusedresult,modernize/any")
+		wantOutcome(t, 1, "golyze: fail: 2 errors in 2 packages; only govet/unusedresult, modernize/any", "--rules", "modernize/any,govet/unusedresult,modernize/any")
 		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; only unused/unused-object", "--rules", "unused/unused-object")
 		wantOutcome(t, 0, "golyze: pass: nothing to lint: README.md is not a Go file; only modernize/any", "--rules", "modernize/any", "README.md")
 		for args, want := range map[string]string{
