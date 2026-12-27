@@ -135,6 +135,7 @@ func TestNeovimFixes(t *testing.T) {
 	var result struct {
 		Error             string
 		Saved, Fixed, New string
+		Ignored           string
 		Unsaved           bool
 		Messages          []string
 	}
@@ -148,6 +149,9 @@ func TestNeovimFixes(t *testing.T) {
 	}
 	if want := strings.Replace(strings.Replace(text, "import \"fmt\"\n\n", "\n", 1), `fmt.Sprintf("%s", n)`, "n", 1); result.Fixed != want {
 		t.Errorf("fixed\n%s\nwant\n%s", result.Fixed, want)
+	}
+	if want := strings.Replace("// Unsaved.\n"+result.Fixed, "println(n)", "println(n) //golyze:ignore local/undefined", 1); result.Ignored != want {
+		t.Errorf("with a comment\n%s\nwant\n%s", result.Ignored, want)
 	}
 	// Later ones are about the new file, which is empty at first.
 	if want := "golyze did not apply the fix of local/undefined: example.com/m/a does not type-check with it: undefined: undefined"; len(result.Messages) == 0 || result.Messages[0] != want {

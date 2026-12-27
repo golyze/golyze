@@ -76,7 +76,7 @@ func Imports(src []byte, errs []TypeError) (text []byte, lost []string) {
 	for i, e := range es {
 		es[i].Text = withEnds(e.Text, ends.eol(e.Start))
 	}
-	return formatted(src, es.apply(src)), (&source{src: src}).lost(es)
+	return Formatted(src, es.apply(src)), (&source{src: src}).lost(es)
 }
 
 // without returns the edits that remove the unused imports of a declaration.

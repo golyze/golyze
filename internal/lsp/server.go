@@ -107,6 +107,9 @@ type Finding struct {
 
 	// Fix is config.FixSafe or config.FixSuggestion, or empty without a fix.
 	Fix string
+
+	// CanIgnore: a //golyze:ignore on the line can hide it.
+	CanIgnore bool
 }
 
 // server is used by one goroutine, which runs what others send to events.
@@ -128,8 +131,10 @@ type server struct {
 	registrations int
 	trusted       []string
 	writeErr      error
-	// actions are the kinds of code actions that the client can take.
-	actions []string
+	// actions are the kinds of code actions that the client can take, and
+	// snippets is whether an edit can place its cursor.
+	actions  []string
+	snippets bool
 
 	docs map[string]document // Go files, by path
 	// openRest are the other open files, such as go.mod.
@@ -372,6 +377,7 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 	}
 	s.initialized, s.trusted, s.watches = true, trusted, p.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
 	s.relative, s.folders = p.Capabilities.Workspace.DidChangeWatchedFiles.RelativePatternSupport, foldersOf(p)
+	s.snippets = p.Capabilities.Workspace.WorkspaceEdit.SnippetEditSupport
 	if slices.Contains(p.Capabilities.General.PositionEncodings, utf8Encoding) {
 		s.encoding = utf8Encoding
 	}

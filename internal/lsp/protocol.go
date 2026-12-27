@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path/filepath"
+	"slices"
 )
 
 // The parts of the Language Server Protocol that golyze uses.
@@ -18,6 +19,9 @@ type initializeParams struct {
 				DynamicRegistration    bool `json:"dynamicRegistration"`
 				RelativePatternSupport bool `json:"relativePatternSupport"`
 			} `json:"didChangeWatchedFiles"`
+			WorkspaceEdit struct {
+				SnippetEditSupport bool `json:"snippetEditSupport"`
+			} `json:"workspaceEdit"`
 		} `json:"workspace"`
 		TextDocument struct {
 			CodeAction struct {
@@ -93,6 +97,8 @@ type diagnostic struct {
 
 	// offer is the finding when golyze offers its fix. The client gets none of it.
 	offer Finding
+	// canIgnore is that of the finding.
+	canIgnore bool
 }
 
 type codeActionParams struct {
@@ -104,6 +110,20 @@ type codeActionParams struct {
 		Diagnostics []namedDiagnostic `json:"diagnostics"`
 		Only        []string          `json:"only"`
 	} `json:"context"`
+}
+
+// touches reports whether the range that the client asks about has a part of a
+// diagnostic.
+func (p codeActionParams) touches(d diagnostic) bool {
+	return !d.Range.End.before(p.Range.Start) && !p.Range.End.before(d.Range.Start)
+}
+
+// names reports whether the client asks about a diagnostic by itself: Neovim
+// 0.11 names those of the cursor's line.
+func (p codeActionParams) names(d diagnostic) bool {
+	return slices.ContainsFunc(p.Context.Diagnostics, func(c namedDiagnostic) bool {
+		return c.Code == d.Code && c.Message == d.Message && c.Range.Start == d.Range.Start
+	})
 }
 
 // namedDiagnostic is one that a client has, also of another server, whose code
@@ -120,7 +140,16 @@ type codeAction struct {
 	Diagnostics []diagnostic   `json:"diagnostics,omitempty"`
 	IsPreferred bool           `json:"isPreferred,omitempty"`
 	Edit        *workspaceEdit `json:"edit,omitempty"`
-	Data        *Finding       `json:"data,omitempty"`
+	Data        *choice        `json:"data,omitempty"`
+}
+
+// choice is what an action without an edit yet is about.
+type choice struct {
+	Finding
+	// Ignore: the action adds a //golyze:ignore for the rule to the line, in this
+	// version of the file. Otherwise it fixes the finding.
+	Ignore  bool `json:",omitempty"`
+	Version *int `json:",omitempty"`
 }
 
 type workspaceEdit struct {
@@ -133,12 +162,24 @@ type documentEdit struct {
 		// Version is null for a file that is not open.
 		Version *int `json:"version"`
 	} `json:"textDocument"`
-	Edits []textEdit `json:"edits"`
+	// Edits are each a textEdit or a snippetEdit.
+	Edits []any `json:"edits"`
 }
 
 type textEdit struct {
 	Range   textRange `json:"range"`
 	NewText string    `json:"newText"`
+}
+
+// snippetEdit is a textEdit for a client with snippetEditSupport.
+type snippetEdit struct {
+	Range   textRange   `json:"range"`
+	Snippet snippetText `json:"snippet"`
+}
+
+type snippetText struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
 }
 
 // Severities of a diagnostic, and types of a message to the user or the log.

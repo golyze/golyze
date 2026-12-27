@@ -41,15 +41,26 @@ type editorEdit struct {
 		Start, End struct{ Line, Character int }
 	}
 	NewText string
+	Snippet *struct{ Kind, Value string }
 }
 
-// actions asks for the code actions of the whole file.
+var wholeFile = map[string]any{"start": map[string]any{"line": 0, "character": 0}, "end": map[string]any{"line": 1000, "character": 0}}
+
+const ignoreTitle = "Add //golyze:ignore "
+
+// actions asks for the fixes of the whole file.
 func (e *editor) actions(path string, only ...string) []editorAction {
 	e.t.Helper()
-	return e.actionsAt(path, map[string]any{"start": map[string]any{"line": 0, "character": 0}, "end": map[string]any{"line": 1000, "character": 0}}, only...)
+	return e.actionsAt(path, wholeFile, only...)
 }
 
 func (e *editor) actionsAt(path string, in map[string]any, only ...string) []editorAction {
+	e.t.Helper()
+	return slices.DeleteFunc(e.listed(path, in, only...), func(a editorAction) bool { return strings.HasPrefix(a.Title, ignoreTitle) })
+}
+
+// listed asks for the code actions of a range, also those that add a comment.
+func (e *editor) listed(path string, in map[string]any, only ...string) []editorAction {
 	e.t.Helper()
 	about := map[string]any{"diagnostics": []any{}}
 	if only != nil {
@@ -110,6 +121,9 @@ func (e *editor) with(a editorAction, path, text string) string {
 	}
 	out := text
 	for _, edit := range slices.Backward(change.Edits) {
+		if edit.Snippet != nil {
+			edit.NewText = e.typed(*edit.Snippet)
+		}
 		out = out[:offset(edit.Range.Start.Line, edit.Range.Start.Character)] + edit.NewText + out[offset(edit.Range.End.Line, edit.Range.End.Character):]
 	}
 	return out
@@ -243,8 +257,8 @@ func TestLSPQuickFixAtTheCursor(t *testing.T) {
 		"textDocument": map[string]any{"uri": uri(path)}, "range": at(0, 0),
 		"context": map[string]any{"diagnostics": named},
 	})
-	if n := strings.Count(string(m.Result), `"title"`); n != 2 {
-		t.Errorf("%d quick fixes for the named findings, want 2: %s", n, m.Result)
+	if fixes, comments := strings.Count(string(m.Result), `"title":"Fix `), strings.Count(string(m.Result), `"title":"`+ignoreTitle); fixes != 2 || comments != 2 {
+		t.Errorf("%d fixes and %d comments for the named findings, want 2 of each: %s", fixes, comments, m.Result)
 	}
 }
 

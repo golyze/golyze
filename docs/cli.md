@@ -1071,6 +1071,19 @@ A quick fix is not always there:
 - **In a file with unsaved changes**, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text.
 - **The editor** has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 
+**Comments that keep a finding.** Below its fix, a finding has the quick fix `Add //golyze:ignore <rule>`, which adds a [suppression](configuration.md#suppressions) for that rule. It is never marked as preferred and is not part of `source.fixAll.golyze`, so golyze suppresses nothing that you did not choose.
+
+- **Place:** the comment goes at the end of the line. Where another comment or a string over several lines is in the way, it goes on a line of its own above the code, and then covers [more than that line](configuration.md#suppressions). A file that `gofmt` accepts stays so.
+- **Reason:** golyze adds none, and `golyze/suppression-reason` reports the comment until you write one. In an editor that supports snippets in edits (`snippetEditSupport` in the protocol), the cursor is where the reason goes.
+- **An existing `//golyze:ignore`** is left as it is. Another rule gets a comment of its own, with its own reason.
+- **After an edit,** the action is still there for the findings that the editor shows, unlike a fix. The finding goes away with the next check, or, when the package does not compile, once it does.
+
+It is not offered:
+
+- for the rules about these comments, such as `golyze/suppression-reason`, which cannot be suppressed;
+- outside of Go files, in a file with a syntax error, and in one with `//line` directives, where a finding can be shown on another line than its own;
+- where no comment on a line covers the finding, such as on a comment above the `package` clause or at the end of a block. Use `//golyze:ignore-file` there.
+
 **When something is wrong.** If golyze cannot check a module, for example because of a mistake in `.golyze.yaml`, the findings stay as they were and the editor shows the reason once. It also shows which rule failed in which package. The log of the language server has the details, and every check with its time.
 
 ## `golyze skill`

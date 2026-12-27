@@ -40,6 +40,25 @@ type shown struct {
 	lines  []int
 }
 
+// in returns the diagnostics on the lines where the editor has them in a text, or
+// nil when that is not known.
+func (sh shown) in(text []byte) []diagnostic {
+	if sh.edited == nil {
+		if !bytes.Equal(sh.base, text) {
+			return nil
+		}
+		return sh.diagnostics
+	}
+	if !bytes.Equal(sh.edited, text) {
+		return nil
+	}
+	out := slices.Clone(sh.diagnostics)
+	for i := range out {
+		out[i].Range.Start.Line, out[i].Range.End.Line = sh.lines[i], sh.lines[i]
+	}
+	return out
+}
+
 // place turns findings into diagnostics by file, with an entry for each open
 // document and each of the other files too. A position counts in the units of the encoding, for which a
 // file that is not open is read.
@@ -100,7 +119,7 @@ func diagnosticOf(f Finding, line []byte, encoding string) diagnostic {
 			Start: position{at, units(line[mark:start], encoding)},
 			End:   position{at, units(line[mark:rangeEnd(f, line, start)], encoding)},
 		},
-		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message, offer: offer,
+		Severity: severity, Code: f.Rule, Source: "golyze", Message: f.Message, offer: offer, canIgnore: f.CanIgnore,
 	}
 }
 
