@@ -71,12 +71,39 @@ func directive(line []byte) bool {
 }
 
 // groups returns what declaringFile.groups holds. A file can have a token.File
-// for each package that reads it, so it is parsed once.
+// for each package that reads it, so it is read once.
 func (d *declarations) groups(file string) map[int]int {
 	groups, _ := d.grouped.LoadOrStore(file, sync.OnceValue(func() map[int]int {
+		// Parsing every referenced file made cached runs measurably slower, and
+		// few have a mark above a group.
+		if !d.markedGroup(file) {
+			return nil
+		}
 		return groupLines(file, d.lines(file))
 	}))
 	return groups.(func() map[int]int)()
+}
+
+// markedGroup reports whether a line that opens a group can have marks.
+func (d *declarations) markedGroup(file string) bool {
+	for i, l := range d.lines(file) {
+		if opensGroup(l) && d.commentsAt(token.Position{Filename: file, Line: i + 1}) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// opensGroup reports whether a line can open a const, var or type group.
+func opensGroup(line []byte) bool {
+	line = bytes.TrimLeft(line, " \t")
+	for _, keyword := range []string{"const", "var", "type"} {
+		if rest, ok := bytes.CutPrefix(line, []byte(keyword)); ok {
+			rest = bytes.TrimLeft(rest, " \t")
+			return len(rest) > 0 && (rest[0] == '(' || rest[0] == '/')
+		}
+	}
+	return false
 }
 
 // groupLines reads the groups at the top of a file: no other package refers to
