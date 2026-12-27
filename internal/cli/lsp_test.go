@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 )
 
 // The rules of the tests: some about one package, one that needs the types of
@@ -542,12 +544,10 @@ func TestLSPThroughALink(t *testing.T) {
 
 // Where case does not count, an editor can open a file by another name than the
 // disk has.
-func TestLSPOtherCase(t *testing.T) {
+func TestLSPOtherLetterCase(t *testing.T) {
 	const src = "package pkg\n\nvar V interface{}\n"
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/any: error\n", "pkg/a.go": src, "pkg/b.go": "package pkg\n"})
-	if _, err := os.Stat("PKG/A.go"); err != nil {
-		t.Skip("case counts here")
-	}
+	lettercasetest.Need(t, "PKG/A.go")
 	dir := workingDir(t)
 	for _, name := range []string{"pkg/A.go", "PKG/a.go"} {
 		e := startEditor(t, "", false, dir)

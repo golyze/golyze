@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 )
 
 const spellingSrc = "package pkg\n\nvar V interface{}\n"
@@ -26,9 +28,7 @@ func TestLSPOtherUnicodeForm(t *testing.T) {
 	for _, names := range [][2]string{{decomposed, composed}, {composed, decomposed}} {
 		t.Run(names[0], func(t *testing.T) {
 			spellingModule(t, names[0])
-			if _, err := os.Stat("pkg/" + names[1]); err != nil {
-				t.Skip("the form of a name counts here")
-			}
+			lettercasetest.Need(t, "pkg/"+names[1])
 			dir := workingDir(t)
 			e := startEditor(t, "", false, dir)
 			path := filepath.Join(dir, "pkg", names[1])
@@ -52,7 +52,7 @@ func TestLSPOtherUnicodeForm(t *testing.T) {
 
 // A rename that changes only how a name is spelled leaves the file open under
 // the old one in VS Code, which saves it there.
-func TestLSPRenamedWhileOpen(t *testing.T) {
+func TestLSPRenamedToAnotherLetterCaseWhileOpen(t *testing.T) {
 	for _, tc := range []struct {
 		name, from, to string
 		watches        bool
@@ -65,9 +65,7 @@ func TestLSPRenamedWhileOpen(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spellingModule(t, tc.from)
-			if _, err := os.Stat("pkg/" + tc.to); err != nil {
-				t.Skip("this spelling counts here")
-			}
+			lettercasetest.Need(t, "pkg/"+tc.to)
 			dir := workingDir(t)
 			e := startEditor(t, "", false, dir)
 			path, renamed := filepath.Join(dir, "pkg", tc.from), filepath.Join(dir, "pkg", tc.to)

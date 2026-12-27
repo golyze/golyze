@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -761,7 +762,7 @@ func TestTreeIsWholeInASparseCheckout(t *testing.T) {
 }
 
 // macOS and Windows find a directory whatever the case of its name.
-func TestDirectorySpelledInAnotherCase(t *testing.T) {
+func TestDirectoryInAnotherLetterCase(t *testing.T) {
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -771,9 +772,7 @@ func TestDirectorySpelledInAnotherCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := filepath.Join(parent, "repo")
-	if _, err := os.Stat(other); err != nil {
-		t.Skip("this file system tells them apart")
-	}
+	lettercasetest.Need(t, other)
 	r := newRepo(t, map[string]string{"go.mod": "module m\n"})
 	if out, err := exec.Command("git", "clone", "-q", r.Root, top).CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
