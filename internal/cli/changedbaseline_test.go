@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"strings"
@@ -242,12 +243,28 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": libHead + remove("Other")})
 	wantRun(t, "fixed", 0, "1 recorded finding is gone; run: golyze baseline update\n0 findings (2 in the baseline not shown)\n")
 	wantSinceHead(t, 0, "1 recorded finding is gone; run: golyze baseline update\n0 new since HEAD (2 existing not shown)\n")
-	// Of what an earlier change left, golyze says nothing.
+	// What an earlier change left can be taken out where no Go file is changed.
 	commitAll(t)
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
-	wantRun(t, "fixed before", 0, "0 findings (2 in the baseline not shown)\n")
+	wantRun(t, "fixed before", 0, "1 recorded finding is gone; run: golyze baseline update\n0 findings (2 in the baseline not shown)\n")
 	put(t, map[string]string{"lib/more.go": "package lib\n"})
-	updates(t, 0, matches, "app:ReadAll:govet/unusedresult 2\nlib:Other:govet/unusedresult 1\n")
+	const kept = "app:ReadAll:govet/unusedresult 2\nlib:Other:govet/unusedresult 1\n"
+	const other = "golyze: pass: recorded what the change did; 1 recorded finding is gone from other code\n"
+	wantRun(t, "fixed before, on a branch", 0, "0 findings (2 in the baseline not shown)\n")
+	updates(t, 0, other, kept)
+	// No Go file is changed since HEAD, but the branch has a change.
+	commitAll(t)
+	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
+	if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != other {
+		t.Errorf("on a branch: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	// The rest of a rule that is off is not known.
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
+	updates(t, 0, matches, kept)
+	git(t, "clean", "-qf", ".golyze.yaml")
+	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	updates(t, 0, lowered+"1 fewer\n"+matches, "app:ReadAll:govet/unusedresult 2\n")
+	wantRun(t, "taken out", 0, "0 findings (2 in the baseline not shown)\n")
 }
 
 // gone is what golyze run prints below a finding when a declaration with recorded
@@ -272,42 +289,211 @@ func TestRunNamesBaselineUpdateInAWorkspace(t *testing.T) {
 	}
 }
 
-// After a conflict in the record, that of the default branch and golyze baseline
-// update give the one of the merged code, also while the merge is not committed.
+// golyze baseline update resolves a conflict in the record, whichever side was taken
+// before, also while the merge is not committed.
 func TestBaselineUpdateAfterAConflict(t *testing.T) {
-	for _, how := range []string{"merge", "rebase"} {
-		t.Run(how, func(t *testing.T) {
-			recordedRepo(t, remove("One", "a")+"\nvar x = 1\n"+remove("Two", "b"), 2)
-			git(t, "branch", "-f", "start")
-			fix := func(branch, src string) {
-				t.Helper()
-				git(t, "switch", "-q", "-c", branch, "start")
-				put(t, map[string]string{"lib/lib.go": libHead + src})
-				if code, stdout, stderr := run("baseline", "update", "--base=start"); code != 0 {
-					t.Fatalf("exit %d, %s%s", code, stdout, stderr)
-				}
-				commitAll(t)
+	const file = ".golyze/baseline/govet/unusedresult.yaml"
+	conflict := func(t *testing.T, how string) {
+		t.Helper()
+		recordedRepo(t, remove("One", "a")+"\nvar x = 1\n"+remove("Two", "b"), 2)
+		git(t, "branch", "-f", "start")
+		fix := func(branch, src string) {
+			t.Helper()
+			git(t, "switch", "-q", "-c", branch, "start")
+			put(t, map[string]string{"lib/lib.go": libHead + src})
+			if code, stdout, stderr := run("baseline", "update", "--base=start"); code != 0 {
+				t.Fatalf("exit %d, %s%s", code, stdout, stderr)
 			}
-			fix("theirs", remove("One")+"\nvar x = 1\n"+remove("Two", "b"))
-			git(t, "update-ref", "refs/remotes/origin/main", "theirs")
-			fix("ours", remove("One", "a")+"\nvar x = 1\n"+remove("Two"))
-			if err := gitFails(how, "origin/main"); err == nil {
-				t.Fatal("no conflict")
-			}
-			side := "--theirs"
-			if how == "rebase" {
-				side = "--ours"
-			}
-			const file = ".golyze/baseline/govet/unusedresult.yaml"
-			if err := gitFails("checkout", side, "--", file); err != nil {
-				git(t, "checkout", "origin/main", "--", file) // removed on a side
-			}
-			if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != lowered+"no recorded violations left\n"+matches {
-				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-			}
-			wantRun(t, "merged", 0, "")
-		})
+			commitAll(t)
+		}
+		fix("theirs", remove("One")+"\nvar x = 1\n"+remove("Two", "b"))
+		git(t, "update-ref", "refs/remotes/origin/main", "theirs")
+		fix("ours", remove("One", "a")+"\nvar x = 1\n"+remove("Two"))
+		if err := gitFails(how, "origin/main"); err == nil {
+			t.Fatal("no conflict")
+		}
 	}
+	const next = "next: git add '" + file + "'\n"
+	for _, how := range []string{"merge", "rebase"} {
+		for _, side := range []string{"", "--ours", "--theirs"} {
+			t.Run(how+side, func(t *testing.T) {
+				conflict(t, how)
+				if side != "" {
+					git(t, "checkout", side, "--", file)
+				}
+				code, stdout, stderr := run("baseline", "update")
+				if code != 0 || !strings.HasPrefix(stdout, lowered+"no recorded violations left\n") || !strings.HasSuffix(stdout, " (origin/main), and applied what the change did\n"+next+matches) {
+					t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+				}
+				if err := gitFails("diff", "--quiet", "--diff-filter=U"); err == nil {
+					t.Error("the index was written")
+				}
+				git(t, "add", file)
+				wantRun(t, "merged", 0, "")
+				if code, stdout, _ := run("baseline", "update"); code != 0 || stdout != matches {
+					t.Errorf("again: exit %d, stdout %q", code, stdout)
+				}
+			})
+		}
+	}
+	t.Run("nothing written", func(t *testing.T) {
+		conflict(t, "merge")
+		before := tree(t)
+		fails := func(want string, args ...string) {
+			t.Helper()
+			code, stdout, stderr := run(args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, want) || !maps.Equal(tree(t), before) {
+				t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+			}
+		}
+		const hint = "run golyze baseline update without paths, which resolves it"
+		fails(hint, "run")
+		fails(hint, "baseline", "update", "./...")
+		git(t, "update-ref", "-d", "refs/remotes/origin/main")
+		before = tree(t)
+		fails("cannot resolve the conflict without the record from before the change", "baseline", "update")
+	})
+}
+
+// One side fixed the last violations of a rule, which removes its file, and the other
+// one changed it.
+func TestBaselineUpdateAfterAConflictWithARemovedFile(t *testing.T) {
+	const file = ".golyze/baseline/govet/unusedresult.yaml"
+	for _, removed := range []string{"theirs", "ours"} {
+		for _, how := range []string{"merge", "rebase"} {
+			t.Run(removed+" "+how, func(t *testing.T) {
+				recordedRepo(t, remove("One", "a", "b"), 2)
+				git(t, "branch", "-f", "start")
+				sides := map[string]string{"theirs": remove("One", "a"), "ours": remove("One", "a")}
+				sides[removed] = remove("One")
+				for _, branch := range []string{"theirs", "ours"} {
+					git(t, "switch", "-q", "-c", branch, "start")
+					put(t, map[string]string{"lib/lib.go": libHead + sides[branch]})
+					succeed(t, "baseline", "update", "--base=start")
+					commitAll(t)
+				}
+				git(t, "update-ref", "refs/remotes/origin/main", "theirs")
+				if err := gitFails(how, "origin/main"); err == nil {
+					t.Fatal("no conflict")
+				}
+				put(t, map[string]string{"lib/lib.go": libHead + remove("One")})
+				code, stdout, stderr := run("baseline", "update")
+				if code != 0 || !strings.HasSuffix(stdout, "next: git add '"+file+"'\n"+matches) {
+					t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+				}
+				if _, err := os.Stat(file); err == nil {
+					t.Error("the file is still there")
+				}
+				git(t, "add", file, "lib/lib.go")
+				wantRun(t, "merged", 0, "")
+			})
+		}
+	}
+}
+
+// What a branch recorded itself stays when it takes in a conflict.
+func TestBaselineUpdateAfterAConflictKeepsWhatTheBranchRecorded(t *testing.T) {
+	recordedRepo(t, remove("One", "a")+"\nvar x = 1\n"+remove("Two", "b"), 2)
+	put(t, map[string]string{"lib/any.go": "package lib\n\nvar V interface{}\n"})
+	commitAll(t)
+	git(t, "branch", "-f", "start")
+	git(t, "switch", "-q", "-c", "theirs", "start")
+	put(t, map[string]string{"lib/lib.go": libHead + remove("One") + "\nvar x = 1\n" + remove("Two", "b")})
+	succeed(t, "baseline", "update", "--base=start")
+	commitAll(t)
+	git(t, "update-ref", "refs/remotes/origin/main", "theirs")
+	git(t, "switch", "-q", "-c", "ours", "start")
+	put(t, map[string]string{
+		"lib/lib.go":   libHead + remove("One", "a") + "\nvar x = 1\n" + remove("Two"),
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  modernize/any: error\n",
+	})
+	succeed(t, "baseline", "update", "--base=start")
+	commitAll(t)
+	if err := gitFails("merge", "origin/main"); err == nil {
+		t.Fatal("no conflict")
+	}
+	if code, stdout, stderr := run("baseline", "update"); code != 0 || !strings.HasSuffix(stdout, matches) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantRun(t, "merged", 0, "0 findings (1 in the baseline not shown)\n")
+}
+
+// Only the first of two commits conflicts in a rebase. The numbers of the second one
+// are then those of the code too.
+func TestBaselineUpdateAfterARebaseOfSeveralCommits(t *testing.T) {
+	const first, second = "\nvar x = 1\n", "\nvar y = 1\n"
+	recordedRepo(t, remove("One", "a")+first+remove("Two", "b")+second+remove("Zero", "c"), 3)
+	git(t, "branch", "-f", "start")
+	commit := func(src string) {
+		t.Helper()
+		put(t, map[string]string{"lib/lib.go": libHead + src})
+		succeed(t, "baseline", "update", "--base=start")
+		commitAll(t)
+	}
+	git(t, "switch", "-q", "-c", "theirs", "start")
+	commit(remove("One") + first + remove("Two", "b") + second + remove("Zero", "c"))
+	git(t, "update-ref", "refs/remotes/origin/main", "theirs")
+	git(t, "switch", "-q", "-c", "ours", "start")
+	commit(remove("One", "a") + first + remove("Two") + second + remove("Zero", "c"))
+	put(t, map[string]string{"app/more.go": "package app\n"})
+	commitAll(t)
+	if err := gitFails("rebase", "origin/main"); err == nil {
+		t.Fatal("no conflict")
+	}
+	succeed(t, "baseline", "update")
+	git(t, "add", "-A")
+	git(t, "-c", "core.editor=true", "rebase", "--continue")
+	const file = ".golyze/baseline/govet/unusedresult.yaml"
+	if data, err := os.ReadFile(file); err != nil || string(data) != "\"lib:Zero\": 1\n" {
+		t.Errorf("%q, %v", data, err)
+	}
+	if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != matches {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// A branch that renamed a rule has the record of the default branch under the new ID.
+func TestBaselineUpdateAfterAConflictOfARenamedRule(t *testing.T) {
+	shop := func(calls ...string) string {
+		src := "package shop\n"
+		for i, c := range calls {
+			src += "\nfunc " + string(rune('A'+i)) + "() {\n" + c + "}\n"
+		}
+		return src
+	}
+	const found = "\tprintln(1)\n"
+	shopRepo(t, map[string]string{
+		rulesFile:      rulesOf(callsRule{Name: "noprintln", Func: "println", Message: "no println"}),
+		".golyze.yaml": "rules:\n  local/noprintln: error\n",
+		"shop.go":      shop(found, found, found),
+	})
+	commitAll(t)
+	succeed(t, "baseline", "update")
+	commitAll(t)
+	git(t, "branch", "-f", "start")
+	git(t, "switch", "-q", "-c", "theirs")
+	put(t, map[string]string{"shop.go": shop("", found, found)})
+	succeed(t, "baseline", "update", "--base=start")
+	commitAll(t)
+	git(t, "switch", "-q", "-c", "ours", "start")
+	edit(t, rulesFile, `"noprintln"`, `"quiet"`)
+	succeed(t, "rule", "rename", "local/noprintln", "local/quiet")
+	put(t, map[string]string{"shop.go": shop(found, "", found)})
+	succeed(t, "baseline", "update", "--base=start")
+	commitAll(t)
+	if err := gitFails("merge", "theirs"); err == nil {
+		t.Fatal("no conflict")
+	}
+	put(t, map[string]string{"shop.go": shop("", "", found)})
+	succeed(t, "baseline", "update", "--base=theirs")
+	git(t, "add", "-A")
+	if data, err := os.ReadFile(".golyze/baseline/local/quiet.yaml"); err != nil || string(data) != "\".:C\": 1\n" {
+		t.Errorf("%q, %v", data, err)
+	}
+	if _, err := os.Stat(".golyze/baseline/local/noprintln.yaml"); err == nil {
+		t.Error("the record of the old ID is still there")
+	}
+	wantRun(t, "merged", 0, "0 findings (1 in the baseline not shown)\n")
 }
 
 func gitFails(args ...string) error { return exec.Command("git", args...).Run() }

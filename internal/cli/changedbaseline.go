@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -19,19 +21,36 @@ type changedBaseline struct {
 	records map[string]*baseline.Record
 }
 
-// newChangedBaseline reads the baselines of the working tree.
-func newChangedBaseline(now *engine.Result) (*changedBaseline, error) {
+// newChangedBaseline reads the baselines of the working tree with load.
+func newChangedBaseline(now *engine.Result, load func(module string) (*baseline.Record, error)) (*changedBaseline, error) {
 	b := &changedBaseline{now, map[string]*baseline.Record{}}
 	for _, module := range now.ModuleDirs {
-		r, err := baseline.Load(module)
+		r, err := load(module)
 		if err != nil {
 			return nil, &engine.ConfigError{Err: err}
 		}
-		if !r.Empty() {
+		if !r.Empty() || len(r.Conflicts) > 0 {
 			b.records[module] = r
 		}
 	}
 	return b, nil
+}
+
+// resolve gives the records with a conflict the numbers of the code before the change.
+func (b *changedBaseline) resolve(ref changed.Reference, edits *changed.Edits) error {
+	for module, record := range b.records {
+		if len(record.Conflicts) == 0 {
+			continue
+		}
+		before := edits.RecordBefore(module)
+		if before == nil {
+			return fmt.Errorf("%s: cannot resolve the conflict, since the record at %s cannot be read", escape.Text(record.Conflicts[0]), ref.Name)
+		}
+		if err := record.Resolve(before); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // divide takes, from the findings that the change added, those that the baseline

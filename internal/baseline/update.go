@@ -52,7 +52,7 @@ func (r *Record) With(violations Counts) (*Update, error) {
 	for _, path := range slices.Sorted(maps.Keys(want)) {
 		// One that says the same in other words, such as with a comment, stays.
 		f, ok := had[path]
-		if !ok || !maps.Equal(entriesOf(r.Violations, f.Rule), rules[f.Rule]) {
+		if !ok || f.conflict || !maps.Equal(entriesOf(r.Violations, f.Rule), rules[f.Rule]) {
 			u.files = append(u.files, fix.File{Name: path, Before: f.Data, After: want[path], ReadOnly: true})
 		}
 	}

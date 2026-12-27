@@ -47,6 +47,9 @@ type newFlag struct {
 	next string
 	// base: it is --base of a command about the baseline.
 	base bool
+	// load reads the record of a module in place of baseline.Load. It can be in
+	// conflict with base.
+	load func(module string) (*baseline.Record, error)
 }
 
 func (f *newFlag) followedBy(arg string) { f.next = arg }
@@ -401,7 +404,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			shown.NotNeeded = append(shown.NotNeeded, n)
 		}
 	}
-	records, err := newChangedBaseline(now)
+	load := baseline.Load
+	if since.load != nil {
+		load = since.load
+	}
+	records, err := newChangedBaseline(now, load)
 	if err != nil {
 		return nil, err
 	}
@@ -488,6 +495,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	})
 	if since.base || len(now.OfBaseline.Fewer) > 0 {
 		if c.edits, err = edits(); err != nil {
+			return nil, err
+		}
+	}
+	if since.base {
+		if err := records.resolve(c.reference, c.edits); err != nil {
 			return nil, err
 		}
 	}

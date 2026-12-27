@@ -230,7 +230,7 @@ func TestBaselineUpdateThatFails(t *testing.T) {
 	}
 	fails("unreadable", "unusedresult.yaml: ")
 	put(t, map[string]string{file: "\".:A\": 1\n<<<<<<< HEAD\n"})
-	fails("a conflict", "take the side of the default branch")
+	fails("a conflict", "cannot resolve the conflict without the record from before the change")
 	put(t, map[string]string{file: "\".:A\": 3\n", ".golyze.yaml": "rules: { no/such: error }\n"})
 	fails("configuration", "no/such")
 	fails("a target that is not there", "matches no packages", "./nosuch/...")

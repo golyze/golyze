@@ -1149,6 +1149,13 @@ Entries stay per declaration: old findings beside new ones made agents turn vet 
 - With a file as the target, the numbers of its whole package count, and only the findings in the file are reported.
 - A diagnostic above the record names `golyze baseline update` only when a declaration with recorded violations of its rule is gone from the module: the entry whose number and name are the most alike. The hint can be wrong. Following it does no harm, since the command refuses new code.
 
+- **A number that is too high** lets a new violation pass until it is lowered. Two pull requests can leave one without a conflict, when one turns a rule on and the other fixes a violation of it.
+  - `golyze baseline update` lowers a number in code that the change did not touch to the larger of the record at the base and the code. What the base has too stays, so that pull requests do not edit unrelated entries, and the last line says how many violations of such code are gone ([#1039](https://github.com/golyze/golyze/issues/1039)).
+  - `golyze run` names the command for those only when no Go file differs from the base. On a branch with other changes the command does not lower them, so the line could not be cleared, and an agent might edit the record by hand.
+- **A conflict in the record is resolved by `golyze baseline update`** ([#1040](https://github.com/golyze/golyze/issues/1040)). It takes the record at the base for the files in conflict, with the IDs that rules have now, and applies the change to it. The side of the default branch is `--theirs` in a merge and `--ours` in a rebase, so telling the user to take it led to the wrong one. In a prototype on 25 merges and rebases that conflicted only in the record, the wrong side gave a right record in none, and in all 25 with the limit above.
+  - It does not write the index, and prints the `git add` instead.
+  - With targets it refuses: the entries of other packages would go back to the numbers of the base.
+
 #### What counts as new code
 
 Two halves decide it: the comparison of `--new` finds the violations that the code before the change did not have, and the text of declarations tells whether the change wrote the code.

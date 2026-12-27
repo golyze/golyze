@@ -323,8 +323,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(command))
 		}
 		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
-			edits := editsBefore(cmp, dir)
-			if edits != nil {
+			if edits, known := editsBefore(cmp, dir); known {
 				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits)
 			}
 		}

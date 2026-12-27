@@ -79,6 +79,9 @@ type Record struct {
 	Absent []string
 	// Violations are the allowed ones.
 	Violations Counts
+	// Conflicts are the files in the conflict of a merge, for LoadInConflict.
+	// Violations has none of their rules until Resolve.
+	Conflicts []string
 
 	root string
 }
@@ -88,6 +91,7 @@ type File struct {
 	Path, Rule string
 	Info       fs.FileInfo // from before it was read
 	Data       []byte
+	conflict   bool
 }
 
 // Dir is a directory of a record, as it was before its entries were read.
@@ -99,6 +103,52 @@ type Dir struct {
 // Load reads the baseline of the module in root. A module without one has an
 // empty record. An OldError tells that the record is in a form of before.
 func Load(root string) (*Record, error) {
+	r, err := loadFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	return r, r.parse()
+}
+
+// LoadInConflict is Load while files of the record are in conflict: those with
+// conflict markers, and unmerged ones by their names from Path, with slashes, which
+// can be gone.
+func LoadInConflict(root string, unmerged []string) (*Record, error) {
+	r, err := loadFiles(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range unmerged {
+		if path.Ext(name) == extension {
+			r.Conflicts = append(r.Conflicts, filepath.Join(Path(root), filepath.FromSlash(name)))
+		}
+	}
+	for i := range r.Files {
+		f := &r.Files[i]
+		if hasConflict(f.Data) && !slices.Contains(r.Conflicts, f.Path) {
+			r.Conflicts = append(r.Conflicts, f.Path)
+		}
+		f.conflict = slices.Contains(r.Conflicts, f.Path)
+	}
+	slices.Sort(r.Conflicts)
+	return r, r.parse()
+}
+
+// Resolve takes the numbers of the files in conflict from another record of the
+// module, that of the code before the change.
+func (r *Record) Resolve(before Counts) error {
+	for _, path := range r.Conflicts {
+		rule, err := r.ruleOf(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", escape.Text(path), err)
+		}
+		maps.Copy(r.Violations, entriesOf(before, rule))
+	}
+	return nil
+}
+
+// loadFiles reads the files of a record without what is in them.
+func loadFiles(root string) (*Record, error) {
 	r := &Record{root: root, Violations: Counts{}}
 	for _, name := range oldDirs {
 		var files []string
@@ -136,7 +186,7 @@ func Load(root string) (*Record, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return r, r.parse()
+	return r, nil
 }
 
 // At returns the record that a module in root had with these files, by their names
@@ -159,7 +209,11 @@ func (r *Record) parse() error {
 	var errs []error
 	for i := range r.Files {
 		f := &r.Files[i]
-		entries, err := parse(f.Data)
+		var entries Counts
+		var err error
+		if !f.conflict {
+			entries, err = parse(f.Data)
+		}
 		if _, ok := errors.AsType[oldSection](err); ok {
 			return &OldError{r.root, escape.Text(f.Path)}
 		}
@@ -266,10 +320,17 @@ type oldSection string
 
 func (s oldSection) Error() string { return string(s) }
 
+// ErrConflict is what a file with conflict markers gives.
+var ErrConflict = errors.New("the file has the conflict of a merge: run golyze baseline update without paths, which resolves it")
+
+func hasConflict(data []byte) bool {
+	return bytes.HasPrefix(data, []byte("<<<<<<< ")) || bytes.Contains(data, []byte("\n<<<<<<< "))
+}
+
 // parse reads the file of a rule. Its entries have no rule.
 func parse(data []byte) (Counts, error) {
-	if bytes.HasPrefix(data, []byte("<<<<<<< ")) || bytes.Contains(data, []byte("\n<<<<<<< ")) {
-		return nil, errors.New("the file has the conflict of a merge: take the side of the default branch, and run golyze baseline update")
+	if hasConflict(data) {
+		return nil, ErrConflict
 	}
 	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(data))

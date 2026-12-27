@@ -49,6 +49,30 @@ func (r *Repo) FilesAt(ref Reference, dir string) (map[string][]byte, error) {
 	return r.filesIn(ref.Commit, in, "-r")
 }
 
+// Unmerged returns the files of a directory, given by its absolute name, and of those
+// below it that git has in conflict, by their names from there.
+func (r *Repo) Unmerged(dir string) ([]string, error) {
+	in, ok := r.Rel(dir)
+	if !ok {
+		in, ok = relTo(r.Root, dir) // one side can have removed all of it
+	}
+	if !ok {
+		return nil, nil
+	}
+	list, err := r.git(call{}, "ls-files", "-u", "-z", "--", ":(literal)"+in)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for entry := range strings.SplitSeq(string(list), "\x00") {
+		_, name, _ := strings.Cut(entry, "\t")
+		if name, ok := strings.CutPrefix(name, in+"/"); ok && !slices.Contains(out, name) {
+			out = append(out, name) // it is there for each side
+		}
+	}
+	return out, nil
+}
+
 // filesIn returns the files that a commit has in a directory, or with -r also below.
 func (r *Repo) filesIn(commit, in string, flags ...string) (map[string][]byte, error) {
 	list, err := r.git(call{}, slices.Concat([]string{"ls-tree", "-z", "--full-tree"}, flags, []string{commit, "--", in + "/"})...)
