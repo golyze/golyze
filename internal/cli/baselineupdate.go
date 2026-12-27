@@ -409,7 +409,7 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 			return nil, nil
 		}
 	}
-	found = (&report.Processor{UniqByLine: true}).Finish(found)
+	found = report.Finish(found)
 	// A finding of a dependency that is a target says which one to leave out.
 	targets := map[string][]string{}
 	for _, p := range u.targets.Patterns() {

@@ -217,7 +217,7 @@ var unusedAnalyzer = &analysis.Analyzer{
 }
 
 func unusedLinter() *Linter {
-	l := &Linter{Name: "unused", Reporter: true, PhysicalPos: true}
+	l := &Linter{Name: "unused", PhysicalPos: true}
 	l.Checks = []*Check{{Name: "unused-object", Analyzer: unusedAnalyzer, IgnoresGoMod: true}}
 	l.Declare = sameOptions(l, func() []Option {
 		return []Option{

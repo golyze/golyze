@@ -125,7 +125,7 @@ func Use(t *d.T) int {
 `,
 }
 
-// allFindings is lintTree with every finding, not one per line.
+// allFindings is lintTree with the findings of a comparison.
 func allFindings(t *testing.T, dir, cacheDir string) ([]string, string) {
 	t.Helper()
 	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)

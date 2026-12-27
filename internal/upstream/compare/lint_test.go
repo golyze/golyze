@@ -45,8 +45,7 @@ func TestLint(t *testing.T) {
 		}
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.27\n")
-	// Two findings on one line, of which `golyze run` shows one, and a rule file
-	// that turns their rules off.
+	// Two findings on one line, and a rule file that turns their rules off.
 	write("m.go", "package m\n\nfunc F(a bool) bool { return a == true && a == true }\n")
 	write(".golyze.yaml", "rules:\n  eqtest/equality: off\n")
 	write("broken/b.go", "package broken\n\nvar x int = \"\"\n")

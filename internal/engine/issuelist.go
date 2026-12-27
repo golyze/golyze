@@ -19,8 +19,8 @@ func issueTexts(is *report.Issue) [10]*string {
 	return [...]*string{&is.Rule, &is.Linter, &is.Level, &is.Text, &is.Note, &is.Pos.Filename, &is.Source.Filename, &is.Place.Dir, &is.Place.Decl, &is.ReportedIn}
 }
 
-func issueNumbers(is *report.Issue) [10]*int {
-	return [...]*int{&is.Pos.Offset, &is.Pos.Line, &is.Pos.Column, &is.End.Line, &is.End.Column, &is.Order[0], &is.Order[1], &is.Source.Offset, &is.Source.Line, &is.Source.Column}
+func issueNumbers(is *report.Issue) [8]*int {
+	return [...]*int{&is.Pos.Offset, &is.Pos.Line, &is.Pos.Column, &is.End.Line, &is.End.Column, &is.Source.Offset, &is.Source.Line, &is.Source.Column}
 }
 
 // GobEncode writes the length of all texts, the texts, and then each issue: the
@@ -42,7 +42,7 @@ func (l issueList) GobEncode() ([]byte, error) {
 		for _, n := range issueNumbers(&l[i]) {
 			issues = binary.AppendVarint(issues, int64(*n))
 		}
-		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2)
+		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2|boolInt(l[i].Related)<<3)
 	}
 	out := binary.AppendVarint(nil, int64(len(l)))
 	out = binary.AppendVarint(out, int64(len(texts)))
@@ -86,7 +86,7 @@ func (l *issueList) GobDecode(data []byte) error {
 			*n = next()
 		}
 		flags := next()
-		out[i].Place.ExternalTest, out[i].CgoFailed, out[i].WholeFile = flags&1 != 0, flags&2 != 0, flags&4 != 0
+		out[i].Place.ExternalTest, out[i].CgoFailed, out[i].WholeFile, out[i].Related = flags&1 != 0, flags&2 != 0, flags&4 != 0, flags&8 != 0
 	}
 	if broken {
 		return errIssueList

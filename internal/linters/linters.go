@@ -16,7 +16,6 @@ import (
 
 // Check is one rule.
 type Check struct {
-	rank     int
 	Linter   *Linter
 	Name     string // the part after the slash in the rule ID
 	Analyzer *analysis.Analyzer
@@ -67,10 +66,6 @@ type Linter struct {
 	// analyzer can serve several checks, and what it reports for one can
 	// depend on the options of another.
 	Independent bool
-	// Reporter marks linters that golangci-lint runs through an issues
-	// reporter; their issues come first in its output, which decides which
-	// issue survives when it keeps one per line.
-	Reporter bool
 	// PhysicalPos marks linters whose golangci-lint wrapper reports the
 	// position as written in the file, ignoring //line directives.
 	PhysicalPos bool
@@ -78,15 +73,6 @@ type Linter struct {
 	declare    sync.Once
 	declared   map[string][]Option
 	configured bool
-}
-
-// Rank orders checks the way golangci-lint orders their issues before it
-// drops all but the first on each line: reporter linters, then go/analysis
-// linters by name, each in registration order.
-func (c *Check) Rank() int {
-	mu.Lock()
-	defer mu.Unlock()
-	return c.rank
 }
 
 var (
@@ -118,7 +104,6 @@ func Replace(name string, ls ...*Linter) {
 	for _, l := range ls {
 		add(l)
 	}
-	rerank()
 }
 
 func register(l *Linter) {
@@ -128,7 +113,6 @@ func register(l *Linter) {
 		panic("linter registered twice: " + l.Name)
 	}
 	add(l)
-	rerank()
 }
 
 func add(l *Linter) {
@@ -147,30 +131,6 @@ func add(l *Linter) {
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
-}
-
-// rerank recomputes Check.rank after a registration.
-func rerank() {
-	names := make([]string, 0, len(registry))
-	for n := range registry {
-		names = append(names, n)
-	}
-	sort.Slice(names, func(i, j int) bool {
-		a, b := registry[names[i]][0], registry[names[j]][0]
-		if a.Reporter != b.Reporter {
-			return a.Reporter
-		}
-		return names[i] < names[j]
-	})
-	r := 0
-	for _, n := range names {
-		for _, l := range registry[n] {
-			for _, c := range l.Checks {
-				c.rank = r
-				r++
-			}
-		}
-	}
 }
 
 // All lists the linters by name.

@@ -251,7 +251,7 @@ func F() {}
 	if !found {
 		t.Fatal("no place in cgo's declarations that a directive gives p.go")
 	}
-	// The related information takes the line of the finding, which keeps one.
+	// Related information on the line of its finding is not shown.
 	if want := []string{"p.go:9:6 local/r found"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

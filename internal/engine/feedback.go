@@ -50,7 +50,7 @@ func (r *Result) Findings(root, rule string, lines func(file string) ([]string, 
 	var out []Finding
 	seen := map[string]bool{}
 	for _, is := range r.Issues {
-		if is.Rule != rule {
+		if is.Rule != rule || is.Related {
 			continue
 		}
 		// The two can spell the directory with other symbolic links.

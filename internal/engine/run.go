@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"encoding/gob"
 	"errors"
@@ -518,7 +519,7 @@ func Run(o Options) (*Result, error) {
 	// longer than the same writes a few at a time (APFS serializes changes
 	// to a directory).
 	writeSem := make(chan struct{}, 8)
-	proc := &report.Processor{Generated: report.GeneratedStrict, UniqByLine: true, Fset: fset, ReadFile: o.read}
+	proc := &report.Processor{Generated: report.GeneratedStrict, Fset: fset, ReadFile: o.read}
 	if o.Held {
 		proc.Generated = report.GeneratedOff
 	}
@@ -918,8 +919,6 @@ func Run(o Options) (*Result, error) {
 	keepWritable(files, all)
 	keepCovering(o.read, commentedFiles(wholeUses, whole), all)
 	keepImportedOnce(o.read, all)
-	// Whatever hides findings of the whole run does so here, before Finish
-	// keeps one per line.
 	records, err := readBaselines()
 	if err != nil {
 		return nil, err
@@ -995,7 +994,7 @@ func Run(o Options) (*Result, error) {
 		}
 		res.Files = ed.originals(res.Files)
 	} else {
-		res.Issues = proc.Finish(all)
+		res.Issues = report.Finish(all)
 		res.OfBaseline.Renamed = records.at(renamed, res.Issues)
 		for i := range res.Issues {
 			// A run with no change need not decode it.
@@ -1134,24 +1133,40 @@ func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report
 	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
-	// A syntax error takes its line from a type error here too.
-	reasons = (&report.Processor{UniqByLine: true}).Finish(reasons)
+	report.Sort(reasons)
 	i := slices.IndexFunc(reasons, func(is report.Issue) bool {
 		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
 	})
 	return &reasons[max(i, 0)]
 }
 
-// Syntax and type errors come before the findings of every linter, and a syntax
-// error before a type error, which on its line can follow from it.
-const (
-	syntaxRank = iota - 2
-	typeRank
-)
-
 type sourceLine struct {
 	file string
 	line int
+}
+
+func lineOf(pos token.Position) sourceLine { return sourceLine{pos.Filename, pos.Line} }
+
+// syntaxAlone leaves the first syntax error on a line that has one, and nothing
+// else: the type errors there often only follow from it.
+func syntaxAlone(issues []report.Issue) []report.Issue {
+	first := map[sourceLine]report.Issue{}
+	for _, is := range issues {
+		if is.Rule != syntaxRule {
+			continue
+		}
+		at := lineOf(is.Pos)
+		if old, ok := first[at]; !ok || cmp.Or(cmp.Compare(is.Pos.Column, old.Pos.Column), cmp.Compare(is.Text, old.Text)) < 0 {
+			first[at] = is
+		}
+	}
+	if len(first) == 0 {
+		return issues
+	}
+	return slices.DeleteFunc(issues, func(is report.Issue) bool {
+		syntax, ok := first[lineOf(is.Pos)]
+		return ok && is != syntax
+	})
 }
 
 // compileIssues are the syntax and type errors of u, and what else go refuses
@@ -1160,11 +1175,10 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 	var issues []report.Issue
 	typed := map[sourceLine]bool{}
 	for _, e := range u.TypeErrors {
-		pos := pl.reported(e.Pos)
-		typed[sourceLine{pos.Filename, pos.Line}] = true
+		typed[lineOf(pl.reported(e.Pos))] = true
 	}
-	for i, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: syntaxText(e), Pos: syntaxPosition(e), Order: [2]int{syntaxRank, i}})
+	for _, e := range u.ParseErrors {
+		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: syntaxText(e), Pos: syntaxPosition(e)})
 		// The text above only counts the later errors of a file, so one is
 		// listed where a type error would be all that its line shows.
 		var list scanner.ErrorList
@@ -1172,21 +1186,34 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 			continue
 		}
 		for _, later := range list[min(1, len(list)):] {
-			if typed[sourceLine{later.Pos.Filename, later.Pos.Line}] {
-				issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: later.Msg, Pos: later.Pos, Order: [2]int{syntaxRank, i}})
+			if typed[lineOf(later.Pos)] {
+				issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: later.Msg, Pos: later.Pos})
 			}
 		}
 	}
-	for i, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, i}, CgoFailed: u.LostToCgo})
+	var last report.Issue
+	for _, e := range u.TypeErrors {
+		is := report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), CgoFailed: u.LostToCgo}
+		sameLine := lineOf(is.Pos) == lineOf(last.Pos)
+		if strings.HasPrefix(e.Msg, "\t") { // go/types goes on from the error before
+			if !sameLine {
+				issues = append(issues, is)
+			}
+			continue
+		}
+		// The go command too prints a message once that a line has twice in a row.
+		if !sameLine || is.Text != last.Text {
+			issues = append(issues, is)
+		}
+		last = is
 	}
-	for i, e := range u.GoErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, len(u.TypeErrors) + i}})
+	for _, e := range u.GoErrors {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos)})
 	}
-	for i, e := range u.BrokenImports {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, len(u.TypeErrors) + len(u.GoErrors) + i}, ReportedIn: e.ReportedIn})
+	for _, e := range u.BrokenImports {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), ReportedIn: e.ReportedIn})
 	}
-	return issues
+	return syntaxAlone(issues)
 }
 
 // unitIssues turns one linted package's errors and diagnostics into issues
@@ -1249,22 +1276,22 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			if lvl == config.Off {
 				continue
 			}
-			rank := chk.Rank()
-			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source, Order: [2]int{rank}}
+			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			issues = append(issues, is)
 			// Related information becomes issues of its own, as golangci-lint
 			// prints it, so suppressions and the baseline can address it.
-			for i, rel := range d.Related {
+			for _, rel := range d.Related {
 				rloc, ok := sup.place(rel.Pos, rel.End, asAssigned)
 				if !ok || rloc.Pos.Filename != pos.Filename {
 					rloc = loc
 				}
 				issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
-					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rloc.Pos, End: rloc.End, Source: rloc.Source, Order: [2]int{rank, i + 1}})
+					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rloc.Pos, End: rloc.End, Source: rloc.Source, Related: lineOf(rloc.Pos) == lineOf(pos)})
 			}
 		}
 	}
+	issues = syntaxAlone(issues)
 	kept := issues[:0]
 	for _, is := range issues {
 		if !s.of(is.Pos.Filename, u.Pkg).Ignored(is.Pos.Filename) {

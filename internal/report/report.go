@@ -4,7 +4,6 @@
 package report
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -17,7 +16,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/escape"
 )
 
@@ -31,11 +29,6 @@ type Issue struct {
 	// End is the first byte after the finding, in the file of Pos. It is zero
 	// when the rule gives none.
 	End End
-	// Order is the rank of the check, and what comes first within one
-	// diagnostic or list of errors. It decides which issue survives when only
-	// one per line is kept, before the column and the text do. The order in which
-	// a linter reports is no part of it, since some range over a map.
-	Order [2]int
 	// Source is where the finding stands in its file as written, when a //line
 	// directive puts Pos on another line. Filter clears it otherwise, to keep
 	// it out of the cache.
@@ -53,6 +46,9 @@ type Issue struct {
 	// reports one of them leaves the issue out. It is there for a comparison,
 	// whose targets are wider than what it reports.
 	ReportedIn string `json:",omitempty"`
+	// Related: it only adds to a finding on the same line, whose rule names it
+	// as related information. The baseline counts it, and Finish leaves it out.
+	Related bool
 	// Note has the lines that the text format prints below the finding, of a run
 	// that has more to say about it than its rule.
 	Note string
@@ -89,7 +85,7 @@ const OwnLinter = "golyze"
 var codeRules = map[string]bool{"golyze/nil-wrap": true, "golyze/lost-write": true, "golyze/late-header": true, "golyze/new-pointer-comparison": true, "golyze/scanner-err-in-loop": true, "golyze/local-time-as-utc": true}
 
 // AboutGolyze reports whether a rule is about golyze's comments or
-// configuration. All issues of such rules are shown, however many share a line.
+// configuration.
 func AboutGolyze(linter, rule string) bool { return linter == OwnLinter && !codeRules[rule] }
 
 func (is Issue) aboutGolyze() bool { return AboutGolyze(is.Linter, is.Rule) }
@@ -108,10 +104,6 @@ const (
 // differential tests compare like with like.
 type Processor struct {
 	Generated Generated
-	// UniqByLine keeps one issue per line, as golangci-lint does by default:
-	// one with the highest level there. It leaves alone the issues at shadow and
-	// those about golyze (see AboutGolyze).
-	UniqByLine bool
 	// Files gives already-parsed files by name, to avoid parsing again.
 	Files map[string]*ast.File
 	Fset  *token.FileSet
@@ -129,7 +121,7 @@ type Processor struct {
 
 // Process filters and sorts issues.
 func (p *Processor) Process(issues []Issue) []Issue {
-	return p.Finish(p.Filter(issues))
+	return Finish(p.Filter(issues))
 }
 
 // ShowsIn reports whether golyze shows issues in a file: a Go file, an
@@ -178,55 +170,30 @@ func (p *Processor) ignored(is Issue) bool {
 	return p.Ignore != nil && !is.aboutGolyze() && p.Ignore(is)
 }
 
-// Finish keeps one issue per line when UniqByLine, across all packages, and
-// sorts. Issues to hide must be gone before, or they hide others on their
-// lines.
-func (p *Processor) Finish(issues []Issue) []Issue {
-	var unlimited, out []Issue
+// Finish returns the issues of all packages that a run shows, sorted: each one
+// once, and no related information on the line of its finding.
+func Finish(issues []Issue) []Issue {
+	type printed struct {
+		file         string
+		line, column int
+		rule, text   string
+	}
+	seen := map[printed]bool{}
+	out := make([]Issue, 0, len(issues))
 	for _, is := range issues {
-		if is.aboutGolyze() || is.Level == config.Shadow.String() {
-			unlimited = append(unlimited, is)
-		} else {
-			out = append(out, is)
+		k := printed{is.Pos.Filename, is.Pos.Line, is.Pos.Column, is.Rule, is.Text}
+		if is.Related || seen[k] {
+			continue
 		}
+		seen[k] = true
+		out = append(out, is)
 	}
-	if p.UniqByLine {
-		type fl struct {
-			file string
-			line int
-		}
-		best := map[fl]int{}
-		for i, is := range out {
-			k := fl{is.Pos.Filename, is.Pos.Line}
-			if j, ok := best[k]; !ok || wins(is, out[j]) {
-				best[k] = i
-			}
-		}
-		uniq := make([]Issue, 0, len(best))
-		for i, is := range out {
-			if best[fl{is.Pos.Filename, is.Pos.Line}] == i {
-				uniq = append(uniq, is)
-			}
-		}
-		out = uniq
-	}
-	out = append(out, Distinct(unlimited)...)
 	Sort(out)
 	return out
 }
 
-// wins reports whether a is kept, and not b, when they share a line.
-func wins(a, b Issue) bool {
-	if a.Level != b.Level {
-		return config.AtLeast(a.Level, b.Level)
-	}
-	return cmp.Or(slices.Compare(a.Order[:], b.Order[:]), cmp.Compare(a.Pos.Column, b.Pos.Column),
-		cmp.Compare(a.Text, b.Text)) < 0
-}
-
 // OnlyRules returns the issues of the named rules, or all of them when none is
 // named. Syntax and type errors stay, since no rule can run on such a package.
-// Those to hide must go before Finish, or they hide others on their lines.
 func OnlyRules(issues []Issue, rules []string) []Issue {
 	if rules == nil {
 		return issues
@@ -243,8 +210,7 @@ func Distinct(issues []Issue) []Issue {
 	out := make([]Issue, 0, len(issues))
 	for _, is := range issues {
 		k := is
-		// A variant can have other errors before the same one.
-		k.Order, k.Pos.Offset, k.End, k.fix = [2]int{}, 0, End{}, nil
+		k.Pos.Offset, k.End, k.fix = 0, End{}, nil
 		if !seen[k] {
 			seen[k] = true
 			out = append(out, is)

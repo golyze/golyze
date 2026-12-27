@@ -334,7 +334,7 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 }
 
 // golyze/lost-write looks at code, so unlike golyze's rules about itself a
-// comment suppresses it and it takes its turn in the one issue per line.
+// comment suppresses it.
 func TestLostWriteLikeAnyRule(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -362,7 +362,7 @@ func a(list []t) {
 	})
 	got, _ := lintTree(t, dir, "")
 	// Line 13 has a finding of both rules and line 16 one of lost-write.
-	if len(got) != 2 || !strings.HasPrefix(got[0], "a.go:13:") || !strings.HasPrefix(got[1], "a.go:16:") || !strings.Contains(got[1], " golyze/lost-write ") {
-		t.Errorf("got %q, want one issue at line 13, and golyze/lost-write at line 16", got)
+	if len(got) != 3 || !strings.HasPrefix(got[0], "a.go:13:") || !strings.HasPrefix(got[1], "a.go:13:") || !strings.HasPrefix(got[2], "a.go:16:") || !strings.Contains(got[2], " golyze/lost-write ") {
+		t.Errorf("got %q, want both rules at line 13, and golyze/lost-write at line 16", got)
 	}
 }

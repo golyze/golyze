@@ -127,6 +127,7 @@ func TestForeignSuppression(t *testing.T) {
 			want: []string{
 				"all.go:3:13 local/bad bad1",
 				"all.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad,local/worse",
+				"all.go:3:5 local/worse worse1",
 				"apart.go:1:1 " + rule + "//nolint; write //golyze:ignore-file " + nothing,
 				"apart.go:5:5 local/bad bad8",
 				"below.go:3:1 " + rule + "//nolint; write //golyze:ignore local/bad",

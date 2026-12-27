@@ -558,9 +558,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	typesOnly := func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) }
 	before.Issues = slices.DeleteFunc(before.Issues, typesOnly)
-	onePerLine := func(issues []report.Issue) []report.Issue {
-		issues = slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] })
-		return (&report.Processor{UniqByLine: true}).Finish(issues)
+	toShow := func(issues []report.Issue) []report.Issue {
+		return report.Finish(slices.DeleteFunc(issues, func(is report.Issue) bool { return !covered[is] }))
 	}
 	if c.edits, err = edits(); err != nil {
 		return nil, err
@@ -624,7 +623,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	added, recorded := records.divide(added, c.edits)
 	existing = append(existing, recorded...)
 	added = append(added, unanalyzed...)
-	c.added, c.existing = append(c.added, onePerLine(added)...), onePerLine(existing)
+	c.added, c.existing = append(c.added, toShow(added)...), toShow(existing)
 	report.Sort(c.added)
 	offered := map[report.Issue]bool{}
 	for _, is := range added {
@@ -645,7 +644,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 				out = append(out, is)
 			}
 		}
-		out = (&report.Processor{UniqByLine: true}).Finish(out)
+		out = report.Finish(out)
 		return out, targets.KeepFixes(out)
 	}
 	if err := targets.KeepFixes(c.added); err != nil {

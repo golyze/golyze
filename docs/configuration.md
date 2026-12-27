@@ -46,7 +46,7 @@ The value is a level, or a level with options, [`fix`](#fixes), [`premise`](#pre
 | `shadow` | Recorded in the `json` output only, to try a rule out |
 | `off` | Does not run |
 
-golyze reports one issue per line, of the highest level there. Issues at `shadow` are not part of this: they hide no other issue, and `json` has all of them.
+golyze reports every issue of a line. Only a syntax error stands alone on its line, since what else is found there often only follows from it.
 
 Options are named after the linters' own flags and settings. Two rules have one more, which lists code to leave out:
 

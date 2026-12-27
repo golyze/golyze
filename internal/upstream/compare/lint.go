@@ -17,8 +17,8 @@ import (
 
 // lint prints what the rules that names lists find with their default options in
 // the packages of the current directory. The name of a linter stands for all of
-// its rules. `golyze run` would not do: it shows one finding per line, so that a
-// change of one rule can hide or uncover a finding of another.
+// its rules. `golyze run` would not do: it leaves out related information on the
+// line of its finding.
 func lint(names, patterns []string, stdout io.Writer) error {
 	dir, err := os.Getwd()
 	if err != nil {

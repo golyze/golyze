@@ -62,7 +62,7 @@ type Options struct {
 	// CacheDir holds results between runs; empty runs without a cache.
 	CacheDir string
 	// Compare makes a result that can be compared with another run's: every
-	// finding, since the one shown for a line can hide others, and Files.
+	// finding, with the related information that the baseline counts, and Files.
 	Compare bool
 	// Baseline leaves out the findings within the committed record of each
 	// module.
@@ -94,10 +94,10 @@ type Options struct {
 	// Listed asks for Result.Listed, Result.TypeErrors and Result.Hidden, which
 	// a run that finds no change does not know, so it never stops there.
 	Listed bool
-	// Rules leaves out the findings of every other rule, before one per line is
-	// kept, and asks for Result.RuleLevels. All rules still run, so that a
-	// comment of another one is not taken for unused. With
-	// Compare, the findings are all there, for the comparison.
+	// Rules leaves out the findings of every other rule, and asks for
+	// Result.RuleLevels. All rules still run, so that a comment of another one is
+	// not taken for unused. With Compare, the findings are all there, for the
+	// comparison.
 	Rules []string
 	// Sole: a run that has to compute many packages runs Rules only. One that
 	// finds the results of a run of all rules in the cache takes those. With
@@ -151,8 +151,8 @@ type Kept struct {
 	// RuleLevels has the highest level of each of Options.Rules in the files
 	// that are reported on.
 	RuleLevels map[string]config.Level
-	// InBaseline is the number of findings that Options.Baseline left out,
-	// counted before one per line is kept.
+	// InBaseline is the number of findings that Options.Baseline left out, as the
+	// baseline counts them.
 	InBaseline int
 	OfBaseline OfBaseline
 	// Checked is the number of package directories that the run lints.

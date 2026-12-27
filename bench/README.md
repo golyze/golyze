@@ -108,7 +108,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 
 golyze runs the analyzers of go vet and staticcheck in its own way: it loads and type-checks the code itself, shares work between analyzers, and changes some of them for speed. `diff` checks that they still find the same. For every rule that golyze shares with one of the two, also those that are off by default, it compares:
 
-- golyze's findings, all of them and not one per line
+- golyze's findings, with the related information that `golyze run` leaves out
 - those of staticcheck as released, at the version in `go.mod`
 - those of go vet with [`vettool`](vettool), a program with the `golang.org/x/tools` analyzers at the version in `go.mod`. The ones that ship with Go can be older, and a difference between two versions would look like a bug in golyze.
 

@@ -43,6 +43,7 @@ var lspEdits = []struct {
 	{"add an import", "b/b.go", "package b\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\ta.Read()\n\terrors.New(\"x\")\n}\n", false},
 	{"put text before a finding", "b/b.go", "package b\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/a\"\n)\n\nfunc G() {\n\t/* é日𝒳 */ a.Read()\n\terrors.New(\"x\")\n}\n", false},
 	{"remove the findings", "b/b.go", "package b\n", false},
+	{"add two findings on one line", "b/b.go", "package b\n\nfunc F(a, b bool) bool { return a == true || b == true }\n", false},
 }
 
 func TestLSPShowsWhatRunFinds(t *testing.T) {

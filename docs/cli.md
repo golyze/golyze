@@ -496,7 +496,7 @@ $ golyze run --rules modernize/any --fix-suggestions
 ```
 
 - Only issues of these rules are listed, fixed and counted for the exit code. Their levels, options, `overrides`, suppressions and [baseline](#with-a-baseline) stay those of `.golyze.yaml`. It works together with [`--new`](#only-what-a-change-added).
-- The other rules are left out before golyze keeps one issue per line, so an issue that another rule hides in a full run is listed and fixed. They still run, so that their comments are not reported as unused.
+- The other rules still run, so that their comments are not reported as unused.
 - It turns no rule on. An unknown ID, or a rule that is off for every linted file, is an error with exit code 2. When nothing is left to lint, only an unknown ID that does not start with `local/` is one. To tell whether a `local/` ID is a Go rule that is off, golyze builds and runs the repository's [Go rules](custom-rules.md#analyzers).
 - A rule at `shadow` is no error. Its issues are only in the `json` format, and the last line says `(at shadow)`.
 - Syntax and type errors are still reported, since the rules cannot run on such a package.
@@ -649,7 +649,7 @@ The files are those that git tracks or would add, and submodules are left out. T
 
 **`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
 
-**`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already. It counts every issue, as the baseline does, also when golyze shows only one of several on a line:
+**`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already. It counts them as the baseline does:
 
 ```text
 go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too
@@ -1089,7 +1089,7 @@ Both commands work in any directory and without network access. An unknown name 
 
 `golyze run` prints the same for people and coding agents. `--format` takes:
 
-- **`text`** (the default): a line for each issue, with the location, the level, the message and the rule. The outcome is the last line.
+- **`text`** (the default): a line for each issue, also for several on one line of code, with the location, the level, the message and the rule. The outcome is the last line.
 
   ```text
   token/token.go:13:9: error: do not call time.Now; use clock.Now so tests can control time (local/no_time_now)

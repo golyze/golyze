@@ -44,8 +44,8 @@ func TestCompare(t *testing.T) {
 				t.Errorf("%s: %s is not among the files %q", run, name, res.Files)
 			}
 		}
-		// A run that reports one finding per line must not take this one's.
-		if res, err = Run(Options{Dir: dir, Config: cfg, CacheDir: cache}); err != nil || len(res.Issues) != 1 || res.Files != nil {
+		// A plain run must not take this one's result.
+		if res, err = Run(Options{Dir: dir, Config: cfg, CacheDir: cache}); err != nil || len(res.Issues) != 3 || res.Files != nil {
 			t.Errorf("%s: a plain run reports %v, %v", run, res, err)
 		}
 	}

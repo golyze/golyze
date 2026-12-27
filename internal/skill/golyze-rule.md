@@ -91,7 +91,7 @@ golyze feedback local/no_time_now internal/db/db.go:97 --not-useful --reason "a 
 
 Judge every one that the sample lists and has not marked, since a choice of which to record would skew the share. Commit the files in `.golyze/feedback/` with the rule. When findings are not worth fixing, narrow the rule or add an override, and judge the sample again, since a changed rule ends the judgments from before.
 
-At `shadow`, the rule hides no other finding, and all of its findings are in the `json` output. From `warning` on, golyze keeps one finding for each line, one of the highest level there, so `golyze run` can list fewer of yours.
+The sample and the judgments count one finding of the rule for each line of code. `golyze run` lists all of them from `warning` on, so it can list more, and at `shadow` only the `json` output has them.
 
 ## 5. Report and ask
 

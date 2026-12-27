@@ -529,6 +529,18 @@ func wantSinceHead(t *testing.T, code int, want string, args ...string) {
 	}
 }
 
+// Of a line, every finding that the change added is reported, and every other one
+// counted.
+func TestRunChangedWithSeveralFindingsOnALine(t *testing.T) {
+	ownGit(t)
+	const old = "package m\n\nfunc Old(a bool, b interface{}) bool { return a || a || b == nil }\n"
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/bools: error\n  modernize/any: error\n", "a.go": old})
+	git(t, "init", "-q")
+	commitAll(t)
+	put(t, map[string]string{"a.go": strings.Replace(old, "b == nil", "b == interface{}(nil)", 1), "b.go": strings.ReplaceAll(old, "Old", "New")})
+	wantSinceHead(t, 1, "a.go:3 modernize/any\nb.go:3 modernize/any\nb.go:3 govet/bools\n3 new since HEAD (2 existing not shown)\n")
+}
+
 // An error in a generated file, as goyacc writes it, is new like any other.
 func TestRunChangedGeneratedCompileError(t *testing.T) {
 	changedRepo(t)
