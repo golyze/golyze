@@ -11,7 +11,7 @@ func TestStatedOfMergedCopy(t *testing.T) {
 		{ImportPath: "gone"},
 		{ImportPath: "x", Name: "main", GoFiles: []string{"/x/x.go"},
 			Imports: []string{"gone", "lib [x]"}, ImportMap: map[string]string{"lib": "lib [x]"}},
-	}, false)
+	}, false, nil)
 	g.ByID["gone"].Errors = []string{"no Go files", "another"}
 	x := g.ByID["x"]
 	for path, want := range map[string]Stated{

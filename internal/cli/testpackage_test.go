@@ -38,3 +38,22 @@ func TestExternalTestOfAnotherPackage(t *testing.T) {
 		})
 	}
 }
+
+// Once a test file that named the directory is corrected, the cached run must
+// not keep what go said of the importers of a program.
+func TestExternalTestCorrectedAfterACachedRun(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":      goMod,
+		"a/b.go":      "package a\n",
+		"a/a_test.go": "package main_test\n",
+		"c/c.go":      "package c\n\nimport _ \"example.com/m/a\"\n",
+	})
+	if code, stdout, stderr := run("run"); code != 1 {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	put(t, map[string]string{"a/a_test.go": "package a_test\n"})
+	wantSameWithoutCache(t, "after the correction", "")
+	if code, stdout, stderr := run("run"); code != 0 {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}

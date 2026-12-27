@@ -241,6 +241,11 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 			if p.Cgo || p.Name != name || p.ErrorAt.Filename != "" {
 				return false
 			}
+			// Where go found several package names, an edit can change which
+			// one go picks, also when the name here was corrected.
+			if under := g.ByID[p.ForTest]; len(p.Invalid) > 0 || under != nil && len(under.Invalid) > 0 {
+				return false
+			}
 			var all []string
 			for _, f := range p.Sources {
 				paths, ok := imports[f]

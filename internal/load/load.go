@@ -4,6 +4,7 @@ package load
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/gob"
@@ -253,7 +254,7 @@ func Reload(b []byte, o Options) (*Graph, error) {
 	if l.Tests != o.Tests {
 		return nil, fmt.Errorf("listing made with tests=%v", l.Tests)
 	}
-	g := build(l.Packages, l.Tests)
+	g := build(l.Packages, l.Tests, o.Edited)
 	g.placeErrors(o)
 	g.GoEnv = l.GoEnv
 	return g, g.startCgo(o, nil)
@@ -375,7 +376,7 @@ func Load(o Options) (*Graph, error) {
 		switch {
 		case err == nil:
 			dropEndless(all, env["GOMODCACHE"])
-			g := build(all, o.Tests)
+			g := build(all, o.Tests, o.Edited)
 			g.Sources = src
 			g.GoEnv = <-goEnv
 			g.EnvCPU = envCPU
@@ -423,7 +424,7 @@ func Load(o Options) (*Graph, error) {
 	}
 	env := <-goEnv
 	dropEndless(all, env["GOMODCACHE"])
-	g := build(all, o.Tests)
+	g := build(all, o.Tests, o.Edited)
 	g.placeErrors(o)
 	g.Unmatched = unmatched(stderr.String())
 	g.GoEnv = env
@@ -692,7 +693,7 @@ func decodeListing(r io.Reader) ([]*listed, error) {
 	return all, nil
 }
 
-func build(all []*listed, tests bool) *Graph {
+func build(all []*listed, tests bool, edited map[string]string) *Graph {
 	g := &Graph{ByID: make(map[string]*Package, len(all)), listed: all}
 	for _, l := range all {
 		p := &Package{
@@ -771,7 +772,7 @@ func build(all []*listed, tests bool) *Graph {
 	}
 	refuseCycles(g)
 	mergeCopies(g)
-	nameExternalTests(g)
+	nameExternalTests(g, edited)
 	g.Roots = roots(g, tests)
 	return g
 }
@@ -786,7 +787,7 @@ func (p *Package) IsExternalTest() bool {
 // have. go names a directory after its first file, which can be a test file
 // copied from elsewhere, so where go found several names, this one comes from
 // the file that the type check of the package under test takes its name from.
-func nameExternalTests(g *Graph) {
+func nameExternalTests(g *Graph, edited map[string]string) {
 	for _, p := range g.Packages {
 		if !p.IsExternalTest() {
 			continue
@@ -798,7 +799,7 @@ func nameExternalTests(g *Graph) {
 		if under == nil || len(under.Invalid) == 0 || len(under.Sources) == 0 {
 			continue
 		}
-		f, _ := parser.ParseFile(token.NewFileSet(), under.Sources[0], nil, parser.PackageClauseOnly)
+		f, _ := parser.ParseFile(token.NewFileSet(), cmp.Or(edited[under.Sources[0]], under.Sources[0]), nil, parser.PackageClauseOnly)
 		if f != nil && f.Name != nil && f.Name.Name != "" {
 			p.Name = f.Name.Name + "_test"
 		}
