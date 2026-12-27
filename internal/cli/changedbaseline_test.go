@@ -252,8 +252,8 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 
 // gone is what golyze run prints below a finding when a declaration with recorded
 // ones may have become another one.
-func gone(old, dir string) string {
-	return "\t" + old + " is gone from " + dir + ". If you renamed or moved it, run: golyze baseline update\n"
+func gone(old, from string) string {
+	return "\t" + old + " is gone from " + from + ". If you renamed or moved it, run: golyze baseline update\n"
 }
 
 func TestRunNamesBaselineUpdateInAWorkspace(t *testing.T) {

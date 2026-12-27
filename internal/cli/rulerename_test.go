@@ -545,7 +545,7 @@ func TestBaselineUpdateAfterARename(t *testing.T) {
 	record(t, 0, "recorded 1 finding in FILE\n", "--rules", "local/noexit")
 	renames(t)
 	put(t, map[string]string{"a.go": strings.Replace(read(t, "a.go"), "func A()", "func E()", 1)})
-	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, gone("A", ".")) {
+	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, gone("A", "the package at the module root")) {
 		t.Errorf("exit %d, stdout %q", code, stdout)
 	}
 	if got := updated(t, "local/noquit: 1 more, 1 fewer\n"); got != ".:E:local/noquit 1\n" {

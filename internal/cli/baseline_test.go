@@ -209,7 +209,7 @@ func TestBaseline(t *testing.T) {
 	}
 
 	put(t, map[string]string{"b.go": "package m\n\nimport \"errors\"\n\nfunc C() {\n\terrors.New(\"c\")\n}\n"})
-	wantRun(t, "renamed", 1, "b.go:6 govet/unusedresult\n"+gone("B", ".")+"1 finding (1 in the baseline not shown)\n")
+	wantRun(t, "renamed", 1, "b.go:6 govet/unusedresult\n"+gone("B", "the package at the module root")+"1 finding (1 in the baseline not shown)\n")
 	wantRun(t, "another file of the package", 0, "0 findings (1 in the baseline not shown)\n", "a.go")
 }
 
