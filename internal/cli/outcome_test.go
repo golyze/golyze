@@ -84,11 +84,10 @@ func TestOutcome(t *testing.T) {
 
 func TestOutcomeNamesOtherModules(t *testing.T) {
 	files := map[string]string{
-		"go.mod":        goMod + "\nignore ./left\n",
-		"a.go":          "package m\n",
-		"p/p.go":        "package p\n",
-		"sub/go.mod":    "module example.com/sub\n",
-		"sub/in/go.mod": "module example.com/in\n",
+		"go.mod":     goMod + "\nignore ./left\n",
+		"a.go":       "package m\n",
+		"p/p.go":     "package p\n",
+		"sub/go.mod": "module example.com/sub\n",
 	}
 	for _, dir := range []string{"left", "testdata", "vendor", ".dot", "_under"} {
 		files[dir+"/x/go.mod"] = "module example.com/x\n"
@@ -107,6 +106,37 @@ func TestOutcomeNamesOtherModules(t *testing.T) {
 		put(t, map[string]string{dir + "/go.mod": "module example.com/" + dir + "\n"})
 	}
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; not linted: 4 other modules (sub, t, u, ...)")
+}
+
+// A CI step that runs golyze in each module that is named has to reach them all.
+func TestOutcomeNamesModulesInOtherModules(t *testing.T) {
+	files := map[string]string{
+		"go.mod":            goMod,
+		"a.go":              "package m\n",
+		"sub/go.mod":        "module example.com/sub\n\ngo 1.27\n\nignore ./left\n",
+		"sub/a b/s.go":      "package s\n",
+		"sub/in/go.mod":     "module example.com/in\n\ngo 1.27\n",
+		"sub/in/i.go":       "package in\n",
+		"sub/in/a b/i.go":   "package i\n",
+		"sub/in/p/x/go.mod": "module example.com/x\n",
+	}
+	for _, dir := range []string{"left", "testdata", "vendor", ".dot", "_under"} {
+		files["sub/"+dir+"/y/go.mod"] = "module example.com/y\n"
+	}
+	module(t, files)
+	const all = "; not linted: 3 other modules (sub, sub/in, sub/in/p/x)"
+	for range 2 {
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package"+all)
+	}
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package"+all, "example.com/m/...")
+	git(t, "init", "-q")
+	git(t, "add", "-A")
+	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)"+all, "--new=HEAD")
+
+	// The workspace leaves out the one in between.
+	put(t, map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./sub/in\n)\n"})
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; not linted: 2 other modules (sub, sub/in/p/x), 1 directory that go cannot import (sub/in/a b)", "./...", "./sub/in/...")
 }
 
 // Without the names, a package looks clean but for its errors, and one that only

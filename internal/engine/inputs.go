@@ -92,6 +92,9 @@ type stampedDirs struct {
 	seen   map[string]bool // the directories of stamps
 	// configs are the .golyze.yaml files in the directories.
 	configs []string
+	// modules are the go.mod files of nested modules, whose ignore directives
+	// decide which modules in them a run names as not linted.
+	modules []string
 	// leftOut are the Go files of directories that the patterns match, but
 	// which go lists no package in: a build constraint leaves each of them out.
 	leftOut []string
@@ -219,6 +222,7 @@ func (w *dirStamper) walk(dir string, matches bool) {
 		matches = true
 	} else if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "go.mod" && !e.IsDir() }) {
 		matches = false
+		w.modules = append(w.modules, filepath.Join(dir, "go.mod"))
 	}
 	for _, e := range entries {
 		name := e.Name()

@@ -274,7 +274,7 @@ func Run(o Options) (*Result, error) {
 	linted := checked(g.Roots)
 	// The walk goes beside the checks, not after them. A comparison runs on
 	// wider patterns than the run was given. A run without a change takes the
-	// answer of the run before, which stamped every directory that this reads.
+	// answer of the run before, which stamped every directory and go.mod that this reads.
 	var notLinted chan report.NotLinted
 	if !o.Part && !o.Compare {
 		notLinted = make(chan report.NotLinted, 1)
@@ -357,7 +357,7 @@ func Run(o Options) (*Result, error) {
 		var dirs stampedDirs
 		if manifests {
 			dirs = inputs().stampDirs(full.configs)
-			ft.hashAll(slices.Concat(dirs.leftOut, dirs.invalid))
+			ft.hashAll(slices.Concat(dirs.leftOut, dirs.invalid, dirs.modules))
 			dirStamps <- dirs
 		}
 		if !ed.none() && !o.LeaveOutUnbuilt {
@@ -1781,7 +1781,7 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 		}
 	}
 	absent := map[string]bool{}
-	for _, name := range slices.Concat(others, dirs.leftOut) {
+	for _, name := range slices.Concat(others, dirs.leftOut, dirs.modules) {
 		if _, ok := ft.hash(name); !ok {
 			absent[name] = true
 		}

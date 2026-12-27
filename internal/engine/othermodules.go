@@ -63,7 +63,7 @@ func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir str
 					unimportable[dir] = true
 				}
 			}
-			w.walk(start, root)
+			w.walk(start, root, true)
 		}
 		if isDirPattern(pattern) {
 			if !filepath.IsAbs(pattern) {
@@ -102,13 +102,7 @@ func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir str
 // those within another one.
 func OtherModules(dir string) []string {
 	modcache := load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"]
-	var out []string
-	for next := []string{dir}; len(next) > 0; next = next[1:] {
-		below := unlintedDirs(next[0], modcache, nil, next[:1], func(string) bool { return false }).OtherModules
-		out, next = append(out, below...), append(next, below...)
-	}
-	slices.Sort(out)
-	return out
+	return unlintedDirs(dir, modcache, nil, []string{dir}, func(string) bool { return false }).OtherModules
 }
 
 // real returns p without symbolic links, or p when it cannot be read.
@@ -176,8 +170,10 @@ type walker struct {
 }
 
 // walk goes through the directories below start, leaving out what a pattern of
-// the module in root leaves out.
-func (w walker) walk(start, root string) {
+// the module in root leaves out, and through the modules in them. linted says
+// whether go lints the module in root. In one that it does not lint, only the
+// modules count, since the names of directories there decide nothing.
+func (w walker) walk(start, root string, linted bool) {
 	ignored := load.Ignores(root)
 	// What cannot be read, go reports when it lints.
 	_ = filepath.WalkDir(start, func(p string, d fs.DirEntry, err error) error {
@@ -193,16 +189,15 @@ func (w walker) walk(start, root string) {
 			rel, err := filepath.Rel(start, p)
 			// The module path stands in front of rel in the import path, so a rel that
 			// starts with "-" is fine, which CheckImportPath rejects for a whole path.
-			if root != "" && err == nil && module.CheckImportPath("x/"+filepath.ToSlash(rel)) != nil {
+			if linted && root != "" && err == nil && module.CheckImportPath("x/"+filepath.ToSlash(rel)) != nil {
 				w.unimportable(p)
 			}
 			return nil
-		case w.main[p]:
-			// A module of the workspace has ignore directives of its own.
-			w.walk(p, p)
-		default:
+		case !w.main[p]:
 			w.module(p)
 		}
+		// It has ignore directives of its own.
+		w.walk(p, p, w.main[p])
 		return filepath.SkipDir
 	})
 }

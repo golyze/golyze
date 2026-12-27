@@ -384,7 +384,7 @@ golyze: pass: nothing to lint: README.md is not a Go file
 
 **Other builds.** `golyze run` checks one build, or those in [`builds`](configuration.md#files). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted. Only `golyze run --new` says so for a file that the change touches, apart from [a directory without any other file](#targets) that is a target.
 
-**Other modules.** A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, and the exit code does not change:
+**Other modules.** A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, also those inside another one that is named, and the exit code does not change:
 
 ```console
 $ golyze run
