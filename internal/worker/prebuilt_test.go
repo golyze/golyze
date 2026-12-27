@@ -186,8 +186,8 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		if err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
 		}
-		// Not this one, which depends on the time.
-		out = regexp.MustCompile(`(?m)^golyze: building .*\n`).ReplaceAllString(string(b), "")
+		// Not these, which depend on the time. The last two are only of a slow run.
+		out = regexp.MustCompile(`(?m)^golyze: (building |\d+ of \d+ packages done after |this run took ).*\n`).ReplaceAllString(string(b), "")
 		infos, _ := filepath.Glob(filepath.Join(cacheDir, "worker", "*", infoFile))
 		if len(infos) == 1 {
 			data, err := os.ReadFile(infos[0])
