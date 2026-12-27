@@ -1245,3 +1245,20 @@ func TestRunChangedSyntaxErrorOutsideTargetsInABody(t *testing.T) {
 		t.Errorf("baseline update: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
 }
+
+// As above with another package between the target and the one that only the
+// bodies of import c, which a later wave of a cached run reads again.
+func TestRunChangedSyntaxErrorThroughAnImporterInABody(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"a/a.go": "package a\n\nimport \"example.com/m/b\"\n\nvar V b.T\n",
+		"b/b.go": "package b\n\nimport \"example.com/m/c\"\n\ntype T int\n\nfunc G() { c.F() }\n",
+		"c/c.go": "package c\n\nfunc F() {}\n",
+	})
+	commitAll(t)
+	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "./a")
+	put(t, map[string]string{"c/c.go": "package c\n\nfunc F() { x := }\n"})
+	for _, args := range [][]string{{"./a"}, {"./a"}, {"--no-cache", "./a"}} {
+		wantSinceHead(t, 1, "a/a.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n", args...)
+	}
+}
