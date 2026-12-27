@@ -153,7 +153,7 @@ jobs:
   # runner can take a long time to get, so only the pull request of the release
   # waits for one. golyze/release-action names its branch.
   release-go-rules:
-    if: ${{ !inputs.docs-only && github.head_ref == 'release/next' }}
+    if: ${{ !inputs.docs-only }}
     runs-on: macos-15
     timeout-minutes: 15
     steps:
