@@ -302,7 +302,7 @@ func TestRuleDemoteAGoRule(t *testing.T) {
 	}
 	put(t, map[string]string{"sub/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/call: error\n", "sub/a.go": "package sub\n"})
 	const numbers = "31 of 31 judged findings are not useful"
-	wantText(t, "unmarked below", golyze("rule", "demote"), "local/call: stays at error, although "+numbers+": it is not marked as a style rule\nnothing to lower\n")
+	wantText(t, "unmarked below", golyze("rule", "demote"), "local/call: stays at error, although "+numbers+": style: true is missing in sub/.golyze.yaml:3\nnothing to lower\n")
 	if err := os.RemoveAll("sub"); err != nil {
 		t.Fatal(err)
 	}

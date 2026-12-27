@@ -125,6 +125,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
+		writeMisnamed(inv.stderr, lookup, packageDirs(res), relativeTo(dir))
 		var lefts []*baselineLeft
 		for _, m := range res.ModuleDirs {
 			reached := slices.ContainsFunc(named, func(d string) bool { return sameFile(d, m) })

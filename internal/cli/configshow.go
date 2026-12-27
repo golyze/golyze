@@ -50,7 +50,12 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 			fmt.Fprintf(stderr, "golyze: %s is a directory; config show takes a file\n", escape.Text(inv.args[0]))
 			return 2
 		}
-		cfg, err := fileConfig(*cfgPath, file)
+		lookup, err := configs(*cfgPath)
+		if err != nil {
+			printError(stderr, err)
+			return 2
+		}
+		cfg, err := lookup.In(filepath.Dir(file))
 		if err != nil {
 			printError(stderr, err)
 			return 2
@@ -59,6 +64,7 @@ func setupConfigShow(flags *flag.FlagSet) runFunc {
 		if code, failed := runWithGoRules(cfg, "config show", inv.line, stderr); failed {
 			return code
 		}
+		writeMisnamed(stderr, lookup, []string{filepath.Dir(file)}, relativeTo(dir))
 		shown, err := engine.Show(dir, cfg, file)
 		if err != nil {
 			printError(stderr, err)

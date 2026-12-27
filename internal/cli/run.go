@@ -370,13 +370,7 @@ func addFoundLevels(rules []string, res *engine.Result) {
 // author may take a passing run for: one that is not read because of its name,
 // and one that turns no rule on.
 func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, rel func(string) string) {
-	var dirs []string
-	for _, in := range res.Packages {
-		dirs = append(dirs, in...)
-	}
-	for _, path := range lookup.Misnamed(dirs) {
-		fmt.Fprintf(w, "golyze: %s is not read: rename it to %s\n", escape.Text(rel(path)), config.FileName)
-	}
+	writeMisnamed(w, lookup, packageDirs(res), rel)
 	var paths []string
 	for _, in := range res.ModuleConfigs {
 		paths = append(paths, in...)
@@ -388,6 +382,19 @@ func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, 
 			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", escape.Text(rel(path)))
 		}
 	}
+}
+
+// writeMisnamed names the files in the directories and above them that are not read
+// because of their name.
+func writeMisnamed(w io.Writer, lookup *config.Lookup, dirs []string, rel func(string) string) {
+	for _, path := range lookup.Misnamed(dirs) {
+		fmt.Fprintf(w, "golyze: %s\n", notRead(escape.Text(rel(path))))
+	}
+}
+
+// notRead says what to do with a configuration file that has another name.
+func notRead(path string) string {
+	return fmt.Sprintf("%s is not read: rename it to %s", path, config.FileName)
 }
 
 // checkRules returns why each rule of --rules that cannot report anything

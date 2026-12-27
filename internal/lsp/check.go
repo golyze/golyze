@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -18,10 +19,12 @@ type outcome struct {
 	took time.Duration
 	// unchecked is why there is nothing to check in the module any more.
 	unchecked string
-	err       error
-	res       *Result
-	files     map[string]shown
-	others    map[string]document
+	// misnamed are the files that no lookup reads because of their name.
+	misnamed []string
+	err      error
+	res      *Result
+	files    map[string]shown
+	others   map[string]document
 }
 
 // check checks a module once the check that runs, which it ends, is over. It
@@ -303,6 +306,11 @@ func checkModule(ctx context.Context, run func(context.Context, Request) (*Resul
 	out := outcome{}
 	dir := r.Dir
 	var linked []string
+	if real, ok := trusts(trusted, dir); ok {
+		for _, path := range misnamed(real) {
+			out.misnamed = append(out.misnamed, moved(path, real, dir))
+		}
+	}
 	if out.unchecked, out.others, linked = r.prepare(trusted, docs, others); out.unchecked != "" {
 		return out
 	}
@@ -335,6 +343,9 @@ func (s *server) finish(m *module, out outcome) {
 	}
 	m.others, m.reading = out.others, nil
 	var problems []string
+	for _, path := range out.misnamed {
+		problems = append(problems, fmt.Sprintf("golyze: %s is not read: rename it to %s", path, config.FileName))
+	}
 	switch {
 	case out.unchecked != "":
 		s.log(severityInfo, fmt.Sprintf("golyze checks nothing in %s: %s", m.dir, out.unchecked))

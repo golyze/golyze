@@ -1,8 +1,6 @@
 package cli
 
 import (
-	"path/filepath"
-
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 )
@@ -20,9 +18,13 @@ func configs(path string) (*config.Lookup, error) {
 	return config.Every(c), nil
 }
 
-// fileConfig is the configuration that a run applies to a file.
-func fileConfig(path, file string) (*config.Config, error) {
-	return loadConfig(path, filepath.Dir(file))
+// packageDirs are the directories of the packages that a run linted.
+func packageDirs(res *engine.Result) []string {
+	var dirs []string
+	for _, in := range res.Packages {
+		dirs = append(dirs, in...)
+	}
+	return dirs
 }
 
 // loadConfig is the configuration that a run applies to the files in dir.

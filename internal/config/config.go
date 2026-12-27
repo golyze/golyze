@@ -238,7 +238,7 @@ func load(path string, from source, stack []string) (*Config, error) {
 	stack = append(stack, path)
 	data, err := from.readFile(path)
 	if err != nil {
-		return nil, err
+		return nil, &unreadable{err}
 	}
 	c, err := parse(path, data, from, stack)
 	if err != nil || len(stack) > 1 {
@@ -246,6 +246,11 @@ func load(path string, from source, stack []string) (*Config, error) {
 	}
 	return c, c.limitToCode()
 }
+
+// unreadable is why load could not read the file itself.
+type unreadable struct{ error }
+
+func (e *unreadable) Unwrap() error { return e.error }
 
 // parse reads the content of the file at path, the last of stack.
 func parse(path string, data []byte, from source, stack []string) (*Config, error) {
@@ -291,6 +296,9 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 				return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(e), escape.Text(wrongExtends(e, dir, from)))
 			}
 			if base, err = load(lettercase.OnDisk(p), from, stack); err != nil {
+				if why, ok := err.(*unreadable); ok { // and none that it extends
+					return nil, fmt.Errorf(`%s: extends "%s": %w`, at, escape.Text(e), why.error)
+				}
 				return nil, err
 			}
 		}

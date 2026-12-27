@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,6 +42,9 @@ const initConfig = "extends: [golyze:recommended]\n"
 //
 //go:embed initskill.md
 var initSkill []byte
+
+// oldInitSkill is the one that golyze init wrote up to v0.0.7.
+var oldInitSkill = bytes.ReplaceAll(initSkill, []byte(config.FileName), []byte("golyze.yaml"))
 
 // initSkillFiles are where Claude Code and the other agents look for skills.
 var initSkillFiles = []string{".claude/skills/golyze/SKILL.md", ".agents/skills/golyze/SKILL.md"}
@@ -76,6 +80,14 @@ func runInit(inv invocation, own bool) int {
 	plan, err := planInit(place, repo, rel, own)
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
+	}
+	if plan.skillsOnly != "" {
+		if err := plan.write(nil); err != nil {
+			return fail(err)
+		}
+		plan.writeFiles(stdout, rel)
+		fmt.Fprintf(stdout, "Did nothing else, because %s applies here already.\n", rel(plan.skillsOnly))
+		return 0
 	}
 	lookup := config.NearestWith(place.config(), []byte(initConfig), engine.Presets)
 	var patterns, kept []string
@@ -118,13 +130,7 @@ func runInit(inv invocation, own bool) int {
 	if err := plan.write(first); err != nil {
 		return fail(err)
 	}
-	for _, f := range plan.files {
-		if f.Before == nil {
-			fmt.Fprintf(stdout, "Wrote %s.\n", rel(f.Name))
-		} else {
-			fmt.Fprintf(stdout, "Added a line to %s.\n", rel(f.Name))
-		}
-	}
+	plan.writeFiles(stdout, rel)
 	for _, f := range first {
 		fmt.Fprintf(stdout, "Recorded %s in %s, which golyze run leaves out from now on.\n", count(f.number, "finding"), rel(baseline.Path(f.module)))
 	}
@@ -145,9 +151,20 @@ func runInit(inv invocation, own bool) int {
 	for _, note := range plan.notes {
 		fmt.Fprintln(stdout, note)
 	}
-	writeIgnored(stdout, repo, plan, first, rel)
+	var written []string
+	for _, f := range plan.files {
+		written = append(written, f.Name)
+	}
+	records := map[string]string{}
+	for _, f := range first {
+		for _, p := range f.update.Paths() {
+			records[p] = baseline.Path(f.module)
+		}
+	}
+	writeIgnored(stdout, repo, written, records, rel)
 	writeOtherModules(stdout, place, lookup, inv.stderr)
 	writeNotSetUp(stdout, place, lookup)
+	writeMisnamed(stderr, lookup, place.modules, relativeTo(real))
 	return 0
 }
 
@@ -201,45 +218,57 @@ func findWhereCode(o engine.Options, stderr io.Writer) (unrecorded, error) {
 	return findUnrecorded(o, stderr)
 }
 
-// writeIgnored names the files of golyze init that git leaves out of a commit.
-func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, rel func(string) string) {
+// writeIgnored names the files that git leaves out of a commit. records has, by their
+// files, the records that were written.
+func writeIgnored(w io.Writer, dir string, files []string, records map[string]string, rel func(string) string) {
 	repo, err := changed.Open(dir)
 	if err != nil {
 		return // not in git
 	}
-	var paths []string
-	for _, f := range plan.files {
-		paths = append(paths, f.Name)
-	}
-	// The first file stands for the record, unless a pattern is about one rule.
-	records := map[string]string{}
-	for _, f := range first {
-		for _, p := range f.update.Paths() {
-			paths, records[p] = append(paths, p), baseline.Path(f.module)
-		}
-	}
-	ignored, err := repo.Ignored(paths)
+	ignored, err := repo.Ignored(slices.Concat(files, slices.Sorted(maps.Keys(records)), slices.Compact(slices.Sorted(maps.Values(records)))))
 	if err != nil {
 		return
+	}
+	whole := map[string]bool{} // the records that git ignores as a whole
+	for _, i := range ignored {
+		whole[i.Path] = slices.Contains(slices.Collect(maps.Values(records)), i.Path)
 	}
 	type reason struct {
 		what, source string
 		line         int
 	}
+	number := map[reason]int{}
+	because := func(i changed.Ignored) reason {
+		what := i.Path
+		if record, ok := records[i.Path]; ok {
+			what = record // one line for all of its files
+		}
+		return reason{what, i.Source, i.Line}
+	}
+	for _, i := range ignored {
+		if !whole[i.Path] {
+			number[because(i)]++
+		}
+	}
 	said := map[reason]bool{}
 	for _, i := range ignored {
-		what, then := i.Path, ""
-		if record, ok := records[i.Path]; ok {
-			what, then = record, "Without it, golyze run reports the recorded findings on other machines, such as in CI."
-		} else if filepath.Base(i.Path) == config.FileName {
-			then = "Other machines, such as CI, run without it and without the rules that it will turn on."
-		}
-		r := reason{what, i.Source, i.Line}
-		if said[r] {
+		r := because(i)
+		if said[r] || whole[i.Path] {
 			continue
 		}
 		said[r] = true
-		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", rel(what), escape.Text(i.Pattern), rel(i.Source), i.Line)
+		what, then := rel(i.Path), ""
+		if _, ok := records[i.Path]; ok {
+			then = "Without it, golyze run reports the recorded findings on other machines, such as in CI."
+			if n := number[r] - 1; whole[r.what] {
+				what = rel(r.what)
+			} else if n > 0 {
+				what += fmt.Sprintf(" and %s of the record", count(n, "other file"))
+			}
+		} else if filepath.Base(i.Path) == config.FileName {
+			then = "Other machines, such as CI, run without it and without the rules that it will turn on."
+		}
+		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", what, escape.Text(i.Pattern), rel(i.Source), i.Line)
 		fmt.Fprintln(w, strings.TrimSuffix(line+" "+then, " "))
 	}
 }
@@ -361,8 +390,40 @@ func repositoryRoot(module string) string {
 // initPlan is what golyze init writes besides the record.
 type initPlan struct {
 	repo  string     // has all files
-	files []fix.File // new ones, and AGENTS.md with a line more
+	files []fix.File // new ones, AGENTS.md with a line more, and skills of an earlier golyze
 	notes []string
+	// skillsOnly is the .golyze.yaml that applies already, when golyze init has
+	// nothing to do but to bring the skills up to date.
+	skillsOnly string
+}
+
+func (p *initPlan) writeFiles(w io.Writer, rel func(string) string) {
+	for _, f := range p.files {
+		switch {
+		case f.Before == nil:
+			fmt.Fprintf(w, "Wrote %s.\n", rel(f.Name))
+		case bytes.Equal(f.After, initSkill):
+			fmt.Fprintf(w, "Updated %s, which an earlier golyze wrote.\n", rel(f.Name))
+		default:
+			fmt.Fprintf(w, "Added a line to %s.\n", rel(f.Name))
+		}
+	}
+}
+
+// refresh plans only the skills that an earlier golyze wrote, where the
+// configuration applies already. It reports whether there are any.
+func (p *initPlan) refresh(applies string, rel func(string) string) bool {
+	old := &initPlan{repo: p.repo}
+	// A skill that cannot be read is no reason to stop, as nothing is set up.
+	if err := old.planSkills(p.repo, rel); err != nil {
+		return false
+	}
+	old.files = slices.DeleteFunc(old.files, func(f fix.File) bool { return f.Before == nil })
+	if len(old.files) == 0 {
+		return false
+	}
+	p.files, p.skillsOnly = old.files, applies
+	return true
 }
 
 // planInit checks everything that can keep golyze init from writing.
@@ -370,13 +431,20 @@ func planInit(place initPlace, repo string, rel func(string) string, own bool) (
 	p := &initPlan{repo: repo}
 	cfg := place.config()
 	if config.Exists(cfg) {
+		if p.refresh(cfg, rel) {
+			return p, nil
+		}
 		return nil, fmt.Errorf("%s already exists, and golyze init overwrites nothing", rel(cfg))
 	}
 	p.files = append(p.files, fix.File{Name: cfg, After: []byte(initConfig)})
-	above := ""
+	above, misnamed := "", ""
 	for dir := place.top; ; dir = filepath.Dir(dir) {
 		if path := filepath.Join(dir, config.FileName); above == "" && dir != place.top && config.Exists(path) {
 			above = path
+		}
+		// One of the module is a mistake also with a configuration of its own.
+		if found := config.MisnamedIn(dir); misnamed == "" && above == "" && len(found) > 0 && (dir == place.top || !own) {
+			misnamed = found[0]
 		}
 		if dir == repo || dir == filepath.Dir(dir) {
 			break
@@ -389,7 +457,13 @@ func planInit(place initPlace, repo string, rel func(string) string, own bool) (
 			update += " " + baseline.ShellQuote(below(place.dir, m))
 		}
 	}
+	if misnamed != "" {
+		return nil, errors.New(notRead(rel(misnamed)) + ", or remove it")
+	}
 	if above != "" && !own {
+		if p.refresh(above, rel) {
+			return p, nil
+		}
 		return nil, fmt.Errorf("%s applies to %s already: run %s to record what is there; golyze init --own-config writes a .golyze.yaml of its own for %s, with none of those settings", rel(above), this, update, the)
 	}
 	if above != "" {
@@ -402,9 +476,13 @@ func planInit(place initPlace, repo string, rel func(string) string, own bool) (
 }
 
 func (p *initPlan) planSkills(repo string, rel func(string) string) error {
-	// A missing skill that a link leads to, and where that is.
-	type linked struct{ path, link, to string }
-	var missing []linked
+	// A skill to write that a link leads to, and where that is. old: it is there, as
+	// an earlier golyze wrote it.
+	type linked struct {
+		path, link, to string
+		old            bool
+	}
+	var left []linked
 	direct := map[string]bool{}
 	for _, name := range initSkillFiles {
 		path := filepath.Join(repo, filepath.FromSlash(name))
@@ -420,21 +498,32 @@ func (p *initPlan) planSkills(repo string, rel func(string) string) error {
 				return err
 			}
 			// git can check a file out with other line endings.
-			if !bytes.Equal(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), initSkill) {
+			switch text := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")); {
+			case bytes.Equal(text, initSkill):
+			case bytes.Equal(text, oldInitSkill) && link != "":
+				left = append(left, linked{path, link, to, true})
+			case bytes.Equal(text, oldInitSkill):
+				direct[to] = true
+				p.files = append(p.files, fix.File{Name: path, Before: data, After: initSkill})
+			default:
 				return fmt.Errorf("%s exists with other content, and golyze init overwrites nothing; move it away", rel(path))
 			}
 		case !errors.Is(err, fs.ErrNotExist):
 			return err
 		case link != "":
-			missing = append(missing, linked{path, link, to})
+			left = append(left, linked{path, link, to, false})
 		default:
 			direct[to] = true
 			p.files = append(p.files, fix.File{Name: path, After: initSkill})
 		}
 	}
-	for _, m := range missing {
+	for _, m := range left {
 		// Claude Code's directory is often a link to the other, which is written.
-		if !direct[m.to] {
+		switch {
+		case direct[m.to]:
+		case m.old:
+			p.notes = append(p.notes, fmt.Sprintf("Did not update %s, because %s is a symbolic link. In its description, golyze.yaml has to be %s.", rel(m.path), rel(m.link), config.FileName))
+		default:
 			p.notes = append(p.notes, fmt.Sprintf("Did not write %s, because %s is a symbolic link. To have the skill there, create it with what `golyze skill get golyze` starts with, and tell the agent to run that command.", rel(m.path), rel(m.link)))
 		}
 	}

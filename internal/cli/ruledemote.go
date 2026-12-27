@@ -270,6 +270,8 @@ func fromPreset(r config.Rule) bool { return r.Line == 0 && strings.HasPrefix(r.
 // marked returns a notLowered unless every configuration that has the rule at error
 // marks it as one about style. at is false when none has it so.
 func (d *demoter) marked(lookup *config.Lookup, paths []string, id string) (at bool, err error) {
+	some := false
+	var without []string // the entries without the mark
 	for _, path := range paths {
 		c, err := lookup.File(path)
 		if err != nil {
@@ -283,11 +285,31 @@ func (d *demoter) marked(lookup *config.Lookup, paths []string, id string) (at b
 		if err != nil {
 			return false, err
 		}
-		if !is {
-			return at, notLoweredf("it is not marked as a style rule")
+		some = some || is
+		if is {
+			continue
+		}
+		r := c.Rules[id]
+		// One that this entry replaces can have the mark, which does not count then.
+		for old := r.Replaces; old != nil; old = old.Replaces {
+			some = some || old.Style != nil && *old.Style
+		}
+		entry := d.name(c.Path) + ", which has no entry for it under rules"
+		if r.Source != "" {
+			entry = fmt.Sprintf("%s:%d", d.name(r.Source), r.Line)
+		}
+		if !slices.Contains(without, entry) {
+			without = append(without, entry)
 		}
 	}
-	return at, nil
+	switch {
+	case len(without) == 0:
+		return at, nil
+	case !some:
+		return at, notLoweredf("it is not marked as a style rule")
+	}
+	slices.Sort(without)
+	return at, notLoweredf("style: true is missing in %s", strings.Join(without, ", "))
 }
 
 // lowerOne lowers one entry, since the lines of the others can move with it. done

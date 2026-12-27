@@ -34,7 +34,11 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 			printError(stderr, err)
 			return 2
 		}
-		cfg, err := loadConfig(*cfgPath, dir)
+		lookup, err := configs(*cfgPath)
+		if err != nil {
+			return fail(err)
+		}
+		cfg, err := lookup.In(dir)
 		if err != nil {
 			return fail(err)
 		}
@@ -45,6 +49,7 @@ func setupExplain(flags *flag.FlagSet) runFunc {
 		if len(dirs) > 0 && !engine.IsWorker {
 			return execWithGoRules(dirs, "explain", inv.line, stderr)
 		}
+		writeMisnamed(stderr, lookup, []string{dir}, relativeTo(dir))
 		x, err := engine.Explain(dir, cfg, inv.args[0])
 		if err != nil {
 			code := fail(err)

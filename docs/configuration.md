@@ -25,7 +25,7 @@ builds:
   default: { tags: [integration] }
 ```
 
-The name has to be `.golyze.yaml`: `golyze run` says so about a `golyze.yaml`, `golyze.yml` or `.golyze.yml` that it does not read. A file that turns on no rule, such as one with only `ignores`, replaces the default rules by none, and `golyze run` says that too.
+The name has to be `.golyze.yaml`. golyze says so about a `golyze.yaml`, `golyze.yml` or `.golyze.yml` that it does not read. Up to v0.0.7 the name was `golyze.yaml`: rename the file, and run `golyze init`, which then only updates the skills that it wrote for agents, since they name the file. A file that turns on no rule, such as one with only `ignores`, replaces the default rules by none, and `golyze run` says that too.
 
 Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown rule ID is an error at every level, `off` included, under `rules`, under `overrides` and in extended files. The options of a rule that is on in no file are not checked.
 

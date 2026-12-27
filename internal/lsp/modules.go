@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,6 +153,19 @@ func eachConfigured(root string, lookup *config.Lookup, yield func(path string) 
 		}
 		return nil
 	})
+}
+
+// misnamed returns the files that look like the configuration of a Go file of the
+// module in root and that golyze does not read because of their name.
+func misnamed(root string) []string {
+	seen := map[string]bool{}
+	_ = load.WalkListed(root, root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && isGo(path) {
+			seen[filepath.Dir(path)] = true
+		}
+		return nil
+	})
+	return config.Nearest(nil).Misnamed(slices.Collect(maps.Keys(seen)))
 }
 
 // configurations returns the configuration files that a check of the module in

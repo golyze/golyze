@@ -31,7 +31,7 @@ Checking a module can run code of its repository: its [Go rules](custom-rules.md
 
 To trust one repository and only that one, name its root directory. Everything below a named directory is trusted too, so never name the directory that you clone everything into, such as `~/src`. The Go rules of a `.golyze.yaml` above a trusted directory run too, when it applies there. To trust another repository, add its directory to the list, and restart Neovim.
 
-In a module that is not trusted, golyze starts no process. When a `.golyze.yaml` applies there, it says once how to trust the module.
+In a module that is not trusted, golyze starts no process. When a `.golyze.yaml` applies there, it says once how to trust the module. In a trusted module, it names a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which it does not read.
 
 ### Apply fixes
 

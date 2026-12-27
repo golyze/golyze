@@ -383,6 +383,19 @@ func (l *Lookup) File(path string) (*Config, error) {
 // notRead are the names that a configuration file is given by mistake.
 var notRead = []string{"golyze.yaml", "golyze.yml", ".golyze.yml"}
 
+// MisnamedIn lists the files in dir that look like a configuration file and that no
+// lookup reads because of their name.
+func MisnamedIn(dir string) []string {
+	var out []string
+	for _, name := range notRead {
+		path := filepath.Join(dir, name)
+		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
 // Misnamed lists, sorted, the files in these directories and above them that
 // look like a configuration file and that no lookup reads because of their name.
 func (l *Lookup) Misnamed(dirs []string) []string {
@@ -397,12 +410,7 @@ func (l *Lookup) Misnamed(dirs []string) []string {
 			return
 		}
 		seen[dir] = true
-		for _, name := range notRead {
-			path := filepath.Join(dir, name)
-			if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
-				out = append(out, path)
-			}
-		}
+		out = append(out, MisnamedIn(dir)...)
 		for _, parent := range above(dir) {
 			climb(parent)
 		}
