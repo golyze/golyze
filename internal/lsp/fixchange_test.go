@@ -20,6 +20,7 @@ import (
 // reply is a message of the server, with the result that message leaves out.
 type reply struct {
 	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *responseError  `json:"error"`
 }
@@ -53,37 +54,49 @@ func startFixServer(t *testing.T, deleted ...string) *fixServer {
 			t.Fatal(err)
 		}
 	}
-	s := &fixServer{t: t, dir: dir, out: make(chan *reply, 100), runs: make(chan FixRequest, 100), release: make(chan []string), deleted: deleted}
+	s := &fixServer{t: t, dir: dir, runs: make(chan FixRequest, 100), release: make(chan []string), deleted: deleted}
+	s.serve(Options{
+		Check: func(context.Context, Request) (*Result, error) {
+			return &Result{Findings: []Finding{{File: filepath.Join(dir, "a.go"), Line: 3, Column: 5, Level: "error", Rule: "r", Message: "m", Fix: "safe"}}}, nil
+		},
+		Fix: func(ctx context.Context, r FixRequest) (*FixResult, error) {
+			s.runs <- r
+			select {
+			case <-ctx.Done():
+				return &FixResult{Deleted: s.deleted}, ctx.Err()
+			case names := <-s.release:
+				res := &FixResult{Deleted: s.deleted}
+				for _, name := range names {
+					path := filepath.Join(r.Dir, name)
+					before := r.Edited[path]
+					if before == nil {
+						before, _ = os.ReadFile(path)
+					}
+					res.Files = append(res.Files, fix.File{Name: path, Before: before, After: append(slices.Clone(before), "// fixed\n"...)})
+				}
+				return res, nil
+			}
+		},
+	})
+	for name, text := range map[string]string{"a.go": fileA, "b.go": fileB} {
+		s.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": s.uri(name), "version": 1, "text": text}})
+	}
+	s.next(func(m *reply) bool { return m.Method == "textDocument/publishDiagnostics" })
+	return s
+}
+
+// serve runs a server with these checks and fixes, in which dir is trusted.
+func (s *fixServer) serve(o Options) {
+	t := s.t
+	t.Helper()
+	s.out = make(chan *reply, 100)
 	in, send := io.Pipe()
 	receive, out := io.Pipe()
-	s.in = send
+	s.in, o.In, o.Out = send, in, out
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Serve(Options{
-			In: in, Out: out,
-			Check: func(context.Context, Request) (*Result, error) {
-				return &Result{Findings: []Finding{{File: filepath.Join(dir, "a.go"), Line: 3, Column: 5, Level: "error", Rule: "r", Message: "m", Fix: "safe"}}}, nil
-			},
-			Fix: func(ctx context.Context, r FixRequest) (*FixResult, error) {
-				s.runs <- r
-				select {
-				case <-ctx.Done():
-					return &FixResult{Deleted: s.deleted}, ctx.Err()
-				case names := <-s.release:
-					res := &FixResult{Deleted: s.deleted}
-					for _, name := range names {
-						path := filepath.Join(r.Dir, name)
-						before := r.Edited[path]
-						if before == nil {
-							before, _ = os.ReadFile(path)
-						}
-						res.Files = append(res.Files, fix.File{Name: path, Before: before, After: append(slices.Clone(before), "// fixed\n"...)})
-					}
-					return res, nil
-				}
-			},
-		})
+		Serve(o)
 		_ = out.Close()
 	}()
 	go func() {
@@ -111,17 +124,12 @@ func startFixServer(t *testing.T, deleted ...string) *fixServer {
 		<-done
 	})
 	s.request("initialize", map[string]any{
-		"initializationOptions": map[string]any{"trusted": []string{dir}},
+		"initializationOptions": map[string]any{"trusted": []string{s.dir}},
 		"capabilities": map[string]any{"textDocument": map[string]any{"codeAction": map[string]any{
 			"codeActionLiteralSupport": map[string]any{}, "dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit"}},
 		}}},
 	})
 	s.response()
-	for name, text := range map[string]string{"a.go": fileA, "b.go": fileB} {
-		s.notify("textDocument/didOpen", map[string]any{"textDocument": map[string]any{"uri": s.uri(name), "version": 1, "text": text}})
-	}
-	s.next(func(m *reply) bool { return m.Method == "textDocument/publishDiagnostics" })
-	return s
 }
 
 func (s *fixServer) uri(name string) string { return uriOf(filepath.Join(s.dir, name)) }
