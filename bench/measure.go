@@ -105,6 +105,7 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.Name, err)
 		}
+		filled := "" // the configuration that the tool caches are full for
 		for _, sc := range o.scenarios {
 			for _, procs := range o.procs {
 				logf("measure %s %s procs=%d", r.Name, sc, procs)
@@ -112,7 +113,11 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 				if plain != sc {
 					run = p
 				}
-				samples, err := run.scenario(plain, procs)
+				samples, err := run.scenario(plain, procs, filled == run.o.golyze)
+				filled = run.o.golyze
+				if err != nil || plain == scenarioCICold || slices.ContainsFunc(samples, func(s Sample) bool { return s.Error != "" }) {
+					filled = ""
+				}
 				for _, s := range samples {
 					s.Scenario = sc
 					if err := enc.Encode(s); err != nil {
@@ -196,7 +201,9 @@ func (m repoMeasurer) primeTools() error {
 	return nil
 }
 
-func (m repoMeasurer) scenario(sc string, procs int) (out []Sample, err error) {
+// scenario takes the samples of one scenario. With filled, the tool caches are
+// those that the scenario before it left, which saves a cold run of every tool.
+func (m repoMeasurer) scenario(sc string, procs int, filled bool) (out []Sample, err error) {
 	var target string
 	var original []byte
 	edit := editScenarios[sc]
@@ -223,9 +230,12 @@ func (m repoMeasurer) scenario(sc string, procs int) (out []Sample, err error) {
 	}
 	if sc == scenarioWarm || target != "" {
 		for _, t := range m.tools {
-			if err := removeAll(m.w.toolcache(t.name, m.r)); err != nil {
-				return nil, err
+			if !filled {
+				if err := removeAll(m.w.toolcache(t.name, m.r)); err != nil {
+					return nil, err
+				}
 			}
+			// Also with filled: an edit restored the file with a new time.
 			if _, err := lint(m.c, m.w, t, m.r, opts(t, m.w.gocache("warm", m.r))); err != nil {
 				return nil, err
 			}

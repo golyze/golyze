@@ -81,19 +81,16 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           # Cold runs with published analyzers take too long for a pull request.
           SCENARIOS: ${{ inputs.scenarios || (github.event_name == 'schedule' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold,published-dev-cold') || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
-          # The jobs that measure speed-short: short measurements share one, and
-          # a long repository has ci-cold in another. A row has all its samples
-          # from one runner. A repository that is not here gets its own job.
+          # The jobs that measure speed-short, which take about as long as each
+          # other: a job more would hold a runner that other pull requests wait
+          # for. A repository that is not here gets its own job.
           JOBS: |
             [
-              {"repos": ["text"], "not": ["ci-cold"]},
-              {"repos": ["lazygit"], "not": ["ci-cold"]},
-              {"repos": ["protobuf-go"], "not": ["ci-cold"]},
-              {"repos": ["go-sqlite3"], "not": ["ci-cold"]},
-              {"repos": ["text", "go-sqlite3"], "only": ["ci-cold"]},
-              {"repos": ["lazygit", "protobuf-go"], "only": ["ci-cold"]},
-              {"repos": ["lo", "sys"]},
-              {"repos": ["cobra", "zap", "wireguard-go"]}
+              ["text"],
+              ["lazygit"],
+              ["go-sqlite3", "sys"],
+              ["protobuf-go", "lo"],
+              ["cobra", "zap", "wireguard-go"]
             ]
         run: |
           head=${HEAD_INPUT:-$GITHUB_SHA}
@@ -111,15 +108,12 @@ jobs:
           if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
           stretch=$(jq -c '[.repos[] | select(.groups | index("stretch")) | .name]' bench/corpus.json)
           parts=$(jq -cn --arg event "$EVENT" --argjson stretch "$stretch" --argjson repos "$repos" --argjson jobs "$JOBS" --arg scenarios "$SCENARIOS" '
-            ($scenarios | split(",")) as $all
-            | ([$jobs[] | .repos[]] | unique) as $placed
-            | [($jobs + [$repos[] | select(IN($placed[]) | not) | {repos: [.]}])[]
-              | {repos: [.repos[] | select(IN($repos[]))],
-                 scenarios: (if .only then $all - ($all - .only) else $all - (.not // []) end)}
-              | select((.repos | length > 0) and (.scenarios | length > 0))]
-            | ([.[] | .repos[] as $r | .scenarios[] as $s | "\($r) \($s)"] | sort) as $got
-            | if $got != ([$repos[] as $r | $all[] as $s | "\($r) \($s)"] | sort)
-              then error("JOBS does not measure every scenario of every repository once: \($got)") else . end
+            [($jobs + [($repos - ($jobs | add))[] | [.]])[]
+              | {repos: map(select(IN($repos[]))), scenarios: ($scenarios | split(","))}
+              | select(.repos | length > 0)]
+            | ([.[] | .repos[]] | sort) as $got
+            | if $got != ($repos | sort)
+              then error("JOBS does not measure every repository once: \($got)") else . end
             # kubernetes, too large for the other scenarios.
             | . + (if $event == "schedule" then [{repos: $stretch, scenarios: ["dev-cold", "published-dev-cold"]}] else [] end)
             | map(. + if any(.repos[]; IN($stretch[])) then {recommended: true, samples: 6} else {} end)
