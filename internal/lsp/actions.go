@@ -64,18 +64,25 @@ func (s *server) codeActions(m *message) (any, error) {
 	wants := func(kind string) bool {
 		return slices.Contains(s.actions, kind) && slices.ContainsFunc(only, func(k string) bool { return k == "" || strings.HasPrefix(kind+".", k+".") })
 	}
-	if wants(quickFix) || len(only) == 0 && slices.Contains(s.actions, quickFix) {
-		actions = append(actions, s.quickFixes(in, path, p)...)
+	// Listed when the answer is made: waiting for the fixes of the file, another
+	// one can change, and then none is offered.
+	listQuickFixes := func() {
+		if wants(quickFix) || len(only) == 0 && slices.Contains(s.actions, quickFix) {
+			actions = append(actions, s.quickFixes(in, path, p)...)
+		}
 	}
 	// Only when it is asked for: editors ask for all at each move of the cursor,
 	// and a check has to run to know what there is to fix.
 	if !wants(fixAll) {
+		listQuickFixes()
 		return actions, nil
 	}
 	s.fix(m.ID, in, path, nil, func(edit *workspaceEdit, res *FixResult, err error) (any, error) {
-		switch {
-		case errors.Is(err, errOutdated):
+		if errors.Is(err, errOutdated) {
 			return nil, &responseError{contentModified, err.Error()}
+		}
+		listQuickFixes()
+		switch {
 		case err != nil:
 			// Shown, it would come with each save. The check after it says why.
 			_, details := explained(err)
@@ -168,10 +175,14 @@ func (s *server) resolve(m *message) (any, error) {
 
 // fixing is a request whose fixes are being made.
 type fixing struct {
-	cancel context.CancelFunc
-	dir    string // of the module
-	known  map[string]document
-	// outdated: the text changed since the request.
+	cancel context.CancelFunc // of the request
+	stop   context.CancelFunc // of the run for the text in known
+	dir    string             // of the module
+	file   string             // that the request is about
+	// asked and known are the open files when the request came and when the
+	// run began.
+	asked, known map[string]document
+	// outdated: the text of file changed since the request.
 	outdated bool
 }
 
@@ -179,60 +190,98 @@ type fixing struct {
 // and answers the request with what answer returns. There is no edit when nothing
 // changes.
 func (s *server) fix(id json.RawMessage, m *module, path string, finding *Finding, answer func(*workspaceEdit, *FixResult, error) (any, error)) {
-	docs, others := s.documentsOf(m)
 	ctx, cancel := context.WithCancel(context.Background())
-	f := &fixing{cancel: cancel, dir: m.dir, known: maps.Clone(docs)}
-	maps.Copy(f.known, others)
+	f := &fixing{cancel: cancel, dir: m.dir, file: path}
 	s.fixing[string(id)] = f
-	run, trusted, encoding := s.Fix, s.trusted, s.encoding
-	r := FixRequest{Request: Request{Dir: m.dir, Warn: s.warner(ctx, m)}, Finding: finding}
-	go func() {
-		res, err := &FixResult{}, error(nil)
-		var changes []textChange
-		if unchecked, _, linked := r.prepare(trusted, docs, others); unchecked != "" {
-			res.Refused = unchecked
-		} else if slices.Contains(linked, path) {
-			res.Refused = "its directory is a link now, which golyze does not follow"
-		} else {
-			r.File = moved(path, m.dir, r.Dir)
-			if finding != nil {
-				at := *finding
-				at.File = r.File
-				r.Finding = &at
-			}
-			if res, err = run(ctx, r); err == nil {
-				for _, file := range res.Files {
-					file.Name = moved(file.Name, r.Dir, m.dir)
-					changes = append(changes, changeOf(file, encoding))
+	// The fixes of a text that has changed are made again, rather than refused:
+	// a client that saves several files sends the change of one while it waits
+	// for the fixes of another.
+	var start func()
+	start = func() {
+		docs, others := s.documentsOf(m)
+		f.known = maps.Clone(docs)
+		maps.Copy(f.known, others)
+		if f.asked == nil {
+			f.asked = f.known
+		}
+		running, stop := context.WithCancel(ctx)
+		f.stop = stop
+		run, trusted, encoding := s.Fix, s.trusted, s.encoding
+		r := FixRequest{Request: Request{Dir: m.dir, Warn: s.warner(running, m)}, Finding: finding}
+		go func() {
+			res, err := &FixResult{}, error(nil)
+			var changes []textChange
+			if unchecked, _, linked := r.prepare(trusted, docs, others); unchecked != "" {
+				res.Refused = unchecked
+			} else if slices.Contains(linked, path) {
+				res.Refused = "its directory is a link now, which golyze does not follow"
+			} else {
+				r.File = moved(path, m.dir, r.Dir)
+				if finding != nil {
+					at := *finding
+					at.File = r.File
+					r.Finding = &at
+				}
+				if res, err = run(running, r); err == nil {
+					for _, file := range res.Files {
+						file.Name = moved(file.Name, r.Dir, m.dir)
+						changes = append(changes, changeOf(file, encoding))
+					}
 				}
 			}
-		}
-		s.events <- func() {
-			ended := ctx.Err() != nil
-			cancel()
-			delete(s.fixing, string(id))
-			var edit *workspaceEdit
-			switch {
-			case f.outdated || !ended && s.changedSince(f.dir, f.known):
-				res, err = nil, errOutdated
-			case ended:
-				s.respond(id, nil, &responseError{requestCancelled, "the request was cancelled"})
-				return
-			case err == nil:
-				edit, err = s.editOf(changes)
+			s.events <- func() {
+				ended, stopped := ctx.Err() != nil, running.Err() != nil
+				stop()
+				edited := func(path string) bool { return s.edited(path, f.asked) }
+				var edit *workspaceEdit
+				switch {
+				case f.outdated || !ended && (edited(f.file) || slices.ContainsFunc(changes, func(c textChange) bool { return edited(c.path) })):
+					res, err = nil, errOutdated
+				case ended:
+				case stopped || s.changedSince(f.dir, f.known):
+					start()
+					return
+				case err == nil:
+					edit, err = s.editOf(changes)
+				}
+				cancel()
+				delete(s.fixing, string(id))
+				if ended && !f.outdated {
+					s.respond(id, nil, &responseError{requestCancelled, "the request was cancelled"})
+					return
+				}
+				result, err := answer(edit, res, err)
+				s.respond(id, result, err)
 			}
-			result, err := answer(edit, res, err)
-			s.respond(id, result, err)
-		}
-	}()
+		}()
+	}
+	start()
 }
 
-// endOutdated ends the fixes for a text that has changed.
+// edited reports whether a file that was open then has another text now, in the
+// editor or, once closed, on disk.
+func (s *server) edited(path string, then map[string]document) bool {
+	was, ok := then[path]
+	if !ok {
+		return false
+	}
+	if now, open := s.docs[path]; open {
+		return !bytes.Equal(now.text, was.text)
+	}
+	return !onDisk(path, was.text)
+}
+
+// endOutdated ends the fixes for a file that has changed, and has those made
+// again that read another file that has.
 func (s *server) endOutdated() {
 	for _, f := range s.fixing {
-		if !f.outdated && s.changedSince(f.dir, f.known) {
+		switch {
+		case f.outdated || !s.changedSince(f.dir, f.known):
+		case s.edited(f.file, f.asked):
 			f.outdated = true
 			f.cancel()
+		default:
+			f.stop()
 		}
 	}
 }

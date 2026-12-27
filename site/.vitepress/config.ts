@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type DefaultTheme, defineConfigWithTheme, type MarkdownEnv } from 'vitepress';
+import { consoleCommands } from '../console.ts';
 import { checkSource, frontmatter, type PageState, plainMarkdown, plainPages } from '../plain.ts';
 import { highlight, readme, startPage } from '../readme.ts';
 import type { MenuGroup, MenuPage, ThemeConfig } from './theme/types.ts';
@@ -146,6 +147,8 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
     // GitHub shows none of these either.
     html: false,
     attrs: { disable: true },
+    theme: { light: 'github-light-default', dark: 'github-dark-default' },
+    codeTransformers: [consoleCommands],
     frontmatter,
     anchor: { slugify },
     headers: { level: [2, 3] },
