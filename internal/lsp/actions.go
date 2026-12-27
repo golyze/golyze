@@ -320,7 +320,7 @@ func textEdits(before, after []byte, encoding string) []textEdit {
 		return out
 	}
 	to := slices.Repeat([]int{-1}, len(a))
-	pairLines(number(a), number(b), 0, 0, to)
+	pairLines(number(a), number(b), to)
 	out := []textEdit{}
 	from, i, j := 0, 0, 0 // where the lines since the last one that stays begin
 	at := 0

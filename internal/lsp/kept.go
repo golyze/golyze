@@ -151,68 +151,126 @@ func sameLines(before, after []byte) []int {
 	}
 	a, b := number(before), number(after)
 	out := slices.Repeat([]int{-1}, len(a))
-	pairLines(a, b, 0, 0, out)
+	pairLines(a, b, out)
 	return out
 }
 
-// pairLines pairs the lines of a, which start at line i, with those of b, which
-// start at line j, by Hirschberg's algorithm, which needs no table of all pairs.
-func pairLines(a, b []int, i, j int, out []int) {
+// pairLines sets in out, for each line of a longest common subsequence of a and
+// b, the number that the line of a has in b. It takes the time of the lines
+// times those that differ, not the square of the lines from the first
+// difference to the last, which an edit near each end of a long file would make.
+func pairLines(a, b []int, out []int) {
+	// The ends that both have are paired before any line is left out: after
+	// that, an equal line further in could take the place of one at an end.
+	start, n, m := 0, len(a), len(b)
+	for start < n && start < m && a[start] == b[start] {
+		out[start] = start
+		start++
+	}
+	for n > start && m > start && a[n-1] == b[m-1] {
+		n, m = n-1, m-1
+		out[n] = m
+	}
+	a, b, out = a[start:n], b[start:m], out[start:n]
+	// A line that only one of them has pairs with nothing. Without those, fixes
+	// that write the same new lines, or a rewritten file, leave little to search.
+	a, atA := sharedLines(a, b)
+	b, atB := sharedLines(b, a)
+	size := len(a) + len(b) + 3
+	s := lineSearch{ahead: make([]int, size), back: make([]int, size), pair: func(i, j int) { out[atA[i]] = start + atB[j] }}
+	s.pairs(a, b, 0, 0)
+}
+
+// sharedLines returns the lines of a that b has too, and their numbers in a.
+func sharedLines(a, b []int) (lines, at []int) {
+	has := make(map[int]bool, len(b))
+	for _, line := range b {
+		has[line] = true
+	}
+	for i, line := range a {
+		if has[line] {
+			lines, at = append(lines, line), append(at, i)
+		}
+	}
+	return lines, at
+}
+
+// lineSearch is Myers's search for the shortest edit from one list of lines to
+// another, from both ends, which needs no table of all pairs.
+type lineSearch struct {
+	// By diagonal, how many lines of a are behind the furthest point of the
+	// search from the start, and from the end, or -1 when none is there.
+	ahead, back []int
+	pair        func(i, j int)
+}
+
+// pairs pairs the lines of a, which start at line i, with those of b, which
+// start at line j.
+func (s *lineSearch) pairs(a, b []int, i, j int) {
 	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
-		out[i] = j
+		s.pair(i, j)
 		a, b, i, j = a[1:], b[1:], i+1, j+1
 	}
 	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
-		out[i+len(a)-1] = j + len(b) - 1
+		s.pair(i+len(a)-1, j+len(b)-1)
 		a, b = a[:len(a)-1], b[:len(b)-1]
 	}
-	switch {
-	case len(a) == 0 || len(b) == 0:
-	case len(a) == 1:
-		if k := slices.Index(b, a[0]); k >= 0 {
-			out[i] = j + k
-		}
-	default:
-		half := len(a) / 2
-		head, tail := common(a[:half], b, false), common(a[half:], b, true)
-		at := 0
-		for k := range head {
-			if head[k]+tail[k] > head[at]+tail[at] {
-				at = k
+	if len(a) == 0 || len(b) == 0 {
+		return
+	}
+	x, y := s.middle(a, b)
+	s.pairs(a[:x], b[:y], i, j)
+	s.pairs(a[x:], b[y:], i+x, j+y)
+}
+
+// middle returns a point halfway along a shortest edit from a to b: x lines of a
+// and y lines of b are before it. Neither list may be empty, nor may they start
+// or end with the same line, so that the point is at neither end.
+func (s *lineSearch) middle(a, b []int) (x, y int) {
+	n, m := len(a), len(b)
+	// The diagonal k of a point is x-y, counted from either end.
+	zero, delta := (n+m+1)/2+1, n-m
+	for d := 0; ; d++ {
+		for k := -d; k <= d; k += 2 {
+			x := furthest(s.ahead, zero, k, d, n, m)
+			for x >= 0 && x < n && x-k < m && a[x] == b[x-k] {
+				x++
+			}
+			s.ahead[zero+k] = x
+			// The other search is on this diagonal when delta is odd after d-1 steps.
+			if o := delta - k; delta%2 != 0 && x >= 0 && -d < o && o < d && s.back[zero+o] >= 0 && x+s.back[zero+o] >= n {
+				return x, x - k
 			}
 		}
-		pairLines(a[:half], b[:at], i, j, out)
-		pairLines(a[half:], b[at:], i+half, j+at, out)
+		for k := -d; k <= d; k += 2 {
+			x := furthest(s.back, zero, k, d, n, m)
+			for x >= 0 && x < n && x-k < m && a[n-1-x] == b[m-1-(x-k)] {
+				x++
+			}
+			s.back[zero+k] = x
+			if o := delta - k; delta%2 == 0 && x >= 0 && -d <= o && o <= d && s.ahead[zero+o] >= 0 && x+s.ahead[zero+o] >= n {
+				return n - x, m - (x - k)
+			}
+		}
 	}
 }
 
-// common returns, for each k, how many lines a has in common with b[:k], in the
-// same order, or with b[k:] from the end.
-func common(a, b []int, fromEnd bool) []int {
-	n := len(b)
-	row := make([]int, n+1)
-	for x := range a {
-		line := a[x]
-		if fromEnd {
-			line = a[len(a)-1-x]
-		}
-		diagonal := 0
-		for k := 1; k <= n; k++ {
-			other := b[k-1]
-			if fromEnd {
-				other = b[n-k]
-			}
-			above := row[k]
-			if line == other {
-				row[k] = diagonal + 1
-			} else {
-				row[k] = max(above, row[k-1])
-			}
-			diagonal = above
+// furthest returns where a search gets on the diagonal k with its d-th removed
+// or added line, from where it was on the diagonals beside it, or -1.
+func furthest(v []int, zero, k, d, n, m int) int {
+	if d == 0 {
+		return 0
+	}
+	x := -1
+	if k < d {
+		if above := v[zero+k+1]; above >= 0 && above-k <= m {
+			x = above
 		}
 	}
-	if fromEnd {
-		slices.Reverse(row)
+	if k > -d {
+		if left := v[zero+k-1]; left >= 0 && left < n && left+1 > x {
+			x = left + 1
+		}
 	}
-	return row
+	return x
 }
