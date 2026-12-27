@@ -82,7 +82,7 @@ In a Go module, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `.gol
 golyze init
 ```
 
-It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression`, or each new `//nolint` fails `golyze run`.
+It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression`, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](https://golyze.dev/golangci-lint) says which checks of golangci-lint golyze has, and which it lacks.
 
 Then lint your module:
 
