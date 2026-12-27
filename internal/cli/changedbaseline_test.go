@@ -258,7 +258,7 @@ func gone(old, from string) string {
 
 func TestRunNamesBaselineUpdateInAWorkspace(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t./x\n\t\"./y's\"\n)\n",
+	module(t, map[string]string{".golyze.yaml": dropped, "go.work": "go 1.25\n\nuse (\n\t./x\n\t\"./y's\"\n)\n",
 		"x/go.mod": "module example.com/x\n\ngo 1.25\n", "x/x.go": "package x\n",
 		"y's/go.mod": "module example.com/y\n\ngo 1.25\n", "y's/y.go": strings.Replace(removeA, "package m", "package y", 1)})
 	if code, _, stderr := run("baseline", "update"); code != 2 || !strings.Contains(stderr, "there is no go.mod in ") {

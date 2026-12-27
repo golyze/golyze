@@ -17,7 +17,7 @@ const lowered = "govet/unusedresult: "
 func TestBaselineUpdate(t *testing.T) {
 	textFormat(t)
 	inP := func(src string) string { return strings.Replace(src, "package m", "package p", 1) }
-	module(t, map[string]string{"go.mod": goMod, "a.go": removeAB, "p/p.go": inP(removeAB), "p/x_test.go": strings.Replace(removeA, "package m", "package p_test", 1), "q/q.go": strings.Replace(removeA, "package m", "package q", 1)})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeAB, "p/p.go": inP(removeAB), "p/x_test.go": strings.Replace(removeA, "package m", "package p_test", 1), "q/q.go": strings.Replace(removeA, "package m", "package q", 1)})
 	const root, p, test, q = ".:A:govet/unusedresult 2\n.:B:govet/unusedresult 1\n", "p:A:govet/unusedresult 2\np:B:govet/unusedresult 1\n", "p [test]:A:govet/unusedresult 2\n", "q:A:govet/unusedresult 2\n"
 	if got := updated(t, lowered+"10 more\n"); got != root+test+p+q {
 		t.Errorf("recorded:\n%s", got)
@@ -243,7 +243,7 @@ func TestBaselineUpdateThatFails(t *testing.T) {
 // Without the code before the change, golyze only lowers.
 func TestBaselineUpdateWithoutHistory(t *testing.T) {
 	ownGit(t)
-	module(t, map[string]string{"go.mod": goMod, "a.go": removeAB})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeAB})
 	refused := func(what, want string) {
 		t.Helper()
 		if code, stdout, stderr := run("baseline", "update"); code != 2 || stdout != "" || !strings.Contains(stderr, "3 findings are not in the record") || !strings.Contains(stderr, want) {
@@ -286,8 +286,9 @@ func TestBaselineUpdateOfTargets(t *testing.T) {
 	textFormat(t)
 	in := func(pkg string) string { return strings.Replace(removeA, "package m", "package "+pkg, 1) }
 	module(t, map[string]string{
-		"go.work":    "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n)\n",
-		"one/go.mod": "module example.com/one\n\ngo 1.27\n", "one/a.go": in("one"), "one/p/p.go": in("p"),
+		".golyze.yaml": dropped,
+		"go.work":      "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n)\n",
+		"one/go.mod":   "module example.com/one\n\ngo 1.27\n", "one/a.go": in("one"), "one/p/p.go": in("p"),
 		"two/go.mod": "module example.com/two\n\ngo 1.27\n", "two/a.go": in("two"),
 		"three/go.mod": "module example.com/three\n\ngo 1.27\n", "three/a.go": in("three"),
 	})
@@ -333,8 +334,9 @@ func TestBaselineUpdateOfModulesWritesAllOrNothing(t *testing.T) {
 	textFormat(t)
 	const one, two = "one/.golyze/baseline/govet/unusedresult.yaml", "two/.golyze/baseline/govet/unusedresult.yaml"
 	module(t, map[string]string{
-		"go.work":    "go 1.27\n\nuse (\n\t./one\n\t./two\n)\n",
-		"one/go.mod": "module example.com/one\n\ngo 1.27\n", "one/a.go": removeA, one: "\".:A\": 2\n\".:B\": 1\n",
+		".golyze.yaml": dropped,
+		"go.work":      "go 1.27\n\nuse (\n\t./one\n\t./two\n)\n",
+		"one/go.mod":   "module example.com/one\n\ngo 1.27\n", "one/a.go": removeA, one: "\".:A\": 2\n\".:B\": 1\n",
 		"two/go.mod": "module example.com/two\n\ngo 1.27\n", "two/a.go": "package m\n", two: "\".:A\": 2\n",
 	})
 	if err := os.Chmod(filepath.FromSlash(one), 0o664); err != nil {
@@ -372,7 +374,7 @@ func TestBaselineUpdateOfAPackageNotTypeCheckedBefore(t *testing.T) {
 	base := func(t *testing.T, files map[string]string) {
 		t.Helper()
 		ownGit(t)
-		all := map[string]string{"go.mod": goMod, "a/a.go": old, "a/a_test.go": broken}
+		all := map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a/a.go": old, "a/a_test.go": broken}
 		maps.Copy(all, files)
 		module(t, all)
 		git(t, "init", "-q")
@@ -431,11 +433,12 @@ func TestBaselineUpdateOfAPackageNotTypeCheckedBefore(t *testing.T) {
 func TestBaselineUpdateOfADependencyTarget(t *testing.T) {
 	textFormat(t)
 	module(t, map[string]string{
-		"dep/go.mod": "module example.com/dep\n\ngo 1.25\n",
-		"dep/dep.go": strings.Replace(removeA, "package m", "package dep", 1),
-		"app/go.mod": goMod + "\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
-		"app/a.go":   removeA,
-		"app/b.go":   "package m\n\nimport _ \"example.com/dep\"\n",
+		".golyze.yaml": dropped,
+		"dep/go.mod":   "module example.com/dep\n\ngo 1.25\n",
+		"dep/dep.go":   strings.Replace(removeA, "package m", "package dep", 1),
+		"app/go.mod":   goMod + "\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
+		"app/a.go":     removeA,
+		"app/b.go":     "package m\n\nimport _ \"example.com/dep\"\n",
 	})
 	t.Chdir("app")
 	code, stdout, stderr := update(t, "example.com/dep", "./...")

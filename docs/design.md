@@ -212,7 +212,7 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 
 - Fail for a suppression without a reason, and for a new violation, which cannot be recorded as an old one.
 - List in `golyze run --new` what else makes golyze check less: a new suppression comment, a weaker configuration, a change to what a repository rule detects, and a record that grew. A person judges these in the pull request.
-  - The list compares the files in git with those of the working tree, not with a record. So it needs no `.golyze/`, and neither removing that nor lowering a rule of golyze hides an entry. An entry of `extends` that is gone gives one line with numbers, since 150 lines for a preset would hide the others.
+  - The list compares the files in git with those of the working tree, not with a record. So it needs no `.golyze/`, and neither removing that nor lowering a rule of golyze hides an entry. An entry of `extends` that is gone gives one line with numbers, since 50 lines for a preset would hide the others.
   - Which files a glob matches is not looked at, so rewriting a glob can be listed although no file changes. A new `.golyze.yaml` below another one is listed whatever it holds, since its files leave the configuration above it.
 - Optionally, run the final check in CI with a configuration the agent cannot rewrite (`--config`; see [Explicit configuration](#explicit-configuration)).
 
@@ -474,25 +474,18 @@ The core is what golyze links. Everything else is a [Go rule](#go-rules) that a 
 
 A rule gets into the core when all of this holds:
 
-- **It has an effect.** Merged fixes ended its findings in two or more repositories, or `go vet` or gopls has it on by default.
-- **It is precise.** Fewer than 10% of 30 findings are wrong or not worth a change. With fewer than 5 findings, it has to be on by default in `go vet` or gopls.
-- **It is the only one.** No other rule of the core reports the same places.
-- **It is general.** It is not about one third-party library.
-- **It works without a decision of the repository.** Lists of forbidden names, naming schemes and limits belong in a rule of the repository.
+- **It has a place.** One of three:
+  - It is about mistakes and meets the criteria of [golyze:recommended](#what-golyzerecommended-holds).
+  - It rewrites code to a newer form, and `go fix` applies it. These rules are `golyze:modern`.
+  - It is in the suite of `go vet`, so that a repository can adopt it while old violations remain and then name it in a [go.vet file](#govet-files). It is in no preset unless it meets the criteria for one.
+- **It has been seen.** A rule that would bring a linter or code of its own into golyze has reported a mistake in code that people or agents wrote, not only in a program written to show it.
 - **Its license fits.** golyze is under the MIT license, and a test checks the license of everything it links.
 
-To propose a rule, run it as a Go rule at `shadow` on public repositories, judge a sample of its findings (`golyze rule sample`), and look for merged changes that ended findings of it. The issue that proposes it has those numbers. A rule that meets the bar and belongs to a linter that golyze lacks brings the whole module of that linter, so it also has to be worth linking that.
+A linter that is linked stays whole. Its rules without a place are off, and are turned on by their ID. Leaving them out would save no time, since a rule that is off does not run, and to get one back a repository would have to build a Go rule.
 
-The bar was set before the measurement and applied to all 706 rules that golyze had (2026-12-25: fixes from 36 repositories, findings from the 21 of them without a linter configuration, two judges for the rules in doubt):
+These criteria replace the ones of 2026-12-25 ([#630](https://github.com/golyze/golyze/issues/630)). Those asked for merged fixes in two repositories, or for a rule to be on by default in `go vet` or gopls. Most rules that were in for the second reason report nothing in public code, so nothing was known about them but that somebody else had chosen them. Now each has a program that goes wrong.
 
-- 118 rules about code met it: 37 of govet, 13 of modernize, 66 of staticcheck, `unused`, and one of revive, which is not worth linking revive for.
-- 51 rules of `golyze:recommended` are precise by [its own measurement](#what-golyzerecommended-holds), but nothing showed an effect. 48 of them are staticcheck's, which the core links anyway. `exptostd`, `nilnesserr` and one of govet are the others. They stay.
-- `errcheck`, `ineffassign`, `gocritic`, `gosec`, `errorlint` and the rest of `revive` missed it.
-- **Whether a rewrite to a newer form is worth it is taste.** For the rules that suggest one, two judges agreed on about two thirds of the findings, against 93% for rules about bugs, and two readings of `modernize/stditerators` gave opposite answers. Of the 16 whose findings the judges called a matter of taste, `golyze:recommended` has three.
-
-A linter stays whole ([#630](https://github.com/golyze/golyze/issues/630)). Its rules that missed the bar, such as `staticcheck/SA4006`, are off by default. Leaving them out would save no time, and to get one back a repository would have to build a Go rule.
-
-Without the others, golyze links 12 modules instead of 152.
+No rule of gocritic, revive or testifylint is in, although five of theirs meet the criteria of `golyze:recommended`: they would bring 17 modules, and reported nothing in 52 million lines.
 
 Every linter runs as its original implementation. To make one faster, there are two ways that keep its logic:
 
@@ -501,13 +494,16 @@ Every linter runs as its original implementation. To make one faster, there are 
 
 Whether a linter behaves as its original is checked every night: golyze, `go vet` and staticcheck run with the same rules on the benchmark repositories, and each difference in their diagnostics is either explained in `bench/differences.yaml` or reported ([bench/README.md](../bench/README.md#comparison-with-go-vet-and-staticcheck)).
 
-#### golyze's own rule about code
+#### golyze's own rules about code
 
-golyze also has a rule that no linter has, under `golyze/`. It is off by default, also in `golyze:recommended`. Its issues are treated like those of any linter: comments suppress them, unlike those of golyze's rules about its comments and configuration.
+golyze also has rules that no linter has, under `golyze/`. Their issues are treated like those of any linter: comments suppress them, unlike those of golyze's rules about its comments and configuration.
 
 - `golyze/lost-write` ([#193](https://github.com/golyze/golyze/issues/193)) reports a write to a field of a struct copy that nothing reads afterwards. A copy is a range value, a value receiver or parameter, or a local variable that got a struct from somewhere else than a composite literal. It follows the uses of the variable over the control flow graph of the function, not SSA form, which keeps the order of reads and writes. It gives up where it cannot see every read: a closure, `defer` or `go` statement that uses the copy, a named result, and an address that is taken. The exception is a function of the same package that only writes through the pointer it gets: passing it the copy is a write. It skips a function with a label named `_`, since the graph takes all of them for one place. No facts of other packages are needed, so golyze does not analyze the bodies of dependencies for it. It reads the other files of the package, including generated ones, so it is not a `Local` check.
 
-`golyze/nil-wrap`, `golyze/late-header`, `golyze/new-pointer-comparison`, `golyze/scanner-err-in-loop` and `golyze/local-time-as-utc` were rules here until [#630](https://github.com/golyze/golyze/issues/630). Nothing showed that anyone fixes what they report.
+- `golyze/scanner-err-in-loop` reports a loop over a `bufio.Scanner` that calls `Err` only in its body. A line that is too long ends the loop, and the check inside it never sees the error.
+- `golyze/json-trailing-input` reports `Decoder.More` used to refuse input after a JSON value. More returns false before a `]` or `}`, so `{"a":1}}` is accepted. A text search of 323 pull requests by agents found this mistake in 2, and one of them corrected it. The rule looks only at a decoder that lives in one function and decodes one value there, because More is right inside an array, which another function may have opened.
+
+`golyze/lost-write` is in no preset. The other two are in `golyze:recommended`. `golyze/nil-wrap`, `golyze/late-header` and `golyze/new-pointer-comparison` were rules here until [#630](https://github.com/golyze/golyze/issues/630). What they report is true, but in 16 of 20, 5 of 7 and 3 of 3 findings all judges wanted a change, and for the last one there is ordinary code that is right. `golyze/local-time-as-utc` reported nothing.
 
 #### Measurement of the Go worker path (2026-12-19)
 
@@ -772,7 +768,7 @@ The numbers come from [Rules at `shadow` over past commits](#rules-at-shadow-ove
   - A rule that is not marked as style is never touched. A repository marks its own with `style: true`, next to the level in `.golyze.yaml`.
   - When one entry has the mark and another one that decides for a configuration at `error` lacks it ([#985](https://github.com/golyze/golyze/issues/985)), golyze names the latter with its line. A mark that a later entry replaced counts as one that a reader sees. A configuration that sets the level only in `overrides` is named by that line, since the mark cannot be there.
   - Only the judgments of the commit that is checked out count, whatever the working tree has. Otherwise one checkout could decide by judgments that nobody else sees.
-  - It changes no file outside the module, because another module can extend that and nobody judged the rule there. Such a rule stays at `error` in all places, and golyze names the line. So does one whose level a YAML alias shares with other rules. A rule that `golyze:recommended` leaves out of test files stays at `error` as long as only the preset sets it: an entry would need an override that turns it off in test files, and that would also turn it off in every file that extends this one, those of other modules included.
+  - It changes no file outside the module, because another module can extend that and nobody judged the rule there. Such a rule stays at `error` in all places, and golyze names the line. So does one whose level a YAML alias shares with other rules. It lowers entries in files only. No preset has a style rule, and `TestPresetRulesExist` keeps it that way.
   - A nested module that uses the same `.golyze.yaml` gets the lower level too. Refusing that would leave nothing to lower in a repository with one `.golyze.yaml` for several modules.
   - **golyze marks a built-in rule when its findings are only about layout, naming, comments, the size of code, or the choice between forms that do the same, so that leaving one can never leave a bug, a vulnerability or a performance problem. When in doubt, it does not.** The list is `styleRules` in `internal/linters/style.go`, and its test is `TestStyleRules`. Upstream tags do not decide: go-critic tags `builtinShadow` and `regexpMust` as style, which can point at a bug, and most linters have no tags. A rule whose options can forbid something, such as the keys of `sloglint/slog-style`, is in doubt.
   - The mark is not in the hash of what a rule detects. Otherwise marking a rule would end the judgments that show it to be not useful.
@@ -848,28 +844,39 @@ builds:
 - A finding follows the options in effect for the file it is in. Linters keep their options in variables, and some rules look at several files, so golyze runs a rule on the whole package once for each set of options its files have, and keeps the findings in the files that have that set. The runs with other options start when every analyzer of the run before is done, and share its parsing and type checking.
   - Facts are computed once, for all packages. An option that facts depend on, and every option of a Go rule, whose code may read a flag only once, must have one value in all entries that turn the rule on. Otherwise golyze exits with code 2 and names the rule. For a Go rule, this is per combination of rule modules, since each has a process of its own. The check looks at the entries and not at the files they match, so that the same configuration does not fail for some targets only.
   - An entry that turns a rule `off` does not count.
-- `golyze:recommended` is the only preset. It has the rules that hold in almost every Go repository (see [What golyze:recommended holds](#what-golyzerecommended-holds)), and golyze's own rules about [the comments of other tools](#comments-of-other-tools) and about [reasons](#suppressions). Every rule in it is `error`. In golangci-lint, any issue fails the run, and `severity` only changes how output is labeled.
-  - Each linter had two more, `golyze:<linter>` and `golyze:<linter>/all`, until [#630](https://github.com/golyze/golyze/issues/630). They turned on rules for where they come from and not for what they report. What is left out of `golyze:recommended` missed its criteria, so a repository turns such a rule on by its ID, after a look at what it reports there.
-- The preset can leave a rule out of test files. The limit belongs to the entry that the preset has for the rule, so an entry in the file itself replaces it. If the preset had an entry in `overrides`, that would win over `rules`, and `staticcheck/SA4010: error` would have no effect in tests.
+- There are two presets. `golyze:recommended` has rules about mistakes (see [What golyze:recommended holds](#what-golyzerecommended-holds)), and golyze's own rules about [the comments of other tools](#comments-of-other-tools) and about [reasons](#suppressions). `golyze:modern` has what `go fix` applies. Every rule in them is `error`. In golangci-lint, any issue fails the run, and `severity` only changes how output is labeled.
+  - `golyze:modern` is not on by default. Its findings are true, and nobody who judged them as a reviewer asked for a change: 0 of 113. 37 of 100 pull requests that agents wrote would get one. Whether a repository wants one form everywhere is its own decision.
+  - There is no `golyze:strict` and no `golyze:all`. Every built-in rule together reports 6 findings in 1,000 lines that agents write, most of them from `govet/shadow` and `govet/fieldalignment`, and what is left out has nothing in common but that it missed the criteria.
+  - Each linter had two presets, `golyze:<linter>` and `golyze:<linter>/all`, until [#630](https://github.com/golyze/golyze/issues/630). They turned on rules for where they come from and not for what they report.
+- The preset can leave a rule out of test files. The limit belongs to the entry that the preset has for the rule, so an entry in the file itself replaces it. If the preset had an entry in `overrides`, that would win over `rules`, and `staticcheck/SA1000: error` would have no effect in tests.
 - No categories and no wildcards. In Oxlint, the per-rule settings of a shared configuration win over the consumer's categories, so a consumer's `pedantic: off` does not turn off a shared configuration's pedantic rule. A rule filed under an unexpected category can also stay disabled without anyone noticing (React Hooks' `rules-of-hooks` sits in `pedantic`).
 
 #### What golyze:recommended holds
 
-`golyze:recommended` is for a repository without a linter configuration. A rule is in it for what it reports, whether or not golangci-lint runs it by default.
+`golyze:recommended` is for a repository without a linter configuration. A rule is in it when all of this holds:
 
-- A rule is in when all of this holds:
-  - It is about correctness, or about an idiom that the Go project describes: in Effective Go, the Go wiki or the documentation of the standard library, or through `gofmt -s`, `go fix`, or an analyzer that gopls has on by default.
-  - Fewer than 10% of its findings are wrong: untrue, or true and not worth a change. A rule with fewer than 5 findings in the sample is in when `go vet` or gopls has it on by default.
-  - For an idiom, more than half of the repositories already follow it. One that does not has at most 10 findings in the median, unless the rule has a safe fix.
-  - The message alone says what to change.
-  - It costs little next to the rest.
-- A rule that passes only outside test files is limited to those.
-- `modernize/atomictypes` and `modernize/waitgroupgo` stay in the preset although their fixes are [suggestions](#fixes) ([#911](https://github.com/golyze/golyze/issues/911)), whether or not they need the exception for a safe fix.
-- Measured on 141 public repositories and checked on 87 others (2026-12-24), with two judges for each finding. The preset had golangci-lint's default linters before: 82% of their findings were wrong, mostly those of `errcheck`, and the median repository had 68. Of the findings of the rules chosen here, 5% are wrong, and the median repository has 5. That was before [#630](https://github.com/golyze/golyze/issues/630) took out the rules of the linters that left the core, and these of the linters that stayed:
-  - `govet/sqlrowserr`: 7 of 11 findings were not worth a change in the measurement for [the core](#what-the-core-holds).
-  - `staticcheck/SA2002` and `staticcheck/SA5009`: `govet/testinggoroutine` and `govet/printf` report the same. That held for all 5 findings of the one, and for 65 of 67 of the other.
-- `unused` and `staticcheck/SA1019` are left out, and a repository adds each with a line. 17% to 30% of the findings of `unused` were not worth a change here. In the later measurement for the core, that was 2 of 30, but what is left over on purpose depends on the repository more than for other rules.
-- Rules that find real bugs and miss the 10%, such as `govet/copylocks` and `staticcheck/SA4006`, are for a later `golyze:strict`. It would hold all of `golyze:recommended`, and rules whose findings need a closer look before a change. It is no place for all that was left out, and needs a criterion and a measurement of its own.
+1. **It is demonstrated.** With the current Go release, there is a small program on which the rule reports something and which goes wrong when it runs: it panics, hangs, races, loses an error, prints a wrong result, or passes a test that should fail. Code that has no effect counts too.
+2. **Nobody found ordinary code that is right and gets a finding.** When two judges accept such a program, the rule needs 20 findings from real code of which 90% are worth a change. When the program can only be a test, the rule is on outside tests instead.
+3. **Nothing else reports it.** Neither the compiler nor the analyzers that `go test` runs by default do.
+4. **Its findings are worth a change.** Of 4 or more from real code, every judge would ask for a change in 90%.
+5. **It is the only one.** Of two rules that report each other's program, the one of `go vet` is in, because a go.vet file can name it.
+
+That a rule reports nothing in public code, or that the mistake does little harm, does not keep it out.
+
+How it was measured (2026-12-27):
+
+- **Material:** 284 pull requests by agents (157,000 lines), of which 100 were not opened before the criteria and the list were fixed, 82 public repositories (52 million lines), and 706 rules. Up to three language models judged findings without seeing the name of the rule.
+- **On the lines that agents wrote, the rules report one mistake and nothing else.** It is one of `golyze/json-trailing-input`, in the 100 pull requests. Of 126 mistakes that agents committed and corrected later, one of the 706 rules would have reported one, and the new rule reports another. The preset is a cheap guard against rare mistakes, and there is no evidence that it finds the ones agents usually make.
+- **What it replaces:** the 144 rules before reported 28 findings on the 100 pull requests, most of them about newer forms. No judge asked for a change in any.
+- **Asking for measured precision alone leaves no rule.** Four sets of criteria were written without knowledge of the present rules, by four language models, and fixed before the measurement. Each asked for more findings from real code, or for more harm, than any rule could show. Conditions 1 and 2 are the answer to that, and they were written after the first measurements.
+
+Weak points:
+
+- Whether code is ordinary, in condition 2, is an opinion. 30 of the 36 rules that it kept out report nothing in public code.
+- Condition 3 depends on `go test`. An agent that runs only golyze is not told about a wrong `Printf`.
+- The models judge harm differently (Cohen's kappa 0.37 to 0.54 between pairs), so condition 4 takes the strictest.
+
+`govet/atomicalign`, `staticcheck/SA1027` and `staticcheck/SA9007` were not decided: they need a 32-bit machine, or a program that deletes a directory. `staticcheck/SA1011` keeps its limit to code outside tests from the measurement of 2026-12-24.
 
 #### Lookup
 

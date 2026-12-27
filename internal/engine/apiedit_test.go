@@ -23,7 +23,7 @@ import (
 // package to place its objects in.
 var apiEditBase = map[string]string{
 	"go.mod":       "module example.com/m\n\ngo 1.27\n",
-	".golyze.yaml": "extends: [golyze:recommended]\n",
+	".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/printf: error\n",
 	"e/e.go":       "package e\n\ntype X struct{ Y int }\n",
 	"d/d.go": `package d
 

@@ -22,7 +22,7 @@ func TestRuleIDs(t *testing.T) {
 		"typo off in extended":   {yaml: "extends: [./base.yaml]\n", files: map[string]string{"base.yaml": "rules:\n  govet/prinft: off\n"}, want: `unknown rule "govet/prinft" (did you mean govet/printf?)` + notBuiltIn},
 		"old name off":           {yaml: "rules:\n  vet/printf: off\n", want: `unknown linter "vet" in rule ID "vet/printf" (did you mean govet/printf?)` + notBuiltIn},
 		"old name and typo":      {yaml: "rules:\n  vetshadow/shadw: warning\n", want: `unknown linter "vetshadow" in rule ID "vetshadow/shadw"` + notBuiltIn},
-		"old preset":             {yaml: "extends: [golyze:gosimple]\n", want: `unknown preset "golyze:gosimple": golyze:recommended is the only one, and every other rule is turned on by its ID` + notBuiltIn},
+		"old preset":             {yaml: "extends: [golyze:gosimple]\n", want: `unknown preset "golyze:gosimple": there are golyze:recommended and golyze:modern, and every other rule is turned on by its ID` + notBuiltIn},
 		"existing off":           {yaml: "rules:\n  govet/printf: off\n"},
 		"local off":              {yaml: "rules:\n  local/clock: off\n", files: map[string]string{module: "module r\n"}},
 		"rule in YAML":           {yaml: "rules: {}\n", files: map[string]string{".golyze/rules/clock.yaml": "x: y\n"}, want: "golyze reads no YAML files in .golyze/rules: write the rule in Go, which `golyze rule new <name>` starts, and delete the file"},

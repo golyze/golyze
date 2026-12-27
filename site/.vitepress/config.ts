@@ -214,7 +214,7 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
         );
         tokens.forEach((row, i) => {
           if (row.type !== 'tr_open' || tokens[i + 1].type !== 'td_open') return;
-          const [name, , recommended, fix] = tokens.slice(i, i + 14).filter((t) => t.type === 'inline');
+          const [name, , , fix] = tokens.slice(i, i + 14).filter((t) => t.type === 'inline');
           const id = name.children!.find((t) => t.type === 'code_inline')!.content;
           row.attrSet('id', id);
           const link = new Token('link_open', 'a', 1);
@@ -226,12 +226,7 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
           const text = new Token('text', '', 0);
           text.content = '#';
           name.children!.push(link, text, new Token('link_close', 'a', -1));
-          for (const [cell, word] of [
-            [recommended, 'recommended'],
-            [fix, 'fix'],
-          ] as const) {
-            for (const t of cell.children!) t.content = t.content.replace('✓', word);
-          }
+          for (const t of fix.children!) t.content = t.content.replace('✓', 'fix');
         });
       });
       // A wide table scrolls by itself. The list of rules turns into entries instead.

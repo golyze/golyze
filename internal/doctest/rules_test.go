@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -40,7 +42,7 @@ const rulesIntro = `# Rules
 
 These are the rules built into golyze on ` + "`main`" + `. For the version you have installed, ` + "`golyze rule list`" + ` lists the rules, and [` + "`golyze explain <rule>`" + `](cli.md#golyze-explain) prints the options of one and its level.
 
-- **` + "`recommended`" + `:** the rule is in ` + "`golyze:recommended`" + `. Without a ` + "`.golyze.yaml`" + `, the same rules apply.
+- **Preset:** ` + "`" + `recommended` + "`" + ` is ` + "`" + `golyze:recommended` + "`" + `, whose rules also apply without a ` + "`" + `.golyze.yaml` + "`" + `, and ` + "`" + `modern` + "`" + ` is ` + "`" + `golyze:modern` + "`" + `. See [Presets](configuration.md#presets). A rule without one is off until its ID is in ` + "`" + `rules` + "`" + `.
 - **Fix:** the rule can offer a [fix](cli.md#fixes).
 
 `
@@ -50,7 +52,7 @@ These are the rules built into golyze on ` + "`main`" + `. For the version you h
 // that each add one would write the same number, and git would merge them into
 // a page that is wrong.
 func rulesPage(all []*linters.Linter) string {
-	const head = "| Rule | What it reports | `recommended` | Fix |\n|---|---|:-:|:-:|\n"
+	const head = "| Rule | What it reports | Preset | Fix |\n|---|---|---|:-:|\n"
 	var single, several strings.Builder
 	var index []string
 	for _, l := range all {
@@ -83,11 +85,16 @@ func ruleRow(c *linters.Check) string {
 		}
 		return ""
 	}
-	recommended := mark(c.Recommended())
-	if c.Recommended() && !c.RecommendedInTests() {
-		recommended += " not in tests"
+	preset := ""
+	switch {
+	case c.Recommended() && !c.RecommendedInTests():
+		preset = "recommended, not in tests"
+	case c.Recommended():
+		preset = "recommended"
+	case c.Modern():
+		preset = "modern"
 	}
-	return fmt.Sprintf("| %s | %s | %s | %s |\n", id, cell(c.Doc), recommended, mark(c.Fixable))
+	return fmt.Sprintf("| %s | %s | %s | %s |\n", id, cell(c.Doc), preset, mark(c.Fixable))
 }
 
 // cell escapes a description, which is plain text apart from its code spans,
@@ -101,4 +108,37 @@ func cell(doc string) string {
 		}
 	}
 	return strings.ReplaceAll(strings.Join(parts, "`"), "|", `\|`)
+}
+
+// TestDefaultCounts checks the table of docs/golangci-lint.md that says how much of
+// golangci-lint's default golyze runs, which a change of the preset makes wrong.
+func TestDefaultCounts(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join(root, "docs", "golangci-lint.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Those of golyze:recommended that golangci-lint leaves off.
+	off := map[string]int{"govet": 1, "staticcheck": 0} // govet/sortslice
+	row := regexp.MustCompile(`(?m)^\| (\w+) \| (\d+) of its (\d+) default checks \| Turn on the other (\d+),`)
+	rows := row.FindAllStringSubmatch(string(text), -1)
+	if len(rows) != len(off) {
+		t.Fatalf("%d rows with numbers, want %d", len(rows), len(off))
+	}
+	for _, r := range rows {
+		var n [3]int
+		for i := range n {
+			n[i], _ = strconv.Atoi(r[i+2])
+		}
+		on := -off[r[1]]
+		for _, l := range linters.All() {
+			for _, c := range l.Checks {
+				if l.Name == r[1] && c.Recommended() {
+					on++
+				}
+			}
+		}
+		if n[0] != on || n[0]+n[2] != n[1] {
+			t.Errorf("%s: golyze:recommended has %d of golangci-lint's default checks, but docs/golangci-lint.md says %d of %d and the other %d", r[1], on, n[0], n[1], n[2])
+		}
+	}
 }

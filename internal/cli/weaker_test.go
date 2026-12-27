@@ -280,7 +280,7 @@ func TestWeakerThanABrokenConfiguration(t *testing.T) {
 func TestWeakerGoLine(t *testing.T) {
 	textFormat(t)
 	mod := func(v string) string { return "module example.com/m\n\ngo " + v + "\n" }
-	const premised = "extends: [golyze:recommended]\nrules:\n  local/noexit: { level: error, premise: { go: \">=1.25\" } }\n"
+	const premised = "rules:\n  modernize/errorsastype: error\n  modernize/waitgroupgo: error\n  local/noexit: { level: error, premise: { go: \">=1.25\" } }\n"
 	repository(t, map[string]string{"go.mod": mod("1.26"), "a.go": "package m\n", ".golyze.yaml": premised, rulesFile: noExit})
 	for _, tc := range []struct{ now, want string }{
 		{"1.26.3", ""},

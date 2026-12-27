@@ -72,7 +72,7 @@ func TestRunFlagAfterTarget(t *testing.T) {
 		"n.go":   "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"x\")\n}\n",
 	})
 	code, stdout, stderr := run("run", "n.go", "--format", "json", "--no-cache")
-	if code != 1 || !strings.HasPrefix(stdout, "{") || !strings.Contains(stdout, "govet/unusedresult") {
+	if code != 1 || !strings.HasPrefix(stdout, "{") || !strings.Contains(stdout, "staticcheck/SA4017") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -146,6 +146,11 @@ func TestHelp(t *testing.T) {
 }
 
 const goMod = "module example.com/m\n\ngo 1.25\n"
+
+// dropped is a .golyze.yaml that reports an errors.New whose result is not used.
+// A test that is not about golyze:recommended turns on its own rules, so that a
+// change of the preset does not touch it.
+const dropped = "rules:\n  govet/unusedresult: error\n"
 
 // module makes a directory holding files the working directory. A test gets the
 // output for people whoever runs it.

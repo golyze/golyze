@@ -282,7 +282,7 @@ func TestGoModEdit(t *testing.T) {
 	)
 	files := map[string]string{
 		"go.mod":       head + v1,
-		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA1019: error\n",
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/loopclosure: error\n  staticcheck/SA1019: error\n",
 		"d1/go.mod":    "module example.com/d\n\ngo 1.27\n",
 		"d1/d.go":      "package d\n\nfunc F() {}\n",
 		"d2/go.mod":    "module example.com/d\n\ngo 1.27\n",

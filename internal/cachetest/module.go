@@ -64,6 +64,7 @@ const Deprecated = "staticcheck/SA1019: error"
 var Many = []string{
 	Deprecated,
 	"govet/copylocks: error",
+	"govet/printf: error",
 	"govet/shadow: error",
 	"staticcheck/SA4006: error",
 	"unused/unused-object: error",

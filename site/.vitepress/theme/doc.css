@@ -409,11 +409,12 @@
     width: 100%;
   }
   .ticks label {
-    flex: 1;
+    flex: auto;
   }
   .ticks span {
     justify-content: center;
     height: 44px;
+    padding: 0 8px;
   }
   .rules tr,
   .rules .doc h2 {

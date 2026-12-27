@@ -328,7 +328,7 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	maps.DeleteFunc(rules, func(id string, _ config.Rule) bool { return !strings.HasPrefix(id, "golyze/") })
-	want := []string{"golyze/foreign-suppression", "golyze/suppression-reason"}
+	want := []string{"golyze/foreign-suppression", "golyze/json-trailing-input", "golyze/scanner-err-in-loop", "golyze/suppression-reason"}
 	if got := slices.Sorted(maps.Keys(rules)); !slices.Equal(got, want) || rules[want[0]].Level != config.Error {
 		t.Errorf("%s turns on %v", config.Recommended, rules)
 	}

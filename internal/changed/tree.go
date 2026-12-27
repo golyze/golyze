@@ -589,6 +589,11 @@ func (t *Tree) copyIn(in *os.Root, extra extraFile, name string) (bool, error) {
 	if err := errors.Join(err, dst.Close()); err != nil {
 		return false, err
 	}
+	if extra.Package != "" {
+		// go takes a file for unchanged by its size and time, and an earlier copy of
+		// this one can have had another package name of the same length.
+		return true, nil
+	}
 	return true, in.Chtimes(name, time.Now(), fi.ModTime())
 }
 

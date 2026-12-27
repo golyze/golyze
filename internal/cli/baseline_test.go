@@ -188,7 +188,7 @@ const (
 
 func TestBaseline(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "a.go": removeAB})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeAB})
 	wantRun(t, "without a record", 1, "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\na.go:11 govet/unusedresult\n")
 	if got, want := record(t, 0, "recorded 3 findings in FILE\n"), ".:A:govet/unusedresult 2\n.:B:govet/unusedresult 1\n"; got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
@@ -216,7 +216,7 @@ func TestBaseline(t *testing.T) {
 // A run with no change notices each way in which a record can change.
 func TestBaselineChangesUnderACachedRun(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "a.go": removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1)})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeA, "p/p.go": strings.Replace(removeA, "package m", "package p", 1)})
 	const a, p = "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\n", "p/p.go:6 govet/unusedresult\np/p.go:7 govet/unusedresult\n"
 	wantRun(t, "no .golyze", 1, a+p)
 	const file = ".golyze/baseline/govet/unusedresult.yaml"
@@ -256,7 +256,7 @@ func TestBaselineThatCannotBeRead(t *testing.T) {
 
 func TestBaselineFormats(t *testing.T) {
 	textFormat(t)
-	module(t, map[string]string{"go.mod": goMod, "a.go": removeA})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeA})
 	record(t, 0, "recorded 2 findings in FILE\n")
 	put(t, map[string]string{"b.go": "package m\n\nimport \"errors\"\n\nfunc B() {\n\terrors.New(\"c\")\n\terrors.New(\"d\")\n}\n"})
 	_, stdout, _ := run("run", "--max-diagnostics", "1")
@@ -327,7 +327,7 @@ func TestBaselineLists(t *testing.T) {
 	textFormat(t)
 	in := func(pkg string) string { return strings.Replace(removeAB, "package m", "package "+pkg, 1) }
 	module(t, map[string]string{
-		"go.mod": goMod, ".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: error\n",
+		"go.mod": goMod, ".golyze.yaml": dropped + "  local/f: error\n",
 		rulesFile: noCalls("f", "errors.New"),
 		"a.go":    removeA, "p/p.go": in("p"), "p/x/x.go": in("x"), "p/x/y/y.go": in("y"),
 	})
@@ -361,7 +361,7 @@ func TestBaselineLists(t *testing.T) {
 	want("no recorded violations\n", "--rules", "staticcheck/SA4006")
 
 	// What is fixed is not left, and what golyze cannot see is as it was recorded.
-	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", ".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: off\n"})
+	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", ".golyze.yaml": dropped + "  local/f: off\n"})
 	want("local/f             11 (off)\ngovet/unusedresult   9\n")
 	want("0 recorded findings; 11 more in the record where the rule is off\n", "--findings", "--rules", "local/f")
 	// One that the change adds in another function is not recorded.
@@ -395,7 +395,7 @@ func TestBaselineEntries(t *testing.T) {
 	const remove = "\terrors.New(\"a\")\n"
 	module(t, map[string]string{
 		"go.mod":       goMod,
-		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  golyze/unused-suppression: error\n  golyze/suppression-reason: warning\n",
+		".golyze.yaml": dropped + "  golyze/unused-suppression: error\n  golyze/suppression-reason: warning\n  staticcheck/ST1019: error\n",
 		"p/p.go":       "package p\n\nimport \"errors\"\nimport again \"errors\"\n\ntype T struct{}\n\nfunc (*T) M() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nvar _ = again.New\n",
 		"p/q.go":       "package p\n\nimport \"errors\"\n\nfunc init() {\n" + remove + "}\n\n//golyze:ignore govet/unusedresult\nfunc Fine() {}\n",
 		"p/p_test.go":  "package p\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
@@ -430,7 +430,7 @@ p:init@q.go:govet/unusedresult 1
 func TestBaselineOfForeignSuppressions(t *testing.T) {
 	textFormat(t)
 	const src = "package m //nolint\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\") //nolint:govet\n}\n"
-	module(t, map[string]string{"go.mod": goMod, "a.go": src, "b.go": "package m\n"})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped + "  golyze/foreign-suppression: error\n", "a.go": src, "b.go": "package m\n"})
 	const want = ".:@a.go:golyze/foreign-suppression 1\n.:A:golyze/foreign-suppression 1\n.:A:govet/unusedresult 1\n"
 	if got := record(t, 0, "recorded 3 findings in FILE\n"); got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
@@ -506,7 +506,7 @@ func TestBaselineWithCgo(t *testing.T) {
 	}
 	module(t, nil)
 	t.Chdir(link)
-	put(t, map[string]string{"go.mod": goMod, "a.go": "package m\n\n// int one(void) { return 1; }\nimport \"C\"\nimport \"errors\"\n\nvar one = C.one()\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"})
+	put(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": "package m\n\n// int one(void) { return 1; }\nimport \"C\"\nimport \"errors\"\n\nvar one = C.one()\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"})
 	if got, want := record(t, 0, "recorded 1 finding in FILE\n"), ".:F:govet/unusedresult 1\n"; got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
@@ -541,8 +541,9 @@ func TestBaselineListsOtherModulesOfAWorkspace(t *testing.T) {
 	textFormat(t)
 	in := func(pkg string) string { return strings.Replace(removeA, "package m", "package "+pkg, 1) }
 	module(t, map[string]string{
-		"go.work":    "go 1.27\n\nuse (\n\t./one\n\t./two\n)\n",
-		"one/go.mod": "module example.com/one\n\ngo 1.27\n", "one/a.go": in("one"),
+		".golyze.yaml": dropped,
+		"go.work":      "go 1.27\n\nuse (\n\t./one\n\t./two\n)\n",
+		"one/go.mod":   "module example.com/one\n\ngo 1.27\n", "one/a.go": in("one"),
 		"two/go.mod": "module example.com/two\n\ngo 1.27\n", "two/a.go": in("two"), "two/p/p.go": in("p"),
 	})
 	if code, stdout, stderr := update(t, "./one/...", "./two/..."); code != 0 {

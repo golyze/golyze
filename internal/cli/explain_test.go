@@ -79,8 +79,9 @@ func TestExplainBuiltIn(t *testing.T) {
 		"golyze/typecheck":   {"Level here: error (always on; .golyze.yaml cannot set it)\n"},
 		"staticcheck/SA1000": {"In golyze:recommended: error, but not in test files\nLevel here: error (golyze:recommended)\n  off in **/*_test.go (golyze:recommended)\n"},
 		"staticcheck":        {"staticcheck/SA1000"},
-		"govet":              {"govet/unusedresult (recommended)\t", "govet/copylocks\t"},
-		"govet/unusedresult": {"In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
+		"govet":              {"govet/assign (recommended)\t", "govet/inline (modern)\t", "govet/copylocks\t"},
+		"govet/assign":       {"In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
+		"modernize/any":      {"In golyze:recommended: off\nIn golyze:modern: error\nLevel here: off\n"},
 		"staticcheck/S1003":  {"staticcheck/S1003: Replace call to strings.Index with strings.Contains\n\nBefore:"},
 	} {
 		code, stdout, stderr := run("explain", name)

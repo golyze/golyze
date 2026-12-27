@@ -150,9 +150,9 @@ func TestConfigurationAboveTheModule(t *testing.T) {
 	n := newNestedTree(t, map[string]string{"n.go": drops("m")})
 	mod := &nestedTree{t: t, dir: filepath.Join(n.dir, "mod"), cache: n.cache}
 	mod.put(map[string]string{"go.mod": "module example.com/mod\n\ngo 1.27\n", "a.go": "package mod\n\nimport \"errors\"\n\nfunc F() { errors.New(\"x\") }\n"})
-	const found = "a.go:5 govet/unusedresult"
+	const found = "a.go:5 staticcheck/SA4017"
 	mod.want("the default rules", found)
-	n.put(map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
+	n.put(map[string]string{".golyze.yaml": "rules:\n  staticcheck/SA4017: off\n"})
 	mod.want("added above")
 	n.remove(".golyze.yaml")
 	mod.want("removed above", found)

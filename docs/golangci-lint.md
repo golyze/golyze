@@ -16,8 +16,8 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
 
 | golangci-lint | golyze without a configuration | To get the rest |
 |---|---|---|
-| govet | 29 of its 36 default checks | Turn on the other 7, such as `govet/copylocks` and `govet/lostcancel` |
-| staticcheck | 99 of its 154 default checks | Turn on the other 55, such as `staticcheck/SA1019` and `staticcheck/SA4006` |
+| govet | 9 of its 36 default checks | Turn on the other 27, such as `govet/copylocks` and `govet/lostcancel` |
+| staticcheck | 38 of its 154 default checks | Turn on the other 116, such as `staticcheck/SA1019` and `staticcheck/SA4006` |
 | unused | Nothing | Turn on `unused/unused-object` |
 | errcheck | Nothing | Add it as a rule |
 | ineffassign | Nothing | Add it as a rule |
@@ -25,7 +25,7 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
 > [!WARNING]
 > A run of golyze that passes does not mean that golangci-lint passes. Without errcheck, for example, golyze says nothing about an unchecked error.
 
-[The preset](configuration.md#the-preset) says why those checks are off. [The default checks of golangci-lint](#the-default-checks-of-golangci-lint) has a configuration with all of them.
+[Presets](configuration.md#presets) says why those checks are off. [The default checks of golangci-lint](#the-default-checks-of-golangci-lint) has a configuration with all of them.
 
 ## Run both
 
@@ -257,13 +257,33 @@ rules:
   local/errcheck: error
   local/ineffassign: error
   unused/unused-object: error
+  govet/atomic: error
+  govet/bools: error
+  govet/buildtag: error
   govet/composites: error
   govet/copylocks: error
+  govet/directive: error
+  govet/errorsas: error
   govet/hostport: error
+  govet/ifaceassert: error
   govet/inline: error
+  govet/loopclosure: error
   govet/lostcancel: error
+  govet/nilfunc: error
+  govet/printf: error
+  govet/shift: error
+  govet/slog: error
   govet/stdmethods: error
+  govet/stdversion: error
+  govet/stringintconv: error
+  govet/structtag: error
+  govet/testinggoroutine: error
+  govet/tests: error
+  govet/timeformat: error
   govet/unreachable: error
+  govet/unsafeptr: error
+  govet/unusedresult: error
+  govet/waitgroup: error
   staticcheck/QF1001: error
   staticcheck/QF1002: error
   staticcheck/QF1003: error
@@ -276,48 +296,113 @@ rules:
   staticcheck/QF1010: error
   staticcheck/QF1011: error
   staticcheck/QF1012: error
+  staticcheck/S1000: error
+  staticcheck/S1001: error
   staticcheck/S1002: error
+  staticcheck/S1003: error
   staticcheck/S1004: error
+  staticcheck/S1005: error
   staticcheck/S1006: error
+  staticcheck/S1007: error
   staticcheck/S1008: error
+  staticcheck/S1009: error
+  staticcheck/S1010: error
+  staticcheck/S1011: error
+  staticcheck/S1012: error
   staticcheck/S1016: error
+  staticcheck/S1017: error
+  staticcheck/S1018: error
+  staticcheck/S1019: error
+  staticcheck/S1020: error
   staticcheck/S1021: error
   staticcheck/S1023: error
+  staticcheck/S1024: error
+  staticcheck/S1025: error
+  staticcheck/S1028: error
+  staticcheck/S1029: error
   staticcheck/S1030: error
+  staticcheck/S1031: error
+  staticcheck/S1032: error
+  staticcheck/S1033: error
   staticcheck/S1034: error
+  staticcheck/S1035: error
+  staticcheck/S1036: error
+  staticcheck/S1037: error
+  staticcheck/S1038: error
+  staticcheck/S1039: error
+  staticcheck/S1040: error
+  staticcheck/SA1003: error
+  staticcheck/SA1006: error
+  staticcheck/SA1008: error
   staticcheck/SA1012: error
+  staticcheck/SA1014: error
+  staticcheck/SA1015: error
+  staticcheck/SA1017: error
   staticcheck/SA1019: error
+  staticcheck/SA1021: error
   staticcheck/SA1024: error
+  staticcheck/SA1026: error
+  staticcheck/SA1027: error
+  staticcheck/SA1028: error
   staticcheck/SA1029: error
+  staticcheck/SA1030: error
+  staticcheck/SA1032: error
+  staticcheck/SA2000: error
   staticcheck/SA2001: error
   staticcheck/SA2002: error
+  staticcheck/SA3000: error
   staticcheck/SA4000: error
   staticcheck/SA4001: error
   staticcheck/SA4003: error
   staticcheck/SA4004: error
   staticcheck/SA4006: error
   staticcheck/SA4009: error
+  staticcheck/SA4010: error
   staticcheck/SA4011: error
+  staticcheck/SA4012: error
+  staticcheck/SA4016: error
   staticcheck/SA4017: error
+  staticcheck/SA4018: error
+  staticcheck/SA4019: error
+  staticcheck/SA4021: error
   staticcheck/SA4023: error
+  staticcheck/SA4025: error
+  staticcheck/SA4026: error
+  staticcheck/SA4028: error
+  staticcheck/SA4031: error
+  staticcheck/SA4032: error
   staticcheck/SA5001: error
   staticcheck/SA5002: error
+  staticcheck/SA5004: error
   staticcheck/SA5008: error
   staticcheck/SA5009: error
+  staticcheck/SA5010: error
+  staticcheck/SA5012: error
+  staticcheck/SA6000: error
+  staticcheck/SA6001: error
   staticcheck/SA6002: error
+  staticcheck/SA6003: error
   staticcheck/SA6005: error
+  staticcheck/SA6006: error
   staticcheck/SA9001: error
+  staticcheck/SA9002: error
   staticcheck/SA9003: error
   staticcheck/SA9004: error
+  staticcheck/SA9005: error
+  staticcheck/SA9006: error
+  staticcheck/SA9007: error
+  staticcheck/SA9009: error
   staticcheck/ST1001: error
   staticcheck/ST1005: error
   staticcheck/ST1006: error
+  staticcheck/ST1008: error
   staticcheck/ST1011: error
   staticcheck/ST1012: error
   staticcheck/ST1013: error
   staticcheck/ST1015: error
   staticcheck/ST1017: error
   staticcheck/ST1018: error
+  staticcheck/ST1019: error
   staticcheck/ST1023: error
 ```
 

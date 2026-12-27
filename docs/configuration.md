@@ -2,7 +2,7 @@
 
 [`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
 
-Each file uses the nearest `.golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [The preset](#the-preset) says what is in it.
+Each file uses the nearest `.golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [Presets](#presets) says what is in it.
 
 ```yaml
 extends:
@@ -109,30 +109,34 @@ local/pooled is not needed in this module: it applies to go <1.22, and api/go.mo
 
 golyze reads the `require` line of the module's `go.mod`. A `replace` to another version, and a workspace that selects a newer one, are not seen. [Premises](custom-rules.md#premises) has the rest.
 
-## The preset
+## Presets
 
-`golyze:recommended` has the rules that are rarely wrong in any Go repository, and two about [suppression comments](#suppressions): `golyze/foreign-suppression` and `golyze/suppression-reason`. It is the only preset. Every other rule is turned on by its ID.
+golyze has two presets. Each of their rules is an `error`, and what they hold changes only in releases that raise the minor version. [Rules](rules.md) says which rule is in which.
 
-Each of its rules is an `error`. What it holds changes only in releases that raise the minor version.
+- **`golyze:recommended`** has rules about mistakes: code that panics, hangs, loses an error, gives a wrong result or does nothing. Each was shown to be about such a mistake in a program that runs, and ordinary code that is right gets no finding from it as far as is known. Without a `.golyze.yaml`, these rules apply. Two more are about [suppression comments](#suppressions): `golyze/foreign-suppression` and `golyze/suppression-reason`.
+- **`golyze:modern`** has the rules that rewrite code to a newer form of Go, such as `for i := range n`. They are what `go fix` of the Go release that golyze is built with applies, without the two analyzers that `go vet` has too. The code they report works, so they are for a repository that wants one form everywhere.
 
-The rules are about mistakes, and about idioms that the Go project itself describes. Of the findings of each, fewer than 10% were wrong or not worth a change in public repositories. [Rules](rules.md) marks them. The others are built in for the repositories that want them:
+`golyze:recommended` leaves out what `go test` and the compiler report anyway, such as `govet/printf`. For a repository whose agents do not run `go test`, turn those on by their ID.
+
+Every other rule is off, and is turned on by its ID:
 
 ```yaml
 extends:
   - golyze:recommended
+  - golyze:modern
 
 rules:
   unused/unused-object: error # unused constants, variables, functions and types
-  staticcheck/SA1019: warning # deprecated symbols
+  govet/copylocks: error # often right, but the copy is often harmless
 ```
 
-A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry for the rule under `rules` turns it on there too.
+A few rules of `golyze:recommended`, marked "not in tests", are off in `**/*_test.go`, where code that is wrong on purpose is common. An entry for the rule under `rules` turns it on there too.
 
 ## Order
 
 `extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The exceptions are [`premise`](#premises) and [`style`](custom-rules.md#style-rules): only the entry under `rules` has them, and an override does not change them.
 
-`extends` takes `golyze:recommended` and other `.golyze.yaml` files by relative path, which starts with `./` or `../`:
+`extends` takes the [presets](#presets) and other `.golyze.yaml` files by relative path, which starts with `./` or `../`:
 
 ```yaml
 extends:

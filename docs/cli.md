@@ -11,7 +11,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | Command | What it does |
 |---|---|
 | `golyze run [paths]` | Lint. Without paths, `./...` |
-| `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` marks those in `golyze:recommended` |
+| `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` and `(modern)` mark those in `golyze:recommended` and `golyze:modern` |
 | `golyze rule new <name>` | Write a [rule in Go](custom-rules.md#write-one) to start from, with a test |
 | [`golyze rule add <package>[@version] ...`](#golyze-rule-add) | Add published analyzers to the rules of the repository |
 | `golyze rule rename <old> <new>` | Give a rule of the repository another ID, everywhere the repository names it |
@@ -42,7 +42,7 @@ It takes any rule ID that can appear in a finding: built-in rules, the repositor
 
 - the description, and the URL of the rule's documentation;
 - the options with their types and defaults;
-- the level in `golyze:recommended` and whether that leaves the rule out of test files, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
+- the level in `golyze:recommended`, whether that leaves the rule out of test files, whether the rule is in `golyze:modern`, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
 - the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the current directory's module has when it does not hold, as `config show` prints it;
 - whether the rule is about style, so that [`golyze rule demote`](#golyze-rule-demote) can lower it;
 - for a rule of the repository, where it is defined.
@@ -274,8 +274,8 @@ It lowers a style rule from `error` to `warning` when people keep judging it as 
 
 - **When:** at least 30 [judgments](#golyze-feedback) of findings that `golyze rule sample` picked count and are committed, and more than 10% of them are not useful. `golyze rule stats` has the same numbers, but counts judgments before they are committed. How often a rule fires or is fixed plays no role.
 - **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark. Any other rule with such numbers is named and stays as it is. When an entry has the mark and another one that decides for a configuration lacks it, golyze names the latter with its line.
-- **What it changes:** each entry that has the rule at `error`, also in `overrides` and in a file that `extends` names. When a preset sets the level for all files, it adds an entry to `.golyze.yaml`. It turns no rule off.
-- **What it cannot change**, it names with the line, and the rule stays at `error` everywhere: an entry outside the module, behind a symbolic link, or that uses a YAML alias, and a rule that `golyze:recommended` sets for all files but tests, for which the entry and an override have to be written by hand.
+- **What it changes:** each entry that has the rule at `error`, also in `overrides` and in a file that `extends` names. It turns no rule off.
+- **What it cannot change**, it names with the line, and the rule stays at `error` everywhere: an entry outside the module, behind a symbolic link, or that uses a YAML alias.
 - **Two rules with one ID**, in modules that do not see each other, are lowered each by its own judgments. An entry that both take from one file is not changed.
 - **A nested module** that uses the same `.golyze.yaml` gets the lower level too.
 - It does not commit. An agent asks the user before it runs the command.
@@ -656,7 +656,7 @@ The files are those that git tracks or would add, and submodules are left out. T
 | What the change did | Example of the line |
 |---|---|
 | Lowered the level of a rule, in `rules` or in an override | `.golyze.yaml:7: staticcheck/SA4006 went from error to off in pay/**` |
-| Removed an entry from `extends`. The line has the number of rules that this leaves lower | `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning` |
+| Removed an entry from `extends`. The line has the number of rules that this leaves lower | `golyze:recommended is no longer extended: 50 rules are off, 2 went to warning` |
 | Added a glob to `ignores`, or an `ignore` directive to `go.mod` | `user/** is ignored` |
 | Lowered the `go` line in `go.mod`, which turns off a rule at `warning` or `error` that needs a newer Go. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed | `go went from 1.26 to 1.20: 12 rules are off` |
 | Lowered the version of a required module in `go.mod`, or dropped the module, so that the premise of a rule of your own at `warning` or `error` no longer holds. A version that was raised is not listed, since premises are for that | `example.com/lib went from v1.5.0 to v1.1.0: 1 rule is off` |
@@ -907,7 +907,7 @@ It lints the module and lists how many [recorded violations](configuration.md#ol
 
 - **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list. Paths in other modules of a workspace list what those modules have recorded, added up with the rest, also from the root of a workspace without a `go.mod`.
 - **The number** of an entry is the smaller one of the record and the code. What no run reports is not in it, and has a row of its own with the recorded number:
-  - `(off)`: the rule is off, by `rules`, the preset or an [override](configuration.md#files), in every file that holds the declaration. [`golyze baseline update --drop-off-rules`](#golyze-baseline-update) drops these from the record. Of a package with a file that does not parse, the rule has to be off in every file of its directory, and the flag keeps the entries until it parses.
+  - `(off)`: the rule is off, by `rules`, a preset or an [override](configuration.md#files), in every file that holds the declaration. [`golyze baseline update --drop-off-rules`](#golyze-baseline-update) drops these from the record. Of a package with a file that does not parse, the rule has to be off in every file of its directory, and the flag keeps the entries until it parses.
   - `(ignored)`: [`ignores`](configuration.md#files) leaves out a file that holds the declaration, where the rule is not off, and no run reports it in another. Removing the line of `ignores` would bring it back.
 
 ```console
@@ -1014,7 +1014,7 @@ It prints the rules in effect for one Go file, assembly file or `go.mod`, from t
 - `fix`, where the rule's entry sets it;
 - the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the file's module has when it does not hold.
 
-A place is the line of the rule's entry, or the name of the preset. Rules that are off are listed only when a file or an override turned them off, or `golyze:recommended` leaves them out of test files.
+A place is the line of the rule's entry, or the name of a preset. Rules that are off are listed only when a file or an override turned them off, or `golyze:recommended` leaves them out of test files.
 
 For a file that `golyze run` does not lint even when named, it says why instead, such as a glob in `ignores` or a build constraint. A file under a directory that `./...` skips, such as `testdata` or one that `go.mod` ignores, gets a note and its rules.
 
@@ -1026,7 +1026,7 @@ It exits 0, or 2 for a file that does not exist, a mistake in the configuration,
 
 ## `golyze config schema`
 
-It prints on stdout a JSON Schema (draft 7) of `.golyze.yaml`, with each built-in rule, its description and its options with their types and defaults, and the preset. It reads no file, so the output depends only on the golyze you run. `local/` IDs are accepted without a check. How to use it: [Editor completion](configuration.md#editor-completion).
+It prints on stdout a JSON Schema (draft 7) of `.golyze.yaml`, with each built-in rule, its description and its options with their types and defaults, and the presets. It reads no file, so the output depends only on the golyze you run. `local/` IDs are accepted without a check. How to use it: [Editor completion](configuration.md#editor-completion).
 
 The schema and golyze reject the same unknown keys, unknown built-in rules, and unknown options and wrong types of a rule that is on, with these differences:
 

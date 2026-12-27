@@ -105,10 +105,11 @@ func changedRepo(t *testing.T) {
 	git(t, "init", "-q", "-b", "main", "origin")
 	t.Chdir("origin")
 	put(t, map[string]string{
-		".gitignore": "*.gen.go\n",
-		"go.mod":     "module example.com/m\n\ngo 1.25\n",
-		"lib/lib.go": oldViolation,
-		"app/app.go": "package app\n\nimport \"example.com/m/lib\"\n\nfunc Run() {\n\tlib.Load()\n\tgenerated()\n}\n",
+		".golyze.yaml": dropped + "  golyze/foreign-suppression: error\n",
+		".gitignore":   "*.gen.go\n",
+		"go.mod":       "module example.com/m\n\ngo 1.25\n",
+		"lib/lib.go":   oldViolation,
+		"app/app.go":   "package app\n\nimport \"example.com/m/lib\"\n\nfunc Run() {\n\tlib.Load()\n\tgenerated()\n}\n",
 	})
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "base")
@@ -272,7 +273,7 @@ func TestRunChangedWithOnlyShadowFindings(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			changedRepo(t)
-			put(t, map[string]string{"lib/lib.go": removes})
+			put(t, map[string]string{"lib/lib.go": removes, ".golyze.yaml": "rules:\n  govet/printf: error\n"})
 			put(t, before)
 			git(t, "commit", "-q", "-a", "-m", "broken")
 			put(t, map[string]string{"go.mod": goMod, "lib/lib.go": removes})
@@ -902,7 +903,7 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 		"go.work":       "go 1.25\n\nuse (\n\t./a\n\t./b\n\t./.tools\n\t./none\n)\n",
 		".tools/go.mod": "module example.com/tools\n\ngo 1.25\n", ".tools/t.go": "package tools\n",
 		"none/go.mod": "module example.com/none\n\ngo 1.25\n", "none/n.go": "//go:build never\n\npackage none\n",
-		".golyze.yaml": "extends: [\"golyze:recommended\"]\n",
+		".golyze.yaml": dropped,
 		"a/go.mod":     "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a" + badF,
 		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b" + badF + "\nfunc Moved() { errors.New(\"m\") }\n",
 	})

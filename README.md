@@ -135,7 +135,7 @@ With `--new`, the agent sees only the issues it added, not the ones that were th
 
 **[All rules](https://golyze.dev/rules)** are on one page, with what each reports.
 
-- **On without a configuration:** about 140 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [The preset](https://golyze.dev/configuration#the-preset) says how they are chosen.
+- **On without a configuration:** 50 rules about mistakes, each shown in a program that goes wrong, from staticcheck, govet and golyze itself, and a rule against `//nolint` and the other comments that golyze does not honor. `golyze:modern` adds the rules of `go fix`. [Presets](https://golyze.dev/configuration#presets) says how they are chosen.
 - **An analyzer that golyze does not have:** `golyze rule add` with its package. See [Custom rules](#custom-rules).
 - **A single built-in rule:** give it a level under `rules`.
 
@@ -150,7 +150,7 @@ golyze reads `.golyze.yaml`. Every rule has an ID of the form `linter/check`.
 
 ```yaml
 extends:
-  - golyze:recommended          # rules that are rarely wrong, and no //nolint
+  - golyze:recommended          # rules about mistakes, and no //nolint
 
 rules:
   govet/shadow: { level: warning, options: { ignore-names: [err] } }
@@ -165,7 +165,7 @@ ignores:
   - "internal/gen/**"
 ```
 
-To accept a single finding, write a [`//golyze:ignore`](https://golyze.dev/configuration#suppressions) comment that names the rule and gives the reason. See [Configuration](https://golyze.dev/configuration) for levels, the preset and options per file.
+To accept a single finding, write a [`//golyze:ignore`](https://golyze.dev/configuration#suppressions) comment that names the rule and gives the reason. See [Configuration](https://golyze.dev/configuration) for levels, presets and options per file.
 
 ## Custom rules
 
