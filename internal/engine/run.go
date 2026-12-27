@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"io"
@@ -1116,28 +1117,54 @@ func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report
 	if len(reasons) == 0 || !slices.ContainsFunc(u.Pkg.Sources, func(name string) bool { return !c.Ignored(name) }) {
 		return nil
 	}
-	report.Sort(reasons)
+	// A syntax error takes its line from a type error here too.
+	reasons = (&report.Processor{UniqByLine: true}).Finish(reasons)
 	i := slices.IndexFunc(reasons, func(is report.Issue) bool {
 		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
 	})
 	return &reasons[max(i, 0)]
 }
 
-// errorRank puts syntax and type errors before the findings of every linter.
-const errorRank = -1
+// Syntax and type errors come before the findings of every linter, and a syntax
+// error before a type error, which on its line can follow from it.
+const (
+	syntaxRank = iota - 2
+	typeRank
+)
+
+type sourceLine struct {
+	file string
+	line int
+}
 
 // compileIssues are the syntax and type errors of u, and what else go refuses
 // it for.
 func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 	var issues []report.Issue
+	typed := map[sourceLine]bool{}
+	for _, e := range u.TypeErrors {
+		pos := pl.reported(e.Pos)
+		typed[sourceLine{pos.Filename, pos.Line}] = true
+	}
 	for i, e := range u.ParseErrors {
-		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: syntaxText(e), Pos: syntaxPosition(e), Order: [2]int{errorRank, i}})
+		issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: syntaxText(e), Pos: syntaxPosition(e), Order: [2]int{syntaxRank, i}})
+		// The text above only counts the later errors of a file, so one is
+		// listed where a type error would be all that its line shows.
+		var list scanner.ErrorList
+		if !errors.As(e, &list) {
+			continue
+		}
+		for _, later := range list[min(1, len(list)):] {
+			if typed[sourceLine{later.Pos.Filename, later.Pos.Line}] {
+				issues = append(issues, report.Issue{Rule: syntaxRule, Linter: "typecheck", Level: "error", Text: later.Msg, Pos: later.Pos, Order: [2]int{syntaxRank, i}})
+			}
+		}
 	}
 	for i, e := range u.TypeErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{errorRank, i}, CgoFailed: u.LostToCgo})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, i}, CgoFailed: u.LostToCgo})
 	}
 	for i, e := range u.GoErrors {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{errorRank, len(u.TypeErrors) + i}})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, len(u.TypeErrors) + i}})
 	}
 	return issues
 }
