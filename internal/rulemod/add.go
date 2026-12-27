@@ -298,11 +298,14 @@ func (d *draft) finish(src *source) (*Change, error) {
 // choose returns the analyzer that a package has for Analyzers, or an error
 // with what the package has instead.
 func choose(p *packages.Package) (offer, error) {
-	if p.Name == "main" || p.Types == nil || len(p.GoFiles) == 0 {
+	if p.Name == "main" || len(p.GoFiles) == 0 {
 		return offer{}, noAnalyzer(p)
 	}
 	if err := brokenError(p); err != nil {
 		return offer{}, fmt.Errorf("%s does not build:\n%w", p.PkgPath, err)
+	}
+	if p.Types == nil {
+		return offer{}, noAnalyzer(p)
 	}
 	all := offers(p.Types)
 	if len(all) == 0 {

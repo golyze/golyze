@@ -146,7 +146,7 @@ func newWrites(fset *token.FileSet, src *source) *writes {
 			if !src.packages[p] {
 				w.prog.CreatePackage(p, nil, nil, true)
 			}
-			if p.Path() == analysisPath {
+			if pathOf(p) == analysisPath {
 				w.run = runType(p)
 			}
 			create(p.Imports())

@@ -202,7 +202,7 @@ func (s *source) declares(obj types.Object) bool {
 
 // closed are the packages whose structs keep nothing that a rule gives them
 // for another rule.
-var closed = set("go/ast", "go/token", "go/types", "golang.org/x/tools/go/analysis", "regexp", "time")
+var closed = set("go/ast", "go/token", "go/types", analysisPath, "regexp", "time")
 
 // carries reports whether a rule can pass a string to another one in a
 // variable of type t.
@@ -214,7 +214,7 @@ func (s *source) carries(t types.Type, seen map[types.Type]bool) bool {
 	seen[t] = true
 	if n, ok := t.(*types.Named); ok && n.Obj().Pkg() != nil && !s.packages[n.Obj().Pkg()] {
 		if _, ok := n.Underlying().(*types.Struct); ok {
-			path := n.Obj().Pkg().Path()
+			path := pathOf(n.Obj().Pkg())
 			return !closed[path] && (path != "sync" || n.Obj().Name() == "Map" || n.Obj().Name() == "Pool")
 		}
 	}

@@ -17,7 +17,11 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
-const analysisPath = "golang.org/x/tools/go/analysis"
+const (
+	analysisPath = "golang.org/x/tools/go/analysis"
+	// Since Go 1.28 the types of analysisPath are aliases for those of this package.
+	stdAnalysisPath = "go/analysis"
+)
 
 // offer is an exported way of a package to get an analyzer.
 type offer struct {
@@ -131,7 +135,11 @@ func isAnalyzer(t types.Type) bool {
 
 func isNamed(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
-	return ok && n.Obj().Name() == "Analyzer" && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == analysisPath
+	if !ok || n.Obj().Name() != "Analyzer" || n.Obj().Pkg() == nil {
+		return false
+	}
+	path := n.Obj().Pkg().Path()
+	return path == analysisPath || path == stdAnalysisPath
 }
 
 // zero writes the zero value of t, or for a pointer to a type a new one of it.

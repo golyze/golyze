@@ -3,6 +3,8 @@ package rulemod
 import (
 	"bytes"
 	"errors"
+	"go/token"
+	"go/types"
 	"maps"
 	"os"
 	"os/exec"
@@ -588,6 +590,33 @@ func TestNew(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The go command can be newer than golyze, which then cannot read a module for it.
+func TestNewWithANewerGo(t *testing.T) {
+	was := golyzeGo
+	t.Cleanup(func() { golyzeGo = was })
+	golyzeGo = "go1.26.3"
+	dir := t.TempDir()
+	got, err := New(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"}, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mod := string(got.Change.Files["go.mod"]); !strings.Contains(mod, "\ngo 1.26") {
+		t.Errorf("go.mod:\n%s", mod)
+	}
+}
+
+// Since Go 1.28 the analyzers of golang.org/x/tools have a type of the standard library.
+func TestAnalyzerOfTheStandardLibrary(t *testing.T) {
+	for path, want := range map[string]bool{"golang.org/x/tools/go/analysis": true, "go/analysis": true, "example.com/analysis": false} {
+		pkg := types.NewPackage(path, "analysis")
+		named := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "Analyzer", nil), types.NewStruct(nil, nil), nil)
+		alias := types.NewAlias(types.NewTypeName(token.NoPos, types.NewPackage("golang.org/x/tools/go/analysis", "analysis"), "Analyzer", nil), named)
+		if got := isAnalyzer(types.NewPointer(alias)); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,8 +107,12 @@ func open(dir, path, tools string) (*draft, error) {
 	return d, nil
 }
 
+// golyzeGo is the Go of this binary. Tests set it to an earlier one.
+var golyzeGo = strings.Fields(runtime.Version())[0]
+
 // init writes the go.mod of a new module. Its go line has no patch release, which
-// would make everyone with an older one download it.
+// would make everyone with an older one download it, and is none that golyze is too
+// old to read.
 func (d *draft) init(path string) error {
 	out, err := d.goCommand("env", "GOVERSION")
 	if err != nil {
@@ -119,6 +124,9 @@ func (d *draft) init(path string) error {
 	lang := version.Lang(strings.TrimSpace(string(out)))
 	if lang == "" { // a development version of Go
 		return nil
+	}
+	if own := version.Lang(golyzeGo); own != "" && version.Compare(own, lang) < 0 {
+		lang = own
 	}
 	_, err = d.goCommand("mod", "edit", "-go="+strings.TrimPrefix(lang, "go"))
 	return err

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -652,6 +653,18 @@ const knownPackageAPI = `CheckExpr Eval Id LookupFieldOrMethod LookupSelection N
 NewField NewFunc NewLabel NewPackage NewParam NewPkgName NewTypeName NewVar RelativeTo
 Package.Complete Package.GoVersion Package.Imports Package.MarkComplete Package.Name Package.Path
 Package.Scope Package.SetImports Package.SetName Package.String`
+
+// Since Go 1.28 a Pass of golang.org/x/tools is one of the standard library.
+func TestAnalysisOfTheStandardLibrary(t *testing.T) {
+	pkg := types.NewPackage("go/analysis", "analysis")
+	pass := types.NewNamed(types.NewTypeName(token.NoPos, pkg, "Pass", nil), types.NewStruct(nil, nil), nil)
+	if !isType(types.NewPointer(pass), analysisPath, "Pass") || isType(pass, "go/types", "Pass") {
+		t.Error("go/analysis is not taken for golang.org/x/tools/go/analysis")
+	}
+	if e := (types.Error{Msg: "file requires newer Go version go1.28 (application built with go1.27)"}); !check.ForNewerGo(e) {
+		t.Errorf("%q hides nothing", e.Msg)
+	}
+}
 
 // withImport adds an import to a head.
 func withImport(path, head string) string {

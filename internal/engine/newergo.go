@@ -111,9 +111,8 @@ func (r *unreadable) err() error {
 }
 
 // unreadableStandard fails for a package of the standard library of a newer Go
-// that does not parse or type-check. go/types also says of each such package
-// that it needs that Go, which alone hides nothing: most of the standard
-// library of one release is read by the packages of the one before.
+// that does not parse or type-check. Most of the
+// standard library of one release is read by the packages of the one before.
 func unreadableStandard(u *check.Unit, toolchain string, fset *token.FileSet) error {
 	if !newerThanGolyze(toolchain) {
 		return nil
@@ -133,7 +132,7 @@ func firstFailure(u *check.Unit, fset *token.FileSet) string {
 		return u.ParseErrors[0].Error()
 	}
 	for _, e := range u.TypeErrors {
-		if !strings.Contains(e.Msg, "requires newer Go version") {
+		if !check.ForNewerGo(e) {
 			return fmt.Sprintf("%s: %s", fset.PositionFor(e.Pos, false), e.Msg)
 		}
 	}

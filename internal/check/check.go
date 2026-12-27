@@ -114,6 +114,11 @@ func (u *Unit) Untyped() bool {
 	return u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0
 }
 
+// ForNewerGo reports whether an error only says that a file or package is for a later
+// Go than the one that golyze was built with. go/types says it and checks on, so what
+// it cannot read has an error of its own.
+func ForNewerGo(e types.Error) bool { return strings.Contains(e.Msg, "requires newer Go version") }
+
 // Options control one check.
 type Options struct {
 	Fset  *token.FileSet

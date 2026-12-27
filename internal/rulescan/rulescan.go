@@ -32,8 +32,10 @@ import (
 
 const (
 	analysisPath = "golang.org/x/tools/go/analysis"
-	ssaPath      = "golang.org/x/tools/go/ssa"
-	typeutilPath = "golang.org/x/tools/go/types/typeutil"
+	// Since Go 1.28 the types of analysisPath are aliases for those of this package.
+	stdAnalysisPath = "go/analysis"
+	ssaPath         = "golang.org/x/tools/go/ssa"
+	typeutilPath    = "golang.org/x/tools/go/types/typeutil"
 )
 
 // harmless lists the packages a rule may import without their source being
@@ -209,6 +211,11 @@ func (s *scan) load(o load.Options) error {
 	scanned := map[*load.Package]*check.Unit{}
 	for p := range s.scanned {
 		u := units[p]
+		if u != nil {
+			// The go command can be newer than golyze, and golang.org/x/tools has files
+			// for each release.
+			u.TypeErrors = slices.DeleteFunc(u.TypeErrors, check.ForNewerGo)
+		}
 		switch {
 		case u == nil || u.Types == nil || u.DepErrors || len(u.MissingTypes) > 0:
 			return fmt.Errorf("package %s does not type-check", p.PkgPath)
@@ -416,7 +423,7 @@ func (s *scan) use(id *ast.Ident, obj types.Object) {
 	if _, ok := obj.(*types.PkgName); ok {
 		return
 	}
-	path := obj.Pkg().Path()
+	path := pathOf(obj.Pkg())
 	if !s.flows.p.packages[obj.Pkg()] && !harmless[path] && !harmlessTools[path] {
 		s.report(id.Pos(), "uses %s.%s", path, obj.Name())
 		return
@@ -615,7 +622,7 @@ func ownPackage(info *types.Info, e ast.Expr) bool {
 		return false
 	}
 	v, ok := info.Uses[sel.Sel].(*types.Var)
-	return ok && v.IsField() && v.Pkg() != nil && v.Pkg().Path() == analysisPath
+	return ok && v.IsField() && v.Pkg() != nil && pathOf(v.Pkg()) == analysisPath
 }
 
 // lookedUp reports whether sel, found under stack, is called and the scope it
@@ -711,7 +718,15 @@ func isType(t types.Type, path, name string) bool {
 		t = types.Unalias(p.Elem())
 	}
 	n, ok := t.(*types.Named)
-	return ok && n.Obj().Name() == name && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path
+	return ok && n.Obj().Name() == name && n.Obj().Pkg() != nil && pathOf(n.Obj().Pkg()) == path
+}
+
+// pathOf is the path of a package, analysisPath for both that have its types.
+func pathOf(p *types.Package) string {
+	if p.Path() == stdAnalysisPath {
+		return analysisPath
+	}
+	return p.Path()
 }
 
 func typeName(t types.Type) string {
