@@ -121,6 +121,10 @@ type Options struct {
 	// among them of which the build has no Go file is a usage error. Patterns
 	// can also have the directory of a named file, which is none.
 	Named []string
+	// KeepAtImports keeps the issues with report.Issue.ReportedIn, as Within
+	// does: for the code before a change, which is compared with a run that has
+	// them.
+	KeepAtImports bool
 	// read reads a file of the run by the path it has there or, as the output
 	// of cgo names it, outside: with Edited applied.
 	read func(string) ([]byte, error)

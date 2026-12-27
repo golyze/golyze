@@ -46,7 +46,15 @@ func (t *Targets) Unlinted() []report.Unlinted { return t.t.nothing() }
 // file must exist.
 func (t *Targets) Covers(is report.Issue) (bool, error) {
 	if len(t.o.Patterns) == 0 {
-		return true, nil
+		return is.ReportedIn == "", nil
+	}
+	for dir := range strings.SplitSeq(is.ReportedIn, "\x00") {
+		if dir == "" {
+			continue
+		}
+		if ok, err := t.CoversPackage(dir); ok || err != nil {
+			return false, err
+		}
 	}
 	name := is.Pos.Filename
 	if t.t.isNamed(name) {

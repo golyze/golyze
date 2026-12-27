@@ -330,6 +330,20 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	targets.Tags, c.options = now.Tags, o
+	// Before anything reads the findings, as baseline update does without
+	// asking the targets.
+	var cannot error
+	now.Issues = slices.DeleteFunc(now.Issues, func(is report.Issue) bool {
+		if is.ReportedIn == "" {
+			return false
+		}
+		ok, err := targets.Covers(is)
+		cannot = cmp.Or(cannot, err)
+		return !ok
+	})
+	if cannot != nil {
+		return nil, cannot
+	}
 	c.now, c.repo, c.targets = now, repo, now.Kept
 	shown := &c.targets
 	linted := modules
@@ -1232,7 +1246,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Progress: !*part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp, OldGo: *oldGo}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Progress: !*part, KeepAtImports: *tree != "" && !*part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp, OldGo: *oldGo}
 			if *raiseGo != "" {
 				if err := json.Unmarshal([]byte(*raiseGo), &o.RaiseGo); err != nil {
 					printError(inv.stderr, err)

@@ -90,6 +90,10 @@ type pkgState struct {
 	// broken: computed, and failed to parse or check, or imports such a
 	// package. typeErrors: computed, with type errors or missing types.
 	broken, typeErrors bool
+	// brokenInFull: computed with its function bodies, and did not parse. A
+	// later wave reads them too, or an error in one would be gone for the
+	// importers there.
+	brokenInFull bool
 	// untyped: it did not parse or type-check, uses types that do not
 	// exist, or imports a package whose failure skips analyzers, so
 	// findings can be missing.

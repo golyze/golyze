@@ -681,6 +681,7 @@ func Run(o Options) (*Result, error) {
 			st.pruned, st.deps = f.Pruned, f.Kept
 			cut.finish(p, f)
 			st.untyped = f.Unit.Untyped()
+			st.brokenInFull = f.Unit.Mode == check.ModeFull && len(f.Unit.ParseErrors) > 0
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
 				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
@@ -707,11 +708,14 @@ func Run(o Options) (*Result, error) {
 			// skipped, passes without a word. They also drop the errors in a
 			// generated or ignored file.
 			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
-			if !slices.ContainsFunc(st.issues, func(is report.Issue) bool { return is.Rule == typecheckRule || is.Rule == syntaxRule }) {
+			// One that a run leaves out says nothing.
+			if !slices.ContainsFunc(st.issues, func(is report.Issue) bool {
+				return (is.Rule == typecheckRule || is.Rule == syntaxRule) && is.ReportedIn == ""
+			}) {
 				// cgo's output is no file to report, and a golyze cache inside the
 				// module makes packages of it.
 				errs := slices.DeleteFunc(compileIssues(f.Unit, st.suppressions.placer), func(is report.Issue) bool {
-					return !report.ShowsIn(is.Pos.Filename) || cgoWrote(f.Unit, fset, is.Pos.Filename)
+					return is.ReportedIn != "" || !report.ShowsIn(is.Pos.Filename) || cgoWrote(f.Unit, fset, is.Pos.Filename)
 				})
 				if len(errs) > 0 {
 					reasons = errs
@@ -782,6 +786,10 @@ func Run(o Options) (*Result, error) {
 				}
 			},
 			Reruns: reruns, RerunRequired: rerunRequired, Alone: alone,
+			Full: func(p *load.Package) bool {
+				st := state[p]
+				return st != nil && st.brokenInFull
+			},
 			// A Go rule that looks a name up must not find a package empty.
 			Prune:  !cut.far(),
 			Refers: cut.records,
@@ -917,6 +925,11 @@ func Run(o Options) (*Result, error) {
 		return nil, err
 	}
 	res.ModuleConfigs = compared
+	// Only a comparison reports less than it lints.
+	if o.Within == nil && !o.KeepAtImports {
+		elsewhere := func(is report.Issue) bool { return is.ReportedIn != "" }
+		all, whole = slices.DeleteFunc(all, elsewhere), slices.DeleteFunc(whole, elsewhere)
+	}
 	// A comparison matches all findings, and narrows them itself.
 	var only []string
 	if !o.Compare || o.Sole {
@@ -1169,6 +1182,9 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 	}
 	for i, e := range u.GoErrors {
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, len(u.TypeErrors) + i}})
+	}
+	for i, e := range u.BrokenImports {
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), Order: [2]int{typeRank, len(u.TypeErrors) + len(u.GoErrors) + i}, ReportedIn: e.ReportedIn})
 	}
 	return issues
 }
@@ -1441,6 +1457,7 @@ func runKey(o Options, t *targets) cache.Key {
 	for _, a := range o.Named {
 		h.String(a)
 	}
+	h.Int(boolInt(o.Within != nil || o.KeepAtImports))
 	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
 	h.Int(int64(len(o.RaiseGo)))
 	for _, module := range slices.Sorted(maps.Keys(o.RaiseGo)) {

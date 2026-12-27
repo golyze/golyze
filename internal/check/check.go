@@ -78,8 +78,11 @@ type Unit struct {
 	// while these keep their meaning.
 	Refers     []types.Object
 	DotImports []string
-	// broken has the Unreported of the imported packages, by their ID.
-	broken map[string]string
+	// BrokenImports are the issues at imports that lead to a package with
+	// syntax errors.
+	BrokenImports []ImportError
+	// broken has what the imported packages pass on, by their ID.
+	broken map[string]unreported
 }
 
 // Import records on u the errors of dep, a package it imports. It comes
@@ -94,11 +97,11 @@ func (u *Unit) Import(dep *Unit) {
 	if len(dep.Pkg.Built().CgoErrors) > 0 || dep.DepCgoErrors {
 		u.DepCgoErrors = true
 	}
-	if why := dep.Unreported(); why != "" {
+	if b := dep.unreported(); b.why != "" {
 		if u.broken == nil {
-			u.broken = map[string]string{}
+			u.broken = map[string]unreported{}
 		}
-		u.broken[dep.Pkg.ID] = why
+		u.broken[dep.Pkg.ID] = b
 	}
 }
 

@@ -13,20 +13,42 @@ import (
 	"strings"
 )
 
-// Unreported says why u, or a package that it imports, directly or not, does
-// not parse, when no report of its errors reaches the run. The importers that
-// are linted say it at their imports, or the run would pass without having
-// analyzed them. It is "" when a package reports the errors itself.
-func (u *Unit) Unreported() string {
+// unreported is what a package passes to its importers when it, or a package
+// that it imports, directly or not, does not parse.
+type unreported struct {
+	why string
+	// in are the directories of the targets that report it, each followed by a
+	// NUL, or "" when no package does (see report.Issue.ReportedIn).
+	in string
+}
+
+// ImportError is an issue at an import that leads to a package that does not
+// parse.
+type ImportError struct {
+	types.Error
+	ReportedIn string
+}
+
+// unreported returns what u passes to its importers.
+func (u *Unit) unreported() unreported {
+	var out unreported
 	switch {
-	case u.Pkg.Reported:
-		return ""
 	case len(u.ParseErrors) > 0:
-		return "syntax error in " + u.Pkg.PkgPath + ": " + describeParseError(u.ParseErrors[0])
+		out.why = "syntax error in " + u.Pkg.PkgPath + ": " + describeParseError(u.ParseErrors[0])
 	case len(u.broken) > 0:
-		return u.broken[slices.Min(slices.Collect(maps.Keys(u.broken)))]
+		ids := slices.Sorted(maps.Keys(u.broken))
+		out = u.broken[ids[0]]
+		// One that nothing reports must not stand behind one that is.
+		if i := slices.IndexFunc(ids, func(id string) bool { return u.broken[id].in == "" }); i >= 0 {
+			out = u.broken[ids[i]]
+		}
+	default:
+		return out
 	}
-	return ""
+	if u.Pkg.Reported {
+		out.in += u.Pkg.Dir + "\x00"
+	}
+	return out
 }
 
 // describeParseError names the file without its directory: the text is in the
@@ -40,8 +62,8 @@ func describeParseError(err error) string {
 	return fmt.Sprintf("%s:%d:%d: %s", filepath.Base(e.Pos.Filename), e.Pos.Line, e.Pos.Column, e.Msg)
 }
 
-// addBrokenImports reports the imports that lead to a package whose syntax
-// errors no other package reports.
+// addBrokenImports makes the issues at the imports that lead to a package with
+// syntax errors.
 func (u *Unit) addBrokenImports(fset *token.FileSet) {
 	if len(u.broken) == 0 {
 		return
@@ -53,13 +75,14 @@ func (u *Unit) addBrokenImports(fset *token.FileSet) {
 				continue
 			}
 			id, _ := importedID(u.Pkg, path)
-			why := u.broken[id]
+			broken, ok := u.broken[id]
 			// go/types has said why already.
 			said := func(e types.Error) bool { return strings.HasPrefix(e.Msg, "could not import "+path+" (") }
-			if why == "" || slices.ContainsFunc(u.TypeErrors, said) {
+			if !ok || slices.ContainsFunc(u.TypeErrors, said) {
 				continue
 			}
-			u.GoErrors = append(u.GoErrors, types.Error{Fset: fset, Pos: spec.Path.Pos(), Msg: "could not import " + path + " (" + why + ")"})
+			e := types.Error{Fset: fset, Pos: spec.Path.Pos(), Msg: "could not import " + path + " (" + broken.why + ")"}
+			u.BrokenImports = append(u.BrokenImports, ImportError{e, broken.in})
 		}
 	}
 }

@@ -48,6 +48,11 @@ type Issue struct {
 	// WholeFile: the finding is about a comment of another tool that covers its
 	// whole file, so it covers other code in another one.
 	WholeFile bool
+	// ReportedIn is set on an issue at an import that is about an error that
+	// targets report: their directories, each followed by a NUL. A run that
+	// reports one of them leaves the issue out. It is there for a comparison,
+	// whose targets are wider than what it reports.
+	ReportedIn string `json:",omitempty"`
 	// Note has the lines that the text format prints below the finding, of a run
 	// that has more to say about it than its rule.
 	Note string

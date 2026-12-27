@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1192,4 +1193,55 @@ func TestRunNewSaysThereIsNothingToCompare(t *testing.T) {
 	linkTo("app")
 	said("a retargeted link", false)
 	git(t, "checkout", "-q", "there")
+}
+
+// --new lints the whole module, where a package that the change broke reports
+// its error itself. A run on targets without that package must report it at
+// their import, or it would pass without having analyzed them.
+func TestRunChangedSyntaxErrorOutsideTargets(t *testing.T) {
+	changedRepo(t)
+	const sound = "package c\n\nfunc F() {}\n"
+	put(t, map[string]string{
+		"a/a.go": "package a\n\nimport \"example.com/m/b\"\n\nvar F = b.F\n",
+		"b/b.go": "package b\n\nimport \"example.com/m/c\"\n\nvar F = c.F\n",
+		"c/c.go": sound,
+	})
+	commitAll(t)
+	put(t, map[string]string{"c/c.go": "package c\n\nfunc F( {}\n"})
+	const atA = "a/a.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n"
+	for _, cache := range [][]string{nil, nil, {"--no-cache"}} { // the second from the cache
+		for _, tc := range []struct{ targets, want string }{
+			{"./a", atA},
+			{"a/a.go", atA},
+			{"", "c/c.go:3 golyze/syntax\n1 new since HEAD (1 existing not shown)\n"},
+			{"./a ./c", "c/c.go:3 golyze/syntax\n1 new since HEAD (0 existing not shown)\n"},
+			{"./a ./b", "b/b.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n"},
+		} {
+			wantSinceHead(t, 1, tc.want, append(slices.Clone(cache), strings.Fields(tc.targets)...)...)
+		}
+	}
+	// An error that was there before the change is not new.
+	commitAll(t)
+	put(t, map[string]string{"a/more.go": "package a\n"})
+	wantSinceHead(t, 0, "not compared: a (does not type-check at HEAD)\n0 new since HEAD (1 existing not shown)\n", "./a")
+}
+
+// The error in c is in a function body, which golyze reads of a target alone,
+// and b has a cache entry from before.
+func TestRunChangedSyntaxErrorOutsideTargetsInABody(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"b/b.go": "package b\n\nimport \"example.com/m/c\"\n\nvar F = c.F\n",
+		"c/c.go": "package c\n\nfunc F() {}\n",
+	})
+	commitAll(t)
+	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "./b")
+	put(t, map[string]string{"c/c.go": "package c\n\nfunc F() { x := }\n"})
+	for _, args := range [][]string{{"./b"}, {"./b"}, {"--no-cache", "./b"}} {
+		wantSinceHead(t, 1, "b/b.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n", args...)
+	}
+	// baseline update has every package as a target.
+	if code, stdout, stderr := run("baseline", "update"); code != 1 || strings.Contains(stdout+stderr, "could not import") {
+		t.Errorf("baseline update: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
 }
