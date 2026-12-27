@@ -17,7 +17,7 @@ const (
 
 func spellingModule(t *testing.T, name string) {
 	t.Helper()
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/any: error\n", "pkg/" + name: spellingSrc})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/any: error\n", "pkg/" + name: spellingSrc})
 }
 
 // Where the form of a name does not count, an editor can open a file by another
