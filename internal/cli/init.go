@@ -20,12 +20,13 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 )
 
 var initCommand = command{
 	name:  "init",
 	usage: "golyze init [--own-config]",
-	about: "Set golyze up in a module",
+	about: "Set golyze up in a module, or in those of a workspace",
 	setup: func(fs *flag.FlagSet) runFunc {
 		own := fs.Bool("own-config", false, "also write a .golyze.yaml where one above applies already, and drop its settings for this module")
 		return func(inv invocation) int { return runInit(inv, *own) }
@@ -66,36 +67,44 @@ func runInit(inv invocation, own bool) int {
 	if err != nil {
 		return fail(err)
 	}
-	module, err := baseline.ModuleRoot(real)
-	if err != nil {
+	place, ok := placeOfInit(real)
+	if !ok {
 		return fail(fmt.Errorf("there is no go.mod in %s or above it: run golyze init in a Go module", dir))
 	}
-	repo := repositoryRoot(module)
+	repo := repositoryRoot(place.top)
 	rel := shownFrom(real)
-	plan, err := planInit(module, repo, rel, own)
+	plan, err := planInit(place, repo, rel, own)
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
 	}
-	kept := ""
-	if record, err := baseline.Load(module); err != nil {
-		return fail(fmt.Errorf("%w; nothing was written", err))
-	} else if !record.Empty() {
-		kept = "there is a record in " + rel(filepath.Join(module, ".golyze")) + " already"
+	lookup := config.NearestWith(place.config(), []byte(initConfig), engine.Presets)
+	var patterns, kept []string
+	for _, m := range place.modules {
+		// One with a .golyze.yaml of its own is set up already.
+		if lookup.Path(m) != place.config() {
+			continue
+		}
+		record, err := baseline.Load(m)
+		switch {
+		case err != nil:
+			return fail(fmt.Errorf("%w; nothing was written", err))
+		case record.Empty():
+			patterns = append(patterns, below(place.top, m))
+		default:
+			of := ""
+			if place.workspace {
+				of = " of " + rel(m)
+			}
+			kept = append(kept, fmt.Sprintf("Recorded nothing%s, because there is a record in %s already.", of, rel(filepath.Join(m, ".golyze"))))
+		}
 	}
 
 	var first []firstRecord
-	lookup := config.NearestWith(filepath.Join(module, config.FileName), []byte(initConfig), engine.Presets)
-	if kept == "" {
+	if len(patterns) > 0 {
 		// The new .golyze.yaml turns no Go rule on, so this golyze lints it. Those
 		// of a .golyze.yaml below run as in any run.
-		o := engine.Options{Dir: module, Configs: lookup, Warn: stderr}
-		found, err := findUnrecorded(o, stderr)
-		var none *engine.UsageError
-		switch {
-		// A module without Go code yet has nothing to record.
-		case errors.As(err, &none) && none.Error() == "./... matches no packages":
-			found = unrecorded{&engine.Result{}}
-		case err != nil:
+		found, err := findWhereCode(engine.Options{Dir: place.top, Patterns: patterns, Configs: lookup, Warn: stderr}, stderr)
+		if err != nil {
 			return fail(fmt.Errorf("%w\nnothing was written", err))
 		}
 		if found.writeUnrecordable(stderr, rel) != 0 {
@@ -119,8 +128,8 @@ func runInit(inv invocation, own bool) int {
 	for _, f := range first {
 		fmt.Fprintf(stdout, "Recorded %s in %s, which golyze run leaves out from now on.\n", count(f.number, "finding"), rel(baseline.Path(f.module)))
 	}
-	if kept != "" {
-		fmt.Fprintf(stdout, "Recorded nothing, because %s.\n", kept)
+	for _, line := range kept {
+		fmt.Fprintln(stdout, line)
 	}
 	foreign := 0
 	for _, f := range first {
@@ -137,8 +146,59 @@ func runInit(inv invocation, own bool) int {
 		fmt.Fprintln(stdout, note)
 	}
 	writeIgnored(stdout, repo, plan, first, rel)
-	writeOtherModules(stdout, module, real, lookup, inv.stderr)
+	writeOtherModules(stdout, place, lookup, inv.stderr)
+	writeNotSetUp(stdout, place, lookup)
 	return 0
+}
+
+// initPlace is what golyze init sets up.
+type initPlace struct {
+	dir string // where golyze init runs
+	top string // gets the .golyze.yaml
+	// modules are those whose findings it records: the one of top or, with
+	// workspace, those of the go.work in top.
+	modules   []string
+	workspace bool
+}
+
+func (p initPlace) config() string { return filepath.Join(p.top, config.FileName) }
+
+// placeOfInit returns what golyze init sets up in dir: its module or, in none, the
+// workspace that it is in.
+func placeOfInit(dir string) (initPlace, bool) {
+	if module, err := baseline.ModuleRoot(dir); err == nil {
+		return initPlace{dir: dir, top: module, modules: []string{module}}, true
+	}
+	root, used := changed.Workspace(dir)
+	if root == "" || !isBelow(root, dir) {
+		return initPlace{}, false
+	}
+	// No .golyze.yaml in root applies to the others.
+	in := slices.DeleteFunc(used, func(m string) bool { return !isBelow(root, m) })
+	return initPlace{dir, root, in, true}, len(in) > 0
+}
+
+// findWhereCode is findUnrecorded without the patterns of modules that have no Go
+// code yet, and so nothing to record.
+func findWhereCode(o engine.Options, stderr io.Writer) (unrecorded, error) {
+	found, err := findUnrecorded(o, stderr)
+	none, ok := errors.AsType[*engine.UsageError](err)
+	if !ok {
+		return found, err
+	}
+	var lines []string
+	for _, p := range none.Patterns {
+		lines = append(lines, p+" matches no packages")
+	}
+	// With a reason after it, something is wrong with the module.
+	if none.Error() != strings.Join(lines, "\n") {
+		return found, err
+	}
+	o.Patterns = slices.DeleteFunc(slices.Clone(o.Patterns), func(p string) bool { return slices.Contains(none.Patterns, p) })
+	if len(o.Patterns) == 0 {
+		return unrecorded{&engine.Result{}}, nil
+	}
+	return findUnrecorded(o, stderr)
 }
 
 // writeIgnored names the files of golyze init that git leaves out of a commit.
@@ -184,21 +244,21 @@ func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, 
 	}
 }
 
-// writeOtherModules names the modules below module that its new .golyze.yaml applies
-// to and that have findings to record, with what to run in dir for it.
-func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, stderr io.Writer) {
-	workspace, inWorkspace := changed.Workspace(module)
+// writeOtherModules names the modules that the new .golyze.yaml applies to besides
+// those of the place and that have findings to record, with what to run for it.
+func writeOtherModules(w io.Writer, place initPlace, lookup *config.Lookup, stderr io.Writer) {
+	root, workspace := changed.Workspace(place.top)
 	var together, commands, lines []string
-	for _, m := range engine.OtherModules(module) {
-		if lookup.Path(m) != filepath.Join(module, config.FileName) {
+	for _, m := range engine.OtherModules(place.top) {
+		if lookup.Path(m) != place.config() || slices.ContainsFunc(place.modules, func(d string) bool { return sameFile(d, m) }) {
 			continue
 		}
-		name := shownFrom(dir)(m)
+		name := shownFrom(place.dir)(m)
 		used := slices.ContainsFunc(workspace, func(d string) bool { return sameFile(d, m) })
 		// The go command loads a module that its workspace does not use only
 		// without the workspace.
 		alone := ""
-		if inWorkspace && !used {
+		if root != "" && !used {
 			alone = "GOWORK=off "
 		}
 		found, err := findInModule(engine.Options{Dir: m, Configs: lookup, Warn: stderr}, alone != "", stderr)
@@ -219,9 +279,9 @@ func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, s
 			}
 			lines = append(lines, fmt.Sprintf("  %s: %s", name, count(f.number, "finding")))
 			if used {
-				together = append(together, baseline.ShellQuote(below(dir, m)))
+				together = append(together, baseline.ShellQuote(below(place.dir, m)))
 			} else {
-				commands = append(commands, baseline.CommandAt(dir, m, alone+baseline.UpdateCommand))
+				commands = append(commands, baseline.CommandAt(place.dir, m, alone+baseline.UpdateCommand))
 			}
 		}
 	}
@@ -231,10 +291,38 @@ func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, s
 	if len(together) > 0 {
 		commands = append([]string{baseline.UpdateCommand + " " + strings.Join(together, " ")}, commands...)
 	}
-	fmt.Fprintln(w, "The new .golyze.yaml also applies to modules below this one, of which golyze recorded nothing:")
+	which := "below this one"
+	if place.workspace {
+		which = "that go.work does not use"
+	}
+	fmt.Fprintf(w, "The new .golyze.yaml also applies to modules %s, of which golyze recorded nothing:\n", which)
 	fmt.Fprintln(w, strings.Join(lines, "\n"))
 	if len(commands) > 0 {
 		fmt.Fprintf(w, "To record what is there, run:\n  %s\n", strings.Join(commands, "\n  "))
+	}
+}
+
+// writeNotSetUp names the modules of the workspace that no .golyze.yaml applies to,
+// with what to run for it.
+func writeNotSetUp(w io.Writer, place initPlace, lookup *config.Lookup) {
+	root, workspace := changed.Workspace(place.top)
+	var lines, commands []string
+	for _, m := range workspace {
+		if !load.IsModuleRoot(m) || lookup.Path(m) != "" {
+			continue
+		}
+		lines = append(lines, "  "+shownFrom(place.dir)(m))
+		// One in the root of the workspace is enough for all below it.
+		at := m
+		if isBelow(root, m) {
+			at = root
+		}
+		if c := "  " + baseline.CommandAt(place.dir, at, "golyze init"); !slices.Contains(commands, c) {
+			commands = append(commands, c)
+		}
+	}
+	if len(lines) > 0 {
+		fmt.Fprintf(w, "No .golyze.yaml applies to these modules of the workspace:\n%s\nTo set them up, run:\n%s\n", strings.Join(lines, "\n"), strings.Join(commands, "\n"))
 	}
 }
 
@@ -278,27 +366,34 @@ type initPlan struct {
 }
 
 // planInit checks everything that can keep golyze init from writing.
-func planInit(module, repo string, rel func(string) string, own bool) (*initPlan, error) {
+func planInit(place initPlace, repo string, rel func(string) string, own bool) (*initPlan, error) {
 	p := &initPlan{repo: repo}
-	cfg := filepath.Join(module, config.FileName)
+	cfg := place.config()
 	if config.Exists(cfg) {
 		return nil, fmt.Errorf("%s already exists, and golyze init overwrites nothing", rel(cfg))
 	}
 	p.files = append(p.files, fix.File{Name: cfg, After: []byte(initConfig)})
 	above := ""
-	for dir := module; ; dir = filepath.Dir(dir) {
-		if path := filepath.Join(dir, config.FileName); above == "" && dir != module && config.Exists(path) {
+	for dir := place.top; ; dir = filepath.Dir(dir) {
+		if path := filepath.Join(dir, config.FileName); above == "" && dir != place.top && config.Exists(path) {
 			above = path
 		}
 		if dir == repo || dir == filepath.Dir(dir) {
 			break
 		}
 	}
+	this, the, update := "this module", "the module", baseline.UpdateCommand
+	if place.workspace {
+		this, the = "this workspace", "the workspace"
+		for _, m := range place.modules {
+			update += " " + baseline.ShellQuote(below(place.dir, m))
+		}
+	}
 	if above != "" && !own {
-		return nil, fmt.Errorf("%s applies to this module already: run %s to record what is there; golyze init --own-config writes a .golyze.yaml of its own for the module, with none of those settings", rel(above), baseline.UpdateCommand)
+		return nil, fmt.Errorf("%s applies to %s already: run %s to record what is there; golyze init --own-config writes a .golyze.yaml of its own for %s, with none of those settings", rel(above), this, update, the)
 	}
 	if above != "" {
-		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to this module. The new .golyze.yaml takes its place, and has none of its settings.", rel(above)))
+		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to %s. The new .golyze.yaml takes its place, and has none of its settings.", rel(above), this))
 	}
 	if err := p.planSkills(repo, rel); err != nil {
 		return nil, err

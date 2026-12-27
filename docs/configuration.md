@@ -203,7 +203,7 @@ A `.golyze.yaml` applies to every module below it that has none of its own, so o
 
   At the root, `golyze run` does not lint `tools`, and `golyze run ./tools/...` is a usage error. In CI, add a step for each module.
 
-[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. In a module that a `.golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `.golyze.yaml` would drop the rules of the first.
+[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. At the root of a `go.work` workspace without a `go.mod`, it records every module of the workspace that is below. In a module that a `.golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `.golyze.yaml` would drop the rules of the first.
 
 ## Several configurations
 

@@ -1049,31 +1049,30 @@ func (t *Tree) vendored() bool {
 // Workspace returns the directories of the workspace's modules that are in the
 // repository, for a run in dir. It reports false when there is no workspace.
 func (r *Repo) Workspace(dir string) ([]string, bool) {
-	modules, ok := Workspace(dir)
+	root, modules := Workspace(dir)
 	var out []string
 	for _, m := range modules {
 		if rel, in := r.Rel(m); in {
 			out = append(out, filepath.Join(r.Root, rel))
 		}
 	}
-	return out, ok
+	return out, root != ""
 }
 
-// Workspace returns the directories of the modules that go works in for a run in
-// dir. It reports false when there is no workspace.
-func Workspace(dir string) ([]string, bool) {
+// Workspace returns the directory of the go.work that go uses for a run in dir, and
+// those of its modules. The first is "" when there is no workspace.
+func Workspace(dir string) (root string, modules []string) {
 	work := goWork(dir)
 	data, err := os.ReadFile(work)
 	if err != nil {
-		return nil, false
+		return "", nil
 	}
 	f, err := modfile.ParseWork(work, data, nil)
 	if err != nil {
-		return nil, false
+		return "", nil
 	}
-	var out []string
 	for _, name := range usePaths(f) {
-		out = append(out, local(work, name))
+		modules = append(modules, local(work, name))
 	}
-	return out, true
+	return filepath.Dir(work), modules
 }

@@ -76,7 +76,7 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `.golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
+In a Go module, or at the root of a `go.work` workspace, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `.golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
 
 ```sh
 golyze init

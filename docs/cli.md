@@ -26,7 +26,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze explain <rule or linter>` | What a rule checks, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `.golyze.yaml` for editors |
-| [`golyze init`](#golyze-init) | Set golyze up in a module: `.golyze.yaml`, the instructions for agents, and the record of what is there |
+| [`golyze init`](#golyze-init) | Set golyze up in a module, or in those of a workspace: `.golyze.yaml`, the instructions for agents, and the record of what is there |
 | [`golyze lsp`](#golyze-lsp) | Show the findings in an editor, as a language server on stdin and stdout |
 | `golyze skill list` | List the [instructions for agents](#golyze-skill) |
 | `golyze skill get <name>` | Print instructions for agents that match the installed version |
@@ -859,19 +859,20 @@ Added a line to AGENTS.md.
 Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
 ```
 
-It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the skills and the line in `AGENTS.md` have agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. The skills and `AGENTS.md` are at the root of the Git working tree. It overwrites nothing, writes nothing through a symbolic link, and writes all of it or, when something fails, nothing.
+It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the skills and the line in `AGENTS.md` have agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. The skills and `AGENTS.md` are at the root of the Git working tree. At the root of a `go.work` workspace that has no `go.mod`, it writes the `.golyze.yaml` there and records each module of the workspace below it. It overwrites nothing, writes nothing through a symbolic link, and writes all of it or, when something fails, nothing.
 
 After that, it says what is left to do:
 
 - **Comments for other linters.** When some of the recorded findings are `//nolint` and the like, it says how many. A repository that keeps the other linter lists its comments in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`.
 - **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
 - **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`.
+- **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.
 
 | Flag | Meaning |
 |---|---|
 | `--own-config` | Also write a `.golyze.yaml` in a module that one in a directory above applies to. The module then has none of the settings of that one. Without the flag, golyze writes nothing there and exits with 2 |
 
-It exits with 2 and writes nothing when there is a `.golyze.yaml` already, and when the code of the module does not compile.
+It exits with 2 and writes nothing when there is a `.golyze.yaml` already, and when the code of a module that it is to record does not compile.
 
 ## `golyze baseline`
 

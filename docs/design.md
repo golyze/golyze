@@ -1383,6 +1383,7 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
   - The stub does not change between releases. It tells the agent to run `golyze skill get`. agent-browser uses the same pattern to avoid version drift.
   - Playwright and Prisma copy full skills into the repository and warn when the copies go stale.
   - The skill files and `AGENTS.md` are at the root of the Git working tree, where agents start. `golyze init` writes nothing through a symbolic link: `AGENTS.md` is often one to `CLAUDE.md`, and a skill directory can lead out of the repository.
+  - At the root of a workspace without a `go.mod`, `golyze init` records the modules itself ([#974](https://github.com/golyze/golyze/issues/974)). Rejected: printing `golyze baseline update ./a/... ./b/...`, which compares with the code before the change and fails in a repository without a remote or a commit.
 - There is no MCP server.
   - Every agent that edits Go code has a shell, and can be told to run golyze there. In 500 Go repositories, 144 mention linting in their instructions for agents, and one lints from an agent hook.
   - A skill costs only its name and description until it is used. An MCP server's tool schemas are paid for in every turn.

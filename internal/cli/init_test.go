@@ -286,6 +286,105 @@ func TestInitNamesOtherModules(t *testing.T) {
 	wantInit(t, 0, "  tools: 1 finding\nTo record what is there, run:\n  (cd 'tools' && golyze baseline update)\n")
 }
 
+// workspaceOf is a go.work that uses these directories.
+func workspaceOf(dirs ...string) string {
+	return "go 1.27\n\nuse (\n\t" + strings.Join(dirs, "\n\t") + "\n)\n"
+}
+
+// The root of a workspace can be in no module.
+func TestInitAboveTheModulesOfAWorkspace(t *testing.T) {
+	const code = "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
+	two := func(more map[string]string) map[string]string {
+		out := map[string]string{
+			"go.work": workspaceOf("./a", "./b"), "docs/x.md": "",
+			"a/go.mod": mod("a"), "a/a.go": code, "b/go.mod": mod("b"), "b/b.go": code,
+		}
+		maps.Copy(out, more)
+		return out
+	}
+	both := []string{"Recorded 1 finding in a/.golyze/baseline", "Recorded 1 finding in b/.golyze/baseline"}
+
+	t.Run("both modules", func(t *testing.T) {
+		initRepo(t, two(nil))
+		out := wantInit(t, 0, append(both, "Wrote .golyze.yaml.", "Wrote AGENTS.md.")...)
+		if strings.Contains(out, "applies to") {
+			t.Errorf("golyze init named a module that it set up:\n%s", out)
+		}
+		wantRun(t, "after init", 0, "0 findings (2 in the baseline not shown)\n", "./a/...", "./b/...")
+	})
+	t.Run("from a directory in no module", func(t *testing.T) {
+		initRepo(t, two(nil))
+		t.Chdir("docs")
+		wantInit(t, 0, "Wrote ../.golyze.yaml.", "Recorded 1 finding in ../a/.golyze/baseline", "Recorded 1 finding in ../b/.golyze/baseline")
+	})
+	t.Run("a module without Go code", func(t *testing.T) {
+		initRepo(t, two(map[string]string{"go.work": workspaceOf("./a", "./b", "./c"), "c/go.mod": mod("c")}))
+		wantInit(t, 0, both...)
+	})
+	t.Run("a record and a configuration", func(t *testing.T) {
+		initRepo(t, two(map[string]string{
+			"go.work": workspaceOf("./a", "./b", "./c"),
+			"a/.golyze/baseline/govet/unusedresult.yaml": "\".:B\": 1\n",
+			"c/go.mod": mod("c"), "c/c.go": code, "c/.golyze.yaml": "extends: [golyze:recommended]\n",
+		}))
+		out := wantInit(t, 0, "Recorded nothing of a, because there is a record in a/.golyze already.", both[1])
+		if strings.Contains(out, "c/") {
+			t.Errorf("golyze init named a module with a .golyze.yaml of its own:\n%s", out)
+		}
+	})
+	t.Run("a module that go.work does not use", func(t *testing.T) {
+		initRepo(t, two(map[string]string{"tools/go.mod": mod("tools"), "tools/a.go": code}))
+		wantInit(t, 0, append(both, "applies to modules that go.work does not use, of which golyze recorded nothing:\n  tools: 1 finding\nTo record what is there, run:\n  (cd 'tools' && GOWORK=off golyze baseline update)\n")...)
+	})
+	t.Run("a module outside", func(t *testing.T) {
+		initRepo(t, two(map[string]string{"go.work": "", "w/go.work": workspaceOf("./c", "../b"), "w/c/go.mod": mod("c"), "w/c/c.go": code}))
+		if err := os.Remove("go.work"); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir("w")
+		wantInit(t, 0, "Recorded 1 finding in c/.golyze/baseline", "No .golyze.yaml applies to these modules of the workspace:\n  ../b\nTo set them up, run:\n  (cd '../b' && golyze init)\n")
+	})
+	t.Run("a type error in one", func(t *testing.T) {
+		initRepo(t, two(map[string]string{"b/c.go": "package p\n\nfunc F() { x() }\n"}))
+		wantRefused(t, 2, "undefined: x", "nothing was written")
+	})
+	t.Run("a module that is not there", func(t *testing.T) {
+		initRepo(t, two(map[string]string{"go.work": workspaceOf("./a", "./c")}))
+		wantRefused(t, 2, "nothing was written")
+	})
+	t.Run("below a configuration", func(t *testing.T) {
+		initRepo(t, map[string]string{
+			".golyze.yaml": "rules: {govet/unusedresult: error}\n", "w/go.work": workspaceOf("./a"), "w/a/go.mod": mod("a"), "w/a/a.go": code,
+		})
+		t.Chdir("w")
+		wantRefused(t, 2, "../.golyze.yaml applies to this workspace already: run golyze baseline update './a/...' to record")
+	})
+}
+
+// What golyze init sets up in one module leaves the others as they were.
+func TestInitNamesModulesThatAreNotSetUp(t *testing.T) {
+	const code = "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	initRepo(t, map[string]string{
+		"go.work":  workspaceOf("./a", "./a/in", "./b", "./c"),
+		"a/go.mod": "module example.com/a\n\ngo 1.27\n", "a/a.go": code,
+		"a/in/go.mod": "module example.com/in\n\ngo 1.27\n", "a/in/a.go": "package in\n",
+		"b/go.mod": "module example.com/b\n\ngo 1.27\n", "b/b.go": code,
+		"c/go.mod": "module example.com/c\n\ngo 1.27\n", "c/c.go": code, "c/.golyze.yaml": "extends: [golyze:recommended]\n",
+	})
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("a")
+	wantInit(t, 0, "No .golyze.yaml applies to these modules of the workspace:\n  ../b\nTo set them up, run:\n  (cd '..' && golyze init)\n")
+	t.Chdir(root)
+	if out := wantInit(t, 0, "Recorded 1 finding in b/.golyze/baseline"); strings.Count(out, "Recorded") != 1 {
+		t.Errorf("golyze init recorded a module again:\n%s", out)
+	}
+	wantRun(t, "after the command", 0, "0 findings (2 in the baseline not shown)\n", "./a/...", "./b/...")
+}
+
 // A .golyze.yaml of its own would drop the rules of the one above.
 func TestInitBelowAConfiguration(t *testing.T) {
 	initRepo(t, map[string]string{".golyze.yaml": "rules: {govet/unusedresult: error}\n", "sub/go.mod": goMod, "sub/a.go": "package m\n"})
@@ -463,7 +562,7 @@ func TestInitWriteChecksAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			plan, err := planInit(root, root, relativeTo(root), false)
+			plan, err := planInit(initPlace{top: root, modules: []string{root}}, root, relativeTo(root), false)
 			if err != nil {
 				t.Fatal(err)
 			}
