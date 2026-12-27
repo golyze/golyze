@@ -114,8 +114,17 @@ type server struct {
 	initialized, stopping bool
 	encoding              string
 	watches               bool
-	trusted               []string
-	writeErr              error
+	// relative is whether the client watches a pattern below a base of its own,
+	// which it has to for what lies outside of its workspace folders.
+	relative bool
+	folders  []string
+	// outside are the watchers that checks wanted there, registered those of them
+	// that the client was asked for, and registrations how often.
+	outside       map[watcher]bool
+	registered    []watcher
+	registrations int
+	trusted       []string
+	writeErr      error
 	// actions are the kinds of code actions that the client can take.
 	actions []string
 
@@ -165,6 +174,8 @@ type module struct {
 	dependent, preempted bool
 	// files is what the editor has.
 	files map[string]shown
+	// reads are the files that the last check read, as reads has them.
+	reads []string
 	// problems are the messages about the last check.
 	problems []string
 }
@@ -174,6 +185,7 @@ func Serve(o Options) int {
 	s := &server{
 		Options: o, events: make(chan func()), encoding: utf16Encoding,
 		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, paths: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
+		outside: map[watcher]bool{},
 	}
 	messages := make(chan *message)
 	go func() {
@@ -349,6 +361,7 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 		return nil, err
 	}
 	s.initialized, s.trusted, s.watches = true, trusted, p.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
+	s.relative, s.folders = p.Capabilities.Workspace.DidChangeWatchedFiles.RelativePatternSupport, foldersOf(p)
 	if slices.Contains(p.Capabilities.General.PositionEncodings, utf8Encoding) {
 		s.encoding = utf8Encoding
 	}
@@ -363,22 +376,6 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 		"capabilities": capabilities,
 		"serverInfo":   map[string]any{"name": "golyze", "version": s.Version},
 	}, nil
-}
-
-// watch asks the client to report changes on disk.
-func (s *server) watch() {
-	if !s.watches {
-		return
-	}
-	var watchers []any
-	for _, glob := range watched {
-		watchers = append(watchers, map[string]any{"globPattern": glob})
-	}
-	s.write(map[string]any{"id": "watch", "method": "client/registerCapability", "params": map[string]any{
-		"registrations": []any{map[string]any{
-			"id": "watch", "method": "workspace/didChangeWatchedFiles", "registerOptions": map[string]any{"watchers": watchers},
-		}},
-	}})
 }
 
 func (s *server) opened(path string, doc document) {
@@ -533,11 +530,13 @@ func (s *server) changedOnDisk(p watchedFilesParams) {
 			}
 			delete(s.saved, path)
 		}
-		s.adopt(path)
-		if root := codeOf(path); root != "" {
-			s.moduleChanged(root)
+		for _, file := range s.affected(path) {
+			s.adopt(file)
+			if root := codeOf(file); root != "" {
+				s.moduleChanged(root)
+			}
+			changed = append(changed, changes(file, reads))
 		}
-		changed = append(changed, changes(path, reads))
 	}
 	for _, m := range s.modules {
 		if slices.ContainsFunc(changed, func(concerns func(string) bool) bool { return concerns(m.dir) }) {

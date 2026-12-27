@@ -88,7 +88,7 @@ Do not use `mise exec` without `-C`, or a command that looks for the version fro
 
 ### Files that change outside the editor
 
-On Linux, Neovim does not tell a language server about files that change outside the editor, for example through git or a coding agent. golyze checks a module again when you open or save one of its Go files. After such a change, run `:checktime`, which reloads the open files that changed, and then `:edit` in a Go file, which has golyze check the module again, also when no open file changed.
+On Linux, Neovim does not tell a language server about files that change outside the editor, for example through git or a coding agent. golyze checks a module again when you open or save one of its Go files, which is also when it sees a change of a `golyze.yaml` above the module or of another module of its `go.work`. After such a change, run `:checktime`, which reloads the open files that changed, and then `:edit` in a Go file, which has golyze check the module again, also when no open file changed.
 
 ## VS Code
 

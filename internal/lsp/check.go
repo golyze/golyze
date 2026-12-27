@@ -56,6 +56,14 @@ func (s *server) start(m *module) {
 	s.log(severityInfo, "golyze is checking "+m.dir)
 	warn := s.warner(ctx, m)
 	go func() {
+		// Before the check, so that what changes while it runs is reported.
+		read := readsOf(m.dir)
+		s.events <- func() {
+			m.reads = read.files
+			if !s.stopping {
+				s.watchOutside(read.watchers)
+			}
+		}
 		out := checkModule(ctx, run, trusted, Request{Dir: m.dir, Warn: warn}, docs, others, encoding)
 		s.events <- func() {
 			cancel()
