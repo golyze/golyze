@@ -10,6 +10,7 @@ import type { MenuGroup, MenuPage, ThemeConfig } from './theme/types.ts';
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
 const repo = 'https://github.com/golyze/golyze';
 const source = `${repo}/blob/main/`;
+const home = 'https://golyze.dev/';
 
 // The heading IDs of GitHub, so that `cli.md#cache` works in both places.
 const slugify = (s: string) =>
@@ -164,8 +165,11 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
         const start = isStart(env.relativePath);
         const ids = new Set(tokens.map((t) => t.type === 'heading_open' && t.attrGet('id')));
         for (const token of tokens.flatMap((t) => t.children ?? [])) {
-          const href = token.type === 'link_open' && token.attrGet('href');
-          if (!href || /^[a-z]+:/.test(href)) continue;
+          let href = token.type === 'link_open' && token.attrGet('href');
+          if (!href) continue;
+          // The README links to golyze.dev, and a preview has to show its own pages.
+          if (start && href.startsWith(home)) href = href.slice(home.length).replace(/^[^#]+/, 'docs/$&.md');
+          if (/^[a-z]+:/.test(href)) continue;
           if (href.startsWith('#')) {
             // A section of the README that the start page does not show.
             if (start && !ids.has(href.slice(1))) token.attrSet('href', repo + href);
