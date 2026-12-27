@@ -409,7 +409,7 @@ Old violations are those that the code already has. There are two ways to keep t
 
 ### Turn on a rule that old code breaks
 
-New code then has to follow the rule, and the old code can stay as it is:
+New code then has to follow the rule, and the old code can stay as it is. [Adopt an analyzer](adopt-an-analyzer.md) shows the whole path of a rule, with this as one of its steps.
 
 1. Set the rule to `error` in `golyze.yaml`:
 

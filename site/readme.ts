@@ -31,7 +31,7 @@ ${section(text, 'Installation')}
 
 ${start.trim()}
 
-[Adopt an analyzer, from the first look to the end](#adopt-an-analyzer)
+[Adopt an analyzer, from the first look to the end](https://golyze.dev/adopt-an-analyzer)
 `;
 }
 

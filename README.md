@@ -103,28 +103,13 @@ golyze: fail: 2 errors in 3 packages
 
 ### Adopt an analyzer
 
-This takes [errcheck](https://github.com/kisielk/errcheck), which reports errors that nobody checks, from the first look to the end.
+An analyzer can start working while old code still breaks it:
 
-**1. Add it.** golyze puts it into `.golyze/rules/`, a Go module of its own:
-
-```console
-$ golyze rule add github.com/kisielk/errcheck/errcheck
-added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
-next: add local/errcheck: shadow under rules in golyze.yaml
-```
-
-**2. Look at what it finds.** At `shadow`, a rule fails nothing. `golyze rule sample` prints its findings with their code, to judge whether they are worth fixing:
-
-```console
-$ golyze rule sample local/errcheck
-api/api.go:13:9: local/errcheck: unchecked error
-        w.Write([]byte("ok"))
-    }
-...
-4 of 4 findings, 0 judged
-```
-
-**3. Turn it on.** Set it to `error` in `golyze.yaml`, and record the old findings in the [baseline](https://golyze.dev/configuration#old-violations), one file for each rule:
+1. **Add it** with `golyze rule add <package>`.
+2. **Look at what it finds** with `golyze rule sample`. At level `shadow`, it fails nothing.
+3. **Turn it on** at level `error`, and record the old findings in the baseline. New code has to follow the rule from now on.
+4. **Fix the old findings** at your own pace. `golyze baseline` lists what is left.
+5. **Move it to `go test`** with a `go.vet` file once nothing is left, or keep it in golyze.
 
 ```console
 $ golyze baseline update
@@ -134,46 +119,7 @@ $ golyze run
 golyze: pass: 0 findings in 2 packages; 4 in the baseline not shown
 ```
 
-**4. Go on with your work.** From now on, new code has to follow the rule. A change that fixes an old finding lowers the record with the same command, which refuses to record what the change wrote:
-
-```console
-$ golyze baseline update
-store/store.go:24:14: error: unchecked error (local/errcheck)
-	not recorded, since this change wrote the code
-	next: fix the code, or add a //golyze:ignore comment with a reason
-local/errcheck: 1 fewer
-golyze: fail: 1 finding was not recorded
-```
-
-**5. Finish it.** `golyze baseline` lists what is left of each rule, and with `--findings` where. When the analyzer offers fixes, `--recorded` applies them to old findings too:
-
-```sh
-golyze baseline --rules local/errcheck                 # how many in which directory
-golyze baseline --rules local/errcheck --findings api/... # each with its line
-golyze run --rules local/errcheck --fix-suggestions --recorded api/...
-golyze baseline update
-```
-
-When the file of a rule is gone, all of the code follows it, except where `golyze baseline update --drop-off-rules` dropped the record of files where the rule is off.
-
-**6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. `golyze rule held local/errcheck` lists what golyze holds back of it because of comments and `golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
-
-```text
-// go.vet
-enable ./... example.com/shop/rules.Analyzers[errcheck]
-```
-
-```console
-$ GOEXPERIMENT=vetfiles go test ./...
-?   	example.com/shop/api	[no test files]
-# example.com/shop/store [example.com/shop/store.test]
-store/store.go:8:11: unchecked error
-go.vet:1:1: 	from analyzer "errcheck" (example.com/shop/rules.Analyzers[errcheck]), enabled here
-FAIL	example.com/shop/store [build failed]
-FAIL
-```
-
-For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go mod tidy` without it removes the rules from `go.mod` again. Most repositories should wait with this step until the experiment is over. [Move a rule to a go.vet file](https://golyze.dev/custom-rules#move-a-rule-to-a-govet-file) has the commands, what to do about findings that come back, and which analyzers cannot move, since `go test` lets none open files by itself.
+[Adopt an analyzer](https://golyze.dev/adopt-an-analyzer) goes through each step with errcheck.
 
 ### With a coding agent
 
@@ -264,7 +210,7 @@ See [Custom rules](https://golyze.dev/custom-rules) for writing one, its tests, 
 
 ## Documentation
 
-- [golyze.dev](https://golyze.dev): [Rules](https://golyze.dev/rules), [Command line](https://golyze.dev/cli), [Configuration](https://golyze.dev/configuration), [Custom rules](https://golyze.dev/custom-rules), [Editors](https://golyze.dev/editors) and [Benchmarks](https://golyze.dev/benchmarks)
+- [golyze.dev](https://golyze.dev): [Rules](https://golyze.dev/rules), [Command line](https://golyze.dev/cli), [Configuration](https://golyze.dev/configuration), [Adopt an analyzer](https://golyze.dev/adopt-an-analyzer), [Custom rules](https://golyze.dev/custom-rules), [Editors](https://golyze.dev/editors) and [Benchmarks](https://golyze.dev/benchmarks)
 - [Design](docs/design.md): goals, architecture and open questions
 - [Everything else](docs/README.md)
 

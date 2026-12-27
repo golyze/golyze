@@ -1,12 +1,13 @@
 # golyze documentation
 
-golyze is a Go linter for AI coding agents. A repository adopts analyzers while old violations remain, then moves them into `go test` through a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). The [README](../README.md#adopt-an-analyzer) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
+golyze is a Go linter for AI coding agents. A repository adopts analyzers while old violations remain, then moves them into `go test` through a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). [Adopt an analyzer](adopt-an-analyzer.md) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
 
 ## Using golyze
 
 - [Command line](cli.md): commands, flags, exit codes and output formats
 - [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `golyze.yaml` and suppression comments
+- [Adopt an analyzer](adopt-an-analyzer.md): one analyzer from the first look to a `go.vet` file
 - [Custom rules](custom-rules.md): rules of your own, as `go/analysis` analyzers
 - [Editors](editors.md): the findings and their fixes in Neovim and VS Code, with `golyze lsp`
 - [Benchmarks](benchmarks.md): how fast golyze is, and how that was measured
