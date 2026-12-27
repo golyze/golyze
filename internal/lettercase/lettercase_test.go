@@ -4,9 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 )
 
-func TestNames(t *testing.T) {
+func TestLetterCaseOfNames(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -17,8 +19,7 @@ func TestNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "Api", "v1", "é.go"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = os.Stat(filepath.Join(root, "aPI"))
-	caseless := err == nil
+	caseless := lettercasetest.Finds(t, filepath.Join(root, "aPI"))
 	for arg, want := range map[string]string{
 		"Api/v1": "Api/v1", "./Api//v1/": "./Api//v1/", "../x": "../x", "...": "...", "Api/v1/é.go": "Api/v1/é.go",
 		"api/V1/É.go": "Api/v1/é.go", "./api/...": "./Api/...", "./api/v...": "./Api/v...", "api/../API/none/V1": "Api/../Api/none/V1",

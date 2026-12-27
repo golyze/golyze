@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 )
 
 // caseless skips a test where the file system tells letter cases apart, as most do
@@ -15,9 +17,7 @@ func caseless(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "A")); err != nil {
-		t.Skip("the file system tells letter cases apart")
-	}
+	lettercasetest.Need(t, filepath.Join(dir, "A"))
 }
 
 func renameTo(t *testing.T, names ...string) {

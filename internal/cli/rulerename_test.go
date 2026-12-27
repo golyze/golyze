@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 )
 
 const (
@@ -578,11 +580,9 @@ func TestChangedWithTwoRenames(t *testing.T) {
 }
 
 // On a file system that ignores case, `extends` can spell a directory differently.
-func TestRenameWithAnotherCase(t *testing.T) {
+func TestRenameWithAnotherLetterCase(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "extends: [./Lint/.golyze.yaml]\n", "lint/.golyze.yaml": "rules:\n  local/noexit: error\n", "lint/" + rulesFile: noExit, "a.go": exits})
-	if _, err := os.Stat("Lint"); err != nil {
-		t.Skip("the file system does not ignore case")
-	}
+	lettercasetest.Need(t, "Lint")
 	put(t, map[string]string{"lint/b.go": strings.Replace(exits, "package m", "package lint", 1)})
 	if err := errors.Join(os.Mkdir("link", 0o755), os.Symlink("../Lint/b.go", "link/z.go")); err != nil {
 		t.Fatal(err)

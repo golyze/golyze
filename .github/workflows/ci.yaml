@@ -166,8 +166,14 @@ jobs:
           cache: false
       # release/build.sh needs GNU tar.
       - run: PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" go test ./internal/worker -count=1 -vet=off -v -run '^TestReleasedGolyze$'
-      # These skip where the file system tells letter case apart, as on Linux.
-      - run: go test ./internal/lettercase ./internal/cli -count=1 -vet=off -v -run 'LetterCase|^TestNames$'
+      # These skip where the file system tells letter cases apart, as on Linux.
+      # The package that they skip with fails a test whose name -run does not match.
+      - run: |
+          git grep -l lettercasetest -- "*_test.go" | xargs -n 1 dirname | sort -u | sed "s,^,./," |
+            xargs go test -count=1 -vet=off -v -run "LetterCase|UnicodeForm"
+        shell: bash # with pipefail
+        env:
+          GOLYZE_TEST_SPELLINGS: "1"
 
   lint-actions:
     if: ${{ !inputs.docs-only }}

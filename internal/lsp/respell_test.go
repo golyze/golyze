@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/lettercase/lettercasetest"
 )
 
 // renameServer is a server with a.go open, of which each check reports the name
@@ -25,9 +26,7 @@ func renameServer(t *testing.T, during func(check int, path, renamed string) err
 		}
 	}
 	path, renamed := filepath.Join(dir, "a.go"), filepath.Join(dir, "A.go")
-	if _, err := os.Stat(renamed); err != nil {
-		t.Skip("case counts here")
-	}
+	lettercasetest.Need(t, renamed)
 	s := &fixServer{t: t, dir: dir}
 	checks := 0
 	s.serve(Options{
@@ -69,7 +68,7 @@ func (s *fixServer) published(name string, findings int) {
 
 // The check that began before the rename reports the new name, as one that
 // began after it does.
-func TestRenameDuringACheck(t *testing.T) {
+func TestLetterCaseRenameDuringACheck(t *testing.T) {
 	s := renameServer(t, func(check int, path, renamed string) error {
 		if check == 1 {
 			return os.Rename(path, renamed)
@@ -81,7 +80,7 @@ func TestRenameDuringACheck(t *testing.T) {
 
 // Without a check that succeeds after the rename, the findings that the editor
 // has are of the check before it.
-func TestQuickFixAfterARename(t *testing.T) {
+func TestQuickFixAfterALetterCaseRename(t *testing.T) {
 	s := renameServer(t, func(check int, _, _ string) error {
 		if check > 1 {
 			return errors.New("broken")
@@ -113,7 +112,7 @@ func TestQuickFixAfterARename(t *testing.T) {
 }
 
 // An editor can open a file by its new name before it closes the old one.
-func TestOpenByTheNewNameAfterARename(t *testing.T) {
+func TestOpenByTheNewNameAfterALetterCaseRename(t *testing.T) {
 	s := renameServer(t, func(int, string, string) error { return nil })
 	s.published("a.go", 1)
 	if err := os.Rename(filepath.Join(s.dir, "a.go"), filepath.Join(s.dir, "A.go")); err != nil {
