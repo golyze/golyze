@@ -214,7 +214,7 @@ It lints the module and lists each finding that a `//golyze:ignore` comment, a l
 
 - **Not held back** are findings that `golyze run` reports, that the baseline has or that the rule has at `shadow` everywhere. It only counts them.
 - **Options** that `.golyze.yaml` sets are named with their lines. What an option leaves out, golyze cannot tell.
-- **For a rule that opens files by itself**, it names the line, as [`golyze explain`](#golyze-explain) does.
+- **For a rule that can open files by itself**, it names the line, as [`golyze explain`](#golyze-explain) does. The rule may still [move to a `go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file): golyze cannot tell whether a run reaches the line.
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 
 ## `golyze rule stats`

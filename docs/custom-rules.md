@@ -366,7 +366,7 @@ When it lists nothing, no options and no line about opened files, go on with the
 - **A directory** that `overrides` or `ignores` leaves out: put a second `go.vet` file there, with `disable ./... example.com/shop/rules.Analyzers[errcheck]`.
 - **A comment at the one place that may do it**, such as a wrapper: write the exception into the rule.
 - **Comments in many places, or generated files:** there is no way. Keep the rule in golyze.
-- **A rule that opens files by itself:** keep it in golyze. `go test` fails the package when an analyzer opens a file other than its inputs, reads an environment variable or changes the directory. bodyclose does so for the source of the functions that it follows, and errcheck when its option `exclude` names a file. `pass.ReadFile` may read the files of the package. `golyze explain local/<name>` names the line too, so you can look before you fix the first finding.
+- **A rule that can open files by itself:** go on, and let `go test` in step 3 decide. The line names code that the rule has, not code that a run reaches. `go test` fails the package only when an analyzer does open a file other than the package's own, read an environment variable or change the directory. It then says `analysis of … failed: analyzers must not access files other than their inputs`, or the same about the variable or the directory: keep the rule in golyze. errcheck can move unless its option `exclude` names a file. bodyclose fails where it follows a function into another package, such as `net/http`, and opens its source. A rule that passes can still fail later, when new code or an option makes it open such a file. `golyze explain local/<name>` names the line too, so you can look before you fix the first finding.
 
 Then:
 

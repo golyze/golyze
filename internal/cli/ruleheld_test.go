@@ -103,7 +103,7 @@ func TestRuleHeldGoRuleThatIsOff(t *testing.T) {
     off: .golyze.yaml:2
 
 golyze holds back 1 finding of local/call
-opens files or reads the environment by itself, for which go test fails a package with a go.vet file: .golyze/rules/rules.go:21: uses os.Getenv
+can open files or read the environment by itself, which may keep it out of a go.vet file: .golyze/rules/rules.go:21: uses os.Getenv
 `
 	for _, args := range [][]string{nil, {"--config", ".golyze.yaml"}} {
 		out, err := exec.Command(bin, append([]string{"rule", "held", "local/call"}, args...)...).CombinedOutput()

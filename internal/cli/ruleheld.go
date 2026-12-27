@@ -86,7 +86,7 @@ func writeHeld(w io.Writer, rule string, held []engine.Held, others []report.Iss
 		fmt.Fprintf(w, "options, which only golyze applies: %s\n", strings.Join(set, ", "))
 	}
 	if at := opensAt(opens, shown); at != "" {
-		fmt.Fprintf(w, "opens files or reads the environment by itself, for which go test fails a package with a go.vet file: %s\n", at)
+		fmt.Fprintf(w, "can open files or read the environment by itself, which may keep it out of a go.vet file: %s\n", at)
 	}
 }
 
