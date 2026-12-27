@@ -170,7 +170,7 @@ func TestTrimLinks(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "pkg"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for link, to := range map[string]string{"run": "shards", "pkg/" + hash[:2]: hash[:2], "worker": "dirs", "cgo": "dirs"} {
+	for link, to := range map[string]string{"run": "shards", "pkg/" + hash[:2]: hash[:2], "worker": "dirs", "_cgo": "dirs"} {
 		if err := os.Symlink(filepath.Join(outside, to), filepath.Join(dir, link)); err != nil {
 			t.Fatal(err)
 		}
@@ -277,7 +277,7 @@ func TestTrimGoesOn(t *testing.T) {
 	if calls < 100 {
 		t.Errorf("%d calls: the budget was not kept", calls)
 	}
-	if got := files(t, dir); !slices.Equal(got, []string{"cgo/lock", "changed/lock", trimFile, "objects/lock", "worker/lock"}) {
+	if got := files(t, dir); !slices.Equal(got, []string{"_cgo/lock", "cgo/lock", "changed/lock", trimFile, "objects/lock", "worker/lock"}) {
 		t.Errorf("left: %q", got)
 	}
 }
@@ -294,7 +294,7 @@ func TestUseDirWhileTrimming(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 2 {
 			wg.Go(func() {
-				trimmer{before: time.Now().Add(-maxAge), deadline: time.Now().Add(time.Minute)}.trim(dir, "cgo")
+				trimmer{before: time.Now().Add(-maxAge), deadline: time.Now().Add(time.Minute)}.trim(dir, "_cgo")
 			})
 		}
 		// Hits the removal at a different point each time.
@@ -372,7 +372,7 @@ func TestTrimDirsInTime(t *testing.T) {
 	for i := range 40 {
 		age(t, putDir(t, Cgo, dir, fmt.Sprintf("%032x", i)), 6*day)
 	}
-	trimmer{before: time.Now().Add(-maxAge), deadline: time.Now()}.trim(dir, "cgo")
+	trimmer{before: time.Now().Add(-maxAge), deadline: time.Now()}.trim(dir, "_cgo")
 	entries, err := os.ReadDir(Cgo.In(dir))
 	if err != nil {
 		t.Fatal(err)

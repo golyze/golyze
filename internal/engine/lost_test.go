@@ -27,7 +27,7 @@ func TestLostEntries(t *testing.T) {
 		"e/e.go":       embeds,
 		"e/d.txt":      "d\n",
 	}
-	for _, kind := range []string{"run", "listing", "headers", "dirnames", "pkg", "cgo", "all but run"} {
+	for _, kind := range []string{"run", "listing", "headers", "dirnames", "pkg", "_cgo", "all but run"} {
 		t.Run(kind, func(t *testing.T) {
 			dir, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, dir, files)

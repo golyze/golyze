@@ -152,7 +152,7 @@ func TestCacheRemoval(t *testing.T) {
 	for _, e := range entries {
 		kinds = append(kinds, e.Name())
 	}
-	if want := []string{"cgo", "dirnames", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
+	if want := []string{"_cgo", "dirnames", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
 		t.Errorf("one run stored %q, want each kind of entry, %q", kinds, want)
 	}
 
@@ -216,7 +216,7 @@ func TestCacheRemoval(t *testing.T) {
 			t.Errorf("%s is left", path)
 		}
 	}
-	if err := os.RemoveAll(filepath.Join(cacheDir, "cgo")); err != nil {
+	if err := os.RemoveAll(filepath.Join(cacheDir, "_cgo")); err != nil {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"main.go": "package main\n\nimport \"example.com/m/c\"\n\nfunc main() { println(c.M[1]) }\n"})
@@ -388,5 +388,22 @@ func TestRemovalDuringRuns(t *testing.T) {
 	}
 	if caches != 1 {
 		t.Errorf("%d directories with binaries, want one", caches)
+	}
+}
+
+// CI services that save only directories of the project need the cache there.
+func TestCacheInsideTheModule(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "1")
+	module(t, map[string]string{
+		"go.mod": goMod, "a.go": "package m\n",
+		"c/c.go": "package c\n\n// enum { A = 1 };\nimport \"C\"\n\nvar V = C.A\n",
+	})
+	t.Setenv("GOLYZE_CACHE", "cache")
+	for i := range 3 {
+		put(t, map[string]string{"a.go": fmt.Sprintf("package m\n\nvar V = %d\n", i)})
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages")
+	}
+	if out, err := exec.Command("go", "build", "./...").CombinedOutput(); err != nil {
+		t.Errorf("go build ./...: %v\n%s", err, out)
 	}
 }

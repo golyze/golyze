@@ -33,13 +33,18 @@ type DirKind struct {
 
 // The kinds of entries that are directories.
 var (
-	Cgo     = DirKind{"cgo", 32}     // the output of cgo for a package
+	Cgo     = DirKind{"_cgo", 32}    // the output of cgo for a package
 	Worker  = DirKind{"worker", 32}  // a golyze with Go rules
 	Objects = DirKind{"objects", 32} // the compiled packages of a release
 	Changed = DirKind{"changed", 16} // a copy of a repository, for --new
 )
 
-var dirKinds = []DirKind{Cgo, Worker, Objects, Changed}
+// The go command takes a directory without a leading _ for a package of the module
+// that the cache is in, whose go build then fails on cgo's output. oldCgo had none,
+// and is only here to be removed.
+var oldCgo = DirKind{"cgo", 32}
+
+var dirKinds = []DirKind{Cgo, oldCgo, Worker, Objects, Changed}
 
 // In returns the directory of the kind's entries in the cache dir.
 func (k DirKind) In(dir string) string { return filepath.Join(dir, k.name) }
