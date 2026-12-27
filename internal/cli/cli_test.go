@@ -183,7 +183,7 @@ func TestRunTargetThatIsNotUTF8(t *testing.T) {
 	}
 }
 
-// config show from the command line: without a golyze.yaml, with --config,
+// config show from the command line: without a .golyze.yaml, with --config,
 // and on what exits 2.
 func TestConfigShow(t *testing.T) {
 	module(t, map[string]string{
@@ -198,7 +198,7 @@ func TestConfigShow(t *testing.T) {
 		code int
 		want []string
 	}{
-		{"a.go", 0, []string{"configuration: golyze:recommended without the rules that need a baseline (there is no golyze.yaml)", "golyze:recommended\n"}},
+		{"a.go", 0, []string{"configuration: golyze:recommended without the rules that need a baseline (there is no .golyze.yaml)", "golyze:recommended\n"}},
 		{"--config other.yaml a.go", 0, []string{"configuration: other.yaml", "govet/printf                warning  other.yaml:2"}},
 		{"testdata/x/f.go", 0, []string{"note: it is under testdata/"}},
 		{"--config wrong.yaml a.go", 2, []string{"did you mean govet/printf?"}},
@@ -286,9 +286,9 @@ func TestRunDenyWarnings(t *testing.T) {
 		{level: "shadow", code: 0, deny: 0},
 	} {
 		module(t, map[string]string{
-			"go.mod":      goMod,
-			"golyze.yaml": "rules:\n  govet/unusedresult: " + tc.level + "\n",
-			"n.go":        "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"x\")\n}\n",
+			"go.mod":       goMod,
+			".golyze.yaml": "rules:\n  govet/unusedresult: " + tc.level + "\n",
+			"n.go":         "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"x\")\n}\n",
 		})
 		for _, format := range []string{"text", "json"} {
 			args := []string{"run", "--format", format, "--no-cache"}
@@ -319,7 +319,7 @@ func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 	}
 	alone := map[string]string{}
 	for _, level := range []string{"off", "shadow", "warning"} {
-		put(t, map[string]string{"golyze.yaml": on + trial(level)})
+		put(t, map[string]string{".golyze.yaml": on + trial(level)})
 		for _, format := range []string{"text"} {
 			code, stdout, stderr := run("run", "--format", format)
 			if level == "off" {
@@ -330,7 +330,7 @@ func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 			}
 		}
 	}
-	put(t, map[string]string{"golyze.yaml": on + trial("shadow")})
+	put(t, map[string]string{".golyze.yaml": on + trial("shadow")})
 	_, stdout, _ := run("run", "--format", "json")
 	if strings.Count(stdout, `"shadow"`) != 2 || strings.Count(stdout, `"staticcheck/SA4017"`) != 1 {
 		t.Errorf("json: %s", stdout)

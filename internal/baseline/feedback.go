@@ -28,7 +28,7 @@ type Judgment struct {
 	// built-in rule has the golyze version instead, which ends no judgment.
 	Detects string `yaml:"detects,omitempty"`
 	Golyze  string `yaml:"golyze,omitempty"`
-	// Options are those of the rule that golyze.yaml had for the file.
+	// Options are those of the rule that .golyze.yaml had for the file.
 	Options map[string]any `yaml:"options"`
 	Useful  bool           `yaml:"useful"`
 	// Sampled: `golyze rule sample` had picked the finding.

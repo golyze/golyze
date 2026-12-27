@@ -18,7 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// checkFixable returns an error for an entry of golyze.yaml that says whether
+// checkFixable returns an error for an entry of .golyze.yaml that says whether
 // the fixes of a rule without any are safe. A nil check may be a Go rule that
 // this golyze was not built with.
 func checkFixable(c *config.Config, chk *linters.Check) error {

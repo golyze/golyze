@@ -33,10 +33,10 @@ func TestRunFixLeavesOutNewerStandardLibrary(t *testing.T) {
 				rule = callsRule{Name: "r", Func: "old", Fix: "fresh", Message: "call fresh"}
 			}
 			textModule(t, withRuleModules(t, map[string]string{
-				"go.mod":      fmt.Sprintf("module example.com/m\n\ngo %s\n", tc.version),
-				"golyze.yaml": "rules:\n  local/r: error\n",
-				rulesFile:     rulesOf(rule),
-				"a.go":        tc.before,
+				"go.mod":       fmt.Sprintf("module example.com/m\n\ngo %s\n", tc.version),
+				".golyze.yaml": "rules:\n  local/r: error\n",
+				rulesFile:      rulesOf(rule),
+				"a.go":         tc.before,
 			}))
 			_, stdout, stderr := runAsGolyze([]string{"run", "--fix-suggestions"})
 			if stderr != tc.stderr {
@@ -50,10 +50,10 @@ func TestRunFixLeavesOutNewerStandardLibrary(t *testing.T) {
 func TestLSPRefusesAFixNewerThanTheModule(t *testing.T) {
 	const text = "package m\n\nimport \"errors\"\n\nfunc join(a, b error) error { return a }\n\nfunc F(err error) error {\n\treturn join(err, errors.New(\"x\"))\n}\n"
 	module(t, withRuleModules(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.19\n",
-		"golyze.yaml": "rules:\n  local/r: error\n",
-		rulesFile:     rulesOf(callsRule{Name: "r", Func: "join", Fix: "errors.Join", Message: "call errors.Join"}),
-		"a.go":        "package m\n",
+		"go.mod":       "module example.com/m\n\ngo 1.19\n",
+		".golyze.yaml": "rules:\n  local/r: error\n",
+		rulesFile:      rulesOf(callsRule{Name: "r", Func: "join", Fix: "errors.Join", Message: "call errors.Join"}),
+		"a.go":         "package m\n",
 	}))
 	path := filepath.Join(workingDir(t), "a.go")
 	e := startEditor(t, "", false, workingDir(t))

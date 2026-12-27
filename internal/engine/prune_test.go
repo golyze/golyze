@@ -35,7 +35,7 @@ func Old() sig.T { body.Do(); return 0 }
 		"dep/sig/sig.go":   "package sig\n\ntype T int\n",
 		"dep/body/body.go": "package body\n\nfunc Do() {}\n",
 		"m/go.mod":         "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
-		"m/golyze.yaml":    "rules:\n  staticcheck/SA1019: error\n",
+		"m/.golyze.yaml":   "rules:\n  staticcheck/SA1019: error\n",
 		"m/r/r.go":         "package r\n\nimport \"example.com/dep/d\"\n\nfunc F() { d.Old() }\n",
 	})
 	dir := filepath.Join(root, "m")
@@ -43,7 +43,7 @@ func Old() sig.T { body.Do(); return 0 }
 	wave := regexp.MustCompile(`computed (\d+) packages \(\d+ linted, (\d+) skipped\)`)
 	run := func(cacheDir string) (issues []string, log string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}

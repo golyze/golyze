@@ -97,7 +97,7 @@ var V X
 
 	run := func(t *testing.T, dir, cacheDir, pattern string) (found, unused, skipped []string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +133,7 @@ var V X
 	t.Run("every rule", func(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, files)
-		writeTree(t, dir, map[string]string{"golyze.yaml": rulesOfLinters(func(linter string) bool { return linter != "golyze" }), "b/x.go": missing})
+		writeTree(t, dir, map[string]string{".golyze.yaml": rulesOfLinters(func(linter string) bool { return linter != "golyze" }), "b/x.go": missing})
 		found, unused, skipped := run(t, dir, "", "./...")
 		if !slices.ContainsFunc(found, func(s string) bool { return strings.HasSuffix(s, "undefined: X") }) {
 			t.Errorf("the undefined type is not reported: %q", found)
@@ -145,7 +145,7 @@ var V X
 	t.Run("cached", func(t *testing.T) {
 		dir, cacheDir := t.TempDir(), t.TempDir()
 		writeTree(t, dir, files)
-		writeTree(t, dir, map[string]string{"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  unused/unused-object: error\n"})
+		writeTree(t, dir, map[string]string{".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  unused/unused-object: error\n"})
 		for i, src := range []string{declared, missing, declared, missing} {
 			writeTree(t, dir, map[string]string{"b/x.go": src})
 			for _, pattern := range []string{"./...", "./field"} {
@@ -162,7 +162,7 @@ var V X
 	t.Run("declaring package not linted", func(t *testing.T) {
 		dir := t.TempDir()
 		writeTree(t, dir, files)
-		writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n", "b/x.go": missing})
+		writeTree(t, dir, map[string]string{".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n", "b/x.go": missing})
 		if _, _, skipped := run(t, dir, "", "./field"); !slices.Equal(skipped, []string{"field"}) {
 			t.Errorf("field was not analyzed, and nothing says so")
 		}
@@ -200,9 +200,9 @@ var V X
 				if err != nil {
 					t.Fatal(err)
 				}
-				writeTree(t, dir, map[string]string{"go.mod": files["go.mod"], "b/b.go": decls, "b/x.go": missing, "golyze.yaml": test.yaml + "rules:\n  unused/unused-object: error\n"})
+				writeTree(t, dir, map[string]string{"go.mod": files["go.mod"], "b/b.go": decls, "b/x.go": missing, ".golyze.yaml": test.yaml + "rules:\n  unused/unused-object: error\n"})
 				writeTree(t, dir, test.files)
-				cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+				cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -239,11 +239,11 @@ func TestMissingTypesBack(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, dir, map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
-				"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.X }\n\nfunc New() T { return T{} }\n",
-				"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) { t.Log(New()) }\n",
-				"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nfunc F() { b.New().F.Old() }\n",
+				"go.mod":       "module example.com/m\n\ngo 1.27\n",
+				".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
+				"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.X }\n\nfunc New() T { return T{} }\n",
+				"b/b_test.go":  "package b\n\nimport \"testing\"\n\nfunc TestNew(t *testing.T) { t.Log(New()) }\n",
+				"c/c.go":       "package c\n\nimport \"example.com/m/b\"\n\nfunc F() { b.New().F.Old() }\n",
 			})
 			for i, src := range []string{a, edited, a, edited, a} {
 				if src != "" {
@@ -341,11 +341,11 @@ var (
 		"indirect":    "var A [sized.Z - 24]byte",
 	}
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  unused/unused-object: error\n",
-		"z/z.go":      "package z\n\ntype Z struct{ Y, X int }\n\nfunc (Z) Lock() {}\n\ntype I_Z interface{ Name() string }\n\ntype N_Z interface{ ~int | ~string }\n\nconst C_Z = 4\n\ntype M_Z map[string]int\n\nconst Key = \"k\"\n",
-		"sized/z.go":  "package sized\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/b\"\n)\n\nconst Z = unsafe.Sizeof(b.Row{})\n",
-		"own/r/r.go":  "package r\n\nimport \"unsafe\"\n\ntype A struct{ B [unsafe.Sizeof(B{})]int }\n\ntype B struct{ A A }\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  unused/unused-object: error\n",
+		"z/z.go":       "package z\n\ntype Z struct{ Y, X int }\n\nfunc (Z) Lock() {}\n\ntype I_Z interface{ Name() string }\n\ntype N_Z interface{ ~int | ~string }\n\nconst C_Z = 4\n\ntype M_Z map[string]int\n\nconst Key = \"k\"\n",
+		"sized/z.go":   "package sized\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/b\"\n)\n\nconst Z = unsafe.Sizeof(b.Row{})\n",
+		"own/r/r.go":   "package r\n\nimport \"unsafe\"\n\ntype A struct{ B [unsafe.Sizeof(B{})]int }\n\ntype B struct{ A A }\n",
 		"own/p.go": `package own
 
 import (
@@ -411,7 +411,7 @@ func (u U) Convert(err error) { u.s = string(err) }
 		writeTree(t, dir, map[string]string{"b/b.go": strings.ReplaceAll(decls, "NAME", name)})
 		var skipped, errs []string
 		cachetest.Check(t, fmt.Sprintf("run %d", i), cacheDir, func(cacheDir string) ([]string, string) {
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}

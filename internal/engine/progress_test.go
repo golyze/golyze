@@ -94,7 +94,7 @@ func TestLongRunNamesRules(t *testing.T) {
 		{1, `golyze: this run took [^;]+; golyze run --no-cache --timing .*\n$`},
 	} {
 		dir := t.TempDir()
-		files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  staticcheck/SA4005: error\n"}
+		files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  staticcheck/SA4005: error\n"}
 		for i := range c.packages {
 			files[fmt.Sprintf("p%d/p.go", i)] = fmt.Sprintf("package p%d\n\nfunc F() int { return 1 }\n", i)
 		}

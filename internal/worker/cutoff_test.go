@@ -70,7 +70,7 @@ func TestCutoffsWithGoRules(t *testing.T) {
 			}
 			goMod := "module example.com/m\n\ngo 1.27\n"
 			write(filepath.Join(mod, "go.mod"), goMod)
-			write(filepath.Join(mod, "golyze.yaml"), "rules:\n  local/r: error\n")
+			write(filepath.Join(mod, ".golyze.yaml"), "rules:\n  local/r: error\n")
 			d := filepath.Join(mod, "d", "d.go")
 			write(d, "package d\n\nimport \"example.com/m/e\"\n\nfunc New(on bool) int { return e.V }\n")
 			write(filepath.Join(mod, "p", "p.go"), "package p\n\nimport \"example.com/m/d\"\n\nvar V = d.New(true)\n")

@@ -18,7 +18,7 @@ You may use AI for issues and pull requests, and you do not have to say so. You 
 ```sh
 go test ./...
 go vet ./...
-go run ./cmd/golyze run ./...                  # golyze lints itself with golyze.yaml
+go run ./cmd/golyze run ./...                  # golyze lints itself with .golyze.yaml
 gofmt -l cmd bench internal golyzemain release  # lists files that need formatting
 ```
 
@@ -162,7 +162,7 @@ The test reads the options, flags and rules from the code of each linter's modul
   ```yaml
     honnef.co/go/tools:
       not-offered:
-        - reason: golyze.yaml turns rules on and off.
+        - reason: .golyze.yaml turns rules on and off.
           items: [option Config.Checks]
   ```
 

@@ -17,7 +17,7 @@ import (
 )
 
 // The rule IDs of errors in the linted code. They are no checks, so
-// golyze.yaml cannot set them and no comment suppresses them.
+// .golyze.yaml cannot set them and no comment suppresses them.
 const (
 	syntaxRule    = "golyze/syntax"
 	typecheckRule = "golyze/typecheck"

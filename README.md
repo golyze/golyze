@@ -48,7 +48,7 @@ This works for an analyzer whose findings are all fixed. Until then, one old fin
 | Old violations | Fail the package before its tests run. `disable` turns the analyzer off for a whole package, new code included | Stay in a [baseline](docs/configuration.md#old-violations), and only new ones fail |
 | Only what a change added | No | `golyze run --new` |
 | Accepting a single finding | No | A [comment](docs/configuration.md#suppressions) with the reason |
-| Options of an analyzer | Only in its Go code | In `golyze.yaml` |
+| Options of an analyzer | Only in its Go code | In `.golyze.yaml` |
 | Advice, such as simpler code | Not meant for it, since every finding fails | Level `warning` |
 | Where it runs | `go test`, on the packages that you test | `golyze run`, on the whole module, and in [editors](docs/editors.md) |
 | Checks that a library brings for its users | Yes, the library's own `go.vet` file turns them on | No |
@@ -76,7 +76,7 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
+In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `.golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
 
 ```sh
 golyze init
@@ -110,7 +110,7 @@ This takes [errcheck](https://github.com/kisielk/errcheck), which reports errors
 ```console
 $ golyze rule add github.com/kisielk/errcheck/errcheck
 added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
-next: add local/errcheck: shadow under rules in golyze.yaml
+next: add local/errcheck: shadow under rules in .golyze.yaml
 ```
 
 **2. Look at what it finds.** At `shadow`, a rule fails nothing. `golyze rule sample` prints its findings with their code, to judge whether they are worth fixing:
@@ -124,7 +124,7 @@ api/api.go:13:9: local/errcheck: unchecked error
 4 of 4 findings, 0 judged
 ```
 
-**3. Turn it on.** Set it to `error` in `golyze.yaml`, and record the old findings in the [baseline](docs/configuration.md#old-violations), one file for each rule:
+**3. Turn it on.** Set it to `error` in `.golyze.yaml`, and record the old findings in the [baseline](docs/configuration.md#old-violations), one file for each rule:
 
 ```console
 $ golyze baseline update
@@ -156,7 +156,7 @@ golyze baseline update
 
 When the file of a rule is gone, all of the code follows it, except where `golyze baseline update --drop-off-rules` dropped the record of files where the rule is off.
 
-**6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. `golyze rule held local/errcheck` lists what golyze holds back of it because of comments and `golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
+**6. Move it to `go test`, or keep it.** A rule with nothing left can stay in golyze or move to a `go.vet` file. `golyze rule held local/errcheck` lists what golyze holds back of it because of comments and `.golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
 
 ```text
 // go.vet
@@ -200,7 +200,7 @@ golyze explain staticcheck/SA4006   # what a rule checks, its options and its le
 
 ## Configuration
 
-golyze reads `golyze.yaml`. Every rule has an ID of the form `linter/check`.
+golyze reads `.golyze.yaml`. Every rule has an ID of the form `linter/check`.
 
 ```yaml
 extends:
@@ -241,7 +241,7 @@ var Analyzers = []*analysis.Analyzer{
 }
 ```
 
-Then turn them on in `golyze.yaml`:
+Then turn them on in `.golyze.yaml`:
 
 ```yaml
 rules:

@@ -113,20 +113,20 @@ func TestInit(t *testing.T) {
 	initRepo(t, map[string]string{
 		"go.mod": goMod,
 		"a.go":   old,
-		// A rule of its own, which a golyze.yaml below turns on.
-		"sub/golyze.yaml":  "extends: [golyze:recommended]\nrules:\n  local/nonow: error\n",
+		// A rule of its own, which a .golyze.yaml below turns on.
+		"sub/.golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/nonow: error\n",
 		"sub/now.go":       "package sub\n\nimport \"time\"\n\nfunc Now() time.Time { return time.Now() }\n",
 		"sub/" + rulesFile: noCalls("nonow", "time.Now"),
 	})
-	wantInit(t, 0, "Wrote golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.",
+	wantInit(t, 0, "Wrote .golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.",
 		"Recorded 4 findings in .golyze/baseline")
-	wantFile(t, "golyze.yaml", "extends: [golyze:recommended]\n")
+	wantFile(t, ".golyze.yaml", "extends: [golyze:recommended]\n")
 	wantFile(t, claudeSkill, string(initSkill))
 	wantFile(t, codexSkill, string(initSkill))
 	wantFile(t, "AGENTS.md", initAgentsLine+"\n")
 	wantRun(t, "after init", 0, "0 findings (4 in the baseline not shown)\n")
 
-	wantRefused(t, 2, "golyze.yaml already exists", "nothing was written")
+	wantRefused(t, 2, ".golyze.yaml already exists", "nothing was written")
 
 	put(t, map[string]string{"a.go": old + "\nfunc B() {\n\terrors.New(\"d\")\n}\n"})
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "a.go:12") {
@@ -143,7 +143,7 @@ func TestInitBesideGolangciLint(t *testing.T) {
 		"a.go":          "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
 		".golangci.yml": yml,
 	})
-	out := wantInit(t, 0, "Wrote golyze.yaml.", "Recorded 1 finding in .golyze/baseline")
+	out := wantInit(t, 0, "Wrote .golyze.yaml.", "Recorded 1 finding in .golyze/baseline")
 	if strings.Contains(out, "golangci") {
 		t.Errorf("golyze init printed\n%swant no word of golangci-lint", out)
 	}
@@ -164,13 +164,13 @@ func chdirResolved(t *testing.T) {
 	t.Chdir(wd)
 }
 
-// The runs before golyze init, with no golyze.yaml, are not those of the one it
+// The runs before golyze init, with no .golyze.yaml, are not those of the one it
 // writes.
 func TestInitAfterRuns(t *testing.T) {
 	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
 	chdirResolved(t)
 	record(t, 0, next)
-	wantInit(t, 0, "Wrote golyze.yaml.")
+	wantInit(t, 0, "Wrote .golyze.yaml.")
 	wantRun(t, "after init", 0, "")
 }
 
@@ -185,10 +185,10 @@ func TestInitInASecondModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir("one")
-	wantInit(t, 0, "Wrote golyze.yaml.", "Wrote ../"+claudeSkill, "Wrote ../AGENTS.md.")
+	wantInit(t, 0, "Wrote .golyze.yaml.", "Wrote ../"+claudeSkill, "Wrote ../AGENTS.md.")
 	t.Chdir(filepath.Join(root, "two"))
-	if out := wantInit(t, 0, "Wrote golyze.yaml.", "Recorded 1 finding"); strings.Count(out, "Wrote ")+strings.Count(out, "Added ") != 1 {
-		t.Errorf("the second module got more than a golyze.yaml:\n%s", out)
+	if out := wantInit(t, 0, "Wrote .golyze.yaml.", "Recorded 1 finding"); strings.Count(out, "Wrote ")+strings.Count(out, "Added ") != 1 {
+		t.Errorf("the second module got more than a .golyze.yaml:\n%s", out)
 	}
 	wantRun(t, "the second module", 0, "0 findings (1 in the baseline not shown)\n")
 }
@@ -199,7 +199,7 @@ func TestInitRecordsNothingBesideARecord(t *testing.T) {
 		"go.mod": goMod, "a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
 		".golyze/baseline/govet/unusedresult.yaml": "\".:B\": 1\n",
 	})
-	wantInit(t, 0, "Wrote golyze.yaml.", "Recorded nothing, because there is a record in .golyze already")
+	wantInit(t, 0, "Wrote .golyze.yaml.", "Recorded nothing, because there is a record in .golyze already")
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "govet/unusedresult") {
 		t.Errorf("golyze run: exit %d, %s", code, stdout)
 	}
@@ -218,7 +218,7 @@ func TestInitNamesWhatGitIgnores(t *testing.T) {
 	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
 	initGit(t, map[string]string{"go.mod": goMod, "a.go": old, ".gitignore": "/*.yaml\n!/other.yaml\n.claude/\n"})
 	out := wantInit(t, 0,
-		"git ignores golyze.yaml, by the pattern /*.yaml in .gitignore:1. Other machines, such as CI, run without it",
+		"git ignores .golyze.yaml, by the pattern /*.yaml in .gitignore:1. Other machines, such as CI, run without it",
 		"git ignores "+claudeSkill+", by the pattern .claude/ in .gitignore:3.\n")
 	if n := strings.Count(out, "git ignores"); n != 2 {
 		t.Errorf("%d lines about git, want 2:\n%s", n, out)
@@ -257,7 +257,7 @@ func TestInitNamesOtherModules(t *testing.T) {
 		"server/go.mod": mod("server"), "server/a.go": code("server"),
 		"server/sub/go.mod": mod("sub"), "server/sub/a.go": code("sub"),
 		"clean/go.mod": mod("clean"), "clean/a.go": "package clean\n",
-		"own/go.mod": mod("own"), "own/a.go": code("own"), "own/golyze.yaml": "extends: [golyze:recommended]\n",
+		"own/go.mod": mod("own"), "own/a.go": code("own"), "own/.golyze.yaml": "extends: [golyze:recommended]\n",
 		"empty/go.mod": mod("empty"),
 	})
 	commitAll(t)
@@ -276,15 +276,15 @@ func TestInitNamesOtherModules(t *testing.T) {
 	wantInit(t, 0, "  tools: 1 finding\nTo record what is there, run:\n  (cd 'tools' && golyze baseline update)\n")
 }
 
-// A golyze.yaml of its own would drop the rules of the one above.
+// A .golyze.yaml of its own would drop the rules of the one above.
 func TestInitBelowAConfiguration(t *testing.T) {
-	initRepo(t, map[string]string{"golyze.yaml": "rules: {govet/unusedresult: error}\n", "sub/go.mod": goMod, "sub/a.go": "package m\n"})
+	initRepo(t, map[string]string{".golyze.yaml": "rules: {govet/unusedresult: error}\n", "sub/go.mod": goMod, "sub/a.go": "package m\n"})
 	t.Chdir("sub")
-	wantRefused(t, 2, "../golyze.yaml applies to this module already: run golyze baseline update to record what is there", "nothing was written")
-	if code, stdout, stderr := run("init", "--own-config"); code != 0 || !strings.Contains(stdout, "Until now ../golyze.yaml applied to this module") {
+	wantRefused(t, 2, "../.golyze.yaml applies to this module already: run golyze baseline update to record what is there", "nothing was written")
+	if code, stdout, stderr := run("init", "--own-config"); code != 0 || !strings.Contains(stdout, "Until now ../.golyze.yaml applied to this module") {
 		t.Errorf("exit %d, %s%s", code, stdout, stderr)
 	}
-	wantFile(t, "golyze.yaml", initConfig)
+	wantFile(t, ".golyze.yaml", initConfig)
 }
 
 func TestInitRefuses(t *testing.T) {
@@ -299,7 +299,7 @@ func TestInitRefuses(t *testing.T) {
 		code  int
 		want  string
 	}{
-		{"a golyze.yaml", with(map[string]string{"golyze.yaml": ""}), 2, "golyze.yaml already exists"},
+		{"a .golyze.yaml", with(map[string]string{".golyze.yaml": ""}), 2, ".golyze.yaml already exists"},
 		{"another skill", with(map[string]string{codexSkill: "mine\n"}), 2, codexSkill + " exists with other content"},
 		{"a type error", with(map[string]string{"b.go": "package m\n\nfunc F() { x() }\n"}), 2, "nothing was written"},
 		{"a syntax error", with(map[string]string{"b.go": "package m\n\nfunc (\n"}), 2, "golyze/syntax"},
@@ -412,10 +412,10 @@ func TestInitWritesNothingThroughALink(t *testing.T) {
 		link(t, t.TempDir(), ".golyze")
 		wantRefused(t, 2, "nothing was written")
 	})
-	t.Run("golyze.yaml", func(t *testing.T) {
+	t.Run(".golyze.yaml", func(t *testing.T) {
 		initRepo(t, code)
-		link(t, "nowhere", "golyze.yaml")
-		wantRefused(t, 2, "golyze.yaml already exists")
+		link(t, "nowhere", ".golyze.yaml")
+		wantRefused(t, 2, ".golyze.yaml already exists")
 	})
 }
 
@@ -427,7 +427,7 @@ func TestInitWriteChecksAgain(t *testing.T) {
 		want   string
 	}{
 		{"AGENTS.md has grown", func(t *testing.T) { put(t, map[string]string{"AGENTS.md": "a\nb\n"}) }, "AGENTS.md changed while golyze ran"},
-		{"a file is there", func(t *testing.T) { put(t, map[string]string{"golyze.yaml": "mine\n"}) }, "golyze.yaml exists already"},
+		{"a file is there", func(t *testing.T) { put(t, map[string]string{".golyze.yaml": "mine\n"}) }, ".golyze.yaml exists already"},
 		{"AGENTS.md is a link", func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "out")
 			put(t, map[string]string{out: "a\n"})
@@ -489,7 +489,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(p *analysis
 	if err := os.Rename(".golyze", "sub/.golyze"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename("golyze.yaml", "sub/golyze.yaml"); err != nil {
+	if err := os.Rename(".golyze.yaml", "sub/.golyze.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"sub/s.go": "package sub\n", "other/o.go": "package other\n"})
@@ -501,7 +501,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(p *analysis
 	}
 }
 
-// A golyze.yaml that was empty when golyze run cached its results is not the one
+// A .golyze.yaml that was empty when golyze run cached its results is not the one
 // that golyze init writes, also for one that extends it.
 func TestInitAfterRunsWithAnEmptyConfiguration(t *testing.T) {
 	code := "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
@@ -510,17 +510,17 @@ func TestInitAfterRunsWithAnEmptyConfiguration(t *testing.T) {
 		files map[string]string
 	}{
 		{"its own files", map[string]string{"a.go": code}},
-		{"files of one that extends it", map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\n", "sub/a.go": code}},
+		{"files of one that extends it", map[string]string{"sub/.golyze.yaml": "extends: [../.golyze.yaml]\n", "sub/a.go": code}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			c.files["go.mod"], c.files["golyze.yaml"] = goMod, ""
+			c.files["go.mod"], c.files[".golyze.yaml"] = goMod, ""
 			// It turns the rules with facts on both times. The facts are keyed by
 			// those, so that only a configuration tells the runs of a package apart.
-			c.files["other/golyze.yaml"], c.files["other/o.go"] = "extends: [golyze:recommended]\n", "package other\n"
+			c.files["other/.golyze.yaml"], c.files["other/o.go"] = "extends: [golyze:recommended]\n", "package other\n"
 			initRepo(t, c.files)
 			chdirResolved(t)
 			run("run")
-			if err := os.Remove("golyze.yaml"); err != nil {
+			if err := os.Remove(".golyze.yaml"); err != nil {
 				t.Fatal(err)
 			}
 			wantInit(t, 0, "Recorded 1 finding")

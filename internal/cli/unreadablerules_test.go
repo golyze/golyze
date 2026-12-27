@@ -33,9 +33,9 @@ func TestUnreadableRuleDirectory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"a.go":        "package a\n",
-				"golyze.yaml": "rules:\n  local/r: error\n",
+				"go.mod":       "module example.com/m\n\ngo 1.27\n",
+				"a.go":         "package a\n",
+				".golyze.yaml": "rules:\n  local/r: error\n",
 			}
 			maps.Copy(files, tc.rules)
 			module(t, files)

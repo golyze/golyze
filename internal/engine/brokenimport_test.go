@@ -143,8 +143,8 @@ func TestBrokenImport(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeTree(t, dir, tc.files)
-			writeTree(t, dir, map[string]string{"go.mod": module, "golyze.yaml": "rules:\n  staticcheck/SA4000: error\n"})
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			writeTree(t, dir, map[string]string{"go.mod": module, ".golyze.yaml": "rules:\n  staticcheck/SA4000: error\n"})
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}

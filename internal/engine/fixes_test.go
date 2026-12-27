@@ -76,7 +76,7 @@ func identifiers(pass *analysis.Pass, prefix string) map[*ast.Ident]bool {
 // "safe" or "suggestion" and "file:start-end text" per edit, and the log.
 func fixTree(t *testing.T, dir, cacheDir string, o Options) ([]string, string) {
 	t.Helper()
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestFixes(t *testing.T) {
 			files: map[string]string{"a.go": "package m\n\nvar old1 int\n"},
 			want:  []string{`a.go:3 local/old suggestion a.go:15-19 "newold1"`},
 		},
-		"golyze.yaml decides, and an override without the key goes back to the default": {
+		".golyze.yaml decides, and an override without the key goes back to the default": {
 			yaml: "rules:\n  local/old: { level: error, fix: safe }\n  modernize/any: { level: error, fix: suggestion }\n" +
 				"overrides:\n  - files: [b.go]\n    rules:\n      local/old: warning\n      modernize/any: warning\n",
 			files: map[string]string{
@@ -176,7 +176,7 @@ func TestFixes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			tc.files["go.mod"], tc.files["golyze.yaml"] = fixGoMod, tc.yaml
+			tc.files["go.mod"], tc.files[".golyze.yaml"] = fixGoMod, tc.yaml
 			writeTree(t, dir, tc.files)
 			for _, compare := range []bool{false, true} {
 				if got, _ := fixTree(t, dir, "", Options{Compare: compare}); !slices.Equal(got, tc.want) {
@@ -193,11 +193,11 @@ func TestFixesCached(t *testing.T) {
 	useFixRules(t)
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      fixGoMod,
-		"golyze.yaml": "rules:\n  local/old: error\n  local/advised: error\n",
-		"a/a.go":      "package a\n\nvar advised1 int\n\nvar old1 int\n",
-		"a/a_test.go": "package a\n\nvar old2 int\n",
-		"b/b.go":      "package b\n\nvar old3 int\n",
+		"go.mod":       fixGoMod,
+		".golyze.yaml": "rules:\n  local/old: error\n  local/advised: error\n",
+		"a/a.go":       "package a\n\nvar advised1 int\n\nvar old1 int\n",
+		"a/a_test.go":  "package a\n\nvar old2 int\n",
+		"b/b.go":       "package b\n\nvar old3 int\n",
 	})
 	check := func(when, logged string) {
 		t.Helper()
@@ -233,17 +233,17 @@ func TestFixKeyErrors(t *testing.T) {
 	for yaml, want := range map[string]string{
 		"rules:\n  local/old: { level: error, fix: suggestion }\n":                                              "",
 		"rules:\n  modernize/any: { level: error, fix: safe }\n":                                                "",
-		"rules:\n  staticcheck/SA4000: { level: error, fix: safe }\n":                                           "golyze.yaml:2: staticcheck/SA4000" + none,
-		"rules:\n  govet/nilness: { level: off, fix: safe }\n":                                                  "golyze.yaml:2: govet/nilness" + none,
+		"rules:\n  staticcheck/SA4000: { level: error, fix: safe }\n":                                           ".golyze.yaml:2: staticcheck/SA4000" + none,
+		"rules:\n  govet/nilness: { level: off, fix: safe }\n":                                                  ".golyze.yaml:2: govet/nilness" + none,
 		"rules:\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n":                            "",
-		"rules:\n  golyze/suppression-reason: { level: warning, fix: safe }\n":                                  "golyze.yaml:2: golyze/suppression-reason" + none,
-		"rules:\n  local/old: { level: error, fix: always }\n":                                                  `golyze.yaml:2: rules: local/old: unknown fix "always" (want safe or suggestion)`,
-		"rules:\n  local/old: { level: error, fix: }\n":                                                         `golyze.yaml:2: rules: local/old: unknown fix "" (want safe or suggestion)`,
-		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/old: { level: error, fix: { edit: safe } }\n": `golyze.yaml:4: rules: local/old: unknown fix "" (want safe or suggestion)`,
+		"rules:\n  golyze/suppression-reason: { level: warning, fix: safe }\n":                                  ".golyze.yaml:2: golyze/suppression-reason" + none,
+		"rules:\n  local/old: { level: error, fix: always }\n":                                                  `.golyze.yaml:2: rules: local/old: unknown fix "always" (want safe or suggestion)`,
+		"rules:\n  local/old: { level: error, fix: }\n":                                                         `.golyze.yaml:2: rules: local/old: unknown fix "" (want safe or suggestion)`,
+		"overrides:\n  - files: [\"**\"]\n    rules:\n      local/old: { level: error, fix: { edit: safe } }\n": `.golyze.yaml:4: rules: local/old: unknown fix "" (want safe or suggestion)`,
 	} {
 		dir := t.TempDir()
-		writeTree(t, dir, map[string]string{"golyze.yaml": yaml})
-		c, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		writeTree(t, dir, map[string]string{".golyze.yaml": yaml})
+		c, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err == nil {
 			_, err = Checks(c)
 		}

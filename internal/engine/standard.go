@@ -83,5 +83,5 @@ func refusal(goroot, word string) string {
 	if word == "cmd" || strings.HasPrefix(word, "cmd/") {
 		src = filepath.Join(src, "cmd") // a module of its own
 	}
-	return fmt.Sprintf("there is no path %s here, and golyze does not lint the standard library (to lint it on purpose, run golyze in %s, with --config for the golyze.yaml of another module)", word, src)
+	return fmt.Sprintf("there is no path %s here, and golyze does not lint the standard library (to lint it on purpose, run golyze in %s, with --config for the .golyze.yaml of another module)", word, src)
 }

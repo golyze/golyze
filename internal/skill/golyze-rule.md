@@ -7,7 +7,7 @@ description: Turn a convention of the repository into a golyze rule. Use when as
 
 The user decides which rules the repository has. Propose a rule, wait for the answer, and write only what they agreed to. When they asked for one exact rule, that is the answer: start at step 2. A rule that is already at `warning` or `error` is different: show the user what you would change in it, and ask, before you edit it.
 
-Without a `golyze.yaml`, golyze is not set up here. Ask the user about that first: `golyze init` does it.
+Without a `.golyze.yaml`, golyze is not set up here. Ask the user about that first: `golyze init` does it.
 
 ## 1. Propose
 
@@ -36,7 +36,7 @@ Then stop, and change no file until the user answers.
 
 ## 3. Write or add it
 
-Each way ends with the line for `golyze.yaml`, which step 4 adds.
+Each way ends with the line for `.golyze.yaml`, which step 4 adds.
 
 ### A published analyzer
 
@@ -71,7 +71,7 @@ The name has lower-case letters, digits and `_`, and the ID is `local/<name>`. T
 
 ## 4. Try it at shadow
 
-Add the rule to `golyze.yaml` at the level `shadow`, and turn it off where it does not apply:
+Add the rule to `.golyze.yaml` at the level `shadow`, and turn it off where it does not apply:
 
 ```yaml
 rules:

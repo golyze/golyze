@@ -273,7 +273,7 @@ func (r *Request) prepare(trusted []string, docs, others map[string]document) (u
 	case !ok:
 		return "it is in none of the trusted directories any more", nil, nil
 	case !configured(r.Dir):
-		return "no Go file has a golyze.yaml in its directory or above", nil, nil
+		return "no Go file has a .golyze.yaml in its directory or above", nil, nil
 	}
 	r.Allowed = func(edited map[string][]byte) error { return allowed(trusted, dir, real, edited) }
 	r.Edited, read = unsaved(real, trusted, docs, others)

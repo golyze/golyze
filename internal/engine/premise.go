@@ -52,7 +52,7 @@ func premisedIn(pr *premise.Premise, dir string) Premised {
 	return out
 }
 
-// checkPremise rejects a premise that golyze.yaml cannot give a rule.
+// checkPremise rejects a premise that .golyze.yaml cannot give a rule.
 func (f *fileOptions) checkPremise(c *config.Config, id string, chk *linters.Check) error {
 	switch {
 	case c.Rules[id].Premise == nil || chk == nil:
@@ -63,7 +63,7 @@ func (f *fileOptions) checkPremise(c *config.Config, id string, chk *linters.Che
 	return nil
 }
 
-// checkStyle rejects the mark of a style rule where golyze.yaml cannot give it.
+// checkStyle rejects the mark of a style rule where .golyze.yaml cannot give it.
 func (f *fileOptions) checkStyle(c *config.Config, id string, chk *linters.Check) error {
 	switch {
 	case c.Rules[id].Style == nil || chk == nil:
@@ -140,7 +140,7 @@ type conditional struct {
 }
 
 // conditionals lists the enabled rules of a configuration that have a premise.
-// Only golyze.yaml gives a Go rule one, so this needs no golyze with the rule.
+// Only .golyze.yaml gives a Go rule one, so this needs no golyze with the rule.
 func (s *scope) conditionals(c *config.Config) []conditional {
 	var out []conditional
 	for _, chk := range s.enabled[c] {
@@ -255,7 +255,7 @@ func (s *scope) retire(roots []*load.Package) (notNeeded func() []report.NotNeed
 				n.Removable = false
 			}
 			// go lints no nested module with this one, and its files can have the
-			// same golyze.yaml.
+			// same .golyze.yaml.
 			for _, e := range n.Config {
 				for _, pr := range premises[k] {
 					if n.Removable && s.neededBelow(filepath.Dir(e.Filename), k.dir, pr) {

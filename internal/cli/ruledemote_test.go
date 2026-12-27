@@ -25,7 +25,7 @@ const (
 func demotable(t *testing.T, config string, n, wrong int, extra map[string]string) {
 	t.Helper()
 	printlns(t, 40)
-	put(t, map[string]string{"golyze.yaml": config})
+	put(t, map[string]string{".golyze.yaml": config})
 	put(t, extra)
 	judgeMore(t, n, wrong)
 	ownGit(t)
@@ -91,9 +91,9 @@ const nothingToLower = "nothing to lower: that takes a style rule at error with 
 func TestRuleDemote(t *testing.T) {
 	demotable(t, atErrorIn, 31, 9, nil)
 	before := succeed(t, "run")
-	wantText(t, "output", demote(t), "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  golyze.yaml:4\n")
-	wantText(t, "golyze.yaml", read(t, "golyze.yaml"), strings.Replace(atErrorIn, "level: error", "level: warning", 1))
-	wantText(t, "status", status(t), " M golyze.yaml\n")
+	wantText(t, "output", demote(t), "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  .golyze.yaml:4\n")
+	wantText(t, ".golyze.yaml", read(t, ".golyze.yaml"), strings.Replace(atErrorIn, "level: error", "level: warning", 1))
+	wantText(t, "status", status(t), " M .golyze.yaml\n")
 	wantText(t, "golyze run", succeed(t, "run"), before)
 	wantText(t, "again", demote(t), nothingToLower)
 }
@@ -144,21 +144,21 @@ func TestRuleDemoteWhereItIsSet(t *testing.T) {
 	const base = "rules:\n  local/noprintln: { level: 'error', style: true }\n"
 	config := "extends: [golyze:recommended, ./lint/base.yaml]\noverrides:\n  - files: [\"b/**\"]\n    rules:\n      local/noprintln:\n        level: error\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: off\n"
 	demotable(t, config, 31, 9, map[string]string{"lint/base.yaml": base})
-	wantText(t, "output", demote(t), "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  golyze.yaml:5\n  lint/base.yaml:2\n")
+	wantText(t, "output", demote(t), "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  .golyze.yaml:5\n  lint/base.yaml:2\n")
 	wantText(t, "base.yaml", read(t, "lint/base.yaml"), strings.Replace(base, "error", "warning", 1))
-	wantText(t, "golyze.yaml", read(t, "golyze.yaml"), strings.Replace(config, "level: error", "level: warning", 1))
+	wantText(t, ".golyze.yaml", read(t, ".golyze.yaml"), strings.Replace(config, "level: error", "level: warning", 1))
 	succeed(t, "run", "--deny-warnings")
 }
 
 // A file that is lowered is also read through a link to it.
 func TestRuleDemoteThroughALink(t *testing.T) {
-	demotable(t, atErrorIn, 31, 9, map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml, ./base.yaml]\n", "sub/base.yaml": atErrorIn, "sub/a.go": "package sub\n"})
+	demotable(t, atErrorIn, 31, 9, map[string]string{"sub/.golyze.yaml": "extends: [../.golyze.yaml, ./base.yaml]\n", "sub/base.yaml": atErrorIn, "sub/a.go": "package sub\n"})
 	removed(t, "sub/base.yaml")
-	if err := os.Symlink("../golyze.yaml", "sub/base.yaml"); err != nil {
+	if err := os.Symlink("../.golyze.yaml", "sub/base.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	commitAll(t)
-	if got := demote(t); !strings.HasPrefix(got, "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  golyze.yaml:4\n") {
+	if got := demote(t); !strings.HasPrefix(got, "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  .golyze.yaml:4\n") {
 		t.Errorf("output:\n%s", got)
 	}
 }
@@ -168,13 +168,13 @@ func TestRuleDemoteCannot(t *testing.T) {
 	t.Run("alias", func(t *testing.T) {
 		config := "rules:\n  local/noprintln: { level: &l error, style: true }\n  govet/unusedresult: *l\n"
 		demotable(t, config, 31, 9, nil)
-		wantText(t, "output", demote(t), why+"golyze.yaml:2 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
+		wantText(t, "output", demote(t), why+".golyze.yaml:2 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
 		wantText(t, "status", status(t), "")
 	})
 	t.Run("alias in a mapping", func(t *testing.T) {
 		config := "rules:\n  govet/unusedresult: &l error\n  local/noprintln: { level: *l, style: true }\n"
 		demotable(t, config, 31, 9, nil)
-		wantText(t, "output", demote(t), why+"golyze.yaml:3 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
+		wantText(t, "output", demote(t), why+".golyze.yaml:3 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
 		wantText(t, "status", status(t), "")
 	})
 	t.Run("a symbolic link", func(t *testing.T) {
@@ -207,10 +207,10 @@ func TestRuleDemoteKeepsTestFilesOut(t *testing.T) {
 	}
 	demotableBuiltIn(t, config, code.String(), "staticcheck/ST1008")
 	const numbers = "31 of 31 judged findings are not useful"
-	wantText(t, "output", demote(t), "staticcheck/ST1008: stays at error, although "+numbers+": golyze:recommended sets it for all files but tests, which one entry in golyze.yaml cannot say: write the level and an override there\nnothing to lower\n")
+	wantText(t, "output", demote(t), "staticcheck/ST1008: stays at error, although "+numbers+": golyze:recommended sets it for all files but tests, which one entry in .golyze.yaml cannot say: write the level and an override there\nnothing to lower\n")
 	wantText(t, "status", status(t), "")
-	put(t, map[string]string{"golyze.yaml": config + "rules:\n  staticcheck/ST1008: error\n"})
-	wantText(t, "with an entry", demote(t), "staticcheck/ST1008: error -> warning ("+numbers+")\n  golyze.yaml:3\n")
+	put(t, map[string]string{".golyze.yaml": config + "rules:\n  staticcheck/ST1008: error\n"})
+	wantText(t, "with an entry", demote(t), "staticcheck/ST1008: error -> warning ("+numbers+")\n  .golyze.yaml:3\n")
 }
 
 // The lines of a refusal are those of the files as they are, whatever was lowered in
@@ -221,7 +221,7 @@ func TestRuleDemoteNamesTheLineOnDisk(t *testing.T) {
 	for i := range 40 {
 		fmt.Fprintf(&code, "\nvar V_%d =\n\tfmt.Sprintf(\"x\")\n", i)
 	}
-	const why = ": stays at error, although 31 of 31 judged findings are not useful: golyze.yaml:%d sets it: the level is written in a way that golyze cannot edit: write it plainly\n"
+	const why = ": stays at error, although 31 of 31 judged findings are not useful: .golyze.yaml:%d sets it: the level is written in a way that golyze cannot edit: write it plainly\n"
 	const shared = "      govet/unusedresult: &l error\n"
 	t.Run("the same rule", func(t *testing.T) {
 		demotableBuiltIn(t, "extends: [golyze:recommended]\nrules:\n  govet/printf: error\noverrides:\n  - files: [\"b/**\"]\n    rules:\n"+shared+"      staticcheck/S1039: *l\n", code.String(), "staticcheck/S1039")
@@ -229,7 +229,7 @@ func TestRuleDemoteNamesTheLineOnDisk(t *testing.T) {
 	})
 	t.Run("another rule", func(t *testing.T) {
 		demotableBuiltIn(t, "extends: [golyze:recommended]\nrules:\n  govet/printf: &l error\n  staticcheck/ST1003: *l\n", code.String(), "staticcheck/S1039", "staticcheck/ST1003")
-		wantText(t, "output", demote(t), "staticcheck/ST1003"+fmt.Sprintf(why, 4)+"staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  golyze.yaml:3\n")
+		wantText(t, "output", demote(t), "staticcheck/ST1003"+fmt.Sprintf(why, 4)+"staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  .golyze.yaml:3\n")
 	})
 }
 
@@ -237,7 +237,7 @@ func TestRuleDemoteNamesTheLineOnDisk(t *testing.T) {
 // demotable does, and committed.
 func demotableBuiltIn(t *testing.T, config, code string, rules ...string) {
 	t.Helper()
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": config, "a.go": code})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": config, "a.go": code})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	for _, rule := range rules {
 		places := samplePlace.FindAllString(succeed(t, "rule", "sample", rule), -1)
@@ -267,18 +267,18 @@ func TestRuleDemoteFromAPreset(t *testing.T) {
 		fmt.Fprintf(&code, "\nvar V%d = fmt.Sprintf(\"x\")\n", i)
 	}
 	demotableBuiltIn(t, config, code.String(), "staticcheck/S1039")
-	wantText(t, "output", demote(t), "staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  golyze.yaml:3\n")
-	wantText(t, "golyze.yaml", read(t, "golyze.yaml"), config+"rules:\n  staticcheck/S1039: warning\n")
+	wantText(t, "output", demote(t), "staticcheck/S1039: error -> warning (31 of 31 judged findings are not useful)\n  .golyze.yaml:3\n")
+	wantText(t, ".golyze.yaml", read(t, ".golyze.yaml"), config+"rules:\n  staticcheck/S1039: warning\n")
 	succeed(t, "run")
 }
 
-// A Go rule has its mark in golyze.yaml, and every configuration that has it at error
+// A Go rule has its mark in .golyze.yaml, and every configuration that has it at error
 // has to have it.
 func TestRuleDemoteAGoRule(t *testing.T) {
 	bin := goRuleModule(t, callRule("panic", "no panic"))
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	config := "rules:\n  local/call: { level: error, style: true }\n"
-	put(t, map[string]string{"golyze.yaml": config, "main.go": "package main\n\nfunc main() { panic(1) }\n"})
+	put(t, map[string]string{".golyze.yaml": config, "main.go": "package main\n\nfunc main() { panic(1) }\n"})
 	golyze := func(args ...string) string {
 		out, err := exec.Command(bin, args...).CombinedOutput()
 		if err != nil {
@@ -300,14 +300,14 @@ func TestRuleDemoteAGoRule(t *testing.T) {
 	if out := golyze("explain", "local/call"); !strings.Contains(out, "\nAbout style: golyze rule demote can lower it from error to warning\n") {
 		t.Errorf("golyze explain:\n%s", out)
 	}
-	put(t, map[string]string{"sub/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/call: error\n", "sub/a.go": "package sub\n"})
+	put(t, map[string]string{"sub/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/call: error\n", "sub/a.go": "package sub\n"})
 	const numbers = "31 of 31 judged findings are not useful"
 	wantText(t, "unmarked below", golyze("rule", "demote"), "local/call: stays at error, although "+numbers+": it is not marked as a style rule\nnothing to lower\n")
 	if err := os.RemoveAll("sub"); err != nil {
 		t.Fatal(err)
 	}
-	wantText(t, "marked", golyze("rule", "demote"), "local/call: error -> warning ("+numbers+")\n  golyze.yaml:2\n")
-	wantText(t, "golyze.yaml", read(t, "golyze.yaml"), strings.Replace(config, "error", "warning", 1))
+	wantText(t, "marked", golyze("rule", "demote"), "local/call: error -> warning ("+numbers+")\n  .golyze.yaml:2\n")
+	wantText(t, ".golyze.yaml", read(t, ".golyze.yaml"), strings.Replace(config, "error", "warning", 1))
 }
 
 func TestExplainStyle(t *testing.T) {
@@ -330,11 +330,11 @@ func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
 		want  string
 	}{
 		"own entries": {
-			map[string]string{"golyze.yaml": config, "sub/golyze.yaml": config},
-			"local/noprintln: error -> warning (30 of 30 judged findings are not useful)\n  sub/golyze.yaml:2\n",
+			map[string]string{".golyze.yaml": config, "sub/.golyze.yaml": config},
+			"local/noprintln: error -> warning (30 of 30 judged findings are not useful)\n  sub/.golyze.yaml:2\n",
 		},
 		"an entry for both": {
-			map[string]string{"base/levels.yaml": printing, "golyze.yaml": "extends: [./base/levels.yaml]\n", "sub/golyze.yaml": "extends: [../base/levels.yaml]\n"},
+			map[string]string{"base/levels.yaml": printing, ".golyze.yaml": "extends: [./base/levels.yaml]\n", "sub/.golyze.yaml": "extends: [../base/levels.yaml]\n"},
 			"local/noprintln: stays at error, although 30 of 30 judged findings are not useful: base/levels.yaml:2 sets it for another rule with this ID too\nnothing to lower\n",
 		},
 	} {

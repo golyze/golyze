@@ -1,6 +1,6 @@
 ---
 name: golyze
-description: Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing golyze.yaml.
+description: Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing .golyze.yaml.
 ---
 
 # golyze
@@ -52,9 +52,9 @@ Fix the code whenever you can. Otherwise propose one of these to the user:
   os.Remove(tmp) //golyze:ignore local/errcheck best-effort cleanup
   ```
 
-- **In an assembly file** (`.s`), no comment suppresses. Propose a glob in `ignores` of `golyze.yaml` for the file, also a generated one, or the record of old findings below.
+- **In an assembly file** (`.s`), no comment suppresses. Propose a glob in `ignores` of `.golyze.yaml` for the file, also a generated one, or the record of old findings below.
 
-- **For a rule that does not fit a kind of files**, such as tests, `overrides` in `golyze.yaml` instead of many comments:
+- **For a rule that does not fit a kind of files**, such as tests, `overrides` in `.golyze.yaml` instead of many comments:
 
   ```yaml
   overrides:

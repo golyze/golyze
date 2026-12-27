@@ -42,7 +42,7 @@ func trustedDirs(options json.RawMessage) ([]string, error) {
 // trusts returns where dir really is when that lies in one of the trusted
 // directories. A symbolic link in a trusted one makes nothing trusted that lies
 // elsewhere. A check has to run in the directory that this returns: by way of a
-// link from elsewhere it would read the golyze.yaml and the rules from there.
+// link from elsewhere it would read the .golyze.yaml and the rules from there.
 func trusts(trusted []string, dir string) (string, bool) {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -58,7 +58,7 @@ func trusts(trusted []string, dir string) (string, bool) {
 
 // below reports whether no symbolic link leads to dir from root, which has none.
 // The go command skips linked directories, but not one that has unsaved text: it
-// would list the package there, with a golyze.yaml and rules that can lie
+// would list the package there, with a .golyze.yaml and rules that can lie
 // outside of the trusted directories.
 func below(root, dir string) bool {
 	for ; dir != root; dir = filepath.Dir(dir) {
@@ -126,7 +126,7 @@ func within(dir, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// configured reports whether a Go file of the module in root has a golyze.yaml in
+// configured reports whether a Go file of the module in root has a .golyze.yaml in
 // its directory or above.
 func configured(root string) bool {
 	found := false
@@ -137,7 +137,7 @@ func configured(root string) bool {
 	return found
 }
 
-// eachConfigured calls yield with the golyze.yaml of each Go file of the module in
+// eachConfigured calls yield with the .golyze.yaml of each Go file of the module in
 // root that has one, until it returns false.
 func eachConfigured(root string, lookup *config.Lookup, yield func(path string) bool) {
 	_ = load.WalkListed(root, root, func(path string, d fs.DirEntry, err error) error {

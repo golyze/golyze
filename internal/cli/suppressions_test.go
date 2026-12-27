@@ -10,7 +10,7 @@ func TestSuppressionNeedsAReason(t *testing.T) {
 	file := func(comment string) map[string]string {
 		return map[string]string{"a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult" + comment + "\n}\n"}
 	}
-	repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded, "a.go": "package m\n"})
+	repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": guarded, "a.go": "package m\n"})
 
 	const missing = "a.go:6 golyze/suppression-reason\n"
 	put(t, file(""))

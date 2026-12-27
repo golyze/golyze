@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The levels as golyze.yaml has them. Package config, which has their type, imports
+// The levels as .golyze.yaml has them. Package config, which has their type, imports
 // this one.
 const (
 	levelWarning = "warning"
@@ -21,7 +21,7 @@ const (
 // leveled is an entry for a rule, with the scalar that has its level.
 type leveled struct{ key, level *yaml.Node }
 
-// levelsOf returns the entry that a golyze.yaml has for a rule under `rules`, and for
+// levelsOf returns the entry that a .golyze.yaml has for a rule under `rules`, and for
 // each of `overrides` that in it. The key is nil where there is none.
 func levelsOf(doc *yaml.Node, id string) (rules leveled, overrides []leveled) {
 	if len(doc.Content) == 0 {
@@ -63,7 +63,7 @@ func (l leveled) is(level string) bool {
 var errOther = errors.New("golyze cannot change the level there without changing something else")
 
 // Lower writes `warning` in place of `error` in the entry that the text of a
-// golyze.yaml has for a rule at a line.
+// .golyze.yaml has for a rule at a line.
 func Lower(data []byte, id string, line int) ([]byte, error) {
 	doc, err := read(data)
 	if err != nil {
@@ -112,7 +112,7 @@ func Lower(data []byte, id string, line int) ([]byte, error) {
 	return checked(apply(data, edits), want)
 }
 
-// AddWarning adds a rule at `warning` under `rules` of a golyze.yaml that has no
+// AddWarning adds a rule at `warning` under `rules` of a .golyze.yaml that has no
 // entry for it there. It goes to the start, where the text of the other entries, with
 // their comments, does not have to be told apart.
 func AddWarning(data []byte, id string) ([]byte, error) {
@@ -221,7 +221,7 @@ func member(in any, key string) any {
 	return m[key]
 }
 
-// Lowered returns the lines of the entries that a golyze.yaml has for a rule at
+// Lowered returns the lines of the entries that a .golyze.yaml has for a rule at
 // `warning` and had not before the edits of Lower and AddWarning.
 func Lowered(before, after []byte, id string) ([]int, error) {
 	was, err := read(before)

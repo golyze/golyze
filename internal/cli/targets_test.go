@@ -13,7 +13,7 @@ func TestTargetsArePathsInEveryCommand(t *testing.T) {
 	const finding = "net/n.go:3:10: " + anyText + " (modernize/any)\n"
 	files := map[string]string{
 		"go.mod":           "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":      "rules:\n  modernize/any: error\n",
+		".golyze.yaml":     "rules:\n  modernize/any: error\n",
 		"net/n.go":         violation,
 		"internal/db/d.go": strings.Replace(violation, "package net", "package db", 1),
 	}
@@ -32,7 +32,7 @@ func TestTargetsArePathsInEveryCommand(t *testing.T) {
 	})
 	t.Run("run --new", func(t *testing.T) {
 		ownGit(t)
-		textModule(t, map[string]string{"go.mod": files["go.mod"], "golyze.yaml": files["golyze.yaml"]})
+		textModule(t, map[string]string{"go.mod": files["go.mod"], ".golyze.yaml": files[".golyze.yaml"]})
 		git(t, "init", "-q", "-b", "main")
 		git(t, "add", "-A")
 		git(t, "commit", "-q", "-m", "base")

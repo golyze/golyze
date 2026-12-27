@@ -49,10 +49,10 @@ func notWritten(at string) string {
 // Fixes that a run does not apply, and comments that go with the code.
 func TestRunFixSaysWhatItLeavesOutAndDeletes(t *testing.T) {
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: { level: error, fix: suggestion }\n  golyze/unused-suppression: error\n",
-		"c/c.go":      "package c\n\nimport \"C\"\n\nvar a, b interface{}\nvar c int //golyze:ignore modernize/any\n",
-		"a.go":        "package m\n\nfunc F(a []int) bool {\n\t// Stays.\n\tfor _, x := range a { // each one\n\t\tif x == 1 {\n\t\t\treturn true /* found */\n\t\t}\n\t}\n\treturn false\n}\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: { level: error, fix: suggestion }\n  golyze/unused-suppression: error\n",
+		"c/c.go":       "package c\n\nimport \"C\"\n\nvar a, b interface{}\nvar c int //golyze:ignore modernize/any\n",
+		"a.go":         "package m\n\nfunc F(a []int) bool {\n\t// Stays.\n\tfor _, x := range a { // each one\n\t\tif x == 1 {\n\t\t\treturn true /* found */\n\t\t}\n\t}\n\treturn false\n}\n",
 	})
 	const cgo = "golyze: the fix of modernize/any is left out at c/c.go:5: golyze fixes no file that imports \"C\"\n" +
 		"golyze: the fix of golyze/unused-suppression is left out at c/c.go:6: golyze fixes no file that imports \"C\"\n"
@@ -78,9 +78,9 @@ func TestRunFixImportsOnce(t *testing.T) {
 		note  = "golyze: the fix of modernize/mapsloop is left out at a.go:12: it imports \"maps\" a second time\n"
 	)
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/mapsloop: error\n  staticcheck/ST1019: error\n",
-		"a.go":        src,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/mapsloop: error\n  staticcheck/ST1019: error\n",
+		"a.go":         src,
 	})
 	wantFixRun(t, "--fix", 1, "a.go:5:3: fixed: mapsloop: Replace m[k]=v loop with maps.Copy (modernize/mapsloop)\n"+left, note)
 	wantFiles(t, map[string]string{"a.go": fixed})
@@ -134,9 +134,9 @@ func TestRunFix(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			textModule(t, map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n",
-				"a.go":        anyParam, "b/b.go": sprintf,
+				"go.mod":       "module example.com/m\n\ngo 1.27\n",
+				".golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n",
+				"a.go":         anyParam, "b/b.go": sprintf,
 			})
 			wantFixRun(t, "--fix"+tc.args, 1, tc.before, "")
 			wantFiles(t, map[string]string{"a.go": anyFixed, "b/b.go": sprintf})
@@ -152,9 +152,9 @@ func TestRunFix(t *testing.T) {
 
 func TestRunFixJSON(t *testing.T) {
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n",
-		"a.go":        anyParam, "b/b.go": sprintf,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n",
+		"a.go":         anyParam, "b/b.go": sprintf,
 	})
 	type issue struct {
 		Rule, Text string
@@ -201,7 +201,7 @@ func TestRunFixJSON(t *testing.T) {
 func TestRunCountsFixes(t *testing.T) {
 	textModule(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n" +
+		".golyze.yaml": "rules:\n  modernize/any: warning\n  staticcheck/S1025: error\n" +
 			"overrides:\n  - files: [shadow/**]\n    rules:\n      modernize/any: shadow\n",
 		"a.go": anyParam, "b.go": strings.Replace(anyParam, "F", "G", 1), "shadow/a.go": anyParam, "b/b.go": sprintf,
 	})
@@ -224,11 +224,11 @@ func TestRunFixImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  staticcheck/S1025: error\n  local/errorf: error\n",
-		"a.go":        "package m\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc F(s string) string { return os.Args[0] + fmt.Sprintf(\"%s\", s) }\n",
-		"b.go":        "package m\n\nimport \"fmt\"\n\nfunc G() error { return fmt.Errorf(\"x\") }\n\nvar _ = fmt.Sprint\n",
-		"c.go":        ugly,
-		"a_test.go":   "package m\n\nimport \"testing\"\n\nfunc TestF(*testing.T) { F(\"\") }\n",
+		".golyze.yaml": "rules:\n  staticcheck/S1025: error\n  local/errorf: error\n",
+		"a.go":         "package m\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc F(s string) string { return os.Args[0] + fmt.Sprintf(\"%s\", s) }\n",
+		"b.go":         "package m\n\nimport \"fmt\"\n\nfunc G() error { return fmt.Errorf(\"x\") }\n\nvar _ = fmt.Sprint\n",
+		"c.go":         ugly,
+		"a_test.go":    "package m\n\nimport \"testing\"\n\nfunc TestF(*testing.T) { F(\"\") }\n",
 	})
 	out, err := exec.Command(bin, "run", "--fix-suggestions").Output()
 	if err != nil || strings.Count(string(out), ": fixed: ") != 3 {
@@ -251,9 +251,9 @@ func TestRunFixPasses(t *testing.T) {
 	}
 	for _, args := range []string{"--fix", "--fix --no-cache"} {
 		textModule(t, map[string]string{
-			"go.mod":      "module example.com/m\n\ngo 1.27\n",
-			"golyze.yaml": "rules:\n  modernize/slicescontains: error\n",
-			"a.go":        strings.TrimSuffix(src.String(), "\n"),
+			"go.mod":       "module example.com/m\n\ngo 1.27\n",
+			".golyze.yaml": "rules:\n  modernize/slicescontains: error\n",
+			"a.go":         strings.TrimSuffix(src.String(), "\n"),
 		})
 		if args == "--fix" {
 			run("run")
@@ -305,8 +305,8 @@ func TestRunFixesThatUndoEachOther(t *testing.T) {
 	const left = "main.go:3:6: use New (local/api)\n"
 	const stderr = "golyze: the fixes of local/api and local/back in main.go undo each other: change the code by hand at line 3\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n  local/back: { level: error, fix: safe }\n",
-		"main.go":     src,
+		".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n  local/back: { level: error, fix: safe }\n",
+		"main.go":      src,
 	})
 	for _, args := range [][]string{{"--fix"}, {"--fix", "--diff"}} {
 		want := left
@@ -335,20 +335,20 @@ func TestRunFixesThatUndoEachOther(t *testing.T) {
 func TestRunFixSuppressions(t *testing.T) {
 	const f = "func F(x interface{}) {}"
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/minmax: warning\n  govet/unusedresult: warning\n  golyze/unused-suppression: warning\n",
-		"line/a.go":   "package m\n\n// F does it.\n//golyze:ignore modernize/minmax it is needed\n" + f + "\n",
-		"end/a.go":    "package m\n\nvar a int //golyze:ignore modernize/minmax\n",
-		"first/a.go":  "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any why\n",
-		"same/a.go":   "package m\n\n" + f + " //golyze:ignore modernize/minmax,govet/unusedresult see modernize/minmax\n",
-		"middle/a.go": "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any,govet/unusedresult why\n",
-		"last/a.go":   "package m\n\n" + f + " //golyze:ignore modernize/any,modernize/minmax why\n",
-		"all/a.go":    "package m\n\nvar a int //golyze:ignore modernize/any,modernize/minmax,govet/unusedresult\n",
-		"whole/a.go":  "//golyze:ignore-file modernize/minmax\n\npackage m\n",
-		"next/a.go":   "//golyze:ignore-file modernize/minmax\n//golyze:ignore-file govet/unusedresult\n\npackage m\n\n//golyze:ignore modernize/minmax one\n//golyze:ignore modernize/any two\n//golyze:ignore govet/unusedresult,modernize/minmax three\n//golyze:ignore modernize/minmax four\n" + f + "\n",
-		"crlf/a.go":   "package m\r\n\r\nvar a int //golyze:ignore modernize/minmax\r\n\r\n//golyze:ignore modernize/minmax\r\nvar b int\r\n",
-		"eof/a.go":    "package m\n\nvar a int //golyze:ignore modernize/minmax",
-		"tests/a.go":  "package m\n\nvar a int //golyze:ignore modernize/minmax\n", "tests/a_test.go": "package m\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/minmax: warning\n  govet/unusedresult: warning\n  golyze/unused-suppression: warning\n",
+		"line/a.go":    "package m\n\n// F does it.\n//golyze:ignore modernize/minmax it is needed\n" + f + "\n",
+		"end/a.go":     "package m\n\nvar a int //golyze:ignore modernize/minmax\n",
+		"first/a.go":   "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any why\n",
+		"same/a.go":    "package m\n\n" + f + " //golyze:ignore modernize/minmax,govet/unusedresult see modernize/minmax\n",
+		"middle/a.go":  "package m\n\n" + f + " //golyze:ignore modernize/minmax,modernize/any,govet/unusedresult why\n",
+		"last/a.go":    "package m\n\n" + f + " //golyze:ignore modernize/any,modernize/minmax why\n",
+		"all/a.go":     "package m\n\nvar a int //golyze:ignore modernize/any,modernize/minmax,govet/unusedresult\n",
+		"whole/a.go":   "//golyze:ignore-file modernize/minmax\n\npackage m\n",
+		"next/a.go":    "//golyze:ignore-file modernize/minmax\n//golyze:ignore-file govet/unusedresult\n\npackage m\n\n//golyze:ignore modernize/minmax one\n//golyze:ignore modernize/any two\n//golyze:ignore govet/unusedresult,modernize/minmax three\n//golyze:ignore modernize/minmax four\n" + f + "\n",
+		"crlf/a.go":    "package m\r\n\r\nvar a int //golyze:ignore modernize/minmax\r\n\r\n//golyze:ignore modernize/minmax\r\nvar b int\r\n",
+		"eof/a.go":     "package m\n\nvar a int //golyze:ignore modernize/minmax",
+		"tests/a.go":   "package m\n\nvar a int //golyze:ignore modernize/minmax\n", "tests/a_test.go": "package m\n",
 	})
 	code, stdout, stderr := run("run", "--fix")
 	if code != 0 || strings.Contains(strings.ReplaceAll(stdout, ": fixed: ", ""), "suppresses nothing") != true || strings.Count(stdout, "tests/a.go") != 1 || stderr != "" {
@@ -370,7 +370,7 @@ func TestRunFixSuppressions(t *testing.T) {
 	})
 	wantFixRun(t, "--fix", 0, "", "")
 	const unsafe = "package m\n\nvar a int //golyze:ignore modernize/minmax\n"
-	put(t, map[string]string{"end/a.go": unsafe, "golyze.yaml": "rules:\n  modernize/minmax: warning\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n"})
+	put(t, map[string]string{"end/a.go": unsafe, ".golyze.yaml": "rules:\n  modernize/minmax: warning\n  golyze/unused-suppression: { level: warning, fix: suggestion }\n"})
 	if code, stdout, _ := run("run", "--fix", "end/a.go"); code != 0 || !strings.HasSuffix(stdout, "1 more finding can be fixed with --fix-suggestions\n") {
 		t.Errorf("as a suggestion: exit %d\n%s", code, stdout)
 	}
@@ -384,8 +384,8 @@ func TestRunFixThatAddsASuppression(t *testing.T) {
 	bin := goRuleModule(t, strings.Replace(fixRules, `"Old", "New"`, `"Old", "New //golyze:ignore local/r"`, 1))
 	const src = "package main\n\nconst (\n\tZero = iota\n\tOld\n)\n\nvar x = Old\n\nfunc main() { _ = x }\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
-		"main.go":     src,
+		".golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
+		"main.go":      src,
 	})
 	out, _ := exec.Command(bin, "run", "--fix").CombinedOutput()
 	if strings.Count(string(out), ": fixed: ") != 2 || strings.Count(string(out), "this comment gives no reason") != 2 {
@@ -428,8 +428,8 @@ var Analyzers = []*analysis.Analyzer{{Name: "group", Doc: "group", Run: func(pas
 `)
 	const src = "package main\n\nfunc main() {\n\t//golyze:ignore modernize/any it is old\n\tvar a interface{}\n\tvar b int\n\tvar c interface{}\n\n\tprintln(a, b, c)\n}\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  modernize/any: { level: error, fix: suggestion }\n  local/group: { level: error, fix: safe }\n",
-		"main.go":     src,
+		".golyze.yaml": "rules:\n  modernize/any: { level: error, fix: suggestion }\n  local/group: { level: error, fix: safe }\n",
+		"main.go":      src,
 	})
 	for _, args := range [][]string{{}, {}, {"--fix"}} {
 		cmd := exec.Command(bin, append([]string{"run"}, args...)...)
@@ -449,11 +449,11 @@ func TestRunFixKeepsSuppressionsWithoutADependency(t *testing.T) {
 	const far = "package far\n\nimport \"example.com/m/use\"\n\nvar a = use.F //golyze:ignore govet/unusedresult\n"
 	gen := map[string]string{"dep/gen.go": "package dep\n\ntype Error interface {\n\terror\n\tCode() int\n}\n"}
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/unusedresult: { level: error, options: { funcs: [example.com/m/dep.Close] } }\n  golyze/unused-suppression: error\n",
-		"dep/d.go":    "package dep\n\nfunc Close() Error { return nil }\n",
-		"use/u.go":    use,
-		"far/f.go":    far,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/unusedresult: { level: error, options: { funcs: [example.com/m/dep.Close] } }\n  golyze/unused-suppression: error\n",
+		"dep/d.go":     "package dep\n\nfunc Close() Error { return nil }\n",
+		"use/u.go":     use,
+		"far/f.go":     far,
 	})
 	for _, args := range [][]string{{"./use", "./far"}, {"./use", "./far"}, {"./..."}, {"use/u.go", "--no-cache"}} {
 		_, stdout, stderr := run(append([]string{"run", "--fix"}, args...)...)
@@ -505,7 +505,7 @@ var Analyzers = []*analysis.Analyzer{
 	ownGit(t)
 	git(t, "init", "-q")
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
+		".golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
 	})
 	commitAll(t)
 	files := map[string]string{
@@ -557,8 +557,8 @@ var Analyzers = []*analysis.Analyzer{{Name: "here", Doc: "here", Run: func(pass 
 `)
 	const src = "package main\n\n//golyze:ignore local/here it is documented\n// F does it.\nfunc F(x interface{}) {} //golyze:ignore modernize/minmax\n\nfunc main() {}\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/here: error\n  modernize/any: error\n  modernize/minmax: warning\n  golyze/unused-suppression: error\n",
-		"main.go":     src,
+		".golyze.yaml": "rules:\n  local/here: error\n  modernize/any: error\n  modernize/minmax: warning\n  golyze/unused-suppression: error\n",
+		"main.go":      src,
 	})
 	for _, want := range []string{"main.go:5:10: fixed: " + anyText + " (modernize/any)\nmain.go:5:42: fixed: modernize/minmax suppresses nothing here; remove it (golyze/unused-suppression)\n", ""} {
 		cmd := exec.Command(bin, "run", "--fix")
@@ -574,7 +574,7 @@ func TestRunFixLeavesFiles(t *testing.T) {
 	outside := t.TempDir()
 	textModule(t, map[string]string{
 		"go.mod":         "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":    "rules:\n  modernize/any: error\n  golyze/unused-suppression: warning\nignores: [ignored/**]\n",
+		".golyze.yaml":   "rules:\n  modernize/any: error\n  golyze/unused-suppression: warning\nignores: [ignored/**]\n",
 		"generated/a.go": "// Code generated by x. DO NOT EDIT.\n\n" + anyParam + "\nvar a int //golyze:ignore modernize/any\n",
 		"ignored/a.go":   anyParam,
 		"a.go":           anyParam,
@@ -607,9 +607,9 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 	lib := "package lib\n\nfunc F(x interface{}) {}\n\n" + strings.Repeat("// More text.\n", 10)
 	const use = "package m\n\nimport \"example.com/lib\"\n\nfunc F(x interface{}) { lib.F(x) }\n"
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./lib\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a.go":        use, "lib/go.mod": "module example.com/lib\n\ngo 1.27\n", "lib/lib.go": lib,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./lib\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a.go":         use, "lib/go.mod": "module example.com/lib\n\ngo 1.27\n", "lib/lib.go": lib,
 	}
 	fixed := strings.Replace(use, "interface{}", "any", 1)
 	t.Run("replace", func(t *testing.T) {
@@ -668,7 +668,7 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 	t.Run("a link to the module cache", func(t *testing.T) {
 		textModule(t, nil)
 		cache := t.TempDir()
-		put(t, map[string]string{filepath.Join(cache, "m@v1.0.0", "golyze.yaml"): files["golyze.yaml"], filepath.Join(cache, "m@v1.0.0", "go.mod"): "module example.com/m\n\ngo 1.27\n", filepath.Join(cache, "m@v1.0.0", "lib.go"): lib})
+		put(t, map[string]string{filepath.Join(cache, "m@v1.0.0", ".golyze.yaml"): files[".golyze.yaml"], filepath.Join(cache, "m@v1.0.0", "go.mod"): "module example.com/m\n\ngo 1.27\n", filepath.Join(cache, "m@v1.0.0", "lib.go"): lib})
 		if err := os.Symlink(filepath.Join(cache, "m@v1.0.0"), "link"); err != nil {
 			t.Fatal(err)
 		}
@@ -683,9 +683,9 @@ func TestRunFixLeavesOtherModules(t *testing.T) {
 // same files.
 func TestRunFixWithTwoModulesInOneDirectory(t *testing.T) {
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/new\n\ngo 1.27\n\nrequire example.com/old v0.0.0\n\nreplace example.com/old => ./\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a.go":        anyParam,
+		"go.mod":       "module example.com/new\n\ngo 1.27\n\nrequire example.com/old v0.0.0\n\nreplace example.com/old => ./\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a.go":         anyParam,
 	})
 	want := map[string]string{"a.go": anyFixed}
 	wantFixRun(t, "--fix ./... example.com/old/...", 0, "a.go:3:10: fixed: "+anyText+" (modernize/any)\n", "")
@@ -700,9 +700,9 @@ func TestRunFixWithTwoModulesInOneDirectory(t *testing.T) {
 // fix could break the package that has the link.
 func TestRunFixLeavesFilesWithLinks(t *testing.T) {
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a.go":        anyParam, "file/a.go": anyParam, "test/x_test.go": anyParam, "dir/a.go": anyParam, "lib/lib.go": anyParam,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a.go":         anyParam, "file/a.go": anyParam, "test/x_test.go": anyParam, "dir/a.go": anyParam, "lib/lib.go": anyParam,
 		"use/use.go": "package use\n\nimport _ \"example.com/m/linked\"\n",
 	})
 	for link, target := range map[string]string{"inner/a.go": "../file/a.go", "inner/x_test.go": "../test/x_test.go", "linked": "dir"} {
@@ -725,7 +725,7 @@ func TestRunFixReadOnlyFile(t *testing.T) {
 		t.Skip("root writes any file")
 	}
 	textModule(t, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  modernize/any: error\n", "a.go": anyParam, "b/b.go": anyParam,
+		"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  modernize/any: error\n", "a.go": anyParam, "b/b.go": anyParam,
 	})
 	if err := os.Chmod("b/b.go", 0o444); err != nil {
 		t.Fatal(err)
@@ -742,7 +742,7 @@ func TestRunFixChanged(t *testing.T) {
 	changedRepo(t)
 	const loop = "func %s(xs []string) bool {\n\tprintln()\n\tfound := false\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n\t\t\tfound = true\n\t\t\tbreak\n\t\t}\n\t}\n\n\treturn found\n}\n"
 	old := "package lib\n\nfunc Load() {}\n\n" + fmt.Sprintf(loop, "Old") + "\nfunc OldAny(x interface{}) {}\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": old + "\n" + fmt.Sprintf(loop, "New") + "\nfunc NewAny(x interface{}) {}\n"})
 	code, stdout, stderr := run("run", "--new=HEAD", "--fix")
@@ -760,7 +760,7 @@ func TestRunFixChangedCountsSuggestions(t *testing.T) {
 	const old = "package lib\n\nimport \"fmt\"\n\nfunc Load() {}\n\nfunc Old(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
 	const shadow = "package shadow\n\nimport \"fmt\"\n\nfunc F(s string) string { return fmt.Sprintf(\"%s\", s) }\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  modernize/any: error\n  staticcheck/S1025: error\n" +
+		".golyze.yaml": "rules:\n  modernize/any: error\n  staticcheck/S1025: error\n" +
 			"overrides:\n  - files: [shadow/**]\n    rules:\n      staticcheck/S1025: shadow\n",
 		"lib/lib.go": old, "shadow/shadow.go": "package shadow\n",
 	})
@@ -792,7 +792,7 @@ func TestRunFixChangedWithABaseline(t *testing.T) {
 	changedRepo(t)
 	const kept, recorded = "\nfunc Kept(x interface{}) {}\n", "\nfunc Recorded(x interface{}) {}\n"
 	const old = "package lib\n\nfunc Load() {}\n" + kept
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": old + recorded})
@@ -892,7 +892,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 		{"{ level: error, fix: safe }", "--fix", 0, "main.go:5:19: fixed: use Print (local/r)\n", strings.Replace(src, "Println", "Print", 1)},
 		{"error", "--fix-suggestions", 0, "main.go:5:19: fixed: use Print (local/r)\n", strings.Replace(src, "Println", "Print", 1)},
 	} {
-		put(t, map[string]string{"main.go": src, "golyze.yaml": "rules:\n  local/r: " + tc.rule + "\n"})
+		put(t, map[string]string{"main.go": src, ".golyze.yaml": "rules:\n  local/r: " + tc.rule + "\n"})
 		if code, out := golyze(tc.flag); code != tc.code || !strings.HasPrefix(out, strings.SplitAfter(tc.out, "\n")[0][:20]) || strings.Contains(tc.out, "fixed") != strings.Contains(out, "fixed") {
 			t.Errorf("%s with %s: exit %d, want %d\n%swant\n%s", tc.rule, tc.flag, code, tc.code, out, tc.out)
 		}
@@ -901,7 +901,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 
 	t.Run("two rules change the same code", func(t *testing.T) {
 		const wrapped = "package main\n\nimport \"log\"\n\nfunc main() {\n\twrap(func() {\n\t\tlog.Println(\"x\")\n\t})()\n}\n\nfunc wrap(f func()) func() { return f }\n"
-		put(t, map[string]string{"main.go": wrapped, "golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n"})
+		put(t, map[string]string{"main.go": wrapped, ".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n"})
 		code, out := golyze("--fix")
 		if code != 0 || strings.Count(out, ": fixed: ") != 2 || strings.Count(out, "\n") != 2 {
 			t.Errorf("exit %d\n%s", code, out)
@@ -911,7 +911,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 
 	t.Run("one rule breaks the package", func(t *testing.T) {
 		const two = "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(\"x\")\n\tlog.Fatal(\"x\")\n}\n"
-		put(t, map[string]string{"main.go": two, "golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/broken: { level: error, fix: safe }\n"})
+		put(t, map[string]string{"main.go": two, ".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/broken: { level: error, fix: safe }\n"})
 		code, out := golyze("--fix")
 		const said = "golyze: the fix of local/broken is left out at main.go:7: the code does not type-check with it (main.go:7 with the fixes: undefined: log.Nope)\n"
 		if code != 1 || !strings.Contains(out, said) || !strings.Contains(out, "main.go:7:6: use Nope (local/broken)\n") || !strings.Contains(out, "main.go:6:6: fixed: use Print (local/r)\n") || strings.Contains(out, "can be fixed") {
@@ -923,7 +923,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 	t.Run("a fix breaks an importer", func(t *testing.T) {
 		const lib, api = "package lib\n\nimport \"log\"\n\nfunc Old() {\n\tlog.Println(\"x\")\n}\n", "package main\n\nimport \"example.com/m/lib\"\n\nfunc main() { lib.Old() }\n"
 		const use = "// Code generated by hand. DO NOT EDIT.\n\n" + api
-		put(t, map[string]string{"main.go": use, "lib/lib.go": lib, "golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n"})
+		put(t, map[string]string{"main.go": use, "lib/lib.go": lib, ".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n"})
 		code, out := golyze("--fix")
 		if code != 1 || !strings.Contains(out, "golyze: the fixes of local/api in example.com/m/lib are left out: ") || !strings.Contains(out, "lib/lib.go:6:6: fixed: use Print (local/r)\n") {
 			t.Errorf("exit %d\n%s", code, out)
@@ -952,7 +952,7 @@ func TestRunFixWithGoRules(t *testing.T) {
 	})
 
 	t.Run("advice is no fix", func(t *testing.T) {
-		put(t, map[string]string{"main.go": src, "golyze.yaml": "rules:\n  local/advised: error\n"})
+		put(t, map[string]string{"main.go": src, ".golyze.yaml": "rules:\n  local/advised: error\n"})
 		for _, flag := range []string{"--fix", "--fix-suggestions", "--format=text"} {
 			if code, out := golyze(flag); code != 1 || strings.Contains(out, "fixed") || !strings.Contains(out, "ask (local/advised)\n") || strings.Contains(out, "guide") {
 				t.Errorf("%s: exit %d\n%s", flag, code, out)
@@ -977,9 +977,9 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	const use = "package b\n\nimport \"example.com/m/lib\"\n\nfunc G() { lib.Old() }\n"
 	const twice = "package b\n\nimport \"log\"\n\nfunc F() {\n\twrap(func() {\n\t\tlog.Println(\"x\")\n\t})()\n}\n\nfunc wrap(f func()) func() { return f }\n"
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/api: { level: error, fix: safe }\n",
-		"lib/lib.go":  lib,
-		"b/golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n" +
+		".golyze.yaml": "rules:\n  local/api: { level: error, fix: safe }\n",
+		"lib/lib.go":   lib,
+		"b/.golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n" +
 			"  golyze/unused-suppression: error\n",
 		"b/.golyze/rules/go.mod":   strings.Replace(read(".golyze/rules/go.mod"), "example.com/m/rules", "example.com/m/b/rules", 1),
 		"b/.golyze/rules/go.sum":   read(".golyze/rules/go.sum"),
@@ -1016,8 +1016,8 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	// end of the input, before its command starts.
 	const anyRule = "  modernize/any: error\n"
 	put(t, map[string]string{
-		"golyze.yaml":   "rules:\n" + anyRule,
-		"b/golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  staticcheck/S1025: { level: error, fix: safe }\n" + anyRule,
+		".golyze.yaml":   "rules:\n" + anyRule,
+		"b/.golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  staticcheck/S1025: { level: error, fix: safe }\n" + anyRule,
 		"b/.golyze/rules/rules.go": strings.NewReplacer("\"go/ast\"\n", "\"go/ast\"\n\t\"io\"\n\t\"os\"\n",
 			"var Analyzers = ", "var (\n\t_, _ = os.Stdout.WriteString(\"printed\\n\")\n\t_, _ = io.ReadAll(os.Stdin)\n)\n\nvar Analyzers = ").Replace(fixRules),
 		"b/b.go": "package b\n", "b/a.go": "package b\n",
@@ -1075,7 +1075,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
 `)
 	const src = "package main\n\nimport \"io\"\n\nfunc main() {}\n\nfunc is(a, b error) bool { return a != nil && a.Error() != b.Error() }\n\n" +
 		"func good(v error) bool { return v == io.EOF }\n\nfunc bad(v any) bool { return v == io.EOF }\n\nfunc also(v error) bool { return io.EOF == v }\n"
-	put(t, map[string]string{"main.go": src, "golyze.yaml": "rules:\n  local/is: { level: error, fix: safe }\n"})
+	put(t, map[string]string{"main.go": src, ".golyze.yaml": "rules:\n  local/is: { level: error, fix: safe }\n"})
 	cmd := exec.Command(bin, "run", "--fix")
 	out, _ := cmd.CombinedOutput()
 	const want = "golyze: the fix of local/is is left out at main.go:11: the code does not type-check with it (main.go:11 with the fixes: cannot use v (variable of interface type any) as error value in argument to is: "
@@ -1090,7 +1090,7 @@ func TestRunFixDeletesTheCommentItIsAbout(t *testing.T) {
 	const code = "\npackage m\n"
 	for name, head := range map[string]string{"one": "// +build !never\n", "two": "// +build !never\n// +build !no\n"} {
 		textModule(t, map[string]string{
-			"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  modernize/plusbuild: error\n",
+			"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  modernize/plusbuild: error\n",
 			"a.go": "//go:build !never && !no\n" + head + code,
 		})
 		code, stdout, stderr := run("run", "--fix")
@@ -1103,7 +1103,7 @@ func TestRunFixDeletesTheCommentItIsAbout(t *testing.T) {
 func TestRunFixKeepsWhatDoesNotTypeCheck(t *testing.T) {
 	const broken = "package m\n\nfunc F(x interface{}) { nope() }\n"
 	textModule(t, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  modernize/any: error\n", "a.go": broken, "b/b.go": anyParam,
+		"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  modernize/any: error\n", "a.go": broken, "b/b.go": anyParam,
 	})
 	code, stdout, stderr := run("run", "--fix")
 	if code != 1 || stdout != "b/b.go:3:10: fixed: "+anyText+" (modernize/any)\na.go:3:25: undefined: nope (golyze/typecheck)\n" || stderr != "" {
@@ -1118,7 +1118,7 @@ func TestRunFixKeepsWhatDoesNotTypeCheck(t *testing.T) {
 // without them in the header of an if.
 func TestRunFixDoubleNegation(t *testing.T) {
 	const src = "package m\n\ntype t struct{ ok bool }\n\nfunc F(a, b bool) []bool {\n\tif !!(t{} == t{}) {\n\t\treturn nil\n\t}\n\tif !(!t{}.ok) {\n\t\treturn nil\n\t}\n\treturn []bool{!!b, !(!b), !!!!b, a && !!(a || b)}\n}\n"
-	textModule(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  staticcheck/SA4013: error\n", "a.go": src})
+	textModule(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  staticcheck/SA4013: error\n", "a.go": src})
 	if code, stdout, stderr := run("run", "--fix-suggestions"); code != 0 || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
@@ -1128,9 +1128,9 @@ func TestRunFixDoubleNegation(t *testing.T) {
 // What the baseline hides stays as it is, also in the passes over edited code.
 func TestRunFixWithABaseline(t *testing.T) {
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a.go":        anyParam,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a.go":         anyParam,
 	})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	fresh := strings.Replace(anyParam, "F(", "G(", 1)
@@ -1146,8 +1146,8 @@ func TestRunFixWithABaseline(t *testing.T) {
 func TestRunFixRecorded(t *testing.T) {
 	const config = "rules:\n  modernize/any: error\n  govet/unusedresult: error\n"
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": config, "a.go": anyParam, "c.go": removeA, "p/p.go": strings.Replace(anyParam, "package m", "package p", 1),
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": config, "a.go": anyParam, "c.go": removeA, "p/p.go": strings.Replace(anyParam, "package m", "package p", 1),
 	})
 	record(t, 0, "recorded 4 findings in FILE\n")
 	refused := func(want string, args ...string) {
@@ -1191,12 +1191,12 @@ func TestRunFixRenamesInABaseline(t *testing.T) {
 		return 0, summarized(string(out))
 	}
 	const old = "package main\n\nimport \"log\"\n\nfunc Old() { log.Println(\"x\") }\n\nfunc wrap(f func()) func() { return f }\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n", "main.go": old + "\nfunc main() {}\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n", "main.go": old + "\nfunc main() {}\n"})
 	updateWith(t, bin, "local/r: 1 more\n"+matches)
 	// The fix of main's log.Println waits for the one around it.
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n",
-		"main.go":     old + "\nfunc main() { wrap(func() { log.Println(\"x\") })() }\n",
+		".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n",
+		"main.go":      old + "\nfunc main() { wrap(func() { log.Println(\"x\") })() }\n",
 	})
 	if code, out := golyze("run", "--fix"); code != 1 || strings.Count(out, ": fixed: ") != 3 || !strings.Contains(out, "\nmain.go:5:18: use Print (local/r)\n") {
 		t.Errorf("exit %d\n%s", code, out)
@@ -1216,9 +1216,9 @@ func TestRunFixWithTempDirInTheModule(t *testing.T) {
 	textFormat(t)
 	bin := goRuleModule(t, errorfRules)
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  modernize/any: error\n  local/errorf: { level: error, fix: safe }\n",
-		"main.go":     "package main\n\nimport \"fmt\"\n\nfunc F(x interface{}) error { return fmt.Errorf(\"x\") }\n\nfunc main() {}\n",
-		"tmp/x.txt":   "",
+		".golyze.yaml": "rules:\n  modernize/any: error\n  local/errorf: { level: error, fix: safe }\n",
+		"main.go":      "package main\n\nimport \"fmt\"\n\nfunc F(x interface{}) error { return fmt.Errorf(\"x\") }\n\nfunc main() {}\n",
+		"tmp/x.txt":    "",
 	})
 	dir, err := os.Getwd()
 	if err != nil {
@@ -1233,10 +1233,10 @@ func TestRunFixWithTempDirInTheModule(t *testing.T) {
 
 func TestRunFixTimesTheFirstRun(t *testing.T) {
 	textModule(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a.go":        "package m\n\nfunc F(x interface{}) {}\n",
-		"b/b.go":      "package b\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a.go":         "package m\n\nfunc F(x interface{}) {}\n",
+		"b/b.go":       "package b\n",
 	})
 	code, _, stderr := run("run", "--fix", "--timing", "--no-cache")
 	if code != 0 {

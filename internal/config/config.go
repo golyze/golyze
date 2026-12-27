@@ -1,4 +1,4 @@
-// Package config reads golyze.yaml.
+// Package config reads .golyze.yaml.
 package config
 
 import (
@@ -187,7 +187,7 @@ func (c *Config) BuildTags() []string {
 // which knows the linters.
 type Presets func(name string) (map[string]Rule, error)
 
-// Recommended is the preset that applies without a golyze.yaml.
+// Recommended is the preset that applies without a .golyze.yaml.
 const Recommended = "golyze:recommended"
 
 // source is what configuration files are read from.
@@ -397,7 +397,7 @@ func wrongExtends(entry, dir string, from source) string {
 		return fmt.Sprintf("did you mean %s?", preset)
 	}
 	if first, _, _ := strings.Cut(entry, "/"); strings.Contains(first, ".") && strings.Contains(entry, "/") {
-		return "extends takes no modules: copy the configuration into the repository and write its path, such as ./golyze.base.yaml"
+		return "extends takes no modules: copy the configuration into the repository and write its path, such as ./.golyze.base.yaml"
 	}
 	return "want golyze:recommended, or the path of a configuration file that starts with ./ or ../"
 }

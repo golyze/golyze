@@ -29,7 +29,7 @@ func TestStatefulRule(t *testing.T) {
 	rules := filepath.Join(mod, ".golyze", "rules")
 	files := map[string]string{
 		"go.mod":               "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":          "rules:\n  local/twice: error\n  local/plain: error\n",
+		".golyze.yaml":         "rules:\n  local/twice: error\n  local/plain: error\n",
 		".golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n",
 		".golyze/rules/go.sum": string(sum),
 		".golyze/rules/rules.go": `package rules

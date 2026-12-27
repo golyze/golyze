@@ -1,6 +1,6 @@
 # Custom rules
 
-Rules of your own live in `.golyze/rules/`, next to `golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `golyze.yaml` lists it. [`golyze run --new`](cli.md#only-what-a-change-added) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`.
+Rules of your own live in `.golyze/rules/`, next to `.golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `.golyze.yaml` lists it. [`golyze run --new`](cli.md#only-what-a-change-added) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`.
 
 A rule is an analyzer in Go, one that you [write](#write-one) or a [published one](#use-a-published-one). golyze [builds them](#how-they-run) by itself and keeps the result.
 
@@ -19,11 +19,11 @@ An analyzer for golyze is a plain [`go/analysis`](https://pkg.go.dev/golang.org/
 ```console
 $ golyze rule new no_time_now
 wrote .golyze/rules/notimenow.go, with a test in .golyze/rules/notimenow_test.go and its examples in .golyze/rules/testdata/src/notimenowtest/notimenowtest.go
-next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then add local/no_time_now: shadow under rules in golyze.yaml
+next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then add local/no_time_now: shadow under rules in .golyze.yaml
 ```
 
 - The rule reports calls of `time.Now` and passes its test as it is, so a later failure comes from your edit.
-- The files go to `.golyze/rules/` next to the `golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
+- The files go to `.golyze/rules/` next to the `.golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `.golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
 - A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
 - At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it.
 
@@ -67,7 +67,7 @@ var Clock = &analysis.Analyzer{
 
 golyze refuses a module with exit code 2 when [`analysis.Validate`](https://pkg.go.dev/golang.org/x/tools/go/analysis#Validate) does, as `go vet -vettool` would, and names what is wrong. So each analyzer needs a `Doc`, a `Run` and a `Name` that is a Go identifier: `no_exit` works, `no-exit` does not.
 
-After you import another package, run `go mod tidy` there. Enable the rule in `golyze.yaml`. The ID is `local/` and the analyzer's `Name`:
+After you import another package, run `go mod tidy` there. Enable the rule in `.golyze.yaml`. The ID is `local/` and the analyzer's `Name`:
 
 ```yaml
 extends:
@@ -87,8 +87,8 @@ golyze: fail: 1 error in 4 packages
 - **Declarations in other packages:** do not decide by the line on which another package declares something. A change that only moves the declaration to another line does not make golyze check the importer again, so its cached findings stay; `golyze run --no-cache` shows the current ones. A line number in a message does follow the declaration, when the source of the checked package names what is declared. It does not if `golyze run -v` says that the `Go rules may look up what the source does not refer to`: then a move to another column or file can leave old findings too.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
 - **Other fields of a diagnostic:** golyze prints neither `URL` nor `Category`, nor a suggested fix without edits. Each entry of `Related` becomes a finding of its own at its position, which a comment that suppresses the main one does not cover.
-- **Options:** `options` in `golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file). `golyze explain local/<name>` lists the options with the usage text of their flags.
-- **Paths in options:** golyze can start in any directory of the module, so write the path of a file next to `golyze.yaml` as `file: "${configDir}/banned.txt"`. `${configDir}` stands for the directory of the file that the option is written in, also when another one extends that. golyze does not notice when the content of such a file changes: a run with `--no-cache` reads it again.
+- **Options:** `options` in `.golyze.yaml` set the analyzer's flags. Each takes a string, a number or a boolean. For several values, write one string in the form that the flag reads, such as `names: "Run,Stop"`. A list, a map or `null` is an error. An unknown option is one too, and so are [different options in some files](configuration.md#options-per-file). `golyze explain local/<name>` lists the options with the usage text of their flags.
+- **Paths in options:** golyze can start in any directory of the module, so write the path of a file next to `.golyze.yaml` as `file: "${configDir}/banned.txt"`. `${configDir}` stands for the directory of the file that the option is written in, also when another one extends that. golyze does not notice when the content of such a file changes: a run with `--no-cache` reads it again.
 - **Facts:** golyze encodes an analyzer's facts with `encoding/gob`, as `go vet` does. A package that imports another reads only what the encoding keeps of its facts: an unexported field is empty there, unless the type has a `GobEncode` method that writes it. A fact that cannot be encoded fails the run, with the analyzer's name.
 - **No state between packages:** do not collect anything in package variables. golyze skips packages whose results are in the cache, and does not clear the variables between two packages as `go vet` does, which starts a process for each. Pass what another package needs as a fact. A rule that writes to a package variable while it checks a package also [takes longer](#rules-that-keep-state).
 
@@ -104,7 +104,7 @@ The reason and the exceptions go to the analyzer's `Doc`, which [`golyze explain
 
 ### Offer a fix
 
-The fix is the first one in the diagnostic's `SuggestedFixes` that has edits. It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, say so in `golyze.yaml`:
+The fix is the first one in the diagnostic's `SuggestedFixes` that has edits. It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, say so in `.golyze.yaml`:
 
 ```yaml
 rules:
@@ -120,10 +120,10 @@ A fix can edit the files of the package that the finding is in. golyze adds impo
 ```console
 $ golyze rule add github.com/kisielk/errcheck/errcheck
 added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
-next: add local/errcheck: shadow under rules in golyze.yaml
+next: add local/errcheck: shadow under rules in .golyze.yaml
 ```
 
-It takes several packages at once, and then prints the lines for `golyze.yaml` as one block.
+It takes several packages at once, and then prints the lines for `.golyze.yaml` as one block.
 
 - It downloads the package and reads its source, and does not run it. `golyze run` does, once the rule is on.
 - The package has to offer exactly one analyzer: a variable, as most have, or a function that needs no arguments. For any other, golyze does not add it, prints what the package offers and says what to write.
@@ -177,7 +177,7 @@ func init() {
 
 golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes. It keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
-When the `golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
+When the `.golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
 
 **The rules can change built-in rules.** golyze and your analyzers share one version of each module, the newest that either requires. So a dependency of the rules, or an update of one, can raise a module that golyze links, such as that of a built-in linter, and change what built-in rules report. To check, compare the versions that golyze has with those of the rules:
 
@@ -193,7 +193,7 @@ A module that has a newer version in the second list is raised.
 - It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy. `golyze rule add` does not add a package that needs one.
 - The analyzers `purity` and `nilness` in `analysis/facts` know nothing about the functions of other modules, except for the standard library, unless your analyzer exports facts of its own. golyze leaves out [facts that need function bodies](design.md#facts-and-dependency-packages) there.
 
-When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `golyze.yaml`.
+When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `.golyze.yaml`.
 
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
 
@@ -253,7 +253,7 @@ golyze does not find writes through `reflect`, `unsafe` or C. If a run ends with
 
 A rule can become wrong when something it relies on changes: a rule against closures that capture loop variables reports only false positives once a module's `go` line reaches 1.22. A rule declares what it depends on under `premise`, and golyze proposes removing it where that no longer holds.
 
-It does so in `golyze.yaml`, next to the level:
+It does so in `.golyze.yaml`, next to the level:
 
 ```yaml
 rules:
@@ -275,13 +275,13 @@ The version is the one on the `require` line of the `go.mod` of the module that 
 While the premise holds, the rule works as usual. In a module where it does not, the rule reports nothing, and `golyze run` says so on standard error, one line for each rule and module, or for each failing part where configurations of the module give the rule different premises:
 
 ```text
-local/loop_capture is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:8
+local/loop_capture is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from .golyze.yaml:8
 ```
 
-The line names every entry to remove: the one under `rules` and the overrides that turn the rule on. It says only that the rule is not needed in this module when removing them may not be safe: the rule is set in a file that the configuration extends or one above the module, the entry replaces one of an extended file, or another module keeps the premise, one of the run or one nested below the `golyze.yaml`. A module that is neither, such as one beside it whose configuration extends this file by path, is not looked at, and neither is one under `vendor`, `testdata` or a directory whose name starts with `.` or `_`:
+The line names every entry to remove: the one under `rules` and the overrides that turn the rule on. It says only that the rule is not needed in this module when removing them may not be safe: the rule is set in a file that the configuration extends or one above the module, the entry replaces one of an extended file, or another module keeps the premise, one of the run or one nested below the `.golyze.yaml`. A module that is neither, such as one beside it whose configuration extends this file by path, is not looked at, and neither is one under `vendor`, `testdata` or a directory whose name starts with `.` or `_`:
 
 ```text
-local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in golyze.yaml:3)
+local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in .golyze.yaml:3)
 ```
 
 The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli.md#golyze-config-show) and [`golyze explain`](cli.md#golyze-explain) print the premise of a rule.
@@ -317,7 +317,7 @@ Judgments need no review. A team that lists `.golyze/` in `CODEOWNERS` can leave
 
 ## Style rules
 
-A rule about style can turn out to be not worth failing runs. When you mark it with `style: true`, [`golyze rule demote`](cli.md#golyze-rule-demote) lowers it from `error` to `warning` once more than 10% of at least 30 judged findings are not useful. The mark is in `golyze.yaml`, next to the level:
+A rule about style can turn out to be not worth failing runs. When you mark it with `style: true`, [`golyze rule demote`](cli.md#golyze-rule-demote) lowers it from `error` to `warning` once more than 10% of at least 30 judged findings are not useful. The mark is in `.golyze.yaml`, next to the level:
 
 ```yaml
 rules:
@@ -333,7 +333,7 @@ rules:
 
 ## Renaming a rule
 
-The ID of a rule is in its analyzer, in `golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli.md#golyze-rule-rename) changes all but the analyzer:
+The ID of a rule is in its analyzer, in `.golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli.md#golyze-rule-rename) changes all but the analyzer:
 
 ```sh
 golyze rule rename local/no_time_now local/use_clock
@@ -399,7 +399,7 @@ Then:
    > [!WARNING]
    > Do not do this in a module that others import. The `go` line of your module, and with it that of each importer, rises to that of the rules, and `go list -m all` fails for them, because a `replace` counts only in the main module and nothing serves the module of the rules.
 
-3. Run `go test ./...`. When it passes, take the rule out of `golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
+3. Run `go test ./...`. When it passes, take the rule out of `.golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
 
 What changes with the move:
 
@@ -411,11 +411,11 @@ What changes with the move:
 
 ## Sharing rules in a monorepo
 
-Rules belong to the `golyze.yaml` next to them. A configuration that extends another one by path gets its rules too:
+Rules belong to the `.golyze.yaml` next to them. A configuration that extends another one by path gets its rules too:
 
 ```yaml
 extends:
-  - ../../golyze.yaml
+  - ../../.golyze.yaml
 ```
 
 Two rules with the same ID are an error, so a module cannot replace a shared rule by accident.
@@ -440,7 +440,7 @@ var Analyzers = []*analysis.Analyzer{noprint.Analyzer}
 ```
 
 ```yaml
-# golyze.yaml
+# .golyze.yaml
 extends:
   - golyze:recommended
 rules:
@@ -473,14 +473,14 @@ It copies the configuration to its root, commits it, and extends it. The globs i
 # at the root of the repository
 set -e
 (cd .golyze/rules && go mod download)
-cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/golyze.yaml" golyze.base.yaml
-chmod u+w golyze.base.yaml
+cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/.golyze.yaml" .golyze.base.yaml
+chmod u+w .golyze.base.yaml
 ```
 
 ```yaml
-# golyze.yaml
+# .golyze.yaml
 extends:
-  - ./golyze.base.yaml
+  - ./.golyze.base.yaml
 rules:
   local/noprint: warning # this repository differs here
 ```
@@ -492,8 +492,8 @@ rules:
 ```sh
 set -e
 (cd .golyze/rules && go mod download)
-cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/golyze.yaml" golyze.base.yaml
-git diff --exit-code golyze.base.yaml
+cp "$(cd .golyze/rules && go list -m -f '{{.Dir}}' github.com/acme/golyze)/.golyze.yaml" .golyze.base.yaml
+git diff --exit-code .golyze.base.yaml
 ```
 
 - **The code of the shared module runs in `golyze run`**, with the environment of the user or the CI job. A repository that needs only the levels can copy the file without the module.

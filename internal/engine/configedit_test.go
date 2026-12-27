@@ -14,7 +14,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 )
 
-// TestConfigEdits edits golyze.yaml and compares runs with the cache to runs on
+// TestConfigEdits edits .golyze.yaml and compares runs with the cache to runs on
 // an empty one, after the edit and after it is undone. Only packages for which
 // the edit changes more than a level are computed.
 func TestConfigEdits(t *testing.T) {
@@ -30,7 +30,7 @@ overrides:
 	// The finding in moved is in a file that no package has.
 	files := map[string]string{
 		"go.mod":         "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":    yaml,
+		".golyze.yaml":   yaml,
 		"base.yaml":      "rules:\n  govet/copylocks: error\n",
 		"a/a.go":         abcFile("a", "a") + "\nfunc F(interface{}) {}\n",
 		"a/a_test.go":    "package a\n\nfunc G(interface{}) {}\n",
@@ -75,12 +75,12 @@ overrides:
 			writeTree(t, dir, files)
 			lint := func(cacheDir string) ([]string, string) { return levelsIn(t, dir, cacheDir) }
 			first, _ := lint(cache)
-			writeTree(t, dir, map[string]string{"golyze.yaml": tc.yaml})
+			writeTree(t, dir, map[string]string{".golyze.yaml": tc.yaml})
 			_, log := cachetest.Check(t, "edited", cache, lint)
 			if n := computed(log); n != tc.computed {
 				t.Errorf("computed %d packages, want %d\n%s", n, tc.computed, log)
 			}
-			writeTree(t, dir, map[string]string{"golyze.yaml": yaml})
+			writeTree(t, dir, map[string]string{".golyze.yaml": yaml})
 			if undone, _ := cachetest.Check(t, "undone", cache, lint); !slices.Equal(undone, first) {
 				t.Errorf("after the edit is undone: %q, want %q", undone, first)
 			}
@@ -91,7 +91,7 @@ overrides:
 // levelsIn is lintTree with the levels of the findings and whether a fix is safe.
 func levelsIn(t *testing.T, dir, cacheDir string) ([]string, string) {
 	t.Helper()
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestConfigEditsOfUnshown(t *testing.T) {
 	t.Cleanup(func() { GoRules, GoRuleModules = nil, nil })
 	dir, cache := t.TempDir(), t.TempDir()
 	yaml := func(level string) map[string]string {
-		return map[string]string{"golyze.yaml": "rules:\n  local/nowhere: " + level + "\n"}
+		return map[string]string{".golyze.yaml": "rules:\n  local/nowhere: " + level + "\n"}
 	}
 	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": "package m\n"})
 	for _, step := range []struct{ level, want string }{{"shadow", "unshown: "}, {"error", "error: "}, {"shadow", "unshown: "}} {
@@ -148,10 +148,10 @@ func TestOverrideForOtherFilesRunsNothing(t *testing.T) {
 	t.Cleanup(func() { GoRules, GoRuleModules = nil, nil })
 	dir, cache := t.TempDir(), t.TempDir()
 	const yaml = "rules:\n  modernize/any: error\n"
-	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": yaml, "a/a.go": "package a\n", "b/b.go": "package b\n"})
+	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": yaml, "a/a.go": "package a\n", "b/b.go": "package b\n"})
 	lint := func(cacheDir string) ([]string, string) { return levelsIn(t, dir, cacheDir) }
 	lint(cache)
-	writeTree(t, dir, map[string]string{"golyze.yaml": yaml + "overrides:\n  - files: [\"b/**\"]\n    rules:\n      local/fails: error\n"})
+	writeTree(t, dir, map[string]string{".golyze.yaml": yaml + "overrides:\n  - files: [\"b/**\"]\n    rules:\n      local/fails: error\n"})
 	got, _ := cachetest.Check(t, "override", cache, lint)
 	if len(got) != 1 || !strings.Contains(got[0], "example.com/m/b") {
 		t.Errorf("got %q, want the failure on b", got)

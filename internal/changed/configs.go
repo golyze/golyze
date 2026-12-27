@@ -15,7 +15,7 @@ import (
 )
 
 // Configs is a copy of what decided at a reference what golyze checks: the
-// golyze.yaml files with those that they extend, the go.mod files, and the rules of
+// .golyze.yaml files with those that they extend, the go.mod files, and the rules of
 // the repository.
 type Configs struct {
 	Dir  string // stands for the root of the repository

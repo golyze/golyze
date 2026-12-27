@@ -86,8 +86,8 @@ func TestImportCycle(t *testing.T) {
 				root := t.TempDir()
 				writeTree(t, root, tc.files)
 				dir := filepath.Join(root, "m")
-				writeTree(t, dir, map[string]string{"golyze.yaml": text})
-				cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+				writeTree(t, dir, map[string]string{".golyze.yaml": text})
+				cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -119,10 +119,10 @@ func TestImportCycleBack(t *testing.T) {
 	const closing, open = "package c\n\nimport _ \"example.com/m/a\"\n", "package c\n"
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  staticcheck/SA4000: error\n",
-		"a/a.go":      "package a\n\nimport _ \"example.com/m/b\"\n\nfunc F(x int) bool { return x == x }\n",
-		"b/b.go":      "package b\n\nimport _ \"example.com/m/c\"\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/SA4000: error\n",
+		"a/a.go":       "package a\n\nimport _ \"example.com/m/b\"\n\nfunc F(x int) bool { return x == x }\n",
+		"b/b.go":       "package b\n\nimport _ \"example.com/m/c\"\n",
 	})
 	for _, src := range []string{open, closing, open, closing} {
 		writeTree(t, dir, map[string]string{"c/c.go": src})

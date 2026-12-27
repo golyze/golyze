@@ -12,7 +12,7 @@ import (
 	"github.com/golyze/golyze/internal/suppress"
 )
 
-// Named is a rule ID in a golyze.yaml or in a //golyze:ignore comment.
+// Named is a rule ID in a .golyze.yaml or in a //golyze:ignore comment.
 type Named struct {
 	ID   string
 	Line int

@@ -30,7 +30,7 @@ func write(t *testing.T, dir, name, body string) string {
 func TestLoadComposition(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "base.yaml", "extends: [golyze:recommended]\nrules:\n  a/y: warning\nignores: [\"gen/**\"]\n")
-	p := write(t, dir, "sub/golyze.yaml", `extends: [../base.yaml]
+	p := write(t, dir, "sub/.golyze.yaml", `extends: [../base.yaml]
 rules:
   a/x: off
   a/z:
@@ -87,7 +87,7 @@ func TestLoadErrors(t *testing.T) {
 
 func TestOffIsAString(t *testing.T) {
 	dir := t.TempDir()
-	p := write(t, dir, "golyze.yaml", "rules:\n  a/x: off\n")
+	p := write(t, dir, ".golyze.yaml", "rules:\n  a/x: off\n")
 	c, err := Load(p, presets)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +164,7 @@ func TestIgnoresTests(t *testing.T) {
 
 // A rule ID can be written as an alias of an earlier key.
 func TestAliasKeyLine(t *testing.T) {
-	p := write(t, t.TempDir(), "golyze.yaml", "rules: {&e a/x: error}\noverrides:\n  - files: [a.go]\n    rules:\n      *e : off\n")
+	p := write(t, t.TempDir(), ".golyze.yaml", "rules: {&e a/x: error}\noverrides:\n  - files: [a.go]\n    rules:\n      *e : off\n")
 	c, err := Load(p, presets)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestAliasInValue(t *testing.T) {
 		"merged into options":   "{ level: error, options: { <<: *o, max: 3 }, fix: suggestion }",
 	} {
 		t.Run(name, func(t *testing.T) {
-			c, err := Load(write(t, t.TempDir(), "golyze.yaml", base+"  a/y: "+value+"\n"), presets)
+			c, err := Load(write(t, t.TempDir(), ".golyze.yaml", base+"  a/y: "+value+"\n"), presets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -200,7 +200,7 @@ func TestAliasInValue(t *testing.T) {
 	}
 	// An override that changes only the level.
 	for _, value := range []string{"{ level: warning, options: *o }", "{ <<: *v, level: warning }"} {
-		p := write(t, t.TempDir(), "golyze.yaml", base+"overrides:\n  - files: [a.go]\n    rules:\n      a/x: "+value+"\n")
+		p := write(t, t.TempDir(), ".golyze.yaml", base+"overrides:\n  - files: [a.go]\n    rules:\n      a/x: "+value+"\n")
 		c, err := Load(p, presets)
 		if err != nil {
 			t.Fatal(err)
@@ -215,7 +215,7 @@ func TestAliasInValue(t *testing.T) {
 }
 
 func TestLines(t *testing.T) {
-	p := write(t, t.TempDir(), "golyze.yaml", `rules:
+	p := write(t, t.TempDir(), ".golyze.yaml", `rules:
   a/x: &e error
   a/y:
     level: warning
@@ -251,7 +251,7 @@ ignores:
 
 // Decoding drops null items and decodes !!binary keys; the lines follow.
 func TestLinesOfNullAndBinary(t *testing.T) {
-	p := write(t, t.TempDir(), "golyze.yaml", `rules:
+	p := write(t, t.TempDir(), ".golyze.yaml", `rules:
   !!binary YS94: error
 overrides:
   - ~
@@ -278,7 +278,7 @@ ignores:
 }
 
 func TestUnknownLevelWarn(t *testing.T) {
-	_, err := Load(write(t, t.TempDir(), "golyze.yaml", "rules: {a/x: warn}\n"), nil)
+	_, err := Load(write(t, t.TempDir(), ".golyze.yaml", "rules: {a/x: warn}\n"), nil)
 	if err == nil || !strings.HasSuffix(err.Error(), `unknown level "warn" (did you mean warning?)`) {
 		t.Errorf("warn: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestSecondDocument(t *testing.T) {
 	dir := t.TempDir()
 	base := write(t, dir, "base.yaml", "rules:\n  a/x: off\n---\nrules:\n  a/y: off\n")
 	for name, body := range map[string]string{
-		"golyze.yaml":  "rules:\n  a/x: off\n---\nrules:\n  a/y: off\n",
+		".golyze.yaml": "rules:\n  a/x: off\n---\nrules:\n  a/y: off\n",
 		"empty.yaml":   "---\n---\nrules:\n  a/y: off\n",
 		"syntax.yaml":  "rules:\n  a/x: off\n---\n[\n",
 		"extends.yaml": "extends: [./base.yaml]\n",
@@ -322,7 +322,7 @@ func TestRuleNotInTests(t *testing.T) {
 		"extends: [./base.yaml]\nrules: {x/one: warning}": Warning,
 		"extends: [golyze:a]\noverrides: [{files: [a/*_test.go], rules: {x/one: warning}}]": Warning,
 	} {
-		c, err := Parse(filepath.Join(dir, "golyze.yaml"), []byte(data), presets)
+		c, err := Parse(filepath.Join(dir, ".golyze.yaml"), []byte(data), presets)
 		if err != nil {
 			t.Fatal(err)
 		}

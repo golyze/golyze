@@ -68,7 +68,7 @@ func goRuleFiles(t *testing.T, rules string) map[string]string {
 	}
 	return map[string]string{
 		"go.mod":                 "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":            "rules:\n  local/r: error\n",
+		".golyze.yaml":           "rules:\n  local/r: error\n",
 		"main.go":                "package main\n\nfunc main() {}\n",
 		".golyze/rules/go.mod":   "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n",
 		".golyze/rules/go.sum":   string(sum),
@@ -251,7 +251,7 @@ var r = &analysis.Analyzer{Name: "r", Doc: "Report the thing.\n\nThe whole story
 
 func init() { r.Flags.Int("limit", 3, "") }
 `)
-	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: off\n"), 0o644); err != nil {
+	if err := os.WriteFile(".golyze.yaml", []byte("rules:\n  local/r: off\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	want := `local/r: Report the thing.
@@ -263,7 +263,7 @@ URL: https://example.com/r
 Options:
   limit (int, default 3)
 
-Level here: off (golyze.yaml:2)
+Level here: off (.golyze.yaml:2)
 Defined in: .golyze/rules
 `
 	if out, err := exec.Command(bin, "explain", "local/r").CombinedOutput(); err != nil || string(out) != want {
@@ -273,11 +273,11 @@ Defined in: .golyze/rules
 	if out, err := exec.Command(bin, "explain", "local/reads").CombinedOutput(); err != nil || !strings.HasSuffix(string(out), reads) {
 		t.Errorf("%v:\n%s", err, out)
 	}
-	// Only golyze.yaml gives a Go rule a premise.
-	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"), 0o644); err != nil {
+	// Only .golyze.yaml gives a Go rule a premise.
+	if err := os.WriteFile(".golyze.yaml", []byte("rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	premise := "Level here: error (golyze.yaml:2)\nPremise: go <1.22  (does not hold: go.mod has 1.27)\n"
+	premise := "Level here: error (.golyze.yaml:2)\nPremise: go <1.22  (does not hold: go.mod has 1.27)\n"
 	if out, err := exec.Command(bin, "explain", "local/r").CombinedOutput(); err != nil || !strings.Contains(string(out), premise) {
 		t.Errorf("%v:\n%s", err, out)
 	}
@@ -365,7 +365,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	return nil, nil
 }}}
 `)
-	if err := os.WriteFile("golyze.yaml", []byte("rules:\n  local/r: warning\n"), 0o644); err != nil {
+	if err := os.WriteFile(".golyze.yaml", []byte("rules:\n  local/r: warning\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for code, args := range [][]string{{"run"}, {"run", "--deny-warnings"}} {
@@ -386,7 +386,7 @@ import "golang.org/x/tools/go/analysis"
 
 var Analyzers = []*analysis.Analyzer{nil}
 `)
-	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: error\n", "main.go": "package main\n\nfunc main() {}\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: error\n", "main.go": "package main\n\nfunc main() {}\n"})
 	cmd := exec.Command(bin, "run")
 	out, _ := cmd.CombinedOutput()
 	got := string(out)
@@ -418,7 +418,7 @@ var Analyzers = []*analysis.Analyzer{
 	const rules = "rules:\n  local/r: error\n  local/txt: error\n"
 	lint := func(config string, code int, wants ...string) {
 		t.Helper()
-		put(t, map[string]string{"golyze.yaml": config})
+		put(t, map[string]string{".golyze.yaml": config})
 		cmd := exec.Command(bin, "run", "--format", "text")
 		out, _ := cmd.CombinedOutput()
 		if code == 0 && strings.Contains(string(out), "cannot show") {
@@ -477,7 +477,7 @@ var Analyzers = []*analysis.Analyzer{
 	}},
 }
 `)
-	put(t, map[string]string{"golyze.yaml": "rules:\n  local/r: shadow\n  local/ok: shadow\n", "a/a.go": "package a\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: shadow\n  local/ok: shadow\n", "a/a.go": "package a\n"})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	run := func(args ...string) (stdout, stderr string) {
 		t.Helper()
@@ -572,8 +572,8 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	for _, tc := range []struct {
 		root, nested string
 		found        bool
-	}{{on, "{}\n", true}, {on, "extends: [../golyze.yaml]\n", true}, {"{}\n", "{}\n", false}} {
-		put(t, map[string]string{"golyze.yaml": tc.root, "a/golyze.yaml": tc.nested})
+	}{{on, "{}\n", true}, {on, "extends: [../.golyze.yaml]\n", true}, {"{}\n", "{}\n", false}} {
+		put(t, map[string]string{".golyze.yaml": tc.root, "a/.golyze.yaml": tc.nested})
 		for _, target := range []string{"./...", "./z", "./..."} {
 			out, err := exec.Command(bin, "run", "--format", "text", target).CombinedOutput()
 			if n := strings.Count(string(out), "go.mod:3:1: error: in go.mod (local/r)"); tc.found != (n == 1) {

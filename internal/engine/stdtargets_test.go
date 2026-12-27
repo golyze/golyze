@@ -29,8 +29,8 @@ func TestStandardTargetsWithShippedFacts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": tc.config})
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": tc.config})
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -12,7 +12,7 @@ import (
 
 var goType = regexp.MustCompile(`struct \{|map\[|\[\]|interface \{|\bconfig\.|\bint64\b|\bfloat64\b|into (string|int|bool)\b`)
 
-// keys lists the keys of golyze.yaml that a t holds, as paths in which "*" is
+// keys lists the keys of .golyze.yaml that a t holds, as paths in which "*" is
 // a name that the file chooses or an item of a list.
 func keys(t reflect.Type, path string) []string {
 	var out []string
@@ -108,7 +108,7 @@ func TestMistakes(t *testing.T) {
 		}
 		for _, c := range list {
 			dir := t.TempDir()
-			path := write(t, dir, "golyze.yaml", c.yaml+"\n")
+			path := write(t, dir, ".golyze.yaml", c.yaml+"\n")
 			_, err := Load(path, presets)
 			if err == nil {
 				t.Errorf("%q: no error", c.yaml)
@@ -138,7 +138,7 @@ func TestMistakesWithAliases(t *testing.T) {
 		"rules:\n  a/x: {level: error, premise: &p {go: *p}}\n",
 		bomb,
 	} {
-		if _, err := Load(write(t, t.TempDir(), "golyze.yaml", body), presets); err == nil {
+		if _, err := Load(write(t, t.TempDir(), ".golyze.yaml", body), presets); err == nil {
 			t.Errorf("%q: no error", body)
 		}
 	}

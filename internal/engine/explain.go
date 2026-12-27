@@ -29,7 +29,7 @@ type Explanation struct {
 
 	ID, Summary, Description, URL string
 	Options                       []linters.Option
-	// Settable: golyze.yaml can set the rule's level.
+	// Settable: .golyze.yaml can set the rule's level.
 	Settable bool
 	// Recommended is the level in golyze:recommended, which holds no rule of
 	// the repository.

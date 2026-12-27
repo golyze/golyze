@@ -1,6 +1,6 @@
 package exhaustive
 
-// Other is excluded in golyze.yaml, so only enforce makes a switch over it
+// Other is excluded in .golyze.yaml, so only enforce makes a switch over it
 // checked.
 type Other int
 

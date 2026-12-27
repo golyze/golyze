@@ -11,11 +11,11 @@ import (
 var configSchemaCommand = command{
 	name:  "config schema",
 	usage: "golyze config schema",
-	about: "Print a JSON Schema of golyze.yaml for editors",
+	about: "Print a JSON Schema of .golyze.yaml for editors",
 	setup: func(*flag.FlagSet) runFunc { return configSchema },
 }
 
-// configSchema prints the JSON Schema of golyze.yaml for the rules built into
+// configSchema prints the JSON Schema of .golyze.yaml for the rules built into
 // this golyze. It reads nothing of the repository.
 func configSchema(inv invocation) int {
 	rules := []config.SchemaRule{}
@@ -25,7 +25,7 @@ func configSchema(inv invocation) int {
 			continue
 		}
 		for _, c := range l.Checks {
-			// golyze.yaml cannot name a rule that is always on.
+			// .golyze.yaml cannot name a rule that is always on.
 			if !c.AlwaysOn {
 				rules = append(rules, schemaRule(c))
 			}

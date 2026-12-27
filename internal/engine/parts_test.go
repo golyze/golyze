@@ -30,10 +30,10 @@ func TestEditDuringPart(t *testing.T) {
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":                 "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":            "rules: {}\n",
+		".golyze.yaml":           "rules: {}\n",
 		"m.go":                   "package m\n",
 		"a/a.go":                 "package a\n",
-		"a/golyze.yaml":          "rules:\n  local/r: error\n",
+		"a/.golyze.yaml":         "rules:\n  local/r: error\n",
 		"a/.golyze/rules/go.mod": "module r\n",
 	})
 	other := &editingGolyze{edit: func() {}}
@@ -87,7 +87,7 @@ func TestFailedRunWaitsForItsParts(t *testing.T) {
 	files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n"}
 	for _, name := range []string{"a", "b"} {
 		files[name+"/x.go"] = "package " + name + "\n"
-		files[name+"/golyze.yaml"] = "rules:\n  local/r: error\n"
+		files[name+"/.golyze.yaml"] = "rules:\n  local/r: error\n"
 		files[name+"/.golyze/rules/go.mod"] = "module r\n"
 	}
 	writeTree(t, dir, files)

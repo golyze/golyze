@@ -45,9 +45,9 @@ func shopRepo(t *testing.T, files map[string]string) (state string) {
 	t.Helper()
 	ownGit(t)
 	module(t, map[string]string{
-		"go.mod":      "module example.com/shop\n\ngo 1.25\n",
-		"golyze.yaml": "rules:\n  govet/unusedresult: error\n  unused/unused-object: error\n",
-		"shop.go":     "package shop\n",
+		"go.mod":       "module example.com/shop\n\ngo 1.25\n",
+		".golyze.yaml": "rules:\n  govet/unusedresult: error\n  unused/unused-object: error\n",
+		"shop.go":      "package shop\n",
 	})
 	git(t, "init", "-q", "-b", "main")
 	commitAll(t)
@@ -113,12 +113,12 @@ func TestOutcomes(t *testing.T) {
 		"ignored on its line":                 {change("fmt.Sprint(f)", "fmt.Sprint(f) //golyze:ignore govet/unusedresult // x"), 0, ended("suppressed")},
 		"ignored above":                       {change("\tfmt.Sprint(f)", "\t//golyze:ignore govet/unusedresult // x\n\tfmt.Sprint(f)"), 0, ended("suppressed")},
 		"ignored in the file":                 {change("package shop", "//golyze:ignore-file govet/unusedresult // x\n\npackage shop"), 0, ended("suppressed")},
-		"rule off":                            {func(t *testing.T) { edit(t, "golyze.yaml", "result: error", "result: off") }, 0, ended("rule-changed")},
-		"rule at shadow":                      {func(t *testing.T) { edit(t, "golyze.yaml", "result: error", "result: shadow") }, 0, ended("rule-changed")},
+		"rule off":                            {func(t *testing.T) { edit(t, ".golyze.yaml", "result: error", "result: off") }, 0, ended("rule-changed")},
+		"rule at shadow":                      {func(t *testing.T) { edit(t, ".golyze.yaml", "result: error", "result: shadow") }, 0, ended("rule-changed")},
 		"options changed": {func(t *testing.T) {
-			edit(t, "golyze.yaml", "result: error", "result:\n    level: error\n    options: {funcs: [fmt.Errorf]}")
+			edit(t, ".golyze.yaml", "result: error", "result:\n    level: error\n    options: {funcs: [fmt.Errorf]}")
 		}, 0, ended("rule-changed")},
-		"file ignored":        {func(t *testing.T) { edit(t, "golyze.yaml", "rules:", "ignores: [list.go]\nrules:") }, 0, ended("rule-changed")},
+		"file ignored":        {func(t *testing.T) { edit(t, ".golyze.yaml", "rules:", "ignores: [list.go]\nrules:") }, 0, ended("rule-changed")},
 		"line edited only":    {change("fmt.Sprint(f)", "(fmt.Sprint)(f)"), 1, opened},
 		"moved below":         {change("// List lists.", "// List lists\n// all."), 1, opened},
 		"function renamed":    {change("func List", "func Lists"), 1, opened},
@@ -192,7 +192,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 
 func TestOutcomeOfAFixOnAnotherLine(t *testing.T) {
 	state := shopRepo(t, map[string]string{"fetch.go": fetched})
-	edit(t, "golyze.yaml", "  govet/unusedresult: error\n", "")
+	edit(t, ".golyze.yaml", "  govet/unusedresult: error\n", "")
 	runNew(t, 1)
 	runNew(t, 1)
 	edit(t, "fetch.go", "func Fetch() {\n", "func Fetch() {\n\tfetch()\n")
@@ -322,10 +322,10 @@ func TestOutcomeOnANewBranch(t *testing.T) {
 // go env -w sets a build that no variable of the environment shows.
 func TestOutcomeOfABuildOfTheGoCommand(t *testing.T) {
 	state := shopRepo(t, map[string]string{
-		"golyze.yaml": "rules:\n  govet/printf: error\n",
-		"a.go":        "//go:build !other\n\npackage shop\n\nconst v = \"s\"\n",
-		"b.go":        "//go:build other\n\npackage shop\n\nconst v = 1\n",
-		"list.go":     "package shop\n\nimport \"fmt\"\n\nfunc A() {\n\tfmt.Printf(\"%d\", v)\n}\n",
+		".golyze.yaml": "rules:\n  govet/printf: error\n",
+		"a.go":         "//go:build !other\n\npackage shop\n\nconst v = \"s\"\n",
+		"b.go":         "//go:build other\n\npackage shop\n\nconst v = 1\n",
+		"list.go":      "package shop\n\nimport \"fmt\"\n\nfunc A() {\n\tfmt.Printf(\"%d\", v)\n}\n",
 	})
 	t.Setenv("GOENV", filepath.Join(t.TempDir(), "env"))
 	runNew(t, 1)

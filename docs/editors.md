@@ -25,9 +25,9 @@ The findings are diagnostics of Neovim with the source `golyze`.
 
 Checking a module can run code of its repository: its [Go rules](custom-rules.md#analyzers), and the C compiler for packages that use cgo. So golyze checks only the modules in the directories that `trusted` names.
 
-To trust one repository and only that one, name its root directory. Everything below a named directory is trusted too, so never name the directory that you clone everything into, such as `~/src`. The Go rules of a `golyze.yaml` above a trusted directory run too, when it applies there. To trust another repository, add its directory to the list, and restart Neovim.
+To trust one repository and only that one, name its root directory. Everything below a named directory is trusted too, so never name the directory that you clone everything into, such as `~/src`. The Go rules of a `.golyze.yaml` above a trusted directory run too, when it applies there. To trust another repository, add its directory to the list, and restart Neovim.
 
-In a module that is not trusted, golyze starts no process. When a `golyze.yaml` applies there, it says once how to trust the module.
+In a module that is not trusted, golyze starts no process. When a `.golyze.yaml` applies there, it says once how to trust the module.
 
 ### Apply fixes
 
@@ -106,9 +106,9 @@ The README of the extension says what it [requires](https://github.com/golyze/go
 
 ### Open a module and trust it
 
-Open the root of the module, the directory with its `go.mod`, or a directory above it. golyze checks only modules whose root is in a folder that you have opened. When you open a folder below a `go.mod` that a `golyze.yaml` applies to, the extension offers to open the root. Open the modules of one `go.work` as one folder, the directory of the `go.work`: when they are [separate folders](https://github.com/golyze/golyze-vscode#several-folders), a finding that depends on a change in another module is updated only after you save that change.
+Open the root of the module, the directory with its `go.mod`, or a directory above it. golyze checks only modules whose root is in a folder that you have opened. When you open a folder below a `go.mod` that a `.golyze.yaml` applies to, the extension offers to open the root. Open the modules of one `go.work` as one folder, the directory of the `go.work`: when they are [separate folders](https://github.com/golyze/golyze-vscode#several-folders), a finding that depends on a change in another module is updated only after you save that change.
 
-The extension starts golyze only in a [trusted workspace](https://code.visualstudio.com/docs/editor/workspace-trust). Trusting the workspace lets golyze run code of the repository: its [Go rules](custom-rules.md#analyzers), also those of a `golyze.yaml` above the folder that applies there, and the C compiler for packages that use cgo. The settings in the repository can also name the program to run as golyze, with `golyze.path`. So trust only a repository whose code you would run.
+The extension starts golyze only in a [trusted workspace](https://code.visualstudio.com/docs/editor/workspace-trust). Trusting the workspace lets golyze run code of the repository: its [Go rules](custom-rules.md#analyzers), also those of a `.golyze.yaml` above the folder that applies there, and the C compiler for packages that use cgo. The settings in the repository can also name the program to run as golyze, with `golyze.path`. So trust only a repository whose code you would run.
 
 ### Save with the fixes
 
@@ -142,7 +142,7 @@ The shim runs the golyze that mise picks for the folder, with the `go` that mise
 
 ## Findings that gopls shows too
 
-gopls runs the analyzers of `go vet`, a part of Staticcheck and the modernizers, and reports unused declarations. golyze has rules for the same, so you see some findings twice, such as those of `govet/printf` and `unused/unused-object`. gopls does not read `golyze.yaml`, so it can also report a check on a line where golyze reports another rule or nothing.
+gopls runs the analyzers of `go vet`, a part of Staticcheck and the modernizers, and reports unused declarations. golyze has rules for the same, so you see some findings twice, such as those of `govet/printf` and `unused/unused-object`. gopls does not read `.golyze.yaml`, so it can also report a check on a line where golyze reports another rule or nothing.
 
 The source of a diagnostic of gopls, such as `printf` or `S1003`, is the name that turns it off:
 
@@ -208,13 +208,13 @@ This turns off the same analyzers for gopls, which the [Go extension](https://ma
 }
 ```
 
-### What depends on your golyze.yaml
+### What depends on your .golyze.yaml
 
 In test files `golyze:recommended` has `atomictypes` off, so with this list neither gopls nor golyze shows it there.
 
-What else to turn off depends on your `golyze.yaml`, because `golyze:recommended` does not have all that gopls shows:
+What else to turn off depends on your `.golyze.yaml`, because `golyze:recommended` does not have all that gopls shows:
 
 - **`unused/unused-object`:** if it is on, add `"unusedfunc"` to your list.
-- **Staticcheck:** add the codes that you see twice, such as `"S1003"`, to your list. `staticcheck` set to `false`, next to `analyses`, turns all of them off at once, also those that your `golyze.yaml` does not enable, such as `SA4000` with `golyze:recommended` alone.
+- **Staticcheck:** add the codes that you see twice, such as `"S1003"`, to your list. `staticcheck` set to `false`, next to `analyses`, turns all of them off at once, also those that your `.golyze.yaml` does not enable, such as `SA4000` with `golyze:recommended` alone.
 
 What you turn off in your own settings, gopls leaves out in every repository, also in one that golyze does not check. It keeps showing type and syntax errors, which golyze leaves to it.

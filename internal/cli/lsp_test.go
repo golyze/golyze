@@ -18,12 +18,12 @@ import (
 // The rules of the tests: some about one package, one that needs the types of
 // another package, one of the repository, and one at shadow.
 var lspFiles = map[string]string{
-	"go.mod":      "module example.com/m\n\ngo 1.27\n",
-	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/unusedresult: error\n  staticcheck/S1002: warning\n  staticcheck/S1025: shadow\n  unused/unused-object: error\n  local/nopanic: error\n",
-	rulesFile:     rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: "Do not panic; return an error, or call log.Fatal."}),
-	"a/a.go":      "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
-	"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Load()\n}\n",
-	"c/c.go":      "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Load()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n",
+	"go.mod":       "module example.com/m\n\ngo 1.27\n",
+	".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/unusedresult: error\n  staticcheck/S1002: warning\n  staticcheck/S1025: shadow\n  unused/unused-object: error\n  local/nopanic: error\n",
+	rulesFile:      rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: "Do not panic; return an error, or call log.Fatal."}),
+	"a/a.go":       "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n",
+	"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\nfunc G() {\n\ta.Load()\n}\n",
+	"c/c.go":       "package c\n\nimport \"example.com/m/a\"\n\nfunc H() {\n\ta.Load()\n\t/* 日本語𝒳 */ panic(\"日本語\")\n}\n",
 	// Nothing is open here.
 	"d/d.go": "package d\n\nfunc unused() {}\n",
 }
@@ -99,7 +99,7 @@ func TestLSPKeepsFindingsOfBrokenPackages(t *testing.T) {
 			files["a/x_test.go"] = "package a_test\n"
 			// SA1019 needs facts of a, which a package with a type error does not
 			// give; golyze run then has no such finding in the packages that import it.
-			files["golyze.yaml"] = strings.NewReplacer("staticcheck/SA1019: error", "govet/unusedresult: { level: error, options: { funcs: [example.com/m/a.Load] } }", "  govet/unusedresult: error\n", "").Replace(files["golyze.yaml"])
+			files[".golyze.yaml"] = strings.NewReplacer("staticcheck/SA1019: error", "govet/unusedresult: { level: error, options: { funcs: [example.com/m/a.Load] } }", "  govet/unusedresult: error\n", "").Replace(files[".golyze.yaml"])
 			module(t, files)
 			dir := workingDir(t)
 			at := func(name string) string { return filepath.Join(dir, name) }
@@ -183,7 +183,7 @@ func TestLSPBursts(t *testing.T) {
 			edit := lspEdits[r.IntN(len(lspEdits))]
 			e.saves(filepath.Join(dir, edit.file), edit.text)
 			if r.IntN(2) == 0 {
-				e.sees(filepath.Join(dir, edit.file), filepath.Join(dir, "golyze.yaml"))
+				e.sees(filepath.Join(dir, edit.file), filepath.Join(dir, ".golyze.yaml"))
 			}
 			time.Sleep(time.Duration(r.IntN(150)) * time.Millisecond)
 		}
@@ -242,7 +242,7 @@ func TestLSPKilledDuringCgo(t *testing.T) {
 		{"quit", (*editor).quit},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n", "a.go": "package m\n\n// int f(void) { return 1; }\nimport \"C\"\n\nfunc F() { C.f() }\n"})
+			module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n", "a.go": "package m\n\n// int f(void) { return 1; }\nimport \"C\"\n\nfunc F() { C.f() }\n"})
 			dir := workingDir(t)
 			put(t, map[string]string{"cc.sh": hangingCC(dir, "")})
 			if err := os.Chmod("cc.sh", 0o755); err != nil {
@@ -285,13 +285,13 @@ func TestLSPTrust(t *testing.T) {
 	dir := workingDir(t)
 	mine, theirs, plain := filepath.Join(dir, "mine"), filepath.Join(dir, "theirs"), filepath.Join(dir, "plain")
 	files := map[string]string{}
-	for _, name := range []string{"go.mod", "golyze.yaml", "d/d.go"} {
+	for _, name := range []string{"go.mod", ".golyze.yaml", "d/d.go"} {
 		text := lspFiles[name]
-		if name == "golyze.yaml" {
+		if name == ".golyze.yaml" {
 			text = "rules:\n  unused/unused-object: error\n"
 		}
 		files["mine/"+name], files["theirs/"+name] = text, text
-		if name != "golyze.yaml" {
+		if name != ".golyze.yaml" {
 			files["plain/"+name] = text
 		}
 	}
@@ -335,13 +335,13 @@ func TestLSPTrustByALink(t *testing.T) {
 	dir := workingDir(t)
 	const unused = "rules:\n  unused/unused-object: error\n"
 	put(t, map[string]string{
-		"mine/golyze.yaml":   "rules:\n  staticcheck/S1002: warning\n",
-		"mine/sub/go.mod":    goMod,
-		"mine/sub/a.go":      "package m\n\nfunc Same(b bool) bool { return b == true }\n\nfunc unused() {}\n",
-		"theirs/golyze.yaml": unused,
-		"other/go.mod":       goMod,
-		"other/a.go":         "package m\n\nfunc unused() {}\n",
-		"other/golyze.yaml":  unused,
+		"mine/.golyze.yaml":   "rules:\n  staticcheck/S1002: warning\n",
+		"mine/sub/go.mod":     goMod,
+		"mine/sub/a.go":       "package m\n\nfunc Same(b bool) bool { return b == true }\n\nfunc unused() {}\n",
+		"theirs/.golyze.yaml": unused,
+		"other/go.mod":        goMod,
+		"other/a.go":          "package m\n\nfunc unused() {}\n",
+		"other/.golyze.yaml":  unused,
 	})
 	link := filepath.Join(dir, "theirs/link")
 	if err := os.Symlink("../mine/sub", link); err != nil {
@@ -356,7 +356,7 @@ func TestLSPTrustByALink(t *testing.T) {
 	e.opens(path, string(b))
 	e.settle()
 	if got := e.shows(); len(got) != 1 || !strings.Contains(got[0], path+":3:") || !strings.Contains(got[0], "S1002") {
-		t.Errorf("shows %q, want the finding of mine/golyze.yaml", got)
+		t.Errorf("shows %q, want the finding of mine/.golyze.yaml", got)
 	}
 	// Trust is not kept when the link leads elsewhere.
 	if err := os.Remove(link); err != nil {
@@ -466,16 +466,16 @@ func TestLSPReloads(t *testing.T) {
 }
 
 // The go command would list a linked directory that has unsaved text, and golyze
-// then apply the golyze.yaml and the Go rules there.
+// then apply the .golyze.yaml and the Go rules there.
 func TestLSPUnsavedBelowALink(t *testing.T) {
 	module(t, nil)
 	dir := workingDir(t)
 	put(t, map[string]string{
-		"mine/go.mod":        goMod,
-		"mine/golyze.yaml":   "rules:\n  staticcheck/S1002: warning\n",
-		"mine/m.go":          "package m\n",
-		"theirs/golyze.yaml": "rules:\n  unused/unused-object: error\n",
-		"theirs/a.go":        "package a\n",
+		"mine/go.mod":         goMod,
+		"mine/.golyze.yaml":   "rules:\n  staticcheck/S1002: warning\n",
+		"mine/m.go":           "package m\n",
+		"theirs/.golyze.yaml": "rules:\n  unused/unused-object: error\n",
+		"theirs/a.go":         "package a\n",
 	})
 	if err := os.Symlink("../theirs", "mine/link"); err != nil {
 		t.Fatal(err)
@@ -543,7 +543,7 @@ func TestLSPThroughALink(t *testing.T) {
 // disk has.
 func TestLSPOtherCase(t *testing.T) {
 	const src = "package pkg\n\nvar V interface{}\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/any: error\n", "pkg/a.go": src, "pkg/b.go": "package pkg\n"})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/any: error\n", "pkg/a.go": src, "pkg/b.go": "package pkg\n"})
 	if _, err := os.Stat("PKG/A.go"); err != nil {
 		t.Skip("case counts here")
 	}
@@ -584,28 +584,28 @@ func TestLSPOtherCase(t *testing.T) {
 }
 
 func TestLSPChecksOnlyWithAConfiguration(t *testing.T) {
-	module(t, map[string]string{"go.mod": goMod + "\nignore ./gen\n", "a.go": "package m\n\nfunc unused() {}\n", "gen/golyze.yaml": "rules: {}\n", "gen/g.go": "package gen\n", "testdata/golyze.yaml": "rules: {}\n", "testdata/x.go": "package x\n"})
+	module(t, map[string]string{"go.mod": goMod + "\nignore ./gen\n", "a.go": "package m\n\nfunc unused() {}\n", "gen/.golyze.yaml": "rules: {}\n", "gen/g.go": "package gen\n", "testdata/.golyze.yaml": "rules: {}\n", "testdata/x.go": "package x\n"})
 	dir := workingDir(t)
 	e := startEditor(t, "", false, dir)
 	e.opens(filepath.Join(dir, "a.go"), "package m\n\nfunc unused() {}\n")
 	e.settle()
-	if want := "golyze checks nothing in " + dir + ": no Go file has a golyze.yaml in its directory or above"; !slices.Contains(e.logged, want) || len(e.files) > 0 {
+	if want := "golyze checks nothing in " + dir + ": no Go file has a .golyze.yaml in its directory or above"; !slices.Contains(e.logged, want) || len(e.files) > 0 {
 		t.Errorf("logged %q, want %q; files %q", e.logged, want, keysOf(e.files))
 	}
-	put(t, map[string]string{"sub/golyze.yaml": "rules:\n  unused/unused-object: error\n", "sub/s.go": "package sub\n\nfunc unused() {}\n"})
-	e.sees(filepath.Join(dir, "sub/golyze.yaml"))
+	put(t, map[string]string{"sub/.golyze.yaml": "rules:\n  unused/unused-object: error\n", "sub/s.go": "package sub\n\nfunc unused() {}\n"})
+	e.sees(filepath.Join(dir, "sub/.golyze.yaml"))
 	e.settle()
 	e.wantRun(dir, nil)
 	if len(e.shows()) == 0 {
-		t.Error("no findings with a golyze.yaml")
+		t.Error("no findings with a .golyze.yaml")
 	}
-	if err := os.Remove("sub/golyze.yaml"); err != nil {
+	if err := os.Remove("sub/.golyze.yaml"); err != nil {
 		t.Fatal(err)
 	}
-	e.sees(filepath.Join(dir, "sub/golyze.yaml"))
+	e.sees(filepath.Join(dir, "sub/.golyze.yaml"))
 	e.settle()
 	if len(e.shows()) > 0 {
-		t.Errorf("shows %q without a golyze.yaml", e.shows())
+		t.Errorf("shows %q without a .golyze.yaml", e.shows())
 	}
 }
 
@@ -634,7 +634,7 @@ func TestLSPChangesOnDisk(t *testing.T) {
 	e.wantRun(dir, nil)
 
 	for _, change := range []map[string]string{
-		{"golyze.yaml": "rules:\n  unused/unused-object: warning\n  local/nopanic: error\n"},
+		{".golyze.yaml": "rules:\n  unused/unused-object: warning\n  local/nopanic: error\n"},
 		{rulesFile: strings.ReplaceAll(lspFiles[rulesFile], "Do not", "Never")},
 	} {
 		put(t, change)
@@ -653,13 +653,13 @@ func TestLSPExtendedConfiguration(t *testing.T) {
 	panics := func(message string) string {
 		return rulesOf(callsRule{Name: "nopanic", Func: "panic", Message: message})
 	}
-	// Not every configuration that is extended has the name golyze.yaml.
+	// Not every configuration that is extended has the name .golyze.yaml.
 	module(t, map[string]string{
-		"shared/golyze.yaml":   "extends: [./lint/base.yml]\n",
+		"shared/.golyze.yaml":  "extends: [./lint/base.yml]\n",
 		"shared/lint/base.yml": "rules:\n  staticcheck/S1002: warning\n",
 		rules:                  panics("Do not panic."),
 		"app/go.mod":           "module example.com/app\n\ngo 1.27\n",
-		"app/golyze.yaml":      "extends: [../shared/golyze.yaml]\nrules:\n  local/nopanic: error\n",
+		"app/.golyze.yaml":     "extends: [../shared/.golyze.yaml]\nrules:\n  local/nopanic: error\n",
 		"app/a.go":             "package app\n\nfunc Same(b bool) bool { return b == true }\n\nfunc P() { panic(1) }\n",
 	})
 	dir := workingDir(t)
@@ -689,7 +689,7 @@ func TestLSPExtendedConfiguration(t *testing.T) {
 	}{
 		{rules, panics("Never panic."), false},
 		{"shared/lint/base.yml", "rules:\n  staticcheck/S1002: error\n", false},
-		{"shared/golyze.yaml", "rules:\n  staticcheck/S1002: off\n", true},
+		{"shared/.golyze.yaml", "rules:\n  staticcheck/S1002: off\n", true},
 	} {
 		if change.saved {
 			e.saves(at(change.file), change.text)
@@ -747,19 +747,19 @@ func TestLSPCannotCheck(t *testing.T) {
 	e.opens(path, lspFiles["a/a.go"])
 	e.settle()
 	found := e.shows()
-	put(t, map[string]string{"golyze.yaml": "rules:\n  unused/unused-object: error\n  govet/unchecked: error\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  unused/unused-object: error\n  govet/unchecked: error\n"})
 	for range 2 {
-		e.sees(filepath.Join(dir, "golyze.yaml"))
+		e.sees(filepath.Join(dir, ".golyze.yaml"))
 		e.settle()
 	}
-	if len(e.messages) != 1 || !strings.Contains(e.messages[0], filepath.Join(dir, "golyze.yaml")+":3") {
-		t.Errorf("messages %q, want one that names line 3 of golyze.yaml", e.messages)
+	if len(e.messages) != 1 || !strings.Contains(e.messages[0], filepath.Join(dir, ".golyze.yaml")+":3") {
+		t.Errorf("messages %q, want one that names line 3 of .golyze.yaml", e.messages)
 	}
 	if got := e.shows(); !slices.Equal(got, found) {
 		t.Errorf("the findings changed to %q", got)
 	}
-	put(t, map[string]string{"golyze.yaml": lspFiles["golyze.yaml"]})
-	e.sees(filepath.Join(dir, "golyze.yaml"))
+	put(t, map[string]string{".golyze.yaml": lspFiles[".golyze.yaml"]})
+	e.sees(filepath.Join(dir, ".golyze.yaml"))
 	e.settle()
 	e.wantRun(dir, nil)
 }
@@ -970,13 +970,13 @@ func wantGone(t *testing.T, pid int) {
 }
 
 var workspaceFiles = map[string]string{
-	"go.work":     "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n\t./four\n)\n",
-	"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  unused/unused-object: error\n",
-	"one/go.mod":  "module example.com/one\n\ngo 1.27\n",
-	"one/a.go":    "package one\n\n// Deprecated: do not.\nfunc A() error { return nil }\n",
-	"one/b.go":    "package one\n",
-	"two/go.mod":  "module example.com/two\n\ngo 1.27\n",
-	"two/a.go":    "package two\n\nimport \"example.com/one\"\n\nfunc G() {\n\tone.A()\n}\n",
+	"go.work":      "go 1.27\n\nuse (\n\t./one\n\t./two\n\t./three\n\t./four\n)\n",
+	".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  unused/unused-object: error\n",
+	"one/go.mod":   "module example.com/one\n\ngo 1.27\n",
+	"one/a.go":     "package one\n\n// Deprecated: do not.\nfunc A() error { return nil }\n",
+	"one/b.go":     "package one\n",
+	"two/go.mod":   "module example.com/two\n\ngo 1.27\n",
+	"two/a.go":     "package two\n\nimport \"example.com/one\"\n\nfunc G() {\n\tone.A()\n}\n",
 	// It does not depend on one.
 	"three/go.mod": "module example.com/three\n\ngo 1.27\n",
 	"three/a.go":   "package three\n\nfunc unused() {}\n",
@@ -1138,7 +1138,7 @@ func TestLSPWorkspaceTrust(t *testing.T) {
 // A check of another module that hangs does not stop the others.
 func TestLSPWorkspaceWithAHangingCheck(t *testing.T) {
 	files := maps.Clone(workspaceFiles)
-	files["golyze.yaml"] = "rules:\n  staticcheck/SA1019: error\n"
+	files[".golyze.yaml"] = "rules:\n  staticcheck/SA1019: error\n"
 	files["three/a.go"] = "package three\n\n// int x;\nimport \"C\"\n"
 	module(t, files)
 	dir := workingDir(t)
@@ -1172,9 +1172,9 @@ func TestLSPWorkspaceWithAHangingCheck(t *testing.T) {
 func TestLSPEditDuringACheck(t *testing.T) {
 	const text = "package a\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
 	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
-		"a.go":        text,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+		"a.go":         text,
 	})
 	dir := workingDir(t)
 	path := filepath.Join(dir, "a.go")
@@ -1275,10 +1275,10 @@ func TestLSPByteOrderMark(t *testing.T) {
 	for name, utf8 := range map[string]bool{"utf-16": false, "utf-8": true} {
 		t.Run(name, func(t *testing.T) {
 			module(t, map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
-				"a/a.go":      "\ufeff" + text,
-				"b/b.go":      "\ufeff" + other,
+				"go.mod":       "module example.com/m\n\ngo 1.27\n",
+				".golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+				"a/a.go":       "\ufeff" + text,
+				"b/b.go":       "\ufeff" + other,
 			})
 			dir := workingDir(t)
 			open, closed := filepath.Join(dir, "a/a.go"), filepath.Join(dir, "b/b.go")

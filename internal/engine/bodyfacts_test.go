@@ -22,7 +22,7 @@ import (
 // bodies, and a package a that is wrong by each of them.
 var bodyTree = map[string]string{
 	"go.mod": "module example.com/m\n\ngo 1.27\n",
-	"golyze.yaml": `rules:
+	".golyze.yaml": `rules:
   govet/printf: error
   staticcheck/SA4017: error
   staticcheck/SA4023: error
@@ -123,7 +123,7 @@ var bodyFindings = []string{"9 govet/printf", "11 staticcheck/SA4017", "13 stati
 // findingsIn lints patterns and returns the findings in a/a.go.
 func findingsIn(t *testing.T, dir, cacheDir string, patterns ...string) ([]string, string) {
 	t.Helper()
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestModuleBodyFacts(t *testing.T) {
 		},
 		"a test of w that does not compile": {"w/w_test.go": "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { undefined() }\n"},
 		"a rule that needs every body": {
-			"golyze.yaml": bodyTree["golyze.yaml"] + "  local/nothing: error\n",
+			".golyze.yaml": bodyTree[".golyze.yaml"] + "  local/nothing: error\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -237,15 +237,15 @@ func TestModuleBodyFactsMatchUncached(t *testing.T) {
 func TestTestsAddNoBodyFacts(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/printf: error\n",
-		"w/w.go":      "package w\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(format string, args ...any) }\n\nfunc Errf(format string, args ...any) { fmt.Printf(format, args...) }\n",
-		"w/w_test.go": "package w\n\nimport \"fmt\"\n\ntype std struct{}\n\nfunc (std) Logf(format string, args ...any) { fmt.Printf(format, args...) }\n\nvar _ Logger = std{}\n",
-		"u/u.go":      "package u\n\nvar logf = func(string, ...any) {}\n\nfunc Trace(event string, args ...any) { logf(event, args...) }\n\ntype T struct{ out func(string, ...any) }\n\nfunc (t T) Trace(event string, args ...any) { t.out(event, args...) }\n",
-		"u/u_test.go": "package u\n\nimport \"fmt\"\n\nfunc init() {\n\tlogf = func(format string, args ...any) { fmt.Printf(format, args...) }\n\tvar t T\n\tt.out = func(format string, args ...any) { fmt.Printf(format, args...) }\n}\n",
-		"h/h.go":      "package h\n\nvar Hook func(format string, args ...any)\n",
-		"h/h_test.go": "package h\n\nimport \"fmt\"\n\nfunc init() { Hook = func(format string, args ...any) { fmt.Printf(format, args...) } }\n",
-		"a/a.go":      "package a\n\nimport (\n\t\"example.com/m/h\"\n\t\"example.com/m/u\"\n\t\"example.com/m/w\"\n)\n\nfunc A(l w.Logger) {\n\tl.Logf(\"%d\", \"x\")\n\tw.Errf(\"%d\", \"x\")\n\th.Hook(\"%d\", \"x\")\n\tu.Trace(\"in\", 1)\n\tu.T{}.Trace(\"in\", 1)\n}\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/printf: error\n",
+		"w/w.go":       "package w\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(format string, args ...any) }\n\nfunc Errf(format string, args ...any) { fmt.Printf(format, args...) }\n",
+		"w/w_test.go":  "package w\n\nimport \"fmt\"\n\ntype std struct{}\n\nfunc (std) Logf(format string, args ...any) { fmt.Printf(format, args...) }\n\nvar _ Logger = std{}\n",
+		"u/u.go":       "package u\n\nvar logf = func(string, ...any) {}\n\nfunc Trace(event string, args ...any) { logf(event, args...) }\n\ntype T struct{ out func(string, ...any) }\n\nfunc (t T) Trace(event string, args ...any) { t.out(event, args...) }\n",
+		"u/u_test.go":  "package u\n\nimport \"fmt\"\n\nfunc init() {\n\tlogf = func(format string, args ...any) { fmt.Printf(format, args...) }\n\tvar t T\n\tt.out = func(format string, args ...any) { fmt.Printf(format, args...) }\n}\n",
+		"h/h.go":       "package h\n\nvar Hook func(format string, args ...any)\n",
+		"h/h_test.go":  "package h\n\nimport \"fmt\"\n\nfunc init() { Hook = func(format string, args ...any) { fmt.Printf(format, args...) } }\n",
+		"a/a.go":       "package a\n\nimport (\n\t\"example.com/m/h\"\n\t\"example.com/m/u\"\n\t\"example.com/m/w\"\n)\n\nfunc A(l w.Logger) {\n\tl.Logf(\"%d\", \"x\")\n\tw.Errf(\"%d\", \"x\")\n\th.Hook(\"%d\", \"x\")\n\tu.Trace(\"in\", 1)\n\tu.T{}.Trace(\"in\", 1)\n}\n",
 	})
 	want := []string{"11 govet/printf"}
 	for _, pattern := range []string{"./a", "./..."} {
@@ -277,7 +277,7 @@ func TestGoRuleWithModuleBodyFacts(t *testing.T) {
 	})
 	dir := t.TempDir()
 	writeTree(t, dir, bodyTree)
-	writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  local/ends: error\n"})
+	writeTree(t, dir, map[string]string{".golyze.yaml": "rules:\n  local/ends: error\n"})
 	for _, pattern := range []string{"./a", "./..."} {
 		if got, _ := findingsIn(t, dir, "", pattern); !slices.Equal(got, []string{"20 local/ends"}) {
 			t.Errorf("%s: got %q", pattern, got)

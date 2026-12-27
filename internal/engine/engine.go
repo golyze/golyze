@@ -166,7 +166,7 @@ type Kept struct {
 	ImportsUntyped []string
 	// Failed are the rules that could not run on some package.
 	Failed []string
-	// Configs are the golyze.yaml files that apply to a file that the run linted or
+	// Configs are the .golyze.yaml files that apply to a file that the run linted or
 	// to the go.mod of its module.
 	Configs []string
 	// Suppressions are the //golyze:ignore comments, of a run with Compare.
@@ -176,7 +176,7 @@ type Kept struct {
 	Unshown []Unshown
 	// ModuleDirs are the directories of the main modules.
 	ModuleDirs []string
-	// ModuleConfigs are, by those, the golyze.yaml files that apply to the linted
+	// ModuleConfigs are, by those, the .golyze.yaml files that apply to the linted
 	// files of the module and its go.mod, the nearest to that first.
 	ModuleConfigs map[string][]string
 	// Packages are, by those, the directories of the linted packages.
@@ -301,7 +301,7 @@ func Presets(name string) (map[string]config.Rule, error) {
 	return out, nil
 }
 
-// notBuiltIn ends the error for a linter or a rule in golyze.yaml that golyze
+// notBuiltIn ends the error for a linter or a rule in .golyze.yaml that golyze
 // does not have. It is the same for every name: golyze keeps no list of linters.
 const notBuiltIn = ": golyze does not have it built in; `golyze rule add <package>` adds a published go/analysis analyzer, whose rule is local/<its name>"
 

@@ -18,7 +18,7 @@ import (
 // sharedTree has something that each run of TestRunsShareACache reports otherwise.
 var sharedTree = map[string]string{
 	"m/go.mod":                             "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
-	"m/golyze.yaml":                        "rules:\n  govet/printf: error\n  golyze/unused-suppression: error\noverrides:\n  - files: [\"moved/**\"]\n    rules: {govet/printf: warning}\n",
+	"m/.golyze.yaml":                       "rules:\n  govet/printf: error\n  golyze/unused-suppression: error\noverrides:\n  - files: [\"moved/**\"]\n    rules: {govet/printf: warning}\n",
 	"m/tags.yaml":                          "rules:\n  govet/printf: error\nbuilds:\n  special: {tags: [special]}\n",
 	"m/other.yaml":                         "rules:\n  govet/printf: warning\n",
 	"m/a/a.go":                             "package a\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nfunc A() { fmt.Printf(\"%d\", \"x\"); errors.New(\"x\") }\n\nfunc L() { fmt.Printf(\"%d\", \"y\") } //nolint:govet\n",
@@ -26,7 +26,7 @@ var sharedTree = map[string]string{
 	"m/a/old.go":                           "package a\n\nimport \"fmt\"\n\nfunc O() { fmt.Printf(\"%d\", \"o\") } //golyze:ignore govet/gone renamed\n",
 	"m/a/a_test.go":                        "package a\n\nimport \"fmt\"\n\nfunc init() { fmt.Printf(\"%d\", \"t\") }\n",
 	"m/b/b.go":                             "package b\n\nimport \"fmt\"\n\nfunc B() { fmt.Printf(\"%d\", \"b\") }\n",
-	"m/b/golyze.yaml":                      "extends: [../golyze.yaml]\nrules:\n  govet/unusedresult: error\n",
+	"m/b/.golyze.yaml":                     "extends: [../.golyze.yaml]\nrules:\n  govet/unusedresult: error\n",
 	"m/b/tag.go":                           "//go:build special\n\npackage b\n\nimport \"fmt\"\n\nfunc T() { fmt.Printf(\"%d\", \"tag\") }\n",
 	"m/b/os_plan9.go":                      "package b\n\nimport \"fmt\"\n\nfunc P() { fmt.Printf(\"%d\", \"plan9\") }\n",
 	"m/b/arch_mips.go":                     "package b\n\nimport \"fmt\"\n\nfunc R() { fmt.Printf(\"%d\", \"mips\") }\n",
@@ -41,17 +41,17 @@ var sharedTree = map[string]string{
 	"go.work":                              "go 1.27\n\nuse ./m\n\nreplace example.com/lib => ./lib2\n",
 	// Two copies of a module below configurations of their own, for a link to
 	// lead to either.
-	"one/golyze.yaml": "rules:\n  govet/printf: error\n",
-	"one/svc/go.mod":  "module example.com/svc\n\ngo 1.27\n",
-	"one/svc/a.go":    "package svc\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
-	"two/golyze.yaml": "rules:\n  govet/printf: warning\n",
-	"two/svc/go.mod":  "module example.com/svc\n\ngo 1.27\n",
-	"two/svc/a.go":    "package svc\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
+	"one/.golyze.yaml": "rules:\n  govet/printf: error\n",
+	"one/svc/go.mod":   "module example.com/svc\n\ngo 1.27\n",
+	"one/svc/a.go":     "package svc\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
+	"two/.golyze.yaml": "rules:\n  govet/printf: warning\n",
+	"two/svc/go.mod":   "module example.com/svc\n\ngo 1.27\n",
+	"two/svc/a.go":     "package svc\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\", \"x\") }\n",
 	// The code before a change that raised the go line, and where it is now.
-	"old/go.mod":      "module example.com/old\n\ngo 1.21\n",
-	"old/a.go":        "package old\n\nimport \"os\"\n\nfunc F(xs []string, use func(func())) {\n\tfor _, x := range xs {\n\t\tx := x\n\t\tuse(func() { _ = os.Remove(x) })\n\t}\n}\n",
-	"now/go.mod":      "module example.com/old\n\ngo 1.24\n",
-	"now/golyze.yaml": "rules:\n  modernize/forvar: error\n  local/r: {level: error, premise: {go: \">=1.24\"}}\n",
+	"old/go.mod":       "module example.com/old\n\ngo 1.21\n",
+	"old/a.go":         "package old\n\nimport \"os\"\n\nfunc F(xs []string, use func(func())) {\n\tfor _, x := range xs {\n\t\tx := x\n\t\tuse(func() { _ = os.Remove(x) })\n\t}\n}\n",
+	"now/go.mod":       "module example.com/old\n\ngo 1.24\n",
+	"now/.golyze.yaml": "rules:\n  modernize/forvar: error\n  local/r: {level: error, premise: {go: \">=1.24\"}}\n",
 }
 
 // sharedRun is a run on the same files as the others, with one thing changed.
@@ -112,7 +112,7 @@ func TestRunsShareACache(t *testing.T) {
 		}
 		return cfg
 	}
-	one, another, tagged := load("golyze.yaml"), load("other.yaml"), load("tags.yaml")
+	one, another, tagged := load(".golyze.yaml"), load("other.yaml"), load("tags.yaml")
 	unsaved, err := config.Parse(one.Path, []byte("rules:\n  govet/unusedresult: error\n"), Presets)
 	if err != nil {
 		t.Fatal(err)

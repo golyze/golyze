@@ -31,9 +31,9 @@ func TestLineChoiceOfRulesThatRangeOverAMap(t *testing.T) {
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/r: error\n",
-		"a.go":        "package m\n\nvar a, b, c, d, e int\n\nvar f, g, h, i, j int\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/r: error\n",
+		"a.go":         "package m\n\nvar a, b, c, d, e int\n\nvar f, g, h, i, j int\n",
 	})
 	want := []string{"a.go:3:5 local/r a", "a.go:5:5 local/r f"}
 	for range 12 {
@@ -53,7 +53,7 @@ func TestLineChoiceWithRelatedInformation(t *testing.T) {
 	}}}, true
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  local/r: error\n", "a.go": "package m\n\nvar a int\n"})
+	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  local/r: error\n", "a.go": "package m\n\nvar a int\n"})
 	if got, _ := lintTree(t, dir, ""); !slices.Equal(got, []string{"a.go:3:5 local/r found"}) {
 		t.Errorf("got %q", got)
 	}

@@ -74,19 +74,19 @@ func TestChanges(t *testing.T) {
 	}
 	modules := []string{"", "one", "two/sub"}
 	for path, want := range map[string][]string{
-		"a.go":                          {""},
-		"gone/a.go":                     {""},
-		"one/pkg/a.go":                  {"one"},
-		"one/pkg/a_amd64.s":             {"one"},
-		"one/go.mod":                    {"", "one"},
-		"two/golyze.yaml":               {"", "two/sub"},
-		"go.work":                       modules,
-		".golyze/rules/r/rule.go":       modules,
-		"one/.golyze/baseline/a.yaml":   {"", "one"},
-		".golyze-fix-1/tmp/a.go":        nil,
-		".golyze-fix-1/tmp/go.mod":      nil,
-		"one/.golyze-fix-1/golyze.yaml": nil,
-		"README.md":                     nil,
+		"a.go":                           {""},
+		"gone/a.go":                      {""},
+		"one/pkg/a.go":                   {"one"},
+		"one/pkg/a_amd64.s":              {"one"},
+		"one/go.mod":                     {"", "one"},
+		"two/.golyze.yaml":               {"", "two/sub"},
+		"go.work":                        modules,
+		".golyze/rules/r/rule.go":        modules,
+		"one/.golyze/baseline/a.yaml":    {"", "one"},
+		".golyze-fix-1/tmp/a.go":         nil,
+		".golyze-fix-1/tmp/go.mod":       nil,
+		"one/.golyze-fix-1/.golyze.yaml": nil,
+		"README.md":                      nil,
 	} {
 		concerns := changes(filepath.Join(top, path), func(string, string) bool { return false })
 		var got []string
@@ -104,12 +104,12 @@ func TestChanges(t *testing.T) {
 func TestReaders(t *testing.T) {
 	top := t.TempDir()
 	for name, text := range map[string]string{
-		"app/go.mod":      "module m\n",
-		"app/golyze.yaml": "extends: [../shared/golyze.yaml]\n",
-		"app/pkg/a.go":    "package pkg\n",
+		"app/go.mod":       "module m\n",
+		"app/.golyze.yaml": "extends: [../shared/.golyze.yaml]\n",
+		"app/pkg/a.go":     "package pkg\n",
 		// A cycle, and a file that is missing.
-		"shared/golyze.yaml": "extends: [../base/b.yaml, ./golyze.yaml, ./gone/c.yaml]\n",
-		"base/b.yaml":        "rules: {}\n",
+		"shared/.golyze.yaml": "extends: [../base/b.yaml, ./.golyze.yaml, ./gone/c.yaml]\n",
+		"base/b.yaml":         "rules: {}\n",
 	} {
 		path := filepath.Join(top, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -125,9 +125,9 @@ func TestReaders(t *testing.T) {
 	for _, module := range []string{"app", "link"} {
 		reads := readers()
 		for path, want := range map[string]bool{
-			"app/golyze.yaml":             true,
-			"link/golyze.yaml":            true,
-			"shared/golyze.yaml":          true,
+			"app/.golyze.yaml":            true,
+			"link/.golyze.yaml":           true,
+			"shared/.golyze.yaml":         true,
 			"shared/gone/c.yaml":          true,
 			"base/b.yaml":                 true,
 			"base/.golyze/rules/gone.go":  true,

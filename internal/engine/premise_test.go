@@ -50,14 +50,14 @@ func TestPremiseOfTheGoLine(t *testing.T) {
 	useGoRules(t, callRule("r", "os.Remove"))
 	n := newNestedTree(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.21\n", "m.go": removes("m"),
-		"golyze.yaml": belowGo122,
+		".golyze.yaml": belowGo122,
 	})
 	n.want("go 1.21", "m.go:5 local/r")
 	n.wantNotNeeded("go 1.21", []string{"./..."})
 	// With the cache warm, only the go line changes.
 	n.put(map[string]string{"go.mod": "module example.com/m\n\ngo 1.24\n"})
 	n.want("go 1.24")
-	n.wantNotNeeded("go 1.24", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 true")
+	n.wantNotNeeded("go 1.24", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2 true")
 	n.put(map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n"})
 	n.want("back to go 1.21", "m.go:5 local/r")
 }
@@ -68,14 +68,14 @@ func TestPremiseInTwoModules(t *testing.T) {
 		"go.work": "go 1.27\n\nuse (\n\t./a\n\t./b\n)\n", "go.mod": "module example.com/unused\n\ngo 1.27\n",
 		"a/go.mod": "module example.com/a\n\ngo 1.21\n", "b/go.mod": "module example.com/b\n\ngo 1.24\n",
 		"a/a.go": removes("a"), "b/b.go": removes("b"),
-		"golyze.yaml": belowGo122,
+		".golyze.yaml": belowGo122,
 	})
 	got, _, err := n.run(".", n.cache, "./a/...", "./b/...")
 	if err != nil || !slices.Equal(got, []string{"a/a.go:5 local/r"}) {
 		t.Fatalf("got %v, %v", got, err)
 	}
 	// Module a needs the entry, so nothing proposes to remove it.
-	n.wantNotNeeded("two modules", []string{"./a/...", "./b/..."}, "local/r b/go.mod go <1.22|1.24 golyze.yaml:2 false")
+	n.wantNotNeeded("two modules", []string{"./a/...", "./b/..."}, "local/r b/go.mod go <1.22|1.24 .golyze.yaml:2 false")
 }
 
 func TestPremiseOfARequiredModule(t *testing.T) {
@@ -84,13 +84,13 @@ func TestPremiseOfARequiredModule(t *testing.T) {
 	with := gomod + "\nrequire example.com/dep v1.2.0\n\nreplace example.com/dep => ./dep\n"
 	n := newNestedTree(t, map[string]string{
 		"go.mod": with, "m.go": removes("m"),
-		"dep/go.mod":  "module example.com/dep\n",
-		"golyze.yaml": "rules:\n  local/r: {level: error, premise: {require: {example.com/dep: \">=v1.0.0 <v2.0.0\"}}}\n",
+		"dep/go.mod":   "module example.com/dep\n",
+		".golyze.yaml": "rules:\n  local/r: {level: error, premise: {require: {example.com/dep: \">=v1.0.0 <v2.0.0\"}}}\n",
 	})
 	n.want("required", "m.go:5 local/r")
 	n.put(map[string]string{"go.mod": gomod})
 	n.want("not required")
-	n.wantNotNeeded("not required", []string{"./..."}, "local/r go.mod example.com/dep >=v1.0.0 <v2.0.0| golyze.yaml:2 true")
+	n.wantNotNeeded("not required", []string{"./..."}, "local/r go.mod example.com/dep >=v1.0.0 <v2.0.0| .golyze.yaml:2 true")
 }
 
 // The version of a required module is the one on the require line, also when
@@ -105,14 +105,14 @@ func TestPremiseReadsTheRequireLine(t *testing.T) {
 		"go.work":  "go 1.27\n\nuse (\n\t./a\n\t./b\n)\n",
 		"a/go.mod": gomod("a", "v1.2.0"), "b/go.mod": gomod("b", "v1.5.0"),
 		"a/a.go": removes("a"), "b/b.go": removes("b"),
-		"dep/go.mod":  "module example.com/dep\n",
-		"golyze.yaml": "rules:\n  local/r: {level: error, premise: {require: {example.com/dep: \"<v1.4.0\"}}}\n",
+		"dep/go.mod":   "module example.com/dep\n",
+		".golyze.yaml": "rules:\n  local/r: {level: error, premise: {require: {example.com/dep: \"<v1.4.0\"}}}\n",
 	})
 	got, _, err := n.run(".", n.cache, "./a/...", "./b/...")
 	if err != nil || !slices.Equal(got, []string{"a/a.go:5 local/r"}) {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	n.wantNotNeeded("two versions", []string{"./a/...", "./b/..."}, "local/r b/go.mod example.com/dep <v1.4.0|v1.5.0 golyze.yaml:2 false")
+	n.wantNotNeeded("two versions", []string{"./a/...", "./b/..."}, "local/r b/go.mod example.com/dep <v1.4.0|v1.5.0 .golyze.yaml:2 false")
 }
 
 // Every configuration of a module that has the rule gets one entry together,
@@ -121,11 +121,11 @@ func TestPremiseAcrossConfigurations(t *testing.T) {
 	useGoRules(t, callRule("r", "os.Remove"))
 	n := newNestedTree(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"), "a/a.go": removes("a"),
-		"golyze.yaml": belowGo122, "a/golyze.yaml": "extends: [../golyze.yaml]\n",
+		".golyze.yaml": belowGo122, "a/.golyze.yaml": "extends: [../.golyze.yaml]\n",
 	})
-	n.wantNotNeeded("extended by a nested file", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
-	n.put(map[string]string{"a/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/r: {level: warning, premise: {go: \"<1.22\"}}\n"})
-	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:3,golyze.yaml:2 true")
+	n.wantNotNeeded("extended by a nested file", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2 false")
+	n.put(map[string]string{"a/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/r: {level: warning, premise: {go: \"<1.22\"}}\n"})
+	n.wantNotNeeded("set by two files", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/.golyze.yaml:3,.golyze.yaml:2 true")
 }
 
 // Removing what the line names must not make the rule report anything, here
@@ -135,23 +135,23 @@ func TestPremiseIsNotRemovable(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"),
 		"tools/go.mod": "module example.com/tools\n\ngo 1.21\n", "tools/t.go": removes("tools"),
-		"golyze.yaml": belowGo122,
+		".golyze.yaml": belowGo122,
 	})
-	n.wantNotNeeded("a nested module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
+	n.wantNotNeeded("a nested module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2 false")
 	// Only the go line of a module that the run does not lint changes.
 	n.put(map[string]string{"tools/go.mod": "module example.com/tools\n\ngo 1.24\n"})
-	n.wantNotNeeded("no module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 true")
+	n.wantNotNeeded("no module keeps it", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2 true")
 
-	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: warning\n"})
-	n.wantNotNeeded("an override turns it on too", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2,golyze.yaml:6 true")
+	n.put(map[string]string{".golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: warning\n"})
+	n.wantNotNeeded("an override turns it on too", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2,.golyze.yaml:6 true")
 
-	n.put(map[string]string{"lint/base.yaml": removeConfig, "golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
-	n.wantNotNeeded("it replaces an entry", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:3 false")
+	n.put(map[string]string{"lint/base.yaml": removeConfig, ".golyze.yaml": "extends: [./lint/base.yaml]\nrules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
+	n.wantNotNeeded("it replaces an entry", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:3 false")
 
 	// The first of two extended files applies again without the second.
 	n.put(map[string]string{
 		"lint/premise.yaml": "rules:\n  local/r: {level: error, premise: {go: \"<1.22\"}}\n",
-		"golyze.yaml":       "extends: [./lint/base.yaml, ./lint/premise.yaml]\n",
+		".golyze.yaml":      "extends: [./lint/base.yaml, ./lint/premise.yaml]\n",
 	})
 	n.wantNotNeeded("among extended files", []string{"./..."}, "local/r go.mod go <1.22|1.24 lint/premise.yaml:2 false")
 }
@@ -162,7 +162,7 @@ func TestPremiseThroughASymbolicLink(t *testing.T) {
 	n := newNestedTree(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"),
 		"tools/go.mod": "module example.com/tools\n\ngo 1.21\n",
-		"golyze.yaml":  belowGo122,
+		".golyze.yaml": belowGo122,
 	})
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(n.dir, link); err != nil {
@@ -170,7 +170,7 @@ func TestPremiseThroughASymbolicLink(t *testing.T) {
 	}
 	t.Setenv("PWD", link)
 	n.dir = link
-	n.wantNotNeeded("through a link", []string{"./..."}, "local/r go.mod go <1.22|1.24 golyze.yaml:2 false")
+	n.wantNotNeeded("through a link", []string{"./..."}, "local/r go.mod go <1.22|1.24 .golyze.yaml:2 false")
 }
 
 func TestPremisesThatConfigurationsDifferIn(t *testing.T) {
@@ -180,18 +180,18 @@ func TestPremisesThatConfigurationsDifferIn(t *testing.T) {
 	}
 	n := newNestedTree(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.24\n", "a/a.go": removes("a"), "b/b.go": removes("b"),
-		"a/golyze.yaml": config("{go: \"<1.22\"}"),
-		"b/golyze.yaml": config("{require: {example.com/x: }}"),
+		"a/.golyze.yaml": config("{go: \"<1.22\"}"),
+		"b/.golyze.yaml": config("{require: {example.com/x: }}"),
 	})
 	n.wantNotNeeded("two premises", []string{"./..."},
-		"local/r go.mod example.com/x| b/golyze.yaml:2 true", "local/r go.mod go <1.22|1.24 a/golyze.yaml:2 true")
+		"local/r go.mod example.com/x| b/.golyze.yaml:2 true", "local/r go.mod go <1.22|1.24 a/.golyze.yaml:2 true")
 
 	// The same part fails for both, and a module below keeps one premise only.
 	n.put(map[string]string{
-		"b/golyze.yaml": config("{go: \"<1.22\", require: {example.com/x: }}"),
-		"a/n/go.mod":    "module example.com/n\n\ngo 1.21\n",
+		"b/.golyze.yaml": config("{go: \"<1.22\", require: {example.com/x: }}"),
+		"a/n/go.mod":     "module example.com/n\n\ngo 1.21\n",
 	})
-	n.wantNotNeeded("one failing part", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:2,b/golyze.yaml:2 false")
+	n.wantNotNeeded("one failing part", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/.golyze.yaml:2,b/.golyze.yaml:2 false")
 }
 
 // Of two files of extends that set a rule, removing what the line lists must
@@ -201,12 +201,12 @@ func TestPremiseWithTwoExtendedFiles(t *testing.T) {
 	const own = "  local/r: {level: error, premise: {go: \"<1.22\"}}\n"
 	n := newNestedTree(t, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.24\n", "m.go": removes("m"), "a/a.go": removes("a"), "b/b.go": removes("b"),
-		"golyze.yaml":    "rules:\n" + own,
-		"b/golyze.yaml":  "extends: [../golyze.yaml]\nrules:\n" + own,
-		"a/golyze.yaml":  "extends: [../lint/base.yaml, ../b/golyze.yaml]\nrules:\n" + own,
+		".golyze.yaml":   "rules:\n" + own,
+		"b/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n" + own,
+		"a/.golyze.yaml": "extends: [../lint/base.yaml, ../b/.golyze.yaml]\nrules:\n" + own,
 		"lint/base.yaml": removeConfig,
 	})
-	n.wantNotNeeded("chain", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/golyze.yaml:3,b/golyze.yaml:3,golyze.yaml:2 false")
+	n.wantNotNeeded("chain", []string{"./..."}, "local/r go.mod go <1.22|1.24 a/.golyze.yaml:3,b/.golyze.yaml:3,.golyze.yaml:2 false")
 }
 
 // A rule that is not needed hides nothing, so a comment for it is not one to
@@ -214,9 +214,9 @@ func TestPremiseWithTwoExtendedFiles(t *testing.T) {
 func TestCommentForARuleThatIsNotNeeded(t *testing.T) {
 	useGoRules(t, callRule("r", "os.Remove"))
 	n := newNestedTree(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.24\n",
-		"m.go":        "package m\n\nimport \"os\"\n\n//golyze:ignore local/r -- the test\nfunc F() { os.Remove(\"x\") }\n",
-		"golyze.yaml": belowGo122 + "  golyze/unused-suppression: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.24\n",
+		"m.go":         "package m\n\nimport \"os\"\n\n//golyze:ignore local/r -- the test\nfunc F() { os.Remove(\"x\") }\n",
+		".golyze.yaml": belowGo122 + "  golyze/unused-suppression: error\n",
 	})
 	n.want("comment")
 }
@@ -225,25 +225,25 @@ func TestPremiseMistakes(t *testing.T) {
 	useGoRules(t, callRule("r", "os.Remove"))
 	const inConfig = "rules:\n  local/r:\n    level: error\n    premise: {go: \"<1.22\"}\n"
 	n := newNestedTree(t, map[string]string{
-		"m.go": "package m\n", "golyze.yaml": inConfig,
+		"m.go": "package m\n", ".golyze.yaml": inConfig,
 	})
-	n.wantNotNeeded("in golyze.yaml", []string{"./..."}, "local/r go.mod go <1.22|1.27 golyze.yaml:2 true")
-	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {gotoolchain: \"<1.22\"}}\n"})
-	n.wantError(".", "golyze.yaml:2: rules: local/r: premise: unknown key \"gotoolchain\"")
-	n.put(map[string]string{"golyze.yaml": "rules:\n  modernize/any: {level: error, premise: {go: \"<1.22\"}}\n"})
+	n.wantNotNeeded("in .golyze.yaml", []string{"./..."}, "local/r go.mod go <1.22|1.27 .golyze.yaml:2 true")
+	n.put(map[string]string{".golyze.yaml": "rules:\n  local/r: {level: error, premise: {gotoolchain: \"<1.22\"}}\n"})
+	n.wantError(".", ".golyze.yaml:2: rules: local/r: premise: unknown key \"gotoolchain\"")
+	n.put(map[string]string{".golyze.yaml": "rules:\n  modernize/any: {level: error, premise: {go: \"<1.22\"}}\n"})
 	n.wantError(".", "modernize/any: premise is only for the repository's own rules")
-	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
-	n.wantError(".", "golyze.yaml:6: rules: local/r: premise is allowed under rules only")
-	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"1.22.x\"}}\n"})
-	n.wantError(".", "golyze.yaml:2: rules: local/r: premise: go: cannot read")
+	n.put(map[string]string{".golyze.yaml": "rules:\n  local/r: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: {level: error, premise: {go: \"<1.22\"}}\n"})
+	n.wantError(".", ".golyze.yaml:6: rules: local/r: premise is allowed under rules only")
+	n.put(map[string]string{".golyze.yaml": "rules:\n  local/r: {level: error, premise: {go: \"1.22.x\"}}\n"})
+	n.wantError(".", ".golyze.yaml:2: rules: local/r: premise: go: cannot read")
 }
 
 func TestStyleMistakes(t *testing.T) {
 	useGoRules(t, callRule("r", "os.Remove"))
 	n := newNestedTree(t, map[string]string{
-		"m.go": "package m\n", "golyze.yaml": "rules:\n  modernize/any: {level: error, style: true}\n",
+		"m.go": "package m\n", ".golyze.yaml": "rules:\n  modernize/any: {level: error, style: true}\n",
 	})
 	n.wantError(".", "modernize/any: style is only for the repository's own rules")
-	n.put(map[string]string{"golyze.yaml": "rules:\n  local/r: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: {level: error, style: true}\n"})
-	n.wantError(".", "golyze.yaml:6: rules: local/r: style is allowed under rules only")
+	n.put(map[string]string{".golyze.yaml": "rules:\n  local/r: error\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/r: {level: error, style: true}\n"})
+	n.wantError(".", ".golyze.yaml:6: rules: local/r: style is allowed under rules only")
 }

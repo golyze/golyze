@@ -2465,7 +2465,7 @@ into the cache under the same key.
 declaration; `where` conditions on a metavariable (`type`, `implements`,
 `assignable-to`, `object.in` with a list or `$options.<name>`, `text`,
 `not`); `inside` and `not-inside`; typed options with defaults set from
-`golyze.yaml`; `{x}` in the message; a required hint carried into the JSON
+`.golyze.yaml`; `{x}` in the message; a required hint carried into the JSON
 output. A rule that fails to load is a configuration error. The rule files
 are part of the cache key and of the no-change check.
 
@@ -2570,7 +2570,7 @@ wrappers:
 | nolint (`//nolint`, unused-directive detection) | report processor; unused directives are resolved per package pass, not across the run |
 | generated | strict detection (the `// Code generated ... DO NOT EDIT.` header), golangci-lint's default; files only lax mode treats as generated belong in `ignores`, and `golyze migrate` lists them there |
 | uniq_by_line | report processor, keeping the issue golangci-lint's order would keep |
-| exclusion rules, presets, paths | not in golyze.yaml by design (they belong in the baseline); `bench diff -own` applies them the way golangci-lint does to compare the final output |
+| exclusion rules, presets, paths | not in .golyze.yaml by design (they belong in the baseline); `bench diff -own` applies them the way golangci-lint does to compare the final output |
 
 ### Repositories' own configurations
 

@@ -43,7 +43,7 @@ func %s(n int) {
 `
 	writeTree(t, dir, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.25\n",
-		"golyze.yaml": `extends:
+		".golyze.yaml": `extends:
   - golyze:recommended
   - ./lint/base.yaml
 rules:
@@ -69,26 +69,26 @@ ignores: [gen/**]
 		"a_test.go": "package m\n\n" + fmt.Sprintf(body, "B"),
 		"gen/g.go":  "package gen\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	places := map[string]map[string]string{
 		"a.go": {
-			"staticcheck/SA4017": "golyze.yaml:5",
+			"staticcheck/SA4017": ".golyze.yaml:5",
 			"govet/shadow":       "lint/base.yaml:2 extended",
 			"govet/printf":       "lint/base.yaml:5 extended",
-			"staticcheck/SA4006": "golyze.yaml:7",
-			"local/now":          "golyze.yaml:6",
+			"staticcheck/SA4006": ".golyze.yaml:7",
+			"local/now":          ".golyze.yaml:6",
 			"staticcheck/SA1000": "golyze:recommended",
 			"staticcheck/SA4014": "golyze:recommended",
 		},
 		"a_test.go": {
-			"staticcheck/SA4017": "golyze.yaml:11 **/*_test.go",
-			"govet/shadow":       "golyze.yaml:14 **/*_test.go",
+			"staticcheck/SA4017": ".golyze.yaml:11 **/*_test.go",
+			"govet/shadow":       ".golyze.yaml:14 **/*_test.go",
 			"govet/printf":       "lint/base.yaml:5 extended",
-			"staticcheck/SA4006": "golyze.yaml:12 **/*_test.go",
-			"local/now":          "golyze.yaml:13 **/*_test.go",
+			"staticcheck/SA4006": ".golyze.yaml:12 **/*_test.go",
+			"local/now":          ".golyze.yaml:13 **/*_test.go",
 			"staticcheck/SA1000": "golyze:recommended **/*_test.go",
 			"staticcheck/SA4014": "golyze:recommended",
 		},
@@ -140,7 +140,7 @@ ignores: [gen/**]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `ignores "gen/**" (golyze.yaml:15)`; shown.NotLinted != want || len(shown.Rules) > 0 {
+	if want := `ignores "gen/**" (.golyze.yaml:15)`; shown.NotLinted != want || len(shown.Rules) > 0 {
 		t.Errorf("ignored file: %q with %d rules, want %q", shown.NotLinted, len(shown.Rules), want)
 	}
 }
@@ -149,15 +149,15 @@ ignores: [gen/**]
 func TestShowFromSubdirectory(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.25\n\nignore ./tools\n",
-		"golyze.yaml": "ignores: [gen/**]\n",
-		"gen/g.go":    "package gen\n",
-		"tools/t.go":  "package tools\n",
+		"go.mod":       "module example.com/m\n\ngo 1.25\n\nignore ./tools\n",
+		".golyze.yaml": "ignores: [gen/**]\n",
+		"gen/g.go":     "package gen\n",
+		"tools/t.go":   "package tools\n",
 
 		"testdata/go.mod/x.go": "package x\n",
 		"testdata/t.go":        "package testdata\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestShowFromSubdirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `ignores "gen/**" (../golyze.yaml:1)`; shown.NotLinted != want {
+	if want := `ignores "gen/**" (../.golyze.yaml:1)`; shown.NotLinted != want {
 		t.Errorf("ignored file: %q, want %q", shown.NotLinted, want)
 	}
 	// Reached through a symbolic link, the file is still the one ignored.
@@ -176,7 +176,7 @@ func TestShowFromSubdirectory(t *testing.T) {
 	if shown, err = Show(dir, cfg, filepath.Join(link, "gen", "g.go")); err != nil {
 		t.Fatal(err)
 	}
-	if want := `ignores "gen/**" (golyze.yaml:1)`; shown.NotLinted != want {
+	if want := `ignores "gen/**" (.golyze.yaml:1)`; shown.NotLinted != want {
 		t.Errorf("through a link: %q, want %q", shown.NotLinted, want)
 	}
 	if shown, err = Show(dir, cfg, filepath.Join(dir, "tools", "t.go")); err != nil {

@@ -11,7 +11,7 @@ type NotNeeded struct {
 	Found string `json:",omitempty"`
 	// Module is the required module of Premise; "" for the `go` line.
 	Module string `json:",omitempty"`
-	// Config lists where golyze.yaml sets the rule.
+	// Config lists where .golyze.yaml sets the rule.
 	Config []RuleEntry
 	// Removable: no other module is known to need those entries.
 	Removable bool

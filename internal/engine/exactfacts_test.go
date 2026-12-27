@@ -128,7 +128,7 @@ func Use(t *d.T) int {
 // allFindings is lintTree with every finding, not one per line.
 func allFindings(t *testing.T, dir, cacheDir string) ([]string, string) {
 	t.Helper()
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestFindingsWithoutOtherRules(t *testing.T) {
 		if rule != "" {
 			rules += "  " + rule + ": error\n"
 		}
-		writeTree(t, dir, map[string]string{"golyze.yaml": rules})
+		writeTree(t, dir, map[string]string{".golyze.yaml": rules})
 		var out [][]string
 		for _, file := range edits {
 			if file != "" {
@@ -297,7 +297,7 @@ func TestGoRuleFactsAreExact(t *testing.T) {
 		// govet's nilness builds the same SSA form from other facts.
 		govet := rulesOfLinters(func(linter string) bool { return linter == "govet" })
 		for _, others := range []string{"rules:\n", "extends: [golyze:recommended]\nrules:\n", "extends: [golyze:recommended]\n" + govet} {
-			writeTree(t, dir, map[string]string{"golyze.yaml": others + "  local/ssa: error\n"})
+			writeTree(t, dir, map[string]string{".golyze.yaml": others + "  local/ssa: error\n"})
 			found, log := allFindings(t, dir, "")
 			var got []string
 			for _, s := range found {

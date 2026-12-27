@@ -74,7 +74,7 @@ modules:
     not-offered:
       - reason: Names in the patterns that a check matches code with, not settings.
         items: [key *]
-      - reason: golyze.yaml turns rules on and off.
+      - reason: .golyze.yaml turns rules on and off.
         items: [option Config.Checks]
       - reason: "Broken: it panics when it runs, and staticcheck leaves it out."
         items: [rule SA5011]

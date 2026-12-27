@@ -10,9 +10,9 @@ import (
 )
 
 // FileName is the name of a configuration file.
-const FileName = "golyze.yaml"
+const FileName = ".golyze.yaml"
 
-// Lookup finds the configuration of each file: the nearest golyze.yaml in its
+// Lookup finds the configuration of each file: the nearest .golyze.yaml in its
 // directory or above, or one configuration for every file.
 type Lookup struct {
 	every *Config
@@ -42,7 +42,7 @@ type loader struct {
 // Every applies c to every file.
 func Every(c *Config) *Lookup { return &Lookup{every: c} }
 
-// Nearest applies to each file its nearest golyze.yaml, and golyze's default
+// Nearest applies to each file its nearest .golyze.yaml, and golyze's default
 // configuration where there is none.
 func Nearest(presets Presets) *Lookup {
 	return newLookup(func(path string) (*Config, error) {
@@ -340,7 +340,7 @@ func (l *Lookup) path(dir string) string {
 
 // above returns the directories that hold dir, the one to ask first in front: the one
 // its path names and, for a symbolic link, the one around what it leads to. By the
-// path alone, a module that is entered through a link would lose the golyze.yaml above
+// path alone, a module that is entered through a link would lose the .golyze.yaml above
 // it, and pass. By the target alone, a package that is a link out of its module would
 // lose that of the module.
 func above(dir string) []string {
@@ -381,7 +381,7 @@ func (l *Lookup) File(path string) (*Config, error) {
 }
 
 // notRead are the names that a configuration file is given by mistake.
-var notRead = []string{"golyze.yml", ".golyze.yaml", ".golyze.yml"}
+var notRead = []string{"golyze.yaml", "golyze.yml", ".golyze.yml"}
 
 // Misnamed lists, sorted, the files in these directories and above them that
 // look like a configuration file and that no lookup reads because of their name.
@@ -414,7 +414,7 @@ func (l *Lookup) Misnamed(dirs []string) []string {
 	return out
 }
 
-// Absent lists where a golyze.yaml would change which one the files in dirs,
+// Absent lists where a .golyze.yaml would change which one the files in dirs,
 // or the go.mod in modules, have, were it added.
 func (l *Lookup) Absent(dirs, modules []string) []string {
 	if l.every != nil {

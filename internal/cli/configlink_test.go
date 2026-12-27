@@ -103,11 +103,11 @@ func TestBaselineUpdateWithAConfigurationThroughALink(t *testing.T) {
 	})
 }
 
-// The golyze.yaml is above the module, and nothing is above the link to it.
+// The .golyze.yaml is above the module, and nothing is above the link to it.
 func TestConfigurationAboveALinkedModule(t *testing.T) {
 	ownGit(t)
 	module(t, map[string]string{
-		"repo/golyze.yaml":  "overrides:\n  - files: [\"svc/api/**\"]\n    rules:\n      govet/unusedresult: error\n",
+		"repo/.golyze.yaml": "overrides:\n  - files: [\"svc/api/**\"]\n    rules:\n      govet/unusedresult: error\n",
 		"repo/svc/go.mod":   goMod,
 		"repo/svc/api/a.go": dropsError,
 		"repo/svc/lib/l.go": dropsError,
@@ -128,17 +128,17 @@ func TestConfigurationAboveALinkedModule(t *testing.T) {
 	wantRun(t, "from the cache", 1, found)
 	put(t, map[string]string{"api/a.go": dropsError + "\nfunc G() {\n\terrors.New(\"b\")\n}\n"})
 	wantSinceHead(t, 1, "api/a.go:10 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n")
-	put(t, map[string]string{"../golyze.yaml": "rules: {}\n"})
+	put(t, map[string]string{"../.golyze.yaml": "rules: {}\n"})
 	wantRun(t, "the configuration changed", 0, "")
 }
 
-// A package that is a link out of its module, and a module whose golyze.yaml is beside
+// A package that is a link out of its module, and a module whose .golyze.yaml is beside
 // the link to it, keep the one that their path names.
 func TestConfigurationBesideALink(t *testing.T) {
 	const holdsAny = "package p\n\nvar V interface{}\n"
 	module(t, map[string]string{
-		// A rule that is off without a golyze.yaml.
-		"app/golyze.yaml":  "rules:\n  modernize/any: error\n",
+		// A rule that is off without a .golyze.yaml.
+		"app/.golyze.yaml": "rules:\n  modernize/any: error\n",
 		"app/go.mod":       goMod,
 		"app/a.go":         "package m\n",
 		"shared/pkg/a.go":  holdsAny,
@@ -164,12 +164,12 @@ func TestConfigurationBesideALink(t *testing.T) {
 // No file changes with it, not even a time.
 func TestConfigurationAboveARetargetedLink(t *testing.T) {
 	module(t, map[string]string{
-		"one/golyze.yaml": "rules:\n  govet/unusedresult: error\n",
-		"one/svc/go.mod":  goMod,
-		"one/svc/a.go":    dropsError,
-		"two/golyze.yaml": "rules: {}\n",
-		"two/svc/go.mod":  goMod,
-		"two/svc/a.go":    dropsError,
+		"one/.golyze.yaml": "rules:\n  govet/unusedresult: error\n",
+		"one/svc/go.mod":   goMod,
+		"one/svc/a.go":     dropsError,
+		"two/.golyze.yaml": "rules: {}\n",
+		"two/svc/go.mod":   goMod,
+		"two/svc/a.go":     dropsError,
 	})
 	for _, name := range []string{"svc/go.mod", "svc/a.go"} {
 		info, err := os.Stat("one/" + name)
@@ -209,12 +209,12 @@ func TestConfigurationAboveARetargetedLink(t *testing.T) {
 func TestConfigurationAboveARetargetedPackage(t *testing.T) {
 	const src = dropsError + "\nvar V interface{}\n"
 	module(t, map[string]string{
-		"app/go.mod":      goMod,
-		"app/a.go":        "package m\n",
-		"one/golyze.yaml": "rules:\n  govet/unusedresult: error\n",
-		"one/pkg/a.go":    src,
-		"two/golyze.yaml": "rules:\n  modernize/any: error\n",
-		"two/pkg/a.go":    src,
+		"app/go.mod":       goMod,
+		"app/a.go":         "package m\n",
+		"one/.golyze.yaml": "rules:\n  govet/unusedresult: error\n",
+		"one/pkg/a.go":     src,
+		"two/.golyze.yaml": "rules:\n  modernize/any: error\n",
+		"two/pkg/a.go":     src,
 	})
 	top, err := os.Getwd()
 	if err != nil {
@@ -343,12 +343,12 @@ func TestConfigurationThroughAnotherLink(t *testing.T) {
 // From below a link, .. does not lead where the path assumes.
 func TestConfigPathsFromBelowALink(t *testing.T) {
 	module(t, map[string]string{
-		"other/go.mod":      goMod,
-		"other/o.go":        "package o\n",
-		"other/golyze.yaml": "rules:\n  modernize/any: error\nignores: [\"gen/**\"]\n",
-		"other/sub/s.go":    "package sub\n",
-		"other/gen/g.go":    "package gen\n",
-		"deep/er/x":         "",
+		"other/go.mod":       goMod,
+		"other/o.go":         "package o\n",
+		"other/.golyze.yaml": "rules:\n  modernize/any: error\nignores: [\"gen/**\"]\n",
+		"other/sub/s.go":     "package sub\n",
+		"other/gen/g.go":     "package gen\n",
+		"deep/er/x":          "",
 	})
 	if err := os.Symlink("../../other", "deep/er/link"); err != nil {
 		t.Skip(err)
@@ -360,7 +360,7 @@ func TestConfigPathsFromBelowALink(t *testing.T) {
 	if top, err = filepath.EvalSymlinks(top); err != nil {
 		t.Fatal(err)
 	}
-	config := filepath.Join(top, "other", "golyze.yaml")
+	config := filepath.Join(top, "other", ".golyze.yaml")
 	for _, tc := range []struct {
 		from, want string
 		args       []string
@@ -370,8 +370,8 @@ func TestConfigPathsFromBelowALink(t *testing.T) {
 		{"deep/er/link", config, []string{"explain", "--config", config, "modernize/any"}},
 		{"deep/er/link", "not linted: ignores \"gen/**\" (" + config + ":3)", []string{"config", "show", filepath.Join(top, "other", "gen", "g.go")}},
 		// Here .. leads to the same file, so the path stays short.
-		{"deep/er/link/sub", "../golyze.yaml", []string{"config", "show", "s.go"}},
-		{"deep/er/link/sub", "../golyze.yaml", []string{"explain", "modernize/any"}},
+		{"deep/er/link/sub", "../.golyze.yaml", []string{"config", "show", "s.go"}},
+		{"deep/er/link/sub", "../.golyze.yaml", []string{"explain", "modernize/any"}},
 	} {
 		t.Chdir(filepath.Join(top, tc.from))
 		code, stdout, stderr := run(tc.args...)

@@ -13,8 +13,8 @@ import (
 )
 
 // moduleConfigs lists, for the directory of each main module with a package to
-// lint, the golyze.yaml files that apply to those or to its go.mod, the nearest
-// to that first. A package that is none of the roots, since its golyze.yaml
+// lint, the .golyze.yaml files that apply to those or to its go.mod, the nearest
+// to that first. A package that is none of the roots, since its .golyze.yaml
 // ignores the only files that it has, its tests, counts too. A module of the
 // workspace that is only imported does not.
 func moduleConfigs(lookup *config.Lookup, g *load.Graph) map[string][]string {
@@ -72,7 +72,7 @@ func ConfigName(o Options, module, path string) string {
 
 // goModConfig returns the go.mod of a module as a configuration that has only
 // `ignores`. Without it, one line there would take a directory with its
-// golyze.yaml out of the comparison.
+// .golyze.yaml out of the comparison.
 func goModConfig(module string) (*config.Config, error) {
 	path := filepath.Join(module, "go.mod")
 	ignores, err := load.GoModIgnores(module)

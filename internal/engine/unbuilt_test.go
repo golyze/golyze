@@ -60,12 +60,12 @@ func TestUnsavedFiles(t *testing.T) {
 				}
 				writeTree(t, dir, map[string]string{
 					"go.mod":         "module m\n\ngo 1.27\n",
-					"golyze.yaml":    "rules:\n  govet/printf: error\n  govet/buildtag: error\n  staticcheck/ST1005: error\n  staticcheck/SA4017: error\n",
+					".golyze.yaml":   "rules:\n  govet/printf: error\n  govet/buildtag: error\n  staticcheck/ST1005: error\n  staticcheck/SA4017: error\n",
 					"a/a.go":         "package a\n",
 					"a/x_windows.go": "package a\n",
 				})
 				writeTree(t, dir, tc.disk)
-				cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+				cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -138,11 +138,11 @@ func TestUnsavedFileOutsideTheBuild(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module m\n\ngo 1.27\n",
-		"golyze.yaml":  "rules:\n  govet/printf: error\n",
+		".golyze.yaml": "rules:\n  govet/printf: error\n",
 		"a.go":         "package a\n",
 		"x_windows.go": "package a\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,11 +168,11 @@ func TestUnsavedCgoPackage(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/printf: error\n",
-		"a.go":        "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\\n\", \"a\") }\n",
+		"go.mod":       "module m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/printf: error\n",
+		"a.go":         "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\\n\", \"a\") }\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,12 +204,12 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			files := map[string]string{"go.mod": "module m\n\ngo 1.27\n", "golyze.yaml": overlaid["golyze.yaml"], "a.go": "package m\n"}
+			files := map[string]string{"go.mod": "module m\n\ngo 1.27\n", ".golyze.yaml": overlaid[".golyze.yaml"], "a.go": "package m\n"}
 			if onDisk != "" {
 				files["c.go"] = onDisk
 			}
 			writeTree(t, dir, files)
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -244,16 +244,16 @@ func TestUnsavedCgoFileLinters(t *testing.T) {
 }
 
 // TestUnsavedFileOfAnotherBuild checks that a run which leaves files out still
-// fails when a golyze.yaml asks for build tags that another does not set, as
+// fails when a .golyze.yaml asks for build tags that another does not set, as
 // the run on saved files does.
 func TestUnsavedFileOfAnotherBuild(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":          "module m\n\ngo 1.27\n",
-		"golyze.yaml":     "{}\n",
-		"m.go":            "package m\n",
-		"e2e/golyze.yaml": "builds:\n  default: { tags: [e2e] }\n",
-		"e2e/e.go":        "//go:build e2e\n\npackage e2e\n",
+		"go.mod":           "module m\n\ngo 1.27\n",
+		".golyze.yaml":     "{}\n",
+		"m.go":             "package m\n",
+		"e2e/.golyze.yaml": "builds:\n  default: { tags: [e2e] }\n",
+		"e2e/e.go":         "//go:build e2e\n\npackage e2e\n",
 	})
 	_, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Configs: config.Nearest(Presets), LeaveOutUnbuilt: true,
 		Edited: map[string][]byte{filepath.Join(dir, "m.go"): []byte("package m\n\n// Unsaved.\n")}})

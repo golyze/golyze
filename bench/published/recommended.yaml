@@ -1,4 +1,4 @@
-# As golyze.yaml, on top of golyze:recommended.
+# As .golyze.yaml, on top of golyze:recommended.
 extends:
   - ../golyze-recommended.yaml
 

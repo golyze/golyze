@@ -293,7 +293,7 @@ func TestBaselineLevels(t *testing.T) {
 	textFormat(t)
 	const levels = "rules:\n  govet/unusedresult: LEVEL\n"
 	at := func(level string) map[string]string {
-		return map[string]string{"golyze.yaml": strings.Replace(levels, "LEVEL", level, 1)}
+		return map[string]string{".golyze.yaml": strings.Replace(levels, "LEVEL", level, 1)}
 	}
 	module(t, map[string]string{"go.mod": goMod, "a.go": removeA})
 	put(t, at("shadow"))
@@ -315,7 +315,7 @@ func TestBaselineLevels(t *testing.T) {
 func TestBaselineCountsBeforeOnePerLine(t *testing.T) {
 	textFormat(t)
 	const two = "package m\n\nimport \"errors\"\n\nfunc F(p string) { errors.New(p); p = p }\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  govet/assign: error\n  govet/unusedresult: error\n", "a.go": two})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/assign: error\n  govet/unusedresult: error\n", "a.go": two})
 	wantRun(t, "without a record", 1, "a.go:5 govet/assign\n")
 	record(t, 0, "recorded 2 findings in FILE\n")
 	put(t, map[string]string{"a.go": strings.Replace(two, "; p = p", "", 1)})
@@ -328,7 +328,7 @@ func TestBaselineLists(t *testing.T) {
 	textFormat(t)
 	in := func(pkg string) string { return strings.Replace(removeAB, "package m", "package "+pkg, 1) }
 	module(t, map[string]string{
-		"go.mod": goMod, "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: error\n",
+		"go.mod": goMod, ".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: error\n",
 		rulesFile: noCalls("f", "errors.New"),
 		"a.go":    removeA, "p/p.go": in("p"), "p/x/x.go": in("x"), "p/x/y/y.go": in("y"),
 	})
@@ -362,7 +362,7 @@ func TestBaselineLists(t *testing.T) {
 	want("no recorded violations\n", "--rules", "staticcheck/SA4006")
 
 	// What is fixed is not left, and what golyze cannot see is as it was recorded.
-	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", "golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: off\n"})
+	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", ".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  local/f: off\n"})
 	want("local/f             11 (off)\ngovet/unusedresult   9\n")
 	want("0 recorded findings; 11 more in the record where the rule is off\n", "--findings", "--rules", "local/f")
 	// One that the change adds in another function is not recorded.
@@ -395,15 +395,15 @@ func TestBaselineEntries(t *testing.T) {
 	textFormat(t)
 	const remove = "\terrors.New(\"a\")\n"
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  golyze/unused-suppression: error\n  golyze/suppression-reason: warning\n",
-		"p/p.go":      "package p\n\nimport \"errors\"\nimport again \"errors\"\n\ntype T struct{}\n\nfunc (*T) M() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nvar _ = again.New\n",
-		"p/q.go":      "package p\n\nimport \"errors\"\n\nfunc init() {\n" + remove + "}\n\n//golyze:ignore govet/unusedresult\nfunc Fine() {}\n",
-		"p/p_test.go": "package p\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
-		"p/x_test.go": "package p_test\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  golyze/unused-suppression: error\n  golyze/suppression-reason: warning\n",
+		"p/p.go":       "package p\n\nimport \"errors\"\nimport again \"errors\"\n\ntype T struct{}\n\nfunc (*T) M() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nfunc init() {\n" + remove + "}\n\nvar _ = again.New\n",
+		"p/q.go":       "package p\n\nimport \"errors\"\n\nfunc init() {\n" + remove + "}\n\n//golyze:ignore govet/unusedresult\nfunc Fine() {}\n",
+		"p/p_test.go":  "package p\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
+		"p/x_test.go":  "package p_test\n\nimport \"errors\"\n\nfunc helper() {\n" + remove + "}\n\nvar _ = helper\n",
 		// The record is one, whatever configuration a file has.
-		"n/golyze.yaml": "rules:\n  govet/unusedresult: warning\n",
-		"n/n.go":        "package n\n\nimport \"errors\"\n\nfunc F() {\n" + remove + "}\n",
+		"n/.golyze.yaml": "rules:\n  govet/unusedresult: warning\n",
+		"n/n.go":         "package n\n\nimport \"errors\"\n\nfunc F() {\n" + remove + "}\n",
 	})
 	want := `n:F:govet/unusedresult 1
 p [test]:helper:govet/unusedresult 1
@@ -463,7 +463,7 @@ func TestBaselineLeavesOutErrorsInTheCode(t *testing.T) {
 func TestBaselineMerges(t *testing.T) {
 	changedRepo(t)
 	const lib = "package lib\n\nimport \"errors\"\n\nfunc One() {\n\terrors.New(\"1\")\n\n\tprintln()\n\n\tprintln()\n}\n\nfunc Two(p string) {\n\terrors.New(\"2\")\n\tp = p\n}\n\nfunc Load() {}\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/assign: off\n  # ----\n  # ----\n  # ----\n  govet/unusedresult: off\n", "lib/lib.go": lib})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/assign: off\n  # ----\n  # ----\n  # ----\n  govet/unusedresult: off\n", "lib/lib.go": lib})
 	commitAll(t)
 	branch := func(name string, files map[string]string) {
 		t.Helper()
@@ -475,11 +475,11 @@ func TestBaselineMerges(t *testing.T) {
 		commitAll(t)
 	}
 	config := func(old string) map[string]string {
-		data, err := os.ReadFile("golyze.yaml")
+		data, err := os.ReadFile(".golyze.yaml")
 		if err != nil {
 			t.Fatal(err)
 		}
-		return map[string]string{"golyze.yaml": strings.Replace(string(data), old+": off", old+": error", 1)}
+		return map[string]string{".golyze.yaml": strings.Replace(string(data), old+": off", old+": error", 1)}
 	}
 	branch("one-rule", config("govet/assign"))
 	git(t, "switch", "-q", "feature")
@@ -517,7 +517,7 @@ func TestBaselineWithCgo(t *testing.T) {
 // What the baseline hides is not fixed either, and its last line does not end up
 // in the diff.
 func TestRunFixDiffWithABaseline(t *testing.T) {
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/any: error\n  govet/unusedresult: shadow\n", "a.go": anyParam, "c.go": removeA})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/any: error\n  govet/unusedresult: shadow\n", "a.go": anyParam, "c.go": removeA})
 	record(t, 0, "recorded 1 finding in FILE\n")
 	put(t, map[string]string{"b.go": strings.Replace(anyParam, "F(", "G(", 1)})
 	want := strings.ReplaceAll(anyDiff("b.go"), "F(", "G(")

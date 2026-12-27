@@ -51,7 +51,7 @@ func TestSaved(t *testing.T) {
 	const one = "rules:\n  staticcheck/SA4005: error\n"
 	const shared = "buildir"
 	const src = "\n\nvar X int = 1\n"
-	table := timesOf(t, map[string]string{"golyze.yaml": two, "a.go": "package m" + src})
+	table := timesOf(t, map[string]string{".golyze.yaml": two, "a.go": "package m" + src})
 	both, rule, linter := table.Shared[shared], table.Rules["staticcheck/SA4005"], table.Linters["staticcheck"]
 	if want := []string{"staticcheck/SA4005", "staticcheck/SA4012"}; both.CPU == 0 || !slices.Equal(both.Rules, want) {
 		t.Errorf("shared: %+v, want some CPU time and the rules %q", both, want)
@@ -64,7 +64,7 @@ func TestSaved(t *testing.T) {
 	}
 
 	// Where SA4005 is the only rule, the run is for it alone.
-	table = timesOf(t, map[string]string{"golyze.yaml": two, "a.go": "package m" + src, "sub/golyze.yaml": one, "sub/a.go": "package sub" + src})
+	table = timesOf(t, map[string]string{".golyze.yaml": two, "a.go": "package m" + src, "sub/.golyze.yaml": one, "sub/a.go": "package sub" + src})
 	both, rule, linter = table.Shared[shared], table.Rules["staticcheck/SA4005"], table.Linters["staticcheck"]
 	if alone := rule.Saved - rule.CPU; alone <= 0 || alone >= both.CPU {
 		t.Errorf("rule: %+v, want a part of the shared %v saved too", rule, both.CPU)

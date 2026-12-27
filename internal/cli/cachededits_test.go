@@ -148,7 +148,7 @@ func TestCachedEdits(t *testing.T) {
 				}
 				write(module)
 				write(tc.files)
-				write(cachetest.Files{"m/golyze.yaml": config.text})
+				write(cachetest.Files{"m/.golyze.yaml": config.text})
 				exe, err := os.Executable()
 				if err != nil {
 					t.Fatal(err)
@@ -272,7 +272,7 @@ func TestCachedPermissions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root, cache := t.TempDir(), t.TempDir()
-			for _, files := range []cachetest.Files{module, tc.files, {"m/golyze.yaml": cachetest.Config(cachetest.Deprecated)}} {
+			for _, files := range []cachetest.Files{module, tc.files, {"m/.golyze.yaml": cachetest.Config(cachetest.Deprecated)}} {
 				if err := files.Write(root); err != nil {
 					t.Fatal(err)
 				}
@@ -371,13 +371,13 @@ func TestCachedEnvironment(t *testing.T) {
 			t.Parallel()
 			dir, cache := t.TempDir(), t.TempDir()
 			for _, files := range []cachetest.Files{module, {
-				"m/golyze.yaml": cachetest.Config(cachetest.Deprecated),
-				"cc":            "#!/bin/sh\nexec " + cc + " -DPOINTER \"$@\"\n",
-				"no-flags":      "#!/bin/sh\n",
-				"pointer":       "#!/bin/sh\ncase $1 in --cflags) echo -DPOINTER ;; esac\n",
-				"from-path":     "#!/bin/sh\ncase $1 in --cflags) cat \"$PKG_CONFIG_PATH/some\" ;; esac\n",
-				"number/some":   "\n",
-				"pointers/some": "-DPOINTER\n",
+				"m/.golyze.yaml": cachetest.Config(cachetest.Deprecated),
+				"cc":             "#!/bin/sh\nexec " + cc + " -DPOINTER \"$@\"\n",
+				"no-flags":       "#!/bin/sh\n",
+				"pointer":        "#!/bin/sh\ncase $1 in --cflags) echo -DPOINTER ;; esac\n",
+				"from-path":      "#!/bin/sh\ncase $1 in --cflags) cat \"$PKG_CONFIG_PATH/some\" ;; esac\n",
+				"number/some":    "\n",
+				"pointers/some":  "-DPOINTER\n",
 			}, tc.files} {
 				if err := files.Write(dir); err != nil {
 					t.Fatal(err)
@@ -444,11 +444,11 @@ func TestCachedUserSettings(t *testing.T) {
 			t.Parallel()
 			dir, cache := t.TempDir(), t.TempDir()
 			files := cachetest.Files{
-				"m/go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"m/golyze.yaml": "rules:\n  modernize/any: error\n",
-				"m/a.go":        "package m\n",
-				"m/extra.go":    "//go:build extra\n\npackage m\n\nvar V interface{}\n",
-				"untagged.env":  "",
+				"m/go.mod":       "module example.com/m\n\ngo 1.27\n",
+				"m/.golyze.yaml": "rules:\n  modernize/any: error\n",
+				"m/a.go":         "package m\n",
+				"m/extra.go":     "//go:build extra\n\npackage m\n\nvar V interface{}\n",
+				"untagged.env":   "",
 			}
 			// Where go has the file on Linux and on macOS.
 			for _, config := range []string{".config/go", "Library/Application Support/go"} {

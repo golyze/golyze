@@ -50,12 +50,12 @@ func sayRule(say func(*analysis.Pass) string) *analysis.Analyzer {
 func TestGoRuleFollows(t *testing.T) {
 	const a = "package a\n\nimport \"strconv\"\n\nfunc A() string { return strconv.Itoa(1) }\n\ntype marker struct{}\n\ntype T struct{ F int }\n\nfunc (T) M() {}\n"
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/facts: error\n",
-		"a/a.go":      a,
-		"b/b.go":      "package b\n\nimport a \"example.com/m/a\"\n\nfunc B() string { return a.A() }\n\nvar V a.T\n",
-		"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nfunc C() string { return b.B() }\n",
-		"d/d.go":      "package d\n\nimport \"example.com/m/b\"\n\nfunc D() { b.V.M() }\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/facts: error\n",
+		"a/a.go":       a,
+		"b/b.go":       "package b\n\nimport a \"example.com/m/a\"\n\nfunc B() string { return a.A() }\n\nvar V a.T\n",
+		"c/c.go":       "package c\n\nimport \"example.com/m/b\"\n\nfunc C() string { return b.B() }\n",
+		"d/d.go":       "package d\n\nimport \"example.com/m/b\"\n\nfunc D() { b.V.M() }\n",
 	}
 	names := sayRule(func(pass *analysis.Pass) string {
 		var found []string
@@ -195,7 +195,7 @@ func TestGoRuleFollows(t *testing.T) {
 				patterns := linted.patterns
 				run := func(cacheDir string) ([]string, string) {
 					t.Helper()
-					cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+					cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -252,11 +252,11 @@ func TestGoRuleStandardLibraryPlaces(t *testing.T) {
 	// expvar.Var has the only method of fmt.Stringer.
 	swapped := strings.NewReplacer("\"fmt\"", "\"expvar\"", "fmt.Stringer", "expvar.Var").Replace(a)
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/facts: error\n",
-		"a/a.go":      a,
-		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.T }\n\ntype R struct{ F a.R }\n\nvar Map = a.Map\n\nfunc F(s a.S) string { return s.String() }\n",
-		"c/c.go":      "package c\n\nimport \"example.com/m/b\"\n\nvar V b.T\n\nvar R b.R\n\nvar Map = b.Map\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/facts: error\n",
+		"a/a.go":       a,
+		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.T }\n\ntype R struct{ F a.R }\n\nvar Map = a.Map\n\nfunc F(s a.S) string { return s.String() }\n",
+		"c/c.go":       "package c\n\nimport \"example.com/m/b\"\n\nvar V b.T\n\nvar R b.R\n\nvar Map = b.Map\n",
 		// The edits then have no more of the standard library to check.
 		"d/d.go": "package d\n\nimport _ \"expvar\"\n",
 	}
@@ -281,7 +281,7 @@ func TestGoRuleStandardLibraryPlaces(t *testing.T) {
 			GoRules, GoRulesFollow, IsWorker = []*analysis.Analyzer{rule}, tc.follows, true
 			dir, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, dir, files)
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -332,17 +332,17 @@ func TestGoRuleHeldWaves(t *testing.T) {
 	GoRules, GoRulesHeld, IsWorker = []*analysis.Analyzer{sayRule(func(pass *analysis.Pass) string { return fmt.Sprint(len(reached(pass.Pkg))) })}, []string{"looks at everything"}, true
 	const depth = 6
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/facts: error\n",
-		"p0/p.go":     "package p0\n\nfunc F() {}\n",
-		"other/o.go":  "package other\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/facts: error\n",
+		"p0/p.go":      "package p0\n\nfunc F() {}\n",
+		"other/o.go":   "package other\n",
 	}
 	for i := 1; i < depth; i++ {
 		files[fmt.Sprintf("p%d/p.go", i)] = fmt.Sprintf("package p%d\n\nimport \"example.com/m/p%d\"\n\nfunc F() { p%d.F() }\n", i, i-1, i-1)
 	}
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, files)
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

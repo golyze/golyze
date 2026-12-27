@@ -19,14 +19,14 @@ func TestRunSaysWhichConfigurationsHaveNoEffect(t *testing.T) {
 	repository(t, map[string]string{
 		"go.mod":         "module example.com/m\n\ngo 1.27\n",
 		"golyze.yml":     "rules: {staticcheck/S1002: error}\n",
-		"a/.golyze.yaml": "rules: {staticcheck/S1002: error}\n",
+		"a/golyze.yaml":  "rules: {staticcheck/S1002: error}\n",
 		"a/a.go":         "package a\n\n" + boolComparison,
-		"b/golyze.yaml":  "ignores: [\"gen/**\"]\n",
+		"b/.golyze.yaml": "ignores: [\"gen/**\"]\n",
 		"b/b.go":         "package b\n\n" + boolComparison,
 	})
-	want := "golyze: a/.golyze.yaml is not read: rename it to golyze.yaml\n" +
-		"golyze: golyze.yml is not read: rename it to golyze.yaml\n" +
-		"golyze: b/golyze.yaml turns on no rule: for the default ones, add extends: [golyze:recommended]\n"
+	want := "golyze: a/golyze.yaml is not read: rename it to .golyze.yaml\n" +
+		"golyze: golyze.yml is not read: rename it to .golyze.yaml\n" +
+		"golyze: b/.golyze.yaml turns on no rule: for the default ones, add extends: [golyze:recommended]\n"
 	// The second run has the result from the cache.
 	for _, args := range [][]string{{"run"}, {"run", "--new=HEAD"}} {
 		for range 2 {
@@ -35,7 +35,7 @@ func TestRunSaysWhichConfigurationsHaveNoEffect(t *testing.T) {
 			}
 		}
 	}
-	if err := os.Rename("golyze.yml", "golyze.yaml"); err != nil {
+	if err := os.Rename("golyze.yml", ".golyze.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	if code, stdout, stderr := run("run", "./a"); code != 1 || strings.Contains(stderr, "golyze.yml") || !strings.Contains(stdout, "staticcheck/S1002") {
@@ -45,13 +45,13 @@ func TestRunSaysWhichConfigurationsHaveNoEffect(t *testing.T) {
 
 func TestConfigurationMistakesSayWhatToWrite(t *testing.T) {
 	for name, tc := range map[string]struct{ yaml, want string }{
-		"no level":           {"rules:\n  staticcheck/S1002: {options: {x: 1}}\n", `golyze.yaml:2: rules: staticcheck/S1002: level is missing (want off, shadow, warning or error)`},
-		"check part only":    {"rules:\n  S1002: error\n", `golyze.yaml:2: rule ID "S1002" has no check part (want linter/check) (did you mean staticcheck/S1002?)`},
-		"preset's name":      {"extends:\n  - recommended\n", `golyze.yaml:2: extends "recommended": did you mean golyze:recommended?`},
-		"linter":             {"extends: [errcheck]\n", `golyze.yaml:1: extends "errcheck": want golyze:recommended, or the path of a configuration file that starts with ./ or ../`},
-		"file without ./":    {"extends: [lint/base.yaml]\n", `golyze.yaml:1: extends "lint/base.yaml": a path starts with ./ or ../: write ./lint/base.yaml`},
-		"module":             {"extends: [example.com/lint@v1.0.0]\n", `extends "example.com/lint@v1.0.0": extends takes no modules: copy the configuration into the repository and write its path, such as ./golyze.base.yaml`},
-		"absolute glob":      {"ignores:\n  - /a/a.go\n", `golyze.yaml: ignores: line 2: the glob "/a/a.go" starts with /, but globs are relative to the directory of the configuration file`},
+		"no level":           {"rules:\n  staticcheck/S1002: {options: {x: 1}}\n", `.golyze.yaml:2: rules: staticcheck/S1002: level is missing (want off, shadow, warning or error)`},
+		"check part only":    {"rules:\n  S1002: error\n", `.golyze.yaml:2: rule ID "S1002" has no check part (want linter/check) (did you mean staticcheck/S1002?)`},
+		"preset's name":      {"extends:\n  - recommended\n", `.golyze.yaml:2: extends "recommended": did you mean golyze:recommended?`},
+		"linter":             {"extends: [errcheck]\n", `.golyze.yaml:1: extends "errcheck": want golyze:recommended, or the path of a configuration file that starts with ./ or ../`},
+		"file without ./":    {"extends: [lint/base.yaml]\n", `.golyze.yaml:1: extends "lint/base.yaml": a path starts with ./ or ../: write ./lint/base.yaml`},
+		"module":             {"extends: [example.com/lint@v1.0.0]\n", `extends "example.com/lint@v1.0.0": extends takes no modules: copy the configuration into the repository and write its path, such as ./.golyze.base.yaml`},
+		"absolute glob":      {"ignores:\n  - /a/a.go\n", `.golyze.yaml: ignores: line 2: the glob "/a/a.go" starts with /, but globs are relative to the directory of the configuration file`},
 		"only negated globs": {"overrides:\n  - files: [\"!**/*_test.go\"]\n    rules: {staticcheck/S1002: error}\n", `for every file but these, put "**" first`},
 		"ignores but a glob": {"ignores: [\"!a/**\"]\n", `ignores: line 1: the list starts with "!a/**"`},
 	} {
@@ -60,7 +60,7 @@ func TestConfigurationMistakesSayWhatToWrite(t *testing.T) {
 				"go.mod":         "module example.com/m\n\ngo 1.27\n",
 				"a.go":           "package m\n",
 				"lint/base.yaml": "rules: {staticcheck/S1002: error}\n",
-				"golyze.yaml":    tc.yaml,
+				".golyze.yaml":   tc.yaml,
 			})
 			if code, _, stderr := run("run"); code != 2 || !strings.Contains(stderr, tc.want) {
 				t.Errorf("exit %d, stderr %q, want %q", code, stderr, tc.want)

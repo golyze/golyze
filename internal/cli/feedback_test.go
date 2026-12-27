@@ -18,12 +18,12 @@ var printlnRule = rulesOf(callsRule{Name: "noprintln", Func: "println", Message:
 func judgedModule(t *testing.T, extra map[string]string) {
 	t.Helper()
 	files := map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  local/noprintln: shadow\n  govet/unusedresult: error\n",
-		rulesFile:     printlnRule,
-		"a.go":        "package m\n\nimport \"errors\"\n\nfunc F() {\n\tprintln(\"a\")\n\terrors.New(\"x\")\n\tif true {\n\t\tprintln(\"a\")\n\t}\n}\n",
-		"a_test.go":   "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\")\n}\n",
-		"b/b.go":      "package b\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  local/noprintln: shadow\n  govet/unusedresult: error\n",
+		rulesFile:      printlnRule,
+		"a.go":         "package m\n\nimport \"errors\"\n\nfunc F() {\n\tprintln(\"a\")\n\terrors.New(\"x\")\n\tif true {\n\t\tprintln(\"a\")\n\t}\n}\n",
+		"a_test.go":    "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\")\n}\n",
+		"b/b.go":       "package b\n",
 	}
 	maps.Copy(files, extra)
 	module(t, files)
@@ -128,9 +128,9 @@ func TestFeedbackOfABuiltInRule(t *testing.T) {
 		}
 	}
 	wantJudged(t, rule, "2 of 2 findings, 2 judged")
-	change(t, "golyze.yaml", "unusedresult: error\n", "unusedresult: error\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      govet/unusedresult: off\n")
+	change(t, ".golyze.yaml", "unusedresult: error\n", "unusedresult: error\noverrides:\n  - files: [\"**/*_test.go\"]\n    rules:\n      govet/unusedresult: off\n")
 	wantJudged(t, rule, "1 of 1 finding, 1 judged")
-	change(t, "golyze.yaml", "unusedresult: error\n", "unusedresult: {level: error, options: {funcs: [errors.New]}}\n")
+	change(t, ".golyze.yaml", "unusedresult: error\n", "unusedresult: {level: error, options: {funcs: [errors.New]}}\n")
 	wantJudged(t, rule, "1 of 1 finding, 0 judged")
 }
 
@@ -250,8 +250,8 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 	// Two rules in one module, which share the hash of its source.
 	bin := goRuleModule(t, strings.Replace(callRule("panic", "no panic"), "var Analyzers = []*analysis.Analyzer{", "var Analyzers = []*analysis.Analyzer{{Name: \"exit\", Doc: \"exit\", Run: func(pass *analysis.Pass) (any, error) {\n\tfor _, f := range pass.Files {\n\t\tpass.Reportf(f.Decls[0].Pos(), \"no exit\")\n\t}\n\treturn nil, nil\n}}, ", 1))
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/call: shadow\n  local/exit: shadow\n",
-		"main.go":     "package main\n\nfunc main() { panic(1) }\n",
+		".golyze.yaml": "rules:\n  local/call: shadow\n  local/exit: shadow\n",
+		"main.go":      "package main\n\nfunc main() { panic(1) }\n",
 	})
 	run := func(args ...string) string {
 		out, err := exec.Command(bin, args...).CombinedOutput()
@@ -276,7 +276,7 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 	change(t, ".golyze/rules/rules.go", `Name: "call"`, `Name: "calls"`)
 	// A judgment of another rule does not make the rename read the configuration there.
 	for name, data := range map[string]string{
-		"sub/golyze.yaml":             "rules: [",
+		"sub/.golyze.yaml":            "rules: [",
 		".golyze/feedback/other.yaml": "rule: govet/unusedresult\ngolyze: v0\nuseful: true\nentry: \"sub:F:govet/unusedresult\"\nat: sub/a.go:1\ncode: x()\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {

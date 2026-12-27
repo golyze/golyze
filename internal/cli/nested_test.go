@@ -10,11 +10,11 @@ import (
 
 func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":                       "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":                  "rules:\n  govet/unusedresult: error\n",
-		"n.go":                         "package m" + badF,
-		"services/billing/golyze.yaml": "rules:\n  govet/unusedresult: off\n",
-		"services/billing/main.go":     "package billing" + badF,
+		"go.mod":                        "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml":                  "rules:\n  govet/unusedresult: error\n",
+		"n.go":                          "package m" + badF,
+		"services/billing/.golyze.yaml": "rules:\n  govet/unusedresult: off\n",
+		"services/billing/main.go":      "package billing" + badF,
 	})
 	const inBilling = "services/billing/main.go:5 govet/unusedresult\n"
 	want := func(code int, want string, args ...string) {
@@ -25,19 +25,19 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 		}
 	}
 	want(1, "n.go:5 govet/unusedresult\n", "./...")
-	want(1, "n.go:5 govet/unusedresult\n"+inBilling, "--config", "golyze.yaml", "./...")
-	if code, stdout, stderr := run("config", "show", "services/billing/main.go"); code != 0 || !strings.HasPrefix(stdout, "configuration: services/billing/golyze.yaml\n") {
+	want(1, "n.go:5 govet/unusedresult\n"+inBilling, "--config", ".golyze.yaml", "./...")
+	if code, stdout, stderr := run("config", "show", "services/billing/main.go"); code != 0 || !strings.HasPrefix(stdout, "configuration: services/billing/.golyze.yaml\n") {
 		t.Errorf("config show: exit %d, %s%s", code, stdout, stderr)
 	}
 	t.Chdir("services/billing")
 	want(1, "../../n.go:5 govet/unusedresult\n", "../../...")
 	want(0, "")
-	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
 	t.Chdir("../..")
-	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "services/billing/golyze.yaml:2: unknown rule") {
+	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "services/billing/.golyze.yaml:2: unknown rule") {
 		t.Errorf("a typo: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	put(t, map[string]string{"services/billing/golyze.yaml": "builds:\n  default: { tags: [x] }\n"})
+	put(t, map[string]string{"services/billing/.golyze.yaml": "builds:\n  default: { tags: [x] }\n"})
 	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "different builds") {
 		t.Errorf("other build tags: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -48,7 +48,7 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 	changedRepo(t)
 	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
-	put(t, map[string]string{"golyze.yaml": off, "a/a.go": "package a" + badF, "b/b.go": "package b" + badF, "b/golyze.yaml": off})
+	put(t, map[string]string{".golyze.yaml": off, "a/a.go": "package a" + badF, "b/b.go": "package b" + badF, "b/.golyze.yaml": off})
 	commitAll(t)
 	none := func(what string, existing string) {
 		t.Helper()
@@ -56,7 +56,7 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 		wantSinceHead(t, 0, "0 new since HEAD ("+existing+" existing not shown)\n")
 	}
 	none("off everywhere", "0")
-	put(t, map[string]string{"a/golyze.yaml": on, "b/golyze.yaml": on})
+	put(t, map[string]string{"a/.golyze.yaml": on, "b/.golyze.yaml": on})
 	none("one added and one edited", "2")
 	put(t, map[string]string{"a/new.go": "package a\n\nimport \"errors\"\n\nfunc G() { errors.New(\"y\") }\n"})
 	wantSinceHead(t, 1, "a/new.go:5 govet/unusedresult\n1 new since HEAD (2 existing not shown)\n")
@@ -70,11 +70,11 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 	if err := os.Rename("moved", "b"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove("b/golyze.yaml"); err != nil {
+	if err := os.Remove("b/.golyze.yaml"); err != nil {
 		t.Fatal(err)
 	}
 	none("one removed", "1")
-	put(t, map[string]string{"golyze.yaml": on})
+	put(t, map[string]string{".golyze.yaml": on})
 	none("the root turned on", "3")
 }
 
@@ -82,9 +82,9 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 // the run then starts above it.
 func TestRunChangedStartsInANewDirectory(t *testing.T) {
 	changedRepo(t)
-	put(t, map[string]string{"golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
 	commitAll(t)
-	put(t, map[string]string{"new/n.go": "package new" + badF, "new/golyze.yaml": "rules:\n  govet/unusedresult: error\n"})
+	put(t, map[string]string{"new/n.go": "package new" + badF, "new/.golyze.yaml": "rules:\n  govet/unusedresult: error\n"})
 	t.Chdir("new")
 	wantSinceHead(t, 1, "n.go:5 govet/unusedresult\n1 new since HEAD (0 existing not shown)\n")
 }
@@ -99,7 +99,7 @@ func golyzeProcess(args ...string) (string, error) {
 }
 
 // A package that moved is linted, as it was, with what applies to it now: the
-// golyze.yaml nearest to its new place, and the globs that name that place.
+// .golyze.yaml nearest to its new place, and the globs that name that place.
 func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
 	const onInX = off + "overrides:\n  - files: [\"x/**\"]\n    rules: { govet/unusedresult: error }\n"
@@ -110,20 +110,20 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 		args          []string
 		existing      string
 	}{
-		{"into a new directory with a configuration", map[string]string{"golyze.yaml": on, "in/a/a.go": "package a" + badF, "in/b/b.go": "package b" + badF},
-			map[string]string{"in/old/golyze.yaml": off}, "in/a", "in/old/a", nil, "1"},
-		{"below a configuration that was there", map[string]string{"golyze.yaml": off, "strict/golyze.yaml": on, "strict/s.go": "package strict" + badF, "a/a.go": "package a" + badF},
+		{"into a new directory with a configuration", map[string]string{".golyze.yaml": on, "in/a/a.go": "package a" + badF, "in/b/b.go": "package b" + badF},
+			map[string]string{"in/old/.golyze.yaml": off}, "in/a", "in/old/a", nil, "1"},
+		{"below a configuration that was there", map[string]string{".golyze.yaml": off, "strict/.golyze.yaml": on, "strict/s.go": "package strict" + badF, "a/a.go": "package a" + badF},
 			nil, "a", "strict/a", nil, "2"},
-		{"to where a glob applies", map[string]string{"golyze.yaml": onInX, "a/a.go": "package a" + badF}, nil, "a", "x/a", nil, "1"},
-		{"to where a glob of --config applies", map[string]string{"golyze.yaml": off, "all.yaml": onInX, "a/a.go": "package a" + badF}, nil, "a", "x/a", []string{"--config", "all.yaml"}, "1"},
-		{"with a configuration that extends", map[string]string{"golyze.yaml": onInX, "a/a.go": "package a" + badF, "a/golyze.yaml": "extends: [../golyze.yaml]\n"},
-			map[string]string{"x/y/a/golyze.yaml": "extends: [../../../golyze.yaml]\n"}, "a", "x/y/a", nil, "1"},
-		{"as git does not see, with the directory", map[string]string{"golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/b/b.go": "package b\n\n// B is\n// left\n// as it was.\nvar B = 1\n"},
-			map[string]string{"new/golyze.yaml": on, "new/a/a.go": "package a" + badF + "\ntype T struct{ A, B, C, D, E, F, G, H, I, J, K, L int }\n\nfunc (t T) Sum() int { return t.A + t.B + t.C + t.D + t.E + t.F + t.G }\n"}, "in", "new", nil, "1"},
-		{"above another that is gone", map[string]string{"golyze.yaml": on, "main.go": "package main\n\nfunc main() {}\n", "util/u.go": "package util" + badF, "x/x.go": "package x\n"},
-			map[string]string{"cmd/app/golyze.yaml": off, "util/u.go": "", "x/x.go": "package x" + badF}, "main.go", "cmd/app/main.go", nil, "1"},
-		{"next to another that is gone", map[string]string{"golyze.yaml": on, "in/a/a.go": "package a\n", "in/util/u.go": "package util" + badF, "x/x.go": "package x\n"},
-			map[string]string{"new/golyze.yaml": off, "x/x.go": "package x" + badF, "in/util/u.go": ""}, "in/a", "new/a", nil, "1"},
+		{"to where a glob applies", map[string]string{".golyze.yaml": onInX, "a/a.go": "package a" + badF}, nil, "a", "x/a", nil, "1"},
+		{"to where a glob of --config applies", map[string]string{".golyze.yaml": off, "all.yaml": onInX, "a/a.go": "package a" + badF}, nil, "a", "x/a", []string{"--config", "all.yaml"}, "1"},
+		{"with a configuration that extends", map[string]string{".golyze.yaml": onInX, "a/a.go": "package a" + badF, "a/.golyze.yaml": "extends: [../.golyze.yaml]\n"},
+			map[string]string{"x/y/a/.golyze.yaml": "extends: [../../../.golyze.yaml]\n"}, "a", "x/y/a", nil, "1"},
+		{"as git does not see, with the directory", map[string]string{".golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/b/b.go": "package b\n\n// B is\n// left\n// as it was.\nvar B = 1\n"},
+			map[string]string{"new/.golyze.yaml": on, "new/a/a.go": "package a" + badF + "\ntype T struct{ A, B, C, D, E, F, G, H, I, J, K, L int }\n\nfunc (t T) Sum() int { return t.A + t.B + t.C + t.D + t.E + t.F + t.G }\n"}, "in", "new", nil, "1"},
+		{"above another that is gone", map[string]string{".golyze.yaml": on, "main.go": "package main\n\nfunc main() {}\n", "util/u.go": "package util" + badF, "x/x.go": "package x\n"},
+			map[string]string{"cmd/app/.golyze.yaml": off, "util/u.go": "", "x/x.go": "package x" + badF}, "main.go", "cmd/app/main.go", nil, "1"},
+		{"next to another that is gone", map[string]string{".golyze.yaml": on, "in/a/a.go": "package a\n", "in/util/u.go": "package util" + badF, "x/x.go": "package x\n"},
+			map[string]string{"new/.golyze.yaml": off, "x/x.go": "package x" + badF, "in/util/u.go": ""}, "in/a", "new/a", nil, "1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changedRepo(t)
@@ -159,12 +159,12 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 func TestRunChangedFollowsGoModAlone(t *testing.T) {
 	changedRepo(t)
 	git(t, "rm", "-q", "-r", ".")
-	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  govet/unusedresult: error\n", "m.go": "package m" + badF, "tool.go": "package m\n\nvar Tool = 1\n"})
+	put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "m.go": "package m" + badF, "tool.go": "package m\n\nvar Tool = 1\n"})
 	commitAll(t)
 	if err := os.Mkdir("backend", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"go.mod", "golyze.yaml", "m.go"} {
+	for _, name := range []string{"go.mod", ".golyze.yaml", "m.go"} {
 		if err := os.Rename(name, filepath.Join("backend", name)); err != nil {
 			t.Fatal(err)
 		}
@@ -180,11 +180,11 @@ func TestRunChangedWithAMistakeThatAppliesOnlyBefore(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{"a/a.go": "package a" + badF, "gone/g.go": "package gone\n"})
 	commitAll(t)
-	put(t, map[string]string{"gone/golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
+	put(t, map[string]string{"gone/.golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
 	if err := os.Remove("gone/g.go"); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "gone/golyze.yaml:2: unknown rule") {
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "gone/.golyze.yaml:2: unknown rule") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -194,7 +194,7 @@ func TestRunChangedWithAMistakeThatAppliesOnlyBefore(t *testing.T) {
 func TestRunChangedFindsAPackageThatFollowsItsDirectory(t *testing.T) {
 	changedRepo(t)
 	const off, on = "rules:\n  govet/unusedresult: off\n", "rules:\n  govet/unusedresult: error\n"
-	put(t, map[string]string{"golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/util/u.go": "package util" + badF})
+	put(t, map[string]string{".golyze.yaml": off, "in/a/a.go": "package a" + badF, "in/util/u.go": "package util" + badF})
 	commitAll(t)
 	if err := os.Mkdir("new", 0o755); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestRunChangedFindsAPackageThatFollowsItsDirectory(t *testing.T) {
 	if err := os.RemoveAll("in"); err != nil {
 		t.Fatal(err)
 	}
-	put(t, map[string]string{"new/golyze.yaml": on})
+	put(t, map[string]string{"new/.golyze.yaml": on})
 	const without, with = "0 new since HEAD (1 existing not shown)\n", "0 new since HEAD (2 existing not shown)\n"
 	wantSinceHead(t, 0, without)
 	put(t, map[string]string{"new/util/u.go": "package util" + badF + "\ntype T struct{ A, B, C, D, E, F, G, H, I, J, K, L int }\n\nfunc (t T) Sum() int { return t.A + t.B + t.C + t.D + t.E + t.F + t.G }\n"})

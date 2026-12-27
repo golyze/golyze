@@ -132,7 +132,7 @@ func (e *editor) fixedByRun(dir string, unsaved map[string]string, file string, 
 // The findings of a file have different rules, so that golyze run can fix it alone.
 var fixFiles = map[string]string{
 	"go.mod": goMod,
-	"golyze.yaml": "rules:\n  staticcheck/S1025: warning\n  modernize/any: error\n  modernize/slicescontains: error\n" +
+	".golyze.yaml": "rules:\n  staticcheck/S1025: warning\n  modernize/any: error\n  modernize/slicescontains: error\n" +
 		"  local/undefined: error\n",
 	rulesFile: rulesOf(callsRule{Name: "undefined", Func: "println", Message: "Do not print; log.", Fix: "undefined"}),
 	"a/a.go":  "package a\n\nimport \"fmt\"\n\n// One needs another import, and both leave the one of fmt.\nfunc A(names []string, n string) (string, bool) {\n\tfmt.Println(n)\n\t/* 日本語𝒳 */ s := fmt.Sprintf(\"%s\", n)\n\tfor _, name := range names {\n\t\tif name == s {\n\t\t\treturn s, true\n\t\t}\n\t}\n\treturn s, false\n}\n",
@@ -191,7 +191,7 @@ func TestLSPFixesOneFinding(t *testing.T) {
 func TestLSPFixesKeepLineEnds(t *testing.T) {
 	const src = "package m\r\n\r\nvar  odd = 1\r\n\r\nfunc F(xs []int) bool {\r\n\tfor _, x := range xs {\r\n\t\tif x == 1 {\r\n\t\t\treturn true\r\n\t\t}\r\n\t}\r\n\treturn false\r\n}\r\n"
 	const fixed = "package m\r\n\r\nimport \"slices\"\r\n\r\nvar  odd = 1\r\n\r\nfunc F(xs []int) bool {\r\n\treturn slices.Contains(xs, 1)\r\n}\r\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/slicescontains: error\n", "a.go": src})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/slicescontains: error\n", "a.go": src})
 	path := filepath.Join(workingDir(t), "a.go")
 	e := startEditor(t, "", false, workingDir(t))
 	e.opens(path, src)
@@ -284,10 +284,10 @@ func TestLSPRefusesAFixThatBreaks(t *testing.T) {
 
 func TestLSPFixAll(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n  modernize/minmax: error\n  staticcheck/S1025: error\n  golyze/unused-suppression: error\n",
-		"a.go":        "package m\n",
-		"b.go":        "package m\n\nfunc other(x interface{}) {}\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n  modernize/minmax: error\n  staticcheck/S1025: error\n  golyze/unused-suppression: error\n",
+		"a.go":         "package m\n",
+		"b.go":         "package m\n\nfunc other(x interface{}) {}\n",
 	})
 	dir := workingDir(t)
 	path := filepath.Join(dir, "a.go")
@@ -325,7 +325,7 @@ func TestLSPFixAll(t *testing.T) {
 	}
 
 	// Nor is the comment to be removed one by one, once a check has read the text.
-	e.sees(filepath.Join(dir, "golyze.yaml"))
+	e.sees(filepath.Join(dir, ".golyze.yaml"))
 	e.settle()
 	unused := func(f editorFinding) bool { return f.Code == "golyze/unused-suppression" }
 	if !slices.ContainsFunc(e.files[path], unused) {
@@ -372,7 +372,7 @@ func TestLSPQuickFixesInAWorkspace(t *testing.T) {
 	dir := workingDir(t)
 	at := func(name string) string { return filepath.Join(dir, name) }
 	two := workspaceFiles["two/a.go"] + "\nfunc F(x interface{}) {}\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n", "two/a.go": two})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\n", "two/a.go": two})
 	e := startEditor(t, "", false, dir)
 	for _, name := range []string{"one/a.go", "two/a.go", "three/a.go"} {
 		b, err := os.ReadFile(name)
@@ -407,7 +407,7 @@ func TestLSPFixTrust(t *testing.T) {
 	mine, theirs := filepath.Join(dir, "mine"), filepath.Join(dir, "theirs")
 	const text = "package m\n\nfunc F(x interface{}) {}\n"
 	for _, name := range []string{"mine/m", "theirs"} {
-		put(t, map[string]string{name + "/go.mod": goMod, name + "/golyze.yaml": "rules:\n  modernize/any: error\n", name + "/a.go": text})
+		put(t, map[string]string{name + "/go.mod": goMod, name + "/.golyze.yaml": "rules:\n  modernize/any: error\n", name + "/a.go": text})
 	}
 	goTool, err := exec.LookPath("go")
 	if err != nil {
@@ -506,7 +506,7 @@ func TestLSPAsksBeforeEachStart(t *testing.T) {
 
 // An editor that no longer waits, or that has another text, ends what runs.
 func TestLSPEndsAFix(t *testing.T) {
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  modernize/any: error\n", "a.go": "package m\n\n// int f(void) { return 1; }\nimport \"C\"\n\nfunc F() { C.f() }\n"})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/any: error\n", "a.go": "package m\n\n// int f(void) { return 1; }\nimport \"C\"\n\nfunc F() { C.f() }\n"})
 	dir := workingDir(t)
 	path := filepath.Join(dir, "b.go")
 	put(t, map[string]string{"cc.sh": hangingCC(dir, "[ -e "+dir+"/hang ] && "), "b.go": "package m\n"})

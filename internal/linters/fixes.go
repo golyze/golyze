@@ -45,7 +45,7 @@ var safeFixes = map[string][]string{
 }
 
 // SafeFixes reports whether the check's fixes are safe to apply unseen, unless
-// golyze.yaml says otherwise.
+// .golyze.yaml says otherwise.
 func (c *Check) SafeFixes() bool {
 	return slices.Contains(safeFixes[c.Linter.Name], c.Name)
 }

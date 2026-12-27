@@ -19,7 +19,7 @@ type object = map[string]any
 
 func ref(name string) object { return object{"$ref": "#/definitions/" + name} }
 
-// Schema is the JSON Schema of golyze.yaml, given the presets `extends` can
+// Schema is the JSON Schema of .golyze.yaml, given the presets `extends` can
 // name and the built-in rules. The repository's own rules are accepted
 // whatever their names, so the schema is the same in every repository.
 func Schema(presets []string, rules []SchemaRule) map[string]any {
@@ -49,12 +49,12 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 	}
 	return object{
 		"$schema": "http://json-schema.org/draft-07/schema#",
-		"title":   "golyze.yaml",
+		"title":   ".golyze.yaml",
 		"type":    []any{"object", "null"},
 		"properties": object{
 			"extends": object{
 				"type":        []any{"array", "null"},
-				"description": "Presets and other golyze.yaml files that this one builds on.",
+				"description": "Presets and other .golyze.yaml files that this one builds on.",
 				"items": object{"anyOf": []any{
 					object{"enum": presets},
 					object{"type": "string", "pattern": `^(\./|\.\./|/)`},

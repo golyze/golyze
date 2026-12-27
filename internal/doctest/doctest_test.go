@@ -121,7 +121,7 @@ func checkYAML(t *testing.T, e example) error {
 	if _, ok := keys["jobs"]; ok {
 		return checkWorkflow(e)
 	}
-	// A golyze.yaml has rules as well.
+	// A .golyze.yaml has rules as well.
 	if strings.HasPrefix(e.text, "# .golyze/baseline/") {
 		return checkBaseline(t, e)
 	}
@@ -180,15 +180,15 @@ func checkBaseline(t *testing.T, e example) error {
 }
 
 // checkConfig loads the example from two directories down, where a relative
-// `extends` finds an empty golyze.yaml, with an empty golyze.base.yaml next to
+// `extends` finds an empty .golyze.yaml, with an empty .golyze.base.yaml next to
 // it and a stand-in for each local rule.
 func checkConfig(t *testing.T, e example) error {
 	top := t.TempDir()
-	write(t, filepath.Join(top, "golyze.yaml"), "")
+	write(t, filepath.Join(top, ".golyze.yaml"), "")
 	dir := filepath.Join(top, "services", "billing")
-	path := filepath.Join(dir, "golyze.yaml")
+	path := filepath.Join(dir, ".golyze.yaml")
 	write(t, path, e.text)
-	write(t, filepath.Join(dir, "golyze.base.yaml"), "")
+	write(t, filepath.Join(dir, ".golyze.base.yaml"), "")
 	c, err := config.Load(path, engine.Presets)
 	if err != nil {
 		return err

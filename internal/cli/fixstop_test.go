@@ -121,8 +121,8 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 func TestRunFixWithoutAReader(t *testing.T) {
 	bin := goRuleModule(t, fixRules)
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/broken: { level: error, fix: safe }\n",
-		"main.go":     "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(1)\n\tlog.Fatal(2)\n}\n",
+		".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/broken: { level: error, fix: safe }\n",
+		"main.go":      "package main\n\nimport \"log\"\n\nfunc main() {\n\tlog.Println(1)\n\tlog.Fatal(2)\n}\n",
 	})
 	temp := t.TempDir()
 	t.Setenv("TMPDIR", temp)

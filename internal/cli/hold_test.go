@@ -45,11 +45,11 @@ func TestStoppedWhileWriting(t *testing.T) {
 		{[]string{"init"}, func(t *testing.T) { initRepo(t, violations) }},
 		{[]string{"rule", "new", "mine"}, func(t *testing.T) { initRepo(t, violations) }},
 		{[]string{"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()}, func(t *testing.T) {
-			module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+			module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n"})
 		}},
 		{[]string{"rule", "demote"}, func(t *testing.T) { demotable(t, atErrorIn, 31, 9, nil) }},
 		{[]string{"rule", "rename", "local/noexit", "local/noquit"}, func(t *testing.T) {
-			repository(t, map[string]string{"go.mod": goMod, "golyze.yaml": guarded + "rules:\n  local/noexit: error\n", rulesFile: noExit, "a.go": exits})
+			repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": guarded + "rules:\n  local/noexit: error\n", rulesFile: noExit, "a.go": exits})
 			recordSome(t, "--rules", "local/noexit")
 			put(t, map[string]string{rulesFile: strings.Replace(noExit, `"noexit"`, `"noquit"`, 1)})
 		}},

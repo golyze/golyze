@@ -37,7 +37,7 @@ func TestBuildForAnotherSystem(t *testing.T) {
 		}
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.27\n")
-	write("golyze.yaml", "rules:\n  local/r: error\n")
+	write(".golyze.yaml", "rules:\n  local/r: error\n")
 	write("main.go", "package main\n\nfunc main() {}\n")
 	write("tools/lib/go.mod", "module example.com/lib\n\ngo 1.27\n")
 	write("tools/lib/lib.go", "package lib\n\nconst Text = \"first text\"\n")

@@ -23,10 +23,10 @@ func TestFindingBelowALineDirective(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			module(t, map[string]string{
-				"go.mod":      goMod,
-				"golyze.yaml": "rules:\n  govet/unusedresult: error\n",
-				"p.go":        tt.above + "package p\n\n" + fmt.Sprintf(body, tt.inside),
-				"q.go":        "package p\n\n// " + strings.Repeat("padding ", 20) + "\nfunc Q() {}\n",
+				"go.mod":       goMod,
+				".golyze.yaml": "rules:\n  govet/unusedresult: error\n",
+				"p.go":         tt.above + "package p\n\n" + fmt.Sprintf(body, tt.inside),
+				"q.go":         "package p\n\n// " + strings.Repeat("padding ", 20) + "\nfunc Q() {}\n",
 			})
 			code, stdout, stderr := run("run", "--no-cache")
 			var got []string

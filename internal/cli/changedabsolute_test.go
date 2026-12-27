@@ -68,7 +68,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 			}
 			top := filepath.ToSlash(workingDir(t))
 			put(t, map[string]string{
-				"golyze.yaml": callerRules, "app/g.go": callsDep,
+				".golyze.yaml": callerRules, "app/g.go": callsDep,
 				"dep/go.mod": dep, "dep/d.go": "package dep\n\nfunc F() {}\n",
 			})
 			put(t, tc.files(top))
@@ -88,7 +88,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 	t.Run("an old finding", func(t *testing.T) {
 		changedRepo(t)
 		top := filepath.ToSlash(workingDir(t))
-		put(t, map[string]string{"golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse " + top + "\n", "app/bad.go": "package app\n\nimport \"errors\"\n\nfunc F() { errors.New(\"x\") }\n"})
+		put(t, map[string]string{".golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse " + top + "\n", "app/bad.go": "package app\n\nimport \"errors\"\n\nfunc F() { errors.New(\"x\") }\n"})
 		commitAll(t)
 		put(t, map[string]string{"app/bad.go": "package app\n\nimport \"errors\"\n\n// F has a comment now.\nfunc F() { errors.New(\"x\") }\n"})
 		wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
@@ -103,7 +103,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		// Only this one names the directory of the version that go selects.
 		newer := strings.Replace(mod("c"), "dep v0.0.0\n", "dep v0.1.0\n", 1) + "\nreplace example.com/dep v0.1.0 => " + outside + "/newer\n"
 		put(t, map[string]string{
-			"golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n)\n",
+			".golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n)\n",
 			"go.mod": mod("m"), "a/b/go.mod": mod("b"), "../c/go.mod": newer, "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
 			"../dep/go.mod": dep, "../dep/d.go": "package dep\n",
 			"../newer/go.mod": dep, "../newer/d.go": fails, "app/g.go": callsDep,
@@ -128,7 +128,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 				return "module example.com/" + name + "\n\ngo 1.27\n\nrequire example.com/dep v0.1.0\n\nreplace example.com/dep" + version + " => " + to + "\n"
 			}
 			put(t, map[string]string{
-				"golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n" + tc.uses + ")\n",
+				".golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse (\n\t.\n\t./a/b\n\t../c\n" + tc.uses + ")\n",
 				"go.mod": mod("m", tc.version), "a/b/go.mod": mod("b", tc.deep), "../c/go.mod": mod("c", ""), "a/b/b.go": "package b\n", "../c/c.go": "package c\n",
 				"../dep/go.mod": dep, "../dep/d.go": fails, "app/g.go": callsDep,
 			})
@@ -152,7 +152,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		changedRepo(t)
 		git(t, "rm", "-qrf", "app", "lib")
 		put(t, map[string]string{
-			"golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse .\n", "go.mod": require + "\nreplace example.com/dep => ./dep/\n",
+			".golyze.yaml": callerRules, "go.work": "go 1.27\n\nuse .\n", "go.mod": require + "\nreplace example.com/dep => ./dep/\n",
 			"dep/go.mod": dep, "dep/d.go": fails, "app/g.go": callsDep, "vendor/example.com/dep/d.go": fails,
 			"vendor/modules.txt": "# example.com/dep v0.0.0 => ./dep/\n## explicit; go 1.27\nexample.com/dep\n# example.com/dep => ./dep/\n",
 		})
@@ -167,7 +167,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		changedRepo(t)
 		top := filepath.ToSlash(workingDir(t))
 		put(t, map[string]string{
-			"golyze.yaml": callerRules, "../go.work": "go 1.27\n\nuse (\n\t.\n\t" + top + "\n)\n", "../go.mod": "module example.com/top\n\ngo 1.27\n",
+			".golyze.yaml": callerRules, "../go.work": "go 1.27\n\nuse (\n\t.\n\t" + top + "\n)\n", "../go.mod": "module example.com/top\n\ngo 1.27\n",
 			"../vendor/modules.txt": "## workspace\n# example.com/dep => " + top + "/dep\n",
 		})
 		commitAll(t)
@@ -182,7 +182,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		changedRepo(t)
 		top := filepath.ToSlash(workingDir(t))
 		put(t, map[string]string{
-			"golyze.yaml": callerRules, "go.mod": require + "\nreplace example.com/dep => " + top + "/dep\n",
+			".golyze.yaml": callerRules, "go.mod": require + "\nreplace example.com/dep => " + top + "/dep\n",
 			"dep/go.mod": dep, "dep/d.go": "package dep\n", "dep/f.gen.go": "package dep\n\nfunc F() {}\n",
 			"app/g.go": "package app\n\nimport (\n\t\"errors\"\n\n\t\"example.com/dep\"\n)\n\nfunc G() {\n\tdep.F()\n\terrors.New(\"x\")\n}\n",
 		})

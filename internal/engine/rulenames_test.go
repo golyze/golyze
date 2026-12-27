@@ -85,10 +85,10 @@ func TestGoRuleNamedAsBuiltIn(t *testing.T) {
 	dir := filepath.Join(root, "m")
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
 	for _, name := range append(slices.Clone(names), "unique") {
-		writeTree(t, dir, map[string]string{"golyze.yaml": fmt.Sprintf("extends: [golyze:recommended]\nrules:\n  local/%s: error\n", name)})
+		writeTree(t, dir, map[string]string{".golyze.yaml": fmt.Sprintf("extends: [golyze:recommended]\nrules:\n  local/%s: error\n", name)})
 		cacheDir := t.TempDir()
 		GoRules, IsWorker = []*analysis.Analyzer{printsRule(name)}, true
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}

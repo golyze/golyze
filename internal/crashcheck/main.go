@@ -283,7 +283,7 @@ func (g *golyze) lint(sources []source) (string, error) {
 	if err := os.RemoveAll(dir); err != nil {
 		return "", err
 	}
-	files := map[string][]byte{"go.mod": []byte(g.goMod), "golyze.yaml": []byte(g.config)}
+	files := map[string][]byte{"go.mod": []byte(g.goMod), ".golyze.yaml": []byte(g.config)}
 	for _, s := range sources {
 		data, err := os.ReadFile(s.path)
 		if err != nil {

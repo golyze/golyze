@@ -154,7 +154,7 @@ type RuleState struct {
 	Off bool
 	// Detects is what a rule of the repository detects, and "" for a built-in one.
 	Detects string
-	// Options are those that golyze.yaml has for the file.
+	// Options are those that .golyze.yaml has for the file.
 	Options map[string]any
 }
 
@@ -205,7 +205,7 @@ func IsStyle(c *config.Config, id string) (bool, error) {
 	return marked(c, id), nil
 }
 
-// marked reports whether golyze.yaml marks a Go rule as one about style.
+// marked reports whether .golyze.yaml marks a Go rule as one about style.
 func marked(c *config.Config, id string) bool {
 	style := c.Rules[id].Style
 	return style != nil && *style

@@ -1,4 +1,4 @@
-// Package schematest checks golyze.yaml files against a JSON Schema. Only
+// Package schematest checks .golyze.yaml files against a JSON Schema. Only
 // tests import it, which keeps the validator out of golyze.
 package schematest
 
@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Compile returns what checks the content of a golyze.yaml against schema.
+// Compile returns what checks the content of a .golyze.yaml against schema.
 func Compile(t testing.TB, schema []byte) func(config string) error {
 	t.Helper()
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))

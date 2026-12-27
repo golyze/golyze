@@ -13,7 +13,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 )
 
-// configBelow is a golyze.yaml below the current directory, whose rules a run
+// configBelow is a .golyze.yaml below the current directory, whose rules a run
 // from there applies to the files next to it and below.
 type configBelow struct {
 	dir string

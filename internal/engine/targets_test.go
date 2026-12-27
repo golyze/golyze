@@ -17,8 +17,8 @@ func TestTargets(t *testing.T) {
 	useIdentRules(t)
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.25\n",
-		"golyze.yaml": "ignores: [skip.go]\n" + identRules,
+		"go.mod":       "module example.com/m\n\ngo 1.25\n",
+		".golyze.yaml": "ignores: [skip.go]\n" + identRules,
 		// A Go rule module.
 		".golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.25\n",
 		".golyze/rules/r.go":   "package rules\n",
@@ -47,7 +47,7 @@ func TestTargets(t *testing.T) {
 		"other/o.go":      "package other\n\nvar badO int\n",
 		"testdata/t/t.go": "package t\n\nvar badData int\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,12 +125,12 @@ func TestSkippedFileRemoved(t *testing.T) {
 	useIdentRules(t)
 	dir, cache := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.25\n",
-		"golyze.yaml": identRules,
-		"a.go":        "package m\n",
-		"_web/app.ts": "",
+		"go.mod":       "module example.com/m\n\ngo 1.25\n",
+		".golyze.yaml": identRules,
+		"a.go":         "package m\n",
+		"_web/app.ts":  "",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestWildcardOverUnnameableDirectory(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":                 "module example.com/m\n\ngo 1.25\n",
-		"golyze.yaml":            identRules,
+		".golyze.yaml":           identRules,
 		"a.go":                   "package m\n\nvar bad1 int\n",
 		"node_modules/@s/x/x.go": "package x\n",
 	})
@@ -171,11 +171,11 @@ func TestFileTargetSiblingEdit(t *testing.T) {
 		t.Run(sub, func(t *testing.T) {
 			dir, cache := t.TempDir(), t.TempDir()
 			writeTree(t, dir, map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.25\n",
-				"golyze.yaml": identRules,
-				sub + "/a.go": "package m\n\nfunc F() { G() }\n",
+				"go.mod":       "module example.com/m\n\ngo 1.25\n",
+				".golyze.yaml": identRules,
+				sub + "/a.go":  "package m\n\nfunc F() { G() }\n",
 			})
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +207,7 @@ func TestTargetsArePaths(t *testing.T) {
 	root := t.TempDir()
 	src := func(name string) string { return "package " + name + "\n\nvar bad int\n" }
 	writeTree(t, root, map[string]string{
-		"golyze.yaml":               "ignores: [ign/**]\n" + identRules,
+		".golyze.yaml":              "ignores: [ign/**]\n" + identRules,
 		"m/go.mod":                  "module example.com/m\n\ngo 1.25\n",
 		"m/m.go":                    src("m"),
 		"m/internal/db/d.go":        src("db"),
@@ -241,7 +241,7 @@ func TestTargetsArePaths(t *testing.T) {
 	if err := os.Symlink(filepath.Join("internal", "db"), filepath.Join(root, "m", "link")); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.Load(filepath.Join(root, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(root, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func targetsTree(t *testing.T) (root string, lint func(dir string, args ...strin
 	root = t.TempDir()
 	const src = "package p\n\nvar bad int\n"
 	writeTree(t, root, map[string]string{
-		"golyze.yaml":          identRules,
+		".golyze.yaml":         identRules,
 		"m/go.mod":             "module example.com/m\n\ngo 1.25\n",
 		"m/m.go":               src,
 		"m/lib/l.go":           src,
@@ -389,7 +389,7 @@ func targetsTree(t *testing.T) (root string, lint func(dir string, args ...strin
 			"m/" + name + "/README.md":   "",
 		})
 	}
-	cfg, err := config.Load(filepath.Join(root, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(root, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

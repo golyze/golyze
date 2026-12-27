@@ -19,10 +19,10 @@ func printlns(t *testing.T, n int) {
 	}
 	code.WriteString("}\n")
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  local/noprintln: shadow\n",
-		rulesFile:     printlnRule,
-		"a.go":        code.String(),
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  local/noprintln: shadow\n",
+		rulesFile:      printlnRule,
+		"a.go":         code.String(),
 	})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 }
@@ -131,9 +131,9 @@ func TestRuleStatsOtherReportsAndChanges(t *testing.T) {
 
 func TestRuleStatsSuppressedAndLevel(t *testing.T) {
 	judgedModule(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/noprintln: shadow\n  golyze/foreign-suppression: error\n  govet/unusedresult: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: error\n",
-		"c/c.go":      "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/noprintln -- meant\n\t//golyze:ignore local/noprintln,govet/unusedresult -- nothing here\n\tprint()\n}\n",
-		"a_test.go":   "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\") //golyze:ignore govet/unusedresult -- meant\n}\n",
+		".golyze.yaml": "rules:\n  local/noprintln: shadow\n  golyze/foreign-suppression: error\n  govet/unusedresult: warning\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: error\n",
+		"c/c.go":       "package c\n\nfunc G() {\n\tprintln() //golyze:ignore local/noprintln -- meant\n\t//golyze:ignore local/noprintln,govet/unusedresult -- nothing here\n\tprint()\n}\n",
+		"a_test.go":    "package m\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestF(t *testing.T) {\n\terrors.New(\"t\") //golyze:ignore govet/unusedresult -- meant\n}\n",
 	})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	// A rule about golyze's comments has no row, even with a suppression.
@@ -186,8 +186,8 @@ func TestRuleStatsCountsACommentOnce(t *testing.T) {
 func TestRuleStatsOfARuleThatIsOff(t *testing.T) {
 	printlns(t, 1)
 	put(t, map[string]string{
-		"golyze.yaml": "rules:\n  local/noprintln: off\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: error\n",
-		"c/c.go":      "package c\n\nfunc G() {\n\tprintln()\n}\n",
+		".golyze.yaml": "rules:\n  local/noprintln: off\noverrides:\n  - files: [\"c/**\"]\n    rules:\n      local/noprintln: error\n",
+		"c/c.go":       "package c\n\nfunc G() {\n\tprintln()\n}\n",
 	})
 	succeed(t, "feedback", "local/noprintln", "c/c.go:4", "--not-useful", "--reason", "meant")
 	if err := os.RemoveAll("c"); err != nil {
@@ -202,8 +202,8 @@ func TestRuleStatsLevelOfTheLintedFiles(t *testing.T) {
 	printlns(t, 1)
 	put(t, map[string]string{
 		// go.mod matches no override, and the build leaves out the other file.
-		"golyze.yaml": "rules:\n  local/noprintln: error\noverrides:\n  - files: [\"**/*.go\"]\n    rules:\n      local/noprintln: shadow\n  - files: [\"b.go\"]\n    rules:\n      local/noprintln: warning\n",
-		"b.go":        "//go:build never\n\npackage m\n",
+		".golyze.yaml": "rules:\n  local/noprintln: error\noverrides:\n  - files: [\"**/*.go\"]\n    rules:\n      local/noprintln: shadow\n  - files: [\"b.go\"]\n    rules:\n      local/noprintln: warning\n",
+		"b.go":         "//go:build never\n\npackage m\n",
 	})
 	if got := stats(t).Rules[0]; got.Level != "shadow" {
 		t.Errorf("level = %s", got.Level)

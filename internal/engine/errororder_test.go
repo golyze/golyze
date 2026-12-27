@@ -16,7 +16,7 @@ func TestErrorOrder(t *testing.T) {
 	}
 	GoRules, IsWorker = []*analysis.Analyzer{fails("second"), fails("first")}, true
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
-	files := map[string]string{"golyze.yaml": "rules:\n  local/first: error\n  local/second: error\n"}
+	files := map[string]string{".golyze.yaml": "rules:\n  local/first: error\n  local/second: error\n"}
 	// p10 comes after p1, though "p10: " sorts before "p1: ".
 	dirs := []string{"p1", "p1/sub", "p10", "p2", "p3", "p4", "p5", "p6"}
 	var want []string

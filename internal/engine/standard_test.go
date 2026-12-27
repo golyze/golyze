@@ -34,7 +34,7 @@ func TestStandardLibraryIsNoTarget(t *testing.T) {
 		"dep/go.mod":    "module example.com/dep\n\ngo 1.27\n",
 		"dep/d.go":      "package dep\n",
 	})
-	cfg, err := config.Parse(filepath.Join(dir, "golyze.yaml"), []byte("rules:\n  govet/printf: error\n"), Presets)
+	cfg, err := config.Parse(filepath.Join(dir, ".golyze.yaml"), []byte("rules:\n  govet/printf: error\n"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestStandardLibraryIsNoTarget(t *testing.T) {
 	}
 	in := filepath.Join(dir, "m")
 	no := func(word, at string) string {
-		return "there is no path " + word + " here, and golyze does not lint the standard library (to lint it on purpose, run golyze in " + at + ", with --config for the golyze.yaml of another module)"
+		return "there is no path " + word + " here, and golyze does not lint the standard library (to lint it on purpose, run golyze in " + at + ", with --config for the .golyze.yaml of another module)"
 	}
 	cmd := filepath.Join(src, "cmd")
 	sets := func(word string) string {

@@ -37,7 +37,7 @@ func G(n int) int {
 	}
 	files := map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": `rules:
+		".golyze.yaml": `rules:
   staticcheck/SA4017: error
   staticcheck/S1002: error
   staticcheck/ST1003: error
@@ -120,7 +120,7 @@ ignores: ["ignored/**", "plain/ignored/**"]
 		t.Fatal(err)
 	}
 	writeTree(t, dir, files)
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

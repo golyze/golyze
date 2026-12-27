@@ -56,8 +56,8 @@ func TestReleasedGolyze(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, content := range map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/own: error\n  local/inamedparam: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/own: error\n  local/inamedparam: error\n",
 		// Its go line is not one for the download of golyze's source.
 		"tmp/go.mod":           "module example.com/tmp\n\ngo 99.1\n",
 		"main.go":              "package main\n\ntype T interface{ M(int) }\n\nfunc main() {}\n",

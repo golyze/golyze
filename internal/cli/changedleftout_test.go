@@ -74,7 +74,7 @@ func TestRunChangedCopyOfCodeThatTheBuildLeavesOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			changedRepo(t)
-			put(t, map[string]string{"golyze.yaml": "rules:\n  " + decls.rules + ": error\n", "a/doc.go": "package a\n", "a/" + decls.file: "package a\n\n" + decls.code})
+			put(t, map[string]string{".golyze.yaml": "rules:\n  " + decls.rules + ": error\n", "a/doc.go": "package a\n", "a/" + decls.file: "package a\n\n" + decls.code})
 			commitAll(t)
 			put(t, map[string]string{"a/" + decls.file: tag + "package a\n\n" + decls.code, "a/other.go": "//go:build !never\n\npackage a\n\n" + decls.code})
 			wantSinceHead(t, 0, left("a/"+decls.file)+fmt.Sprintf("0 new since HEAD (%d existing not shown)\n", decls.existing))
@@ -93,7 +93,7 @@ func TestRunChangedCopyOfCodeThatTheBuildLeavesOut(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			changedRepo(t)
 			const imports = "import . \"strings\"\n\nfunc F() string { return ToUpper(\"x\") }\n"
-			put(t, map[string]string{"golyze.yaml": "rules:\n  staticcheck/ST1001: error\n", "a/doc.go": "package a\n", "a/a.go": "package a\n\n" + imports, "b/doc.go": "package b\n"})
+			put(t, map[string]string{".golyze.yaml": "rules:\n  staticcheck/ST1001: error\n", "a/doc.go": "package a\n", "a/a.go": "package a\n\n" + imports, "b/doc.go": "package b\n"})
 			commitAll(t)
 			put(t, map[string]string{"a/a.go": test.original, "b/b.go": "package b\n\n" + imports})
 			wantSinceHead(t, test.code, test.want)

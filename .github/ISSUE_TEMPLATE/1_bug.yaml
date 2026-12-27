@@ -11,9 +11,9 @@ body:
     attributes:
       label: Reproduce
       description: |
-        The smallest code that shows it, with `go.mod` and `golyze.yaml`, and the commands in the order you ran them, with the directory you ran them in. A public repository and a commit are fine too. If you found it in real code, say where.
+        The smallest code that shows it, with `go.mod` and `.golyze.yaml`, and the commands in the order you ran them, with the directory you ran them in. A public repository and a commit are fine too. If you found it in real code, say where.
       placeholder: |
-        go.mod, golyze.yaml and the Go files, each in a code block
+        go.mod, .golyze.yaml and the Go files, each in a code block
 
         1. In the root of the module: golyze run ./...
     validations:

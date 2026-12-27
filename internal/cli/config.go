@@ -8,7 +8,7 @@ import (
 )
 
 // configs is how golyze run finds the configuration of each file: path, the
-// value of --config, for every file, or else the nearest golyze.yaml.
+// value of --config, for every file, or else the nearest .golyze.yaml.
 func configs(path string) (*config.Lookup, error) {
 	if path == "" {
 		return config.Nearest(engine.Presets), nil

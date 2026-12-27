@@ -84,7 +84,7 @@ func TestEmptyAnalyzers(t *testing.T) {
 		return path
 	}
 	write("go.mod", "module example.com/m\n\ngo 1.27\n")
-	write("golyze.yaml", "rules:\n  local/r: error\n")
+	write(".golyze.yaml", "rules:\n  local/r: error\n")
 	write("main.go", "package main\n\nfunc main() {}\n")
 	write(".golyze/rules/go.mod", "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n")
 	write(".golyze/rules/go.sum", string(sum))

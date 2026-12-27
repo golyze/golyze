@@ -101,7 +101,7 @@ func (rs Renames) IDsOf(file string) map[string]string {
 }
 
 // For returns the ID that a rule has now in a package directory, where the
-// nearest golyze.yaml decides.
+// nearest .golyze.yaml decides.
 func (rs Renames) For(dir, id string) string {
 	if len(rs) == 0 {
 		return id
@@ -110,7 +110,7 @@ func (rs Renames) For(dir, id string) string {
 	return follow(id, func(id string) (string, bool) { return rs.first(files, id) })
 }
 
-// above returns the golyze.yaml files that can apply to a package directory, the
+// above returns the .golyze.yaml files that can apply to a package directory, the
 // nearest first.
 func (rs Renames) above(dir string) []string {
 	files := []string{}

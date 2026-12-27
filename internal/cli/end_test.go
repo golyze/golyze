@@ -31,11 +31,11 @@ func g() {
 }
 `
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  local/call: error\n",
-		rulesFile:     noCalls("call", ""),
-		"a.go":        src,
-		"b/b.go":      "package b\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  local/call: error\n",
+		rulesFile:      noCalls("call", ""),
+		"a.go":         src,
+		"b/b.go":       "package b\n",
 	})
 	ends := func(args ...string) string {
 		t.Helper()
@@ -98,7 +98,7 @@ func g(p unsafe.Pointer) {
 }
 `
 	const config = "rules:\n  govet/printf: error\n"
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": config, "a.go": src})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": config, "a.go": src})
 	_, stdout, stderr := run("run", "--format", "json", "--no-cache")
 	var report struct {
 		Issues []struct {

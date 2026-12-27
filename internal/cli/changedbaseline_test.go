@@ -134,7 +134,7 @@ func TestRunChangedReportsWhatIsRecordedByHand(t *testing.T) {
 func TestBaselineUpdateRecordsWhatTheChangeCausedElsewhere(t *testing.T) {
 	changedRepo(t)
 	const dep, user = "package dep\n\nfunc Old() {}\n\nfunc New() {}\n", "package user\n\nimport \"example.com/m/dep\"\n\nfunc Use() { dep.Old() }\n"
-	put(t, map[string]string{"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n", "dep/dep.go": dep, "user/user.go": user})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n", "dep/dep.go": dep, "user/user.go": user})
 	commitAll(t)
 	deprecated := strings.Replace(dep, "func Old", "// Old is old.\n//\n// Deprecated: use New.\nfunc Old", 1)
 	put(t, map[string]string{"dep/dep.go": deprecated})
@@ -155,7 +155,7 @@ func TestBaselineUpdateOfMovedCode(t *testing.T) {
 		ioutil = "import _ \"io/ioutil\"\n"
 	)
 	put(t, map[string]string{
-		"golyze.yaml": config, "lib/lib.go": libHead + remove("Exported", "a") + initA,
+		".golyze.yaml": config, "lib/lib.go": libHead + remove("Exported", "a") + initA,
 		"lib/util.go": "package lib\n\n" + ioutil, "lib/keep.go": "package lib\n", "lib/x_test.go": "package lib_test\n\nimport \"errors\"\n" + remove("helper", "a") + "\nvar _ = helper\n",
 		"lib/unused.go": "package lib\n\nfunc unused() {\n\tprintln(1)\n\tprintln(2)\n}\n",
 	})

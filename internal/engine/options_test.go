@@ -34,7 +34,7 @@ func testOptions() map[string]map[string]any {
 }
 
 // useOptionsModule prepares linting testdata/options with a configuration,
-// given as in golyze.yaml, and returns the findings by rule.
+// given as in .golyze.yaml, and returns the findings by rule.
 func useOptionsModule(t *testing.T) func(cfg map[string]any) map[string][]string {
 	module, err := filepath.Abs(filepath.Join("testdata", "options"))
 	if err != nil {
@@ -61,8 +61,8 @@ func useOptionsModule(t *testing.T) func(cfg map[string]any) map[string][]string
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeTree(t, dir, map[string]string{"golyze.yaml": string(data)})
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		writeTree(t, dir, map[string]string{".golyze.yaml": string(data)})
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,12 +167,12 @@ func TestOptionsFollowFiles(t *testing.T) {
 // rules are declared like those of the built-in ones.
 func TestLocalOptionDeclarations(t *testing.T) {
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  local/go-rule: error\n"})
+	writeTree(t, dir, map[string]string{".golyze.yaml": "rules:\n  local/go-rule: error\n"})
 	rule := &analysis.Analyzer{Name: "go-rule", Doc: "go-rule", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 	rule.Flags.Int("max", 3, "")
 	GoRules = []*analysis.Analyzer{rule}
 	t.Cleanup(func() { GoRules = nil })
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

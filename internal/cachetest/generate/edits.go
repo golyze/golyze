@@ -68,12 +68,12 @@ func editsOfDir(files cachetest.Files, dir string) []cachetest.Edit {
 	add("testdata/added/added.go", "package added"+finding)
 	add("go.mod/", "")
 	add(".git/", "")
-	add("golyze.yaml", "rules: {}\n")
+	add(".golyze.yaml", "rules: {}\n")
 	add("go.mod", "module example.com/added\n\ngo 1.27\n")
 	add("vendor/modules.txt", "# example.com/lib v0.0.0\n")
 	return slices.DeleteFunc(edits, func(e cachetest.Edit) bool {
 		for name := range e.Write {
-			if _, ok := files[strings.TrimSuffix(name, "/")]; ok || name == cachetest.Main+"/golyze.yaml" {
+			if _, ok := files[strings.TrimSuffix(name, "/")]; ok || name == cachetest.Main+"/.golyze.yaml" {
 				return true
 			}
 		}

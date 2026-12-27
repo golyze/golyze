@@ -16,12 +16,12 @@ func TestShadowAcrossFiles(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":        "module m\n\ngo 1.27\n",
-		"golyze.yaml":   "rules:\n  govet/shadow: error\n  govet/printf: error\n",
+		".golyze.yaml":  "rules:\n  govet/shadow: error\n  govet/printf: error\n",
 		"p/p.go":        "package p\n\nvar limit = 1\n\nfunc F() int {\n\tlimit := 2\n\treturn limit\n}\n",
 		"p/use_test.go": "package p\n\nfunc use() int { return limit }\n",
 		"q/q.go":        "package q\n\nimport \"m/p\"\n\nfunc G() int { return p.F() }\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,13 +41,13 @@ func TestShadowWithAnEditedFile(t *testing.T) {
 	dir := t.TempDir()
 	const use = "package p\n\nfunc Use() int { return limit }\n"
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/shadow: error\n",
-		"a.go":        "package p\n\nvar limit = 1\n",
-		"b.go":        use,
-		"c.go":        "package p\n\nfunc F() int {\n\tlimit := 2\n\treturn limit\n}\n",
+		"go.mod":       "module m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/shadow: error\n",
+		"a.go":         "package p\n\nvar limit = 1\n",
+		"b.go":         use,
+		"c.go":         "package p\n\nfunc F() int {\n\tlimit := 2\n\treturn limit\n}\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

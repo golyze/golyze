@@ -44,9 +44,9 @@ func foldPanics(errs []error, checks []*linters.Check) []error {
 		switch len(rules) {
 		case 0:
 		case 1:
-			name, advice = rules[0], fmt.Sprintf("\nto run golyze without it, set %s to off in golyze.yaml", rules[0])
+			name, advice = rules[0], fmt.Sprintf("\nto run golyze without it, set %s to off in .golyze.yaml", rules[0])
 		default:
-			advice = fmt.Sprintf("\nto run golyze without it, set its rules to off in golyze.yaml: %s", strings.Join(rules, ", "))
+			advice = fmt.Sprintf("\nto run golyze without it, set its rules to off in .golyze.yaml: %s", strings.Join(rules, ", "))
 		}
 		more := ""
 		switch n := len(all) - 1; n {

@@ -94,7 +94,7 @@ func (c ruleModuleCase) write(t *testing.T, tools, sum string) string {
 	}
 	files := map[string]string{
 		"go.mod":                 "module example.com/m\n\ngo 1.26\n",
-		"golyze.yaml":            "rules:\n  local/a: error\n",
+		".golyze.yaml":           "rules:\n  local/a: error\n",
 		"main.go":                "package main\n\nfunc main() {}\n",
 		".golyze/rules/go.mod":   "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools " + tools + "\n" + c.gomod,
 		".golyze/rules/go.sum":   sum,
@@ -251,8 +251,8 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		linters      []string // that find something here, so that there is something to compare
 		wantCode     int
 	}{
-		{"golyze's own lint", "golyze.yaml", nil, 0},
-		{"published analyzers", "bench/published/golyze.yaml", []string{"errcheck", "exhaustive", "noctx", "paralleltest"}, 1},
+		{"golyze's own lint", ".golyze.yaml", nil, 0},
+		{"published analyzers", "bench/published/.golyze.yaml", []string{"errcheck", "exhaustive", "noctx", "paralleltest"}, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args := []string{"--format", "json", "--config", filepath.Join(src, filepath.FromSlash(tt.config)), "./..."}

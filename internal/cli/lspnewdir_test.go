@@ -7,9 +7,9 @@ import (
 
 func TestLSPFixesInANewDirectory(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: warning\n",
-		"m.go":        "package m\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: warning\n",
+		"m.go":         "package m\n",
 	})
 	dir := workingDir(t)
 	e := startEditor(t, "", false, dir)

@@ -12,11 +12,11 @@ import (
 func TestOneSpellingOfANameWithSpecialCharacters(t *testing.T) {
 	const name = "日　本.go"
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  modernize/any: error\nignores: [\"" + name + "\"]\n",
-		name:          "package m\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  modernize/any: error\nignores: [\"" + name + "\"]\n",
+		name:           "package m\n",
 	})
-	if code, stdout, stderr := run("config", "show", name); code != 0 || !strings.Contains(stdout, `ignores "`+name+`" (golyze.yaml:3)`) {
+	if code, stdout, stderr := run("config", "show", name); code != 0 || !strings.Contains(stdout, `ignores "`+name+`" (.golyze.yaml:3)`) {
 		t.Errorf("ignored: exit %d\n%s%s", code, stdout, stderr)
 	}
 	for arg, want := range map[string]string{
@@ -28,12 +28,12 @@ func TestOneSpellingOfANameWithSpecialCharacters(t *testing.T) {
 			t.Errorf("%q: exit %d, stderr %q, want %q", arg, code, stderr, want)
 		}
 	}
-	put(t, map[string]string{"golyze.yaml": "extends: [\"./" + name + ".yaml\"]\n"})
+	put(t, map[string]string{".golyze.yaml": "extends: [\"./" + name + ".yaml\"]\n"})
 	if code, _, stderr := run("config", "show", name); code != 2 || !strings.Contains(stderr, name+".yaml") || strings.Contains(stderr, `\u3000`) {
 		t.Errorf("extends: exit %d, stderr %q", code, stderr)
 	}
 
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\n"})
 	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
@@ -46,8 +46,8 @@ func TestOneSpellingOfANameWithSpecialCharacters(t *testing.T) {
 		name:    name + " is ignored\n",
 		"日　\n本": `"日　\n本" is ignored` + "\n",
 	} {
-		put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\nignores: [" + strconv.Quote(glob) + "]\n"})
-		if _, stdout, stderr := run("run", "--new=HEAD"); !strings.Contains(stdout, "weaker: golyze.yaml:3: "+want) {
+		put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\nignores: [" + strconv.Quote(glob) + "]\n"})
+		if _, stdout, stderr := run("run", "--new=HEAD"); !strings.Contains(stdout, "weaker: .golyze.yaml:3: "+want) {
 			t.Errorf("weaker %q: want %q in\n%s%s", glob, want, stdout, stderr)
 		}
 	}
@@ -71,13 +71,13 @@ func TestQuotedNamesKeepOneLine(t *testing.T) {
 		{"ignores: [\"/日　本.go\"]\n", `the glob "/日　本.go" starts with /`},
 		{"ignores: [\"!日　本.go\"]\n", `the list starts with "!日　本.go"`},
 	} {
-		put(t, map[string]string{"golyze.yaml": tc.config})
+		put(t, map[string]string{".golyze.yaml": tc.config})
 		if code, _, stderr := run("config", "show", "a.go"); code != 2 || !strings.Contains(stderr, tc.want) || strings.Contains(stderr, "\n  fake.go") {
 			t.Errorf("%q: exit %d, stderr %q, want %q", tc.config, code, stderr, tc.want)
 		}
 	}
 
-	put(t, map[string]string{"golyze.yaml": "rules:\n  modernize/any: error\n"})
+	put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\n"})
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -91,9 +91,9 @@ func TestQuotedNamesKeepOneLine(t *testing.T) {
 	}
 
 	const name = "a\nb.go"
-	put(t, map[string]string{"golyze.yaml": "ignores: [\"a\\nb.go\"]\n", name: "package m\n"})
+	put(t, map[string]string{".golyze.yaml": "ignores: [\"a\\nb.go\"]\n", name: "package m\n"})
 	var stdout, stderr bytes.Buffer
-	want := `nothing to lint: a\nb.go is left out: ignores "a\nb.go" (golyze.yaml:1)` + "\n"
+	want := `nothing to lint: a\nb.go is left out: ignores "a\nb.go" (.golyze.yaml:1)` + "\n"
 	if code := Main([]string{"run", name}, &stdout, &stderr); code != 0 || !strings.HasSuffix(stdout.String(), want) {
 		t.Errorf("run: exit %d, want %q\n%q%s", code, want, stdout.String(), stderr.String())
 	}

@@ -15,9 +15,9 @@ func TestGolyzesShareTheMemory(t *testing.T) {
 	const found = "package p\n\nfunc F() { print(1) }\n"
 	rule := strings.Replace(strings.Replace(callRule("print", "x"), `Message: "x"`, `Message: os.Getenv("GOLYZE_INTERNAL_MEMORY")`, 1), "import (\n", "import (\n\t\"os\"\n", 1)
 	bin := goRuleModule(t, rule)
-	files := map[string]string{"golyze.yaml": "rules: {}\n", "main.go": "package main\n\nfunc main() {}\n", "a/a.go": found, "b/b.go": found}
+	files := map[string]string{".golyze.yaml": "rules: {}\n", "main.go": "package main\n\nfunc main() {}\n", "a/a.go": found, "b/b.go": found}
 	for _, dir := range []string{"a", "b"} {
-		files[dir+"/golyze.yaml"] = "rules:\n  local/call: error\n"
+		files[dir+"/.golyze.yaml"] = "rules:\n  local/call: error\n"
 		maps.Copy(files, rulesIn(t, dir, rule+"\n// "+dir+"\n"))
 	}
 	put(t, files)

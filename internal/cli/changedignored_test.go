@@ -80,7 +80,7 @@ func TestRunChangedCopiesTheIgnoredFilesOfWhatLeftTheBuild(t *testing.T) {
 			}
 			put(t, map[string]string{
 				".gitignore":    "*.gen.go\n*.dat\n",
-				"golyze.yaml":   callerRules,
+				".golyze.yaml":  callerRules,
 				"app/app.go":    "package app\n\nfunc Run() { generated() }\n",
 				"app/x.gen.go":  "package app\n\nfunc generated() {}\n",
 				"other/old.go":  "package other" + badF,
@@ -126,7 +126,7 @@ func TestRunChangedKeepsFindingsBesideIgnoredFiles(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			changedRepo(t)
-			put(t, map[string]string{".gitignore": "*.gen.go\nscratch/\n", "golyze.yaml": callerRules})
+			put(t, map[string]string{".gitignore": "*.gen.go\nscratch/\n", ".golyze.yaml": callerRules})
 			put(t, tc.before)
 			commitAll(t)
 			put(t, tc.after)
@@ -143,9 +143,9 @@ func TestRunChangedCopiesNoMoreThanGoReads(t *testing.T) {
 	put(t, map[string]string{outside: "secret", filepath.Join(filepath.Dir(outside), "d", "f.dat"): "secret"})
 	changedRepo(t)
 	put(t, map[string]string{
-		".gitignore":  "*.gen.go\n*.dat\n*.c\n.env\n_*\n",
-		"golyze.yaml": callerRules,
-		"app/e.go":    "package app\n\nimport \"embed\"\n\n//go:embed static\nvar Static embed.FS\n",
+		".gitignore":   "*.gen.go\n*.dat\n*.c\n.env\n_*\n",
+		".golyze.yaml": callerRules,
+		"app/e.go":     "package app\n\nimport \"embed\"\n\n//go:embed static\nvar Static embed.FS\n",
 	})
 	commitAll(t)
 	put(t, map[string]string{
@@ -192,9 +192,9 @@ func TestRunChangedCopiesNoIgnoredFileInPlaceOfATrackedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{
-		"golyze.yaml": callerRules,
-		"app/app.go":  "package app\n" + moved + "\nfunc Run() { generated() }\n",
-		"app/gen.go":  generated,
+		".golyze.yaml": callerRules,
+		"app/app.go":   "package app\n" + moved + "\nfunc Run() { generated() }\n",
+		"app/gen.go":   generated,
 	})
 	commitAll(t)
 	if err := os.Rename("app/gen.go", "app/x.gen.go"); err != nil {
@@ -295,10 +295,10 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 			}
 			gen := "package app\n\nfunc generated() {}\n"
 			put(t, map[string]string{
-				".gitignore":  "*.gen.go\n",
-				"golyze.yaml": callerRules,
-				"app/app.go":  "package app\n" + code + "\nfunc Run() { generated() }\n",
-				"app/gen.go":  gen,
+				".gitignore":   "*.gen.go\n",
+				".golyze.yaml": callerRules,
+				"app/app.go":   "package app\n" + code + "\nfunc Run() { generated() }\n",
+				"app/gen.go":   gen,
 			})
 			put(t, tc.before)
 			commitAll(t)

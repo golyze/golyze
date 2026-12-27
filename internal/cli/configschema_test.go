@@ -27,10 +27,10 @@ func printedSchema(t *testing.T) []byte {
 	return []byte(stdout)
 }
 
-// loadRejects says why golyze rejects a golyze.yaml, or nil.
+// loadRejects says why golyze rejects a .golyze.yaml, or nil.
 func loadRejects(t *testing.T, dir, content string) error {
 	t.Helper()
-	path := filepath.Join(dir, "golyze.yaml")
+	path := filepath.Join(dir, ".golyze.yaml")
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestConfigSchemaLists(t *testing.T) {
 			r, ok := listed[c.ID()]
 			if c.AlwaysOn {
 				if ok {
-					t.Errorf("%s is listed, but golyze.yaml cannot name it", c.ID())
+					t.Errorf("%s is listed, but .golyze.yaml cannot name it", c.ID())
 				}
 				continue
 			}
@@ -162,7 +162,7 @@ func TestConfigSchemaOptionTypes(t *testing.T) {
 		{linters.MapType, "{}"},
 		{linters.MapType, "{x: 1}"},
 	}
-	// An editor can write the default into golyze.yaml.
+	// An editor can write the default into .golyze.yaml.
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
 			for _, o := range c.Options() {

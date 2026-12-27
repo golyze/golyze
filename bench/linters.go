@@ -24,7 +24,7 @@ type linter struct {
 func isGolyze(t linter) bool { return t.name == "golyze" || t.name == "golyze-base" }
 
 type runOpts struct {
-	golyze  string // path to a golyze.yaml, whose rules every tool runs
+	golyze  string // path to a .golyze.yaml, whose rules every tool runs
 	procs   int    // 0 leaves the tool's default
 	cache   string // tool cache directory
 	gocache string
@@ -87,7 +87,7 @@ func cacheNonce(dir string) (string, error) {
 	return nonce, os.WriteFile(name, []byte(nonce), 0o644)
 }
 
-// staticcheckChecks returns the checks of staticcheck that a golyze.yaml turns
+// staticcheckChecks returns the checks of staticcheck that a .golyze.yaml turns
 // on. Named one by one, they also go before a staticcheck.conf of the repository.
 func staticcheckChecks(config string) ([]string, error) {
 	rules, err := rulesOf(config)

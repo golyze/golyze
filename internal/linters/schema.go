@@ -5,7 +5,7 @@ import (
 	"maps"
 )
 
-// Schema is the JSON Schema of the values the option takes in golyze.yaml. It
+// Schema is the JSON Schema of the values the option takes in .golyze.yaml. It
 // looks no deeper than the type of a map or a list.
 func (o Option) Schema() map[string]any {
 	var s map[string]any

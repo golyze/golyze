@@ -1,6 +1,6 @@
 // Package rename gives rules other IDs where a repository names them: in
-// golyze.yaml, in //golyze:ignore comments and in the source of a Go rule, and a
-// lower level in golyze.yaml. It changes the bytes of an ID or a level and nothing
+// .golyze.yaml, in //golyze:ignore comments and in the source of a Go rule, and a
+// lower level in .golyze.yaml. It changes the bytes of an ID or a level and nothing
 // else.
 package rename
 
@@ -36,7 +36,7 @@ func apply(data []byte, edits []edit) []byte {
 	return append(out, data[done:]...)
 }
 
-// Config renames the rules that the text of a golyze.yaml has under `rules` and
+// Config renames the rules that the text of a .golyze.yaml has under `rules` and
 // in `overrides`. Without any of them it returns the text as it is.
 //
 // The nodes of the YAML library tell where a key is, and are not written back:
@@ -244,7 +244,7 @@ func same(was, now *yaml.Node, renamed map[*yaml.Node]string, seen map[*yaml.Nod
 	return same(was.Alias, now.Alias, renamed, seen)
 }
 
-// InConfig lists the rules that the text of a golyze.yaml has under `rules` and in
+// InConfig lists the rules that the text of a .golyze.yaml has under `rules` and in
 // `overrides`.
 func InConfig(data []byte) ([]Named, error) {
 	doc, err := read(data)

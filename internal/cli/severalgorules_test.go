@@ -41,7 +41,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "call", Doc: "call", Run: func(pass 
 `, fn, text)
 }
 
-// rulesIn returns the files of a rule module next to the golyze.yaml in dir.
+// rulesIn returns the files of a rule module next to the .golyze.yaml in dir.
 // Every module has the same path, which one build could not hold.
 func rulesIn(t *testing.T, dir, source string) map[string]string {
 	t.Helper()
@@ -66,10 +66,10 @@ func TestGoRulesOfSeveralConfigurations(t *testing.T) {
 	const calls = "\n\nfunc F() {\n\tprint(1)\n\tprintln(1)\n}\n"
 	const on = "rules:\n  local/call: error\n"
 	files := map[string]string{
-		"golyze.yaml": on, "main.go": "package main" + calls + "\nfunc main() {}\n",
-		"a/golyze.yaml": on, "a/a.go": "package a" + calls,
-		"b/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/more: error\n", "b/b.go": "package b" + calls,
-		"off/golyze.yaml": "rules: {}\n", "off/off.go": "package off" + calls,
+		".golyze.yaml": on, "main.go": "package main" + calls + "\nfunc main() {}\n",
+		"a/.golyze.yaml": on, "a/a.go": "package a" + calls,
+		"b/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/more: error\n", "b/b.go": "package b" + calls,
+		"off/.golyze.yaml": "rules: {}\n", "off/off.go": "package off" + calls,
 	}
 	maps.Copy(files, rulesIn(t, "a", callRule("print", "in a")))
 	maps.Copy(files, rulesIn(t, "b", strings.Replace(callRule("print", "in b"), `Name: "call"`, `Name: "more"`, 1)))
@@ -123,7 +123,7 @@ main.go:5:2: at the root (local/call)
 	put(t, map[string]string{
 		"a/a.go":  "package a\n\nfunc F() {\n\t//golyze:ignore local/call used\n\tprint(1)\n\t//golyze:ignore local/call unused\n\tprintln(1)\n}\n\nfunc G() {\n\tprint(1) //nolint\n}\n",
 		"main.go": "package main\n\nfunc main() {}\n", "b/b.go": "package b\n",
-		"a/golyze.yaml": on + "  golyze/unused-suppression: error\n  golyze/foreign-suppression: error\n",
+		"a/.golyze.yaml": on + "  golyze/unused-suppression: error\n  golyze/foreign-suppression: error\n",
 	})
 	want("suppressions", ".", 1, "a/a.go:6:18: local/call suppresses nothing here; remove it (golyze/unused-suppression)\n"+
 		"a/a.go:11:2: in a (local/call)\na/a.go:11:11: golyze does not honor //nolint; write //golyze:ignore local/call (golyze/foreign-suppression)\n1 finding can be fixed with --fix\n")
@@ -174,14 +174,14 @@ main.go:5:2: at the root (local/call)
 			t.Errorf("%s: %q is not in\n%s", what, stderr, got)
 		}
 	}
-	put(t, map[string]string{"a/golyze.yaml": "rules:\n  local/cal: error\n"})
-	mistake("a typo", ".", `a/golyze.yaml:2: unknown rule "local/cal" (did you mean local/call?)`)
+	put(t, map[string]string{"a/.golyze.yaml": "rules:\n  local/cal: error\n"})
+	mistake("a typo", ".", `a/.golyze.yaml:2: unknown rule "local/cal" (did you mean local/call?)`)
 	want("a typo elsewhere", "a", 1, "../main.go:5:2: at the root (local/call)\n", "..")
 	put(t, files)
 	put(t, map[string]string{"a/.golyze/rules/rules.go": "package rules\n\nvar Analyzers = nosuch\n"})
 	mistake("a rule that does not build", ".", "undefined: nosuch")
 	want("one elsewhere", ".", 1, "main.go:5:2: at the root (local/call)\n", ".")
-	put(t, map[string]string{"a/a.go": "", "a/sub/golyze.yaml": "rules: {}\n", "a/sub/s.go": "package sub\n"})
+	put(t, map[string]string{"a/a.go": "", "a/sub/.golyze.yaml": "rules: {}\n", "a/sub/s.go": "package sub\n"})
 	if err := os.Remove("a/a.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -194,13 +194,13 @@ main.go:5:2: at the root (local/call)
 	if err := os.Remove("ran"); err != nil {
 		t.Fatal(err)
 	}
-	put(t, map[string]string{"a/golyze.yaml": "rules:\n  local/call: off\n"})
+	put(t, map[string]string{"a/.golyze.yaml": "rules:\n  local/call: off\n"})
 	want("turned off", ".", 1, strings.TrimPrefix(all, "a/a.go:4:2: in a (local/call)\n"))
 	if _, err := os.Stat("ran"); err == nil {
 		t.Error("golyze ran the code of a rule that is off")
 	}
 	// Nor does the golyze that has the rules at the root say more than others.
-	put(t, map[string]string{"b/golyze.yaml": "extends: [../golyze.yaml]\nrules:\n  local/call: off\n  local/cal: off\n"})
+	put(t, map[string]string{"b/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/call: off\n  local/cal: off\n"})
 	want("an unknown rule off, from the root", ".", 1, "main.go:5:2: at the root (local/call)\n")
 	want("from the directory", "b", 1, "../main.go:5:2: at the root (local/call)\n", ".", "..")
 	put(t, files)
@@ -208,13 +208,13 @@ main.go:5:2: at the root (local/call)
 	// Whichever golyze has a rule, the run says once that it is not needed.
 	const premise = "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n"
 	for _, tc := range []struct{ config, dir, stdout, stderr string }{
-		{"a", ".", strings.TrimPrefix(all, "a/a.go:4:2: in a (local/call)\n"), "local/call is no longer needed: it applies to go <1.22, and go.mod has 1.27. Remove it from a/golyze.yaml:2\n"},
-		{"a", "a", "../b/b.go:4:2: in b (local/more)\n../b/b.go:5:2: at the root (local/call)\n../main.go:5:2: at the root (local/call)\n", "local/call is no longer needed: it applies to go <1.22, and ../go.mod has 1.27. Remove it from golyze.yaml:2\n"},
-		{".", ".", "a/a.go:4:2: in a (local/call)\nb/b.go:4:2: in b (local/more)\n", "local/call is not needed in this module: it applies to go <1.22, and go.mod has 1.27 (set in golyze.yaml:2)\n"},
-		{".", "a", "a.go:4:2: in a (local/call)\n../b/b.go:4:2: in b (local/more)\n", "local/call is not needed in this module: it applies to go <1.22, and ../go.mod has 1.27 (set in ../golyze.yaml:2)\n"},
+		{"a", ".", strings.TrimPrefix(all, "a/a.go:4:2: in a (local/call)\n"), "local/call is no longer needed: it applies to go <1.22, and go.mod has 1.27. Remove it from a/.golyze.yaml:2\n"},
+		{"a", "a", "../b/b.go:4:2: in b (local/more)\n../b/b.go:5:2: at the root (local/call)\n../main.go:5:2: at the root (local/call)\n", "local/call is no longer needed: it applies to go <1.22, and ../go.mod has 1.27. Remove it from .golyze.yaml:2\n"},
+		{".", ".", "a/a.go:4:2: in a (local/call)\nb/b.go:4:2: in b (local/more)\n", "local/call is not needed in this module: it applies to go <1.22, and go.mod has 1.27 (set in .golyze.yaml:2)\n"},
+		{".", "a", "a.go:4:2: in a (local/call)\n../b/b.go:4:2: in b (local/more)\n", "local/call is not needed in this module: it applies to go <1.22, and ../go.mod has 1.27 (set in ../.golyze.yaml:2)\n"},
 	} {
 		put(t, files)
-		put(t, map[string]string{filepath.Join(tc.config, "golyze.yaml"): premise})
+		put(t, map[string]string{filepath.Join(tc.config, ".golyze.yaml"): premise})
 		for range 2 {
 			if stderr := want("a premise in "+tc.config+", from "+tc.dir, tc.dir, 1, tc.stdout, "example.com/m/..."); withoutNoRule(stderr) != tc.stderr {
 				t.Errorf("a premise in %s, from %s: stderr %q, want %q", tc.config, tc.dir, stderr, tc.stderr)
@@ -223,8 +223,8 @@ main.go:5:2: at the root (local/call)
 	}
 	put(t, files)
 	put(t, map[string]string{
-		"a/golyze.yaml": premise + "  golyze/unused-suppression: error\n",
-		"a/a.go":        "package a\n\nfunc F() {\n\t//golyze:ignore local/call the rule comes back\n\tprintln(1)\n}\n",
+		"a/.golyze.yaml": premise + "  golyze/unused-suppression: error\n",
+		"a/a.go":         "package a\n\nfunc F() {\n\t//golyze:ignore local/call the rule comes back\n\tprintln(1)\n}\n",
 	})
 	want("a comment for a rule that is not needed", ".", 1, strings.TrimPrefix(all, "a/a.go:4:2: in a (local/call)\n"))
 	put(t, files)
@@ -232,7 +232,7 @@ main.go:5:2: at the root (local/call)
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, map[string]string{"go.mod": strings.Replace(string(mod), "go 1.27", "go 1.21", 1), "a/golyze.yaml": premise})
+	put(t, map[string]string{"go.mod": strings.Replace(string(mod), "go 1.27", "go 1.21", 1), "a/.golyze.yaml": premise})
 	if stderr := want("premises that hold", ".", 1, all); withoutNoRule(stderr) != "" {
 		t.Errorf("premises that hold: %s", stderr)
 	}
@@ -275,8 +275,8 @@ func TestBaselineUpdateWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
 	const on = "rules:\n  local/call: error\n"
 	files := map[string]string{
-		"golyze.yaml": on, "main.go": "package main\n\nfunc main() {\n\tprintln(1)\n\tprintln(2)\n}\n",
-		"a/golyze.yaml": on, "a/a.go": "package a\n\nfunc F() {\n\tprint(1)\n\tprint(2)\n\tprint(3)\n}\n",
+		".golyze.yaml": on, "main.go": "package main\n\nfunc main() {\n\tprintln(1)\n\tprintln(2)\n}\n",
+		"a/.golyze.yaml": on, "a/a.go": "package a\n\nfunc F() {\n\tprint(1)\n\tprint(2)\n\tprint(3)\n}\n",
 		"a/d/d.go": "package d\n\nfunc G() { print(1) }\n", "a/d/other.go": "package d\n",
 		"a/uses/u.go": "package uses\n\nimport _ \"example.com/m/a/d\"\n\nfunc H() { print(1) }\n",
 		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() { println(1) }\n",
@@ -303,12 +303,12 @@ func TestBaselineUpdateWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	want("type errors", "local/call: 3 fewer\n"+hiding, ".:main:local/call 1\na/d:G:local/call 1\na/uses:H:local/call 1\na:F:local/call 1\ntop:I:local/call 1\n")
 
 	put(t, map[string]string{
-		"a/golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n",
-		"a/a.go":        "package a\n\nfunc F() {}\n", "a/d/d.go": "package d\n",
+		"a/.golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n",
+		"a/a.go":         "package a\n\nfunc F() {}\n", "a/d/d.go": "package d\n",
 	})
 	// G and I are gone, and H and F are still declared where the rule does not apply.
 	want("a rule that is not needed", "local/call: 2 fewer\n"+matches, ".:main:local/call 1\na/uses:H:local/call 1\na:F:local/call 1\n")
-	put(t, map[string]string{"a/golyze.yaml": on})
+	put(t, map[string]string{"a/.golyze.yaml": on})
 	want("a rule that is needed again", "local/call: 2 fewer\n"+matches, ".:main:local/call 1\n")
 	want("again", matches, ".:main:local/call 1\n")
 }
@@ -323,13 +323,13 @@ func TestRunLooksUpGoRulesThatAreOff(t *testing.T) {
 	}
 	const off = "rules: {}\n"
 	files := map[string]string{
-		"go.mod":      string(mod) + "\nrequire example.com/other v0.0.0\n\nreplace example.com/other => ./other\n",
-		"golyze.yaml": off, "main.go": "package main\n\nimport _ \"example.com/other\"\n\nfunc main() {}\n",
-		"broken/golyze.yaml": off, "broken/b.go": "package broken\n",
-		"off/golyze.yaml": off, "off/o.go": "package off\n",
-		"exits/golyze.yaml": off, "exits/e.go": "package exits\n",
-		"other/go.mod": "module example.com/other\n\ngo 1.27\n", "other/golyze.yaml": off,
-		"other/o.go": "package other\n\nimport _ \"embed\"\n\n//go:embed golyze.yaml\nvar Config string\n",
+		"go.mod":       string(mod) + "\nrequire example.com/other v0.0.0\n\nreplace example.com/other => ./other\n",
+		".golyze.yaml": off, "main.go": "package main\n\nimport _ \"example.com/other\"\n\nfunc main() {}\n",
+		"broken/.golyze.yaml": off, "broken/b.go": "package broken\n",
+		"off/.golyze.yaml": off, "off/o.go": "package off\n",
+		"exits/.golyze.yaml": off, "exits/e.go": "package exits\n",
+		"other/go.mod": "module example.com/other\n\ngo 1.27\n", "other/.golyze.yaml": off,
+		"other/o.go": "package other\n\nimport _ \"embed\"\n\n//go:embed .golyze.yaml\nvar Config string\n",
 	}
 	maps.Copy(files, rulesIn(t, "broken", "package rules\n\nvar Analyzers = nosuch\n"))
 	maps.Copy(files, rulesIn(t, "exits", strings.Replace(callRule("print", "exits"), "\t\"go/ast\"\n", "\t\"go/ast\"\n\t\"os\"\n", 1)+"\nfunc init() { os.Exit(7) }\n"))
@@ -364,7 +364,7 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
 	const f, on = "\n\nfunc F() {\n\tprint(1)\n\tprintln(1)\n}\n", "rules:\n  local/call: error\n"
 	goMod := func(version string) string { return "module example.com/m\n\ngo " + version + "\n" }
-	files := map[string]string{"go.mod": goMod("1.21"), "golyze.yaml": "rules: {}\n", "a/golyze.yaml": "rules: {}\n", "main.go": "package main" + f, "a/a.go": "package a" + f, "gone/g.go": "package gone" + f}
+	files := map[string]string{"go.mod": goMod("1.21"), ".golyze.yaml": "rules: {}\n", "a/.golyze.yaml": "rules: {}\n", "main.go": "package main" + f, "a/a.go": "package a" + f, "gone/g.go": "package gone" + f}
 	maps.Copy(files, rulesIn(t, "a", callRule("print", "in a")))
 	put(t, files)
 	git(t, "init", "-q")
@@ -385,16 +385,16 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 			t.Errorf("%s: exit %d, want %d\n%swant\n%s%s", what, cmd.ProcessState.ExitCode(), code, out, want, &stderr)
 		}
 	}
-	put(t, map[string]string{"golyze.yaml": on, "a/golyze.yaml": on})
+	put(t, map[string]string{".golyze.yaml": on, "a/.golyze.yaml": on})
 	want("rules turned on", 0, "0 new since HEAD (3 existing not shown)\n")
 	put(t, map[string]string{"a/new.go": "package a\n\nfunc G() { print(1) }\n", "new.go": "package main\n\nfunc G() { println(1) }\n"})
 	const added = "a/new.go:3:12: in a (local/call)\nnew.go:3:12: at the root (local/call)\n2 new since HEAD (3 existing not shown)\n"
 	want("new files", 1, added)
 	want("again", 1, added)
 	// The rule applies to the go.mod before, but not to that of now.
-	put(t, map[string]string{"go.mod": goMod("1.27"), "a/golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n"})
+	put(t, map[string]string{"go.mod": goMod("1.27"), "a/.golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n"})
 	want("a rule that is not needed", 1, "new.go:3:12: at the root (local/call)\n1 new since HEAD (2 existing not shown)\n")
-	put(t, map[string]string{"go.mod": goMod("1.21"), "a/golyze.yaml": on})
+	put(t, map[string]string{"go.mod": goMod("1.21"), "a/.golyze.yaml": on})
 	// Only the state before has a file under a's configuration.
 	commit()
 	if err := os.Remove("a/new.go"); err != nil {
@@ -411,7 +411,7 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 // configuration.
 func TestKilledWithGoRulesOfAnotherConfiguration(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
-	files := map[string]string{"a/golyze.yaml": "rules:\n  local/r: error\n", "a/a.go": "package a\n"}
+	files := map[string]string{"a/.golyze.yaml": "rules:\n  local/r: error\n", "a/a.go": "package a\n"}
 	maps.Copy(files, rulesIn(t, "a", `package rules
 
 import (
@@ -432,7 +432,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.P
 	}
 }}}
 `))
-	files["golyze.yaml"] = "rules:\n  local/call: error\n"
+	files[".golyze.yaml"] = "rules:\n  local/call: error\n"
 	put(t, files)
 	var stderr bytes.Buffer
 	cmd := exec.Command(bin, "run", "--no-cache")

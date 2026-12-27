@@ -23,7 +23,7 @@ func F() time.Time {
 EOF
 golyze rule new own
 golyze rule add github.com/kisielk/errcheck/errcheck@v1.30.0
-printf 'rules:\n  local/own: error\n  local/errcheck: error\n' > golyze.yaml
+printf 'rules:\n  local/own: error\n  local/errcheck: error\n' > .golyze.yaml
 
 for build in full prebuilt; do
   echo "== $build"

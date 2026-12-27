@@ -73,12 +73,12 @@ func TestGoRefusal(t *testing.T) {
 			dir := t.TempDir()
 			writeTree(t, dir, map[string]string{
 				"go.mod":              "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml":         "rules:\n  govet/assign: error\n",
+				".golyze.yaml":        "rules:\n  govet/assign: error\n",
 				"cmd/main.go":         "package main\n\nfunc main() {}\n",
 				"lib/internal/x/x.go": "package x\n\nfunc X() {}\n",
 			})
 			writeTree(t, dir, tc.files)
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,8 +116,8 @@ func TestGoRefusalWithCache(t *testing.T) {
 	)
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/assign: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/assign: error\n",
 	})
 	for _, step := range []struct {
 		name  string

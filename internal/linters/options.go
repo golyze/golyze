@@ -14,7 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// OptionType is the type of an option's value in golyze.yaml.
+// OptionType is the type of an option's value in .golyze.yaml.
 type OptionType string
 
 const (
@@ -54,7 +54,7 @@ type Option struct {
 // Options are the options the check takes.
 func (c *Check) Options() []Option { return c.Linter.options()[c.Name] }
 
-// Option finds an option of the check by its name in golyze.yaml.
+// Option finds an option of the check by its name in .golyze.yaml.
 func (c *Check) Option(name string) (Option, bool) { return findOption(c.Options(), name) }
 
 func findOption(opts []Option, name string) (Option, bool) {
@@ -243,7 +243,7 @@ func keep[T any](p *T) func() {
 }
 
 // checkedOption refuses the values that would make the linter panic, so that
-// they fail as golyze.yaml is read.
+// they fail as .golyze.yaml is read.
 func checkedOption(o Option, check func(v any) error) Option {
 	set := o.Set
 	o.Set = func(v any) error {
@@ -256,7 +256,7 @@ func checkedOption(o Option, check func(v any) error) Option {
 }
 
 // parsedOption declares an option that parse turns into what p holds. def is
-// what p holds now, written as in golyze.yaml.
+// what p holds now, written as in .golyze.yaml.
 func parsedOption[T any](name string, typ OptionType, def any, p *T, parse func(v any) (T, error)) Option {
 	return Option{
 		Name: name, Type: typ, Default: def, Reset: keep(p), store: new(byte),

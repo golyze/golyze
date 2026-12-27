@@ -92,10 +92,10 @@ func TestUnreadableGoFiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			files := map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.25\n",
-				"golyze.yaml": identRules + tc.ignores,
-				"a.go":        "package m\n\nvar bad1 int\n",
-				"b/b.go":      "package b\n\nvar bad2 int\n",
+				"go.mod":       "module example.com/m\n\ngo 1.25\n",
+				".golyze.yaml": identRules + tc.ignores,
+				"a.go":         "package m\n\nvar bad1 int\n",
+				"b/b.go":       "package b\n\nvar bad2 int\n",
 			}
 			if tc.twoNames {
 				files["b/other.go"] = "package other\n"
@@ -105,7 +105,7 @@ func TestUnreadableGoFiles(t *testing.T) {
 			if tc.goflags != "" {
 				t.Setenv("GOFLAGS", tc.goflags)
 			}
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}

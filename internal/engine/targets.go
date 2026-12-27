@@ -300,7 +300,7 @@ func generatedFile(file string) bool {
 	return err == nil && ast.IsGenerated(f)
 }
 
-// ruleFile goes by the path alone: the rules can be those of a golyze.yaml
+// ruleFile goes by the path alone: the rules can be those of a .golyze.yaml
 // that applies to no other file of the run.
 func ruleFile(file string) bool {
 	return strings.Contains(filepath.ToSlash(filepath.Clean(file)), "/.golyze/rules/")

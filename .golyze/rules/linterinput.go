@@ -27,7 +27,7 @@ var inputs = map[string]bool{
 	"path/filepath.WalkDir":      true,
 }
 
-// LinterInput is the rule local/linterinput. golyze.yaml turns it on for
+// LinterInput is the rule local/linterinput. .golyze.yaml turns it on for
 // internal/linters only: the other packages read what a run depends on, and
 // record it.
 var LinterInput = &analysis.Analyzer{

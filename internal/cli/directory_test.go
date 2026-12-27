@@ -12,9 +12,9 @@ import (
 // filled the cache was started and whatever changed since.
 func TestCachedRunFromAnotherDirectory(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  staticcheck/SA5005: error\n",
-		"sub/a.go":    "package sub\n\n" + finalizer,
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  staticcheck/SA5005: error\n",
+		"sub/a.go":     "package sub\n\n" + finalizer,
 	})
 	root, err := os.Getwd()
 	if err != nil {
@@ -33,12 +33,12 @@ const finalizer = "import \"runtime\"\n\nfunc F() {\n\tvar x *int\n\tfoo := func
 // and not on the module that the run is started in.
 func TestLoopChecksGoByTheirOwnModule(t *testing.T) {
 	module(t, map[string]string{
-		"go.work":     "go 1.25\n\nuse (\n\t./new\n\t./old\n)\n",
-		"golyze.yaml": "rules:\n  modernize/rangeint: error\n",
-		"new/go.mod":  "module example.com/new\n\ngo 1.25\n",
-		"new/n.go":    "package n\n\nfunc F() (s int) {\n\tfor i := 0; i < 10; i++ {\n\t\ts++\n\t}\n\treturn s\n}\n",
-		"old/go.mod":  "module example.com/old\n\ngo 1.21\n",
-		"old/o.go":    "package o\n",
+		"go.work":      "go 1.25\n\nuse (\n\t./new\n\t./old\n)\n",
+		".golyze.yaml": "rules:\n  modernize/rangeint: error\n",
+		"new/go.mod":   "module example.com/new\n\ngo 1.25\n",
+		"new/n.go":     "package n\n\nfunc F() (s int) {\n\tfor i := 0; i < 10; i++ {\n\t\ts++\n\t}\n\treturn s\n}\n",
+		"old/go.mod":   "module example.com/old\n\ngo 1.21\n",
+		"old/o.go":     "package o\n",
 	})
 	t.Chdir("old")
 	const want = "modernize/rangeint"
@@ -51,12 +51,12 @@ func TestLoopChecksGoByTheirOwnModule(t *testing.T) {
 // does not know.
 func TestLoopChecksInAFileGeneratedFromAnotherModule(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  modernize/rangeint: error\n",
-		"a.go":        "//line old/a.tmpl.go:1\npackage m\n",
-		"b.go":        "package m\n\nfunc F() (s int) {\n\tfor i := 0; i < 10; i++ {\n\t\ts++\n\t}\n\treturn s\n}\n",
-		"old/go.mod":  "module example.com/old\n\ngo 1.21\n",
-		"old/o.go":    "package old\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  modernize/rangeint: error\n",
+		"a.go":         "//line old/a.tmpl.go:1\npackage m\n",
+		"b.go":         "package m\n\nfunc F() (s int) {\n\tfor i := 0; i < 10; i++ {\n\t\ts++\n\t}\n\treturn s\n}\n",
+		"old/go.mod":   "module example.com/old\n\ngo 1.21\n",
+		"old/o.go":     "package old\n",
 	})
 	wantSameWithoutCache(t, "beside a module with go 1.21", "modernize/rangeint")
 }
@@ -76,9 +76,9 @@ func wantSameWithoutCache(t *testing.T, what, want string, args ...string) {
 // The first file of the package is one that cgo wrote.
 func TestPathsInMessages(t *testing.T) {
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  staticcheck/SA5005: error\n",
-		"sub/a.go":    "package sub\n\nimport \"C\"\n\n" + finalizer,
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  staticcheck/SA5005: error\n",
+		"sub/a.go":     "package sub\n\nimport \"C\"\n\n" + finalizer,
 	})
 	wantSameWithoutCache(t, "cgo", "(at sub/a.go:9:9)")
 }
@@ -112,7 +112,7 @@ func TestCgoFilesThroughALink(t *testing.T) {
 			t.Run(tt.name+" in "+from, func(t *testing.T) {
 				dir := filepath.Join(top, from)
 				t.Chdir(dir)
-				put(t, map[string]string{"golyze.yaml": tt.config})
+				put(t, map[string]string{".golyze.yaml": tt.config})
 				wantRun(t, tt.name, 1, tt.want, "./...")
 				_, stdout, stderr := run("run", "--format", "json", "./...")
 				for line := range strings.Lines(tt.want) {

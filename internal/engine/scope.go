@@ -414,7 +414,7 @@ func (s *scope) compare(paths map[string][]string, g *load.Graph) error {
 	return nil
 }
 
-// paths lists the golyze.yaml files that apply to a root.
+// paths lists the .golyze.yaml files that apply to a root.
 func (s *scope) paths() []string {
 	var out []string
 	for _, c := range s.configs {
@@ -691,7 +691,7 @@ func leftOut(o load.Options, lookup *config.Lookup, modules map[string]string) (
 
 // checkLeftOut returns an error when a configuration of files that the build
 // tags of the run leave out sets other ones, and otherwise sets s.aside. seen
-// lists the golyze.yaml files in the modules' directories; without it, their
+// lists the .golyze.yaml files in the modules' directories; without it, their
 // directories are read.
 func (s *scope) checkLeftOut(o load.Options, seen []string, listed bool) error {
 	if s.lookup.Every() != nil || len(s.configs) == 0 {

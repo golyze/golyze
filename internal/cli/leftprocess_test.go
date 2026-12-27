@@ -20,7 +20,7 @@ import (
 func TestRuleLeavesAProcess(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "at the root"))
 	const on = "rules:\n  local/call: error\n"
-	files := map[string]string{"golyze.yaml": on, "a/golyze.yaml": on, "a/a.go": "package a\n\nfunc F() { print(1) }\n\nfunc G() {}\n"}
+	files := map[string]string{".golyze.yaml": on, "a/.golyze.yaml": on, "a/a.go": "package a\n\nfunc F() { print(1) }\n\nfunc G() {}\n"}
 	rule := strings.Replace(callRule("print", "in a"), "import (\n", "import (\n\t\"fmt\"\n\t\"os\"\n\t\"os/exec\"\n", 1)
 	rule = strings.Replace(rule, "\tfor _, f", "\tif os.Getenv(\"LEAVE\") == \"run\" {\n\t\tleave(os.Stderr)\n\t}\n\tfor _, f", 1)
 	maps.Copy(files, rulesIn(t, "a", rule+`

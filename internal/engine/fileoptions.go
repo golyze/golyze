@@ -18,7 +18,7 @@ import (
 )
 
 // checkOptions are the options of a linter's checks, by check name, as
-// golyze.yaml writes them but for resolved paths.
+// .golyze.yaml writes them but for resolved paths.
 type checkOptions map[string]map[string]any
 
 // fileOptions are the enabled rules and their options. Configurations and

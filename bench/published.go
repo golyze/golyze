@@ -19,14 +19,14 @@ var publishedScenarios = []string{publishedPrefix + scenarioDevCold, publishedPr
 // publishedConfig is the configuration of those scenarios, next to the corpus
 // file. golyze finds the Go rules beside it.
 func publishedConfig(corpusDir string) (string, error) {
-	return filepath.Abs(filepath.Join(corpusDir, "published", "golyze.yaml"))
+	return filepath.Abs(filepath.Join(corpusDir, "published", ".golyze.yaml"))
 }
 
 // configs are the configurations of measure without and with the published
 // analyzers: the fixed rule set, or golyze:recommended as users have it.
 func configs(corpusDir string, recommended bool) (plain, published string, err error) {
 	plain = filepath.Join(corpusDir, "golyze-default.yaml")
-	published = filepath.Join(corpusDir, "published", "golyze.yaml")
+	published = filepath.Join(corpusDir, "published", ".golyze.yaml")
 	if recommended {
 		plain = filepath.Join(corpusDir, "golyze-recommended.yaml")
 		published = filepath.Join(corpusDir, "published", "recommended.yaml")

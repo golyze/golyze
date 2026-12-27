@@ -86,7 +86,7 @@ func TestCachedVersions(t *testing.T) {
 					"shows.go": "package shows\n\nimport \"example.com/dep\"\n\nvar T dep.T\n",
 				})
 				if err := (cachetest.Files{
-					"m/go.mod": goMod, "m/golyze.yaml": config.text, "m/p/p.go": direct, "m/q/q.go": indirect,
+					"m/go.mod": goMod, "m/.golyze.yaml": config.text, "m/p/p.go": direct, "m/q/q.go": indirect,
 				}).Write(dir); err != nil {
 					t.Fatal(err)
 				}

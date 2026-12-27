@@ -192,7 +192,7 @@ func TestSuppressions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": identRules + tc.yaml})
+			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": identRules + tc.yaml})
 			writeTree(t, dir, tc.files)
 			cacheDir := t.TempDir()
 			for _, run := range []string{"cold", "unchanged"} {
@@ -216,9 +216,9 @@ func TestSuppressionsWithCgo(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": identRules + unusedOn,
-		"a.go":        "package m\n\n// int one(void) { return 1; }\nimport \"C\"\n\n//golyze:ignore local/bad\nvar bad1 = C.one()\n\nvar bad2 = C.one()\n\n//golyze:ignore local/bad,local/worse\nvar bad3 = int(\n\tC.one(),\n)\n\n//golyze:ignore local/nosuch\nvar x int\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": identRules + unusedOn,
+		"a.go":         "package m\n\n// int one(void) { return 1; }\nimport \"C\"\n\n//golyze:ignore local/bad\nvar bad1 = C.one()\n\nvar bad2 = C.one()\n\n//golyze:ignore local/bad,local/worse\nvar bad3 = int(\n\tC.one(),\n)\n\n//golyze:ignore local/nosuch\nvar x int\n",
 	})
 	got, _ := lintTree(t, dir, "")
 	for i, l := range got { // findings of the linters keep cgo's path
@@ -241,10 +241,10 @@ func TestSuppressionEdits(t *testing.T) {
 	useIdentRules(t)
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": identRules + unusedOn,
-		"a_test.go":   "package m\n",
-		"b/b.go":      "package b\n\nimport \"example.com/m\"\n\nvar _ = m.A\n\n//golyze:ignore local/bad\nvar fine int\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": identRules + unusedOn,
+		"a_test.go":    "package m\n",
+		"b/b.go":       "package b\n\nimport \"example.com/m\"\n\nvar _ = m.A\n\n//golyze:ignore local/bad\nvar fine int\n",
 	})
 	for _, comment := range []string{"", "//golyze:ignore local/bad\n", "//golyze:ignore local/bad,local/intest\n", "//golyze:ignore local/bed\n", "//golyze:ignore local/intest\n", ""} {
 		writeTree(t, dir, map[string]string{"a.go": "package m\n\nvar A int\n\n" + comment + "var bad1 int\n\nvar intest1 int\n"})
@@ -265,9 +265,9 @@ func TestSuppressionOfLocalRules(t *testing.T) {
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	unknown := []string{"a.go:3:1 " + invalid + `unknown rule "local/clock"` + void}
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/assign: error\n",
-		"a.go":        "package m\n\n//golyze:ignore local/clock\nvar x int\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/assign: error\n",
+		"a.go":         "package m\n\n//golyze:ignore local/clock\nvar x int\n",
 	})
 	check := func(when string, want []string) {
 		t.Helper()
@@ -285,7 +285,7 @@ func TestSuppressionOfLocalRules(t *testing.T) {
 	if got, _ := lintTree(t, dir, other); len(got) > 0 {
 		t.Errorf("built with the Go rules, none of them on: got %q, want none", got)
 	}
-	writeTree(t, dir, map[string]string{"golyze.yaml": "rules:\n  local/r: error\n"})
+	writeTree(t, dir, map[string]string{".golyze.yaml": "rules:\n  local/r: error\n"})
 	if got, _ := lintTree(t, dir, other); !slices.Equal(got, unknown) {
 		t.Errorf("built with the Go rules: got %q, want %q", got, unknown)
 	}
@@ -306,15 +306,15 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		"rules:\n  nolintlint/directive: error\n":                                                  `unknown linter "nolintlint" in rule ID "nolintlint/directive"` + notBuiltIn,
 	} {
 		dir := t.TempDir()
-		writeTree(t, dir, map[string]string{"golyze.yaml": yaml})
-		c, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		writeTree(t, dir, map[string]string{".golyze.yaml": yaml})
+		c, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err == nil {
 			_, err = Checks(c)
 		}
 		got := ""
 		if err != nil {
 			got = err.Error()
-			if place := filepath.Join(dir, "golyze.yaml:"); strings.HasPrefix(got, place) {
+			if place := filepath.Join(dir, ".golyze.yaml:"); strings.HasPrefix(got, place) {
 				_, got, _ = strings.Cut(got, ": ")
 			}
 		}
@@ -338,8 +338,8 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 func TestLostWriteLikeAnyRule(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.24\n",
-		"golyze.yaml": "rules:\n  golyze/lost-write: error\n  govet/printf: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.24\n",
+		".golyze.yaml": "rules:\n  golyze/lost-write: error\n  govet/printf: error\n",
 		"a.go": `package m
 
 import "fmt"

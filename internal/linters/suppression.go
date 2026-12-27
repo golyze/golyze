@@ -23,7 +23,7 @@ const (
 )
 
 // ReasonPattern reads the option `pattern` of SuppressionReason from the
-// options of its entry in golyze.yaml; nil is no pattern.
+// options of its entry in .golyze.yaml; nil is no pattern.
 func ReasonPattern(options map[string]any) (*regexp.Regexp, error) {
 	v, ok := options["pattern"]
 	if !ok {
@@ -76,7 +76,7 @@ func suppressionLinter() *Linter {
 		a := &analysis.Analyzer{Name: name, Doc: doc, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 		return &Check{Name: name, Analyzer: a, Doc: firstLine(doc), Local: true, IgnoresGoMod: true}
 	}
-	invalid := check("invalid-suppression", "Report a mistake in a //golyze:ignore comment. Always an error; golyze.yaml cannot set it.")
+	invalid := check("invalid-suppression", "Report a mistake in a //golyze:ignore comment. Always an error; .golyze.yaml cannot set it.")
 	invalid.AlwaysOn = true
 	reason := check("suppression-reason", "Report a //golyze:ignore comment without a reason.")
 	unused := check("unused-suppression", "Report a rule ID in a //golyze:ignore comment that suppressed nothing.")

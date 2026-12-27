@@ -90,7 +90,7 @@ type stampedDirs struct {
 	stamps []dirStamp
 	names  []nameStamp
 	seen   map[string]bool // the directories of stamps
-	// configs are the golyze.yaml files in the directories.
+	// configs are the .golyze.yaml files in the directories.
 	configs []string
 	// leftOut are the Go files of directories that the patterns match, but
 	// which go lists no package in: a build constraint leaves each of them out.

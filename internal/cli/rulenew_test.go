@@ -15,13 +15,13 @@ import (
 
 const newRulePath = ".golyze/rules/x.go"
 
-// A new rule passes its test before any edit, with golyze.yaml or without.
+// A new rule passes its test before any edit, with .golyze.yaml or without.
 func TestRuleNewThenGoTest(t *testing.T) {
 	for name, files := range map[string]map[string]string{
-		"without golyze.yaml": {"go.mod": goMod},
-		"with golyze.yaml":    {"go.mod": goMod, "golyze.yaml": "rules: {}\n"},
+		"without .golyze.yaml": {"go.mod": goMod},
+		"with .golyze.yaml":    {"go.mod": goMod, ".golyze.yaml": "rules: {}\n"},
 		"beside a Go module without Go files": {
-			"go.mod": goMod, "golyze.yaml": "rules: {}\n",
+			"go.mod": goMod, ".golyze.yaml": "rules: {}\n",
 			".golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n",
 		},
 	} {
@@ -46,31 +46,31 @@ func TestRuleNewNextStep(t *testing.T) {
 		in    string
 		want  []string
 	}{
-		"at a module root without golyze.yaml": {
+		"at a module root without .golyze.yaml": {
 			files: map[string]string{"go.mod": goMod},
-			want:  []string{"run `golyze init`", "add to golyze.yaml:\nrules:\n  local/x: shadow\n"},
+			want:  []string{"run `golyze init`", "add to .golyze.yaml:\nrules:\n  local/x: shadow\n"},
 		},
-		"below a module root without golyze.yaml": {
+		"below a module root without .golyze.yaml": {
 			files: map[string]string{"go.mod": goMod, "a/a.go": "package a\n"},
 			in:    "a",
-			want:  []string{"create golyze.yaml here", "    - golyze:recommended\n", "    local/x: shadow\n"},
+			want:  []string{"create .golyze.yaml here", "    - golyze:recommended\n", "    local/x: shadow\n"},
 		},
-		"with golyze.yaml": {
-			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"},
-			want:  []string{"add local/x: shadow under rules in golyze.yaml\n"},
+		"with .golyze.yaml": {
+			files: map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n"},
+			want:  []string{"add local/x: shadow under rules in .golyze.yaml\n"},
 		},
-		"golyze.yaml above": {
-			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n", "a/a.go": "package a\n"},
+		".golyze.yaml above": {
+			files: map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n", "a/a.go": "package a\n"},
 			in:    "a",
-			want:  []string{"wrote ../.golyze/rules/x.go, ", "under rules in ../golyze.yaml\n"},
+			want:  []string{"wrote ../.golyze/rules/x.go, ", "under rules in ../.golyze.yaml\n"},
 		},
 		"turned off": {
-			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  local/x: off\n"},
-			want:  []string{"golyze.yaml turns local/x off"},
+			files: map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  local/x: off\n"},
+			want:  []string{".golyze.yaml turns local/x off"},
 		},
 		"already named": {
-			files: map[string]string{"go.mod": goMod, "golyze.yaml": "rules:\n  local/x: error\n"},
-			want:  []string{"golyze.yaml already names local/x\n"},
+			files: map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  local/x: error\n"},
+			want:  []string{".golyze.yaml already names local/x\n"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -109,12 +109,12 @@ func TestRuleNewUsageErrors(t *testing.T) {
 			arg:  "x",
 			want: "local/x is already a rule",
 			files: map[string]string{
-				"golyze.yaml":         "extends: [./shared/golyze.yaml]\n",
-				"shared/golyze.yaml":  "rules: {}\n",
+				".golyze.yaml":        "extends: [./shared/.golyze.yaml]\n",
+				"shared/.golyze.yaml": "rules: {}\n",
 				"shared/" + rulesFile: noCalls("x", "f"),
 			},
 		},
-		"broken golyze.yaml": {arg: "x", files: map[string]string{"golyze.yaml": "nope: 1\n"}, want: "nope"},
+		"broken .golyze.yaml": {arg: "x", files: map[string]string{".golyze.yaml": "nope: 1\n"}, want: "nope"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"go.mod": goMod}
@@ -131,22 +131,22 @@ func TestRuleNewUsageErrors(t *testing.T) {
 	}
 }
 
-// The lines printed for a module without golyze.yaml work after golyze init.
+// The lines printed for a module without .golyze.yaml work after golyze init.
 func TestRuleNewThenInit(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": "// Package m is m.\npackage m\n"})
 	code, stdout, stderr := run("rule", "new", "x")
-	_, lines, found := strings.Cut(stdout, "add to golyze.yaml:\n")
+	_, lines, found := strings.Cut(stdout, "add to .golyze.yaml:\n")
 	if code != 0 || !found {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if code, _, stderr = run("init"); code != 0 {
 		t.Fatalf("init: exit %d, stderr %q", code, stderr)
 	}
-	b, err := os.ReadFile("golyze.yaml")
+	b, err := os.ReadFile(".golyze.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("golyze.yaml", append(b, lines...), 0o644); err != nil {
+	if err := os.WriteFile(".golyze.yaml", append(b, lines...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// golyze run would replace the process of the test.
@@ -203,7 +203,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.P
 
 // In a workspace, the go command refuses a module that is not listed there.
 func TestRuleNewInAWorkspace(t *testing.T) {
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n", "go.work": "go 1.27\n\nuse .\n"})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n", "go.work": "go 1.27\n\nuse .\n"})
 	if code, stdout, stderr := run("rule", "new", "x"); code != 0 || !strings.Contains(stdout, "run `GOWORK=off go test ./...` in .golyze/rules") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -216,20 +216,20 @@ func TestRuleAdd(t *testing.T) {
 		t.Fatal("the version of golang.org/x/tools is not known")
 	}
 	nilness := "golang.org/x/tools/go/analysis/passes/nilness@" + version
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n"})
 	code, stdout, stderr := run("rule", "add", nilness)
-	want := "added nilness.Analyzer " + version + " to .golyze/rules/rules.go\nnext: add local/nilness: shadow under rules in golyze.yaml\n"
+	want := "added nilness.Analyzer " + version + " to .golyze/rules/rules.go\nnext: add local/nilness: shadow under rules in .golyze.yaml\n"
 	if code != 0 || filepath.ToSlash(stdout) != want || stderr != "" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if b, err := os.ReadFile("golyze.yaml"); err != nil || string(b) != "rules: {}\n" {
-		t.Errorf("golyze.yaml is %q, %v", b, err)
+	if b, err := os.ReadFile(".golyze.yaml"); err != nil || string(b) != "rules: {}\n" {
+		t.Errorf(".golyze.yaml is %q, %v", b, err)
 	}
 	before, err := os.ReadFile(".golyze/rules/rules.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	put(t, map[string]string{"golyze.yaml": "extends: [./shared/golyze.yaml]\n", "shared/golyze.yaml": "rules: {}\n", "shared/" + rulesFile: noCalls("lostcancel", "f")})
+	put(t, map[string]string{".golyze.yaml": "extends: [./shared/.golyze.yaml]\n", "shared/.golyze.yaml": "rules: {}\n", "shared/" + rulesFile: noCalls("lostcancel", "f")})
 	for arg, want := range map[string]string{
 		nilness: "already has nilness.Analyzer",
 		"golang.org/x/tools/go/analysis/passes/lostcancel@" + version: "local/lostcancel is already a rule",
@@ -246,7 +246,7 @@ func TestRuleAdd(t *testing.T) {
 	passes := "golang.org/x/tools/go/analysis/passes/"
 	code, stdout, stderr = run("rule", "add", passes+"shadow@"+version, passes+"lostcancel@"+version, passes+"unusedwrite@"+version)
 	want = "added shadow.Analyzer " + version + " to .golyze/rules/rules.go\nadded unusedwrite.Analyzer " + version + " to .golyze/rules/rules.go\n" +
-		"next: add under rules in golyze.yaml:\n  local/shadow: shadow\n  local/unusedwrite: shadow\n"
+		"next: add under rules in .golyze.yaml:\n  local/shadow: shadow\n  local/unusedwrite: shadow\n"
 	if refused := passes + "lostcancel@" + version + ": local/lostcancel is already a rule"; code != 2 || filepath.ToSlash(stdout) != want || !strings.Contains(stderr, refused) {
 		t.Errorf("several: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -254,7 +254,7 @@ func TestRuleAdd(t *testing.T) {
 
 // Commands that run at the same time all add what they say they did.
 func TestRuleNewAtTheSameTime(t *testing.T) {
-	module(t, map[string]string{"go.mod": goMod, "golyze.yaml": "rules: {}\n"})
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n"})
 	names := []string{"one", "two", "three"}
 	var wait sync.WaitGroup
 	for _, name := range names {
@@ -273,7 +273,7 @@ func TestRuleNewAtTheSameTime(t *testing.T) {
 }
 
 // What golyze prints for an analyzer whose name it cannot tell works in a
-// module without golyze.yaml too.
+// module without .golyze.yaml too.
 func TestNextForAnUnknownName(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod})
 	p, err := findRulePlace()

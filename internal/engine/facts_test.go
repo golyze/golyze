@@ -122,7 +122,7 @@ func TestGoRuleFactsMatchUncached(t *testing.T) {
 				GoRulesHeld = []string{"lists all facts"}
 			}
 			dir, cacheDir := t.TempDir(), t.TempDir()
-			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  local/facts: error\n"})
+			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  local/facts: error\n"})
 			for i, step := range []struct {
 				a, b string
 				want string
@@ -143,7 +143,7 @@ func TestGoRuleFactsMatchUncached(t *testing.T) {
 // factFindings runs the rules on dir and lists the findings and the errors.
 func factFindings(t *testing.T, dir, cacheDir string) (string, []error) {
 	t.Helper()
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestGoRuleFactNotEncodable(t *testing.T) {
 	GoRules, IsWorker = []*analysis.Analyzer{factRule(func(s string) *badFact { return &badFact{s} }, func(f *badFact) string { return f.note })}, true
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  local/facts: error\n",
+		"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  local/facts: error\n",
 		"a/a.go": "package a\n\nfunc A() {}\n", "b/b.go": "package b\n\nimport \"example.com/m/a\"\n\nfunc B() { a.A() }\n",
 	})
 	_, errs := factFindings(t, dir, t.TempDir())
@@ -182,7 +182,7 @@ func TestGoRuleFactNameTaken(t *testing.T) {
 	GoRules, IsWorker = []*analysis.Analyzer{printf.Analyzer}, true
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  local/printf: error\n  govet/printf: error\n",
+		"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  local/printf: error\n  govet/printf: error\n",
 		"a/a.go": "package a\n\nimport \"fmt\"\n\nfunc Logf(f string, args ...any) { fmt.Printf(f, args...) }\n",
 		"b/b.go": "package b\n\nimport \"example.com/m/a\"\n\nfunc B() { a.Logf(\"%d\", \"x\") }\n",
 	})
@@ -258,7 +258,7 @@ func TestKnownFactsEncodeWhole(t *testing.T) {
 func TestInlineFactDigestAcrossProcesses(t *testing.T) {
 	const env = "GOLYZE_TEST_INLINE_DIR"
 	if dir := os.Getenv(env); dir != "" {
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -269,10 +269,10 @@ func TestInlineFactDigestAcrossProcesses(t *testing.T) {
 	}
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/inline: error\n",
-		"c0/c.go":     "package c0\n\nconst C = 1\n",
-		"p/p.go":      "package p\n\nimport \"example.com/m/a\"\n\nfunc F() int { return a.New(1) }\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/inline: error\n",
+		"c0/c.go":      "package c0\n\nconst C = 1\n",
+		"p/p.go":       "package p\n\nimport \"example.com/m/a\"\n\nfunc F() int { return a.New(1) }\n",
 	}
 	const depth = 8
 	for i := 1; i <= depth; i++ {

@@ -33,9 +33,9 @@ func TestFoldPanics(t *testing.T) {
 func TestPanickingRule(t *testing.T) {
 	GoRules, IsWorker = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.Pass) (any, error) { panic("no") }}}, true
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
-	n := newNestedTree(t, map[string]string{"golyze.yaml": "rules:\n  local/r: error\n", "m.go": "package m\n", "a/a.go": "package a\n"})
+	n := newNestedTree(t, map[string]string{".golyze.yaml": "rules:\n  local/r: error\n", "m.go": "package m\n", "a/a.go": "package a\n"})
 	res, err := Run(Options{Dir: n.dir, Patterns: []string{"./..."}, Configs: config.Nearest(Presets)})
-	const want = "example.com/m: local/r: panic: no\nit also panicked in 1 other package\nto run golyze without it, set local/r to off in golyze.yaml\ngoroutine "
+	const want = "example.com/m: local/r: panic: no\nit also panicked in 1 other package\nto run golyze without it, set local/r to off in .golyze.yaml\ngoroutine "
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,8 +59,8 @@ func TestConfigDirInOptions(t *testing.T) {
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
 	n := newNestedTree(t, map[string]string{
 		"conf/base.yaml": "rules:\n  local/file: { level: error, options: { file: \"${configDir}/names.txt\" } }\n", "conf/names.txt": "found\n",
-		"golyze.yaml": "extends: [./conf/base.yaml]\n",
-		"m.go":        "package m\n", "a/a.go": "package a\n",
+		".golyze.yaml": "extends: [./conf/base.yaml]\n",
+		"m.go":         "package m\n", "a/a.go": "package a\n",
 	})
 	n.want("from the root", "m.go:1 local/file", "a/a.go:1 local/file")
 	if got, _, err := n.run("a", "", "."); err != nil || len(got) != 1 {
@@ -86,7 +86,7 @@ func TestGoRuleHome(t *testing.T) {
 func TestGoFilesWithoutGoMod(t *testing.T) {
 	// A [ in the path is not part of a pattern.
 	n := newNestedTree(t, map[string]string{
-		"we[i]rd/go.mod": "module example.com/w\n\ngo 1.27\n", "we[i]rd/golyze.yaml": "rules:\n  local/r: error\n",
+		"we[i]rd/go.mod": "module example.com/w\n\ngo 1.27\n", "we[i]rd/.golyze.yaml": "rules:\n  local/r: error\n",
 		"we[i]rd/m.go": "package m\n", "we[i]rd/.golyze/rules/rules.go": "package rules\n",
 	})
 	n.wantError("we[i]rd", "unknown rule \"local/r\": the Go files in "+filepath.Join(n.dir, "we[i]rd", ".golyze", "rules")+" are not used, since it has no go.mod")

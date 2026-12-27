@@ -53,7 +53,7 @@ func lint(names, patterns []string, stdout io.Writer) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(temp) }()
-	c, err := config.Parse(filepath.Join(temp, "golyze.yaml"), []byte(cfg.String()), engine.Presets)
+	c, err := config.Parse(filepath.Join(temp, ".golyze.yaml"), []byte(cfg.String()), engine.Presets)
 	if err != nil {
 		return err
 	}

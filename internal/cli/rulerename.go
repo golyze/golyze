@@ -105,7 +105,7 @@ func sortedEdits(edits map[string]fix.File) []fix.File {
 }
 
 // ruleName is what a new name can have: it is written without quotes into comments,
-// golyze.yaml and commands.
+// .golyze.yaml and commands.
 var ruleName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 const local = "local/"
@@ -199,7 +199,7 @@ func (r *renamer) start(path string) (*config.Config, error) {
 	if path == "" {
 		c, err := r.lookup.In(r.dir)
 		if err == nil && c.Path == "" {
-			err = errors.New("there is no golyze.yaml here or above, so no rule of the repository")
+			err = errors.New("there is no .golyze.yaml here or above, so no rule of the repository")
 		}
 		return c, err
 	}
@@ -300,7 +300,7 @@ func (r *renamer) ownerOf(c *config.Config, id string) (owner, error) {
 	return nobodys, nil
 }
 
-// findConfigs reads the configurations of the repository: every golyze.yaml, and,
+// findConfigs reads the configurations of the repository: every .golyze.yaml, and,
 // since --config and `extends` take any name, the files that are written like one.
 func (r *renamer) findConfigs(start *config.Config) error {
 	add := func(c *config.Config) {
@@ -446,7 +446,7 @@ func (r *renamer) editConfigs() error {
 }
 
 // ownerIn tells whose a rule with an ID is for the files in a directory. An ID that
-// their golyze.yaml does not know can only be for a run with --config.
+// their .golyze.yaml does not know can only be for a run with --config.
 func (r *renamer) ownerIn(dir, id string) (owner, error) {
 	path := r.lookup.Path(dir)
 	if path != "" {

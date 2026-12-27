@@ -27,12 +27,12 @@ var initCommand = command{
 	usage: "golyze init [--own-config]",
 	about: "Set golyze up in a module",
 	setup: func(fs *flag.FlagSet) runFunc {
-		own := fs.Bool("own-config", false, "also write a golyze.yaml where one above applies already, and drop its settings for this module")
+		own := fs.Bool("own-config", false, "also write a .golyze.yaml where one above applies already, and drop its settings for this module")
 		return func(inv invocation) int { return runInit(inv, *own) }
 	},
 }
 
-// initConfig is the golyze.yaml that golyze init writes.
+// initConfig is the .golyze.yaml that golyze init writes.
 const initConfig = "extends: [golyze:recommended]\n"
 
 // initSkill is the skill that golyze init writes. It only names the command that
@@ -50,7 +50,7 @@ const initAgentsLine = "- After changing Go code, lint it with golyze and fix wh
 
 // runInit is `golyze init`. It overwrites nothing, writes nothing through a
 // symbolic link, and either writes all of it or nothing. own has it write a
-// golyze.yaml also below another one.
+// .golyze.yaml also below another one.
 func runInit(inv invocation, own bool) int {
 	stdout, stderr := inv.stdout, inv.stderr
 	fail := func(err error) int {
@@ -86,8 +86,8 @@ func runInit(inv invocation, own bool) int {
 	var first []firstRecord
 	lookup := config.NearestWith(filepath.Join(module, config.FileName), []byte(initConfig), engine.Presets)
 	if kept == "" {
-		// The new golyze.yaml turns no Go rule on, so this golyze lints it. Those
-		// of a golyze.yaml below run as in any run.
+		// The new .golyze.yaml turns no Go rule on, so this golyze lints it. Those
+		// of a .golyze.yaml below run as in any run.
 		o := engine.Options{Dir: module, Configs: lookup, Warn: stderr}
 		found, err := findUnrecorded(o, stderr)
 		var none *engine.UsageError
@@ -184,7 +184,7 @@ func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, 
 	}
 }
 
-// writeOtherModules names the modules below module that its new golyze.yaml applies
+// writeOtherModules names the modules below module that its new .golyze.yaml applies
 // to and that have findings to record, with what to run in dir for it.
 func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, stderr io.Writer) {
 	workspace, _ := changed.Workspace(module)
@@ -224,7 +224,7 @@ func writeOtherModules(w io.Writer, module, dir string, lookup *config.Lookup, s
 	if len(together) > 0 {
 		commands = append([]string{baseline.UpdateCommand + " " + strings.Join(together, " ")}, commands...)
 	}
-	fmt.Fprintln(w, "The new golyze.yaml also applies to modules below this one, of which golyze recorded nothing:")
+	fmt.Fprintln(w, "The new .golyze.yaml also applies to modules below this one, of which golyze recorded nothing:")
 	fmt.Fprintln(w, strings.Join(lines, "\n"))
 	if len(commands) > 0 {
 		fmt.Fprintf(w, "To record what is there, run:\n  %s\n", strings.Join(commands, "\n  "))
@@ -269,10 +269,10 @@ func planInit(module, repo string, rel func(string) string, own bool) (*initPlan
 		}
 	}
 	if above != "" && !own {
-		return nil, fmt.Errorf("%s applies to this module already: run %s to record what is there; golyze init --own-config writes a golyze.yaml of its own for the module, with none of those settings", rel(above), baseline.UpdateCommand)
+		return nil, fmt.Errorf("%s applies to this module already: run %s to record what is there; golyze init --own-config writes a .golyze.yaml of its own for the module, with none of those settings", rel(above), baseline.UpdateCommand)
 	}
 	if above != "" {
-		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to this module. The new golyze.yaml takes its place, and has none of its settings.", rel(above)))
+		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to this module. The new .golyze.yaml takes its place, and has none of its settings.", rel(above)))
 	}
 	if err := p.planSkills(repo, rel); err != nil {
 		return nil, err

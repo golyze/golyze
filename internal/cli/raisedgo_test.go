@@ -32,7 +32,7 @@ func wantRaised(t *testing.T, code int, want string, args ...string) {
 }
 
 func TestRunNewWithARaisedGoLine(t *testing.T) {
-	repository(t, map[string]string{"go.mod": withGo("1.21"), "golyze.yaml": forVar, "m.go": copies, "m_test.go": logs})
+	repository(t, map[string]string{"go.mod": withGo("1.21"), ".golyze.yaml": forVar, "m.go": copies, "m_test.go": logs})
 	const line = "go.mod:3: go went from 1.21 to 1.24, which shows "
 	raised := func(added string) string {
 		return line + "2 findings in code from before this change (govet/printf 1, modernize/forvar 1); golyze run fails on them until golyze baseline update records them, and go test can fail on them too\n" +
@@ -82,7 +82,7 @@ func TestRunNewWithARaisedGoLine(t *testing.T) {
 // Of the findings on a line, golyze run shows one and the baseline counts all.
 func TestRunNewCountsWhatARaisedGoLineShowsAsTheBaselineDoes(t *testing.T) {
 	const old = "package m\n\nfunc A(x interface{}) {}\n"
-	repository(t, map[string]string{"go.mod": withGo("1.17"), "golyze.yaml": "rules:\n  modernize/any: error\n", "m.go": old})
+	repository(t, map[string]string{"go.mod": withGo("1.17"), ".golyze.yaml": "rules:\n  modernize/any: error\n", "m.go": old})
 	const line = "go.mod:3: go went from 1.17 to 1.24, which shows "
 	put(t, map[string]string{"go.mod": withGo("1.24")})
 	wantRaised(t, 0, line+"1 finding in code from before this change (modernize/any 1); golyze run fails on it until golyze baseline update records it\n0 new since HEAD (1 existing not shown)\n")
@@ -97,7 +97,7 @@ func TestRunNewCountsWhatARaisedGoLineShowsAsTheBaselineDoes(t *testing.T) {
 }
 
 func TestRunNewWithARaisedGoLineAndWarnings(t *testing.T) {
-	repository(t, map[string]string{"go.mod": withGo("1.21"), "golyze.yaml": "rules:\n  modernize/forvar: warning\n", "m.go": copies})
+	repository(t, map[string]string{"go.mod": withGo("1.21"), ".golyze.yaml": "rules:\n  modernize/forvar: warning\n", "m.go": copies})
 	put(t, map[string]string{"go.mod": withGo("1.24")})
 	wantRaised(t, 0, "go.mod:3: go went from 1.21 to 1.24, which shows 1 finding in code from before this change (modernize/forvar 1); golyze run lists it until golyze baseline update records it\n"+
 		"0 new since HEAD (1 existing not shown)\n", "--deny-warnings")
@@ -107,7 +107,7 @@ func TestRunNewWithARaisedGoLineAndWarnings(t *testing.T) {
 func TestRunNewWithAGoLineThatMeetsAPremise(t *testing.T) {
 	repository(t, map[string]string{
 		"go.mod": withGo("1.21"), "m.go": exits, rulesFile: noExit,
-		"golyze.yaml": "rules:\n  local/noexit: { level: error, premise: { go: \">=1.24\" } }\n",
+		".golyze.yaml": "rules:\n  local/noexit: { level: error, premise: { go: \">=1.24\" } }\n",
 	})
 	put(t, map[string]string{"go.mod": withGo("1.24")})
 	wantRaised(t, 0, "go.mod:3: go went from 1.21 to 1.24, which shows 1 finding in code from before this change (local/noexit 1); golyze run fails on it until golyze baseline update records it\n"+
@@ -117,7 +117,7 @@ func TestRunNewWithAGoLineThatMeetsAPremise(t *testing.T) {
 func TestRunNewWithRaisedGoLinesOfModulesThatMoved(t *testing.T) {
 	module := func(name, version string) string { return "module example.com/" + name + "\n\ngo " + version + "\n" }
 	repository(t, map[string]string{
-		"go.work": "go 1.27\n\nuse ./a\nuse ./b\n", "golyze.yaml": forVar,
+		"go.work": "go 1.27\n\nuse ./a\nuse ./b\n", ".golyze.yaml": forVar,
 		"a/go.mod": module("a", "1.21"), "a/m.go": copies, "b/go.mod": module("b", "1.21"), "b/m.go": copies,
 	})
 	git(t, "mv", "a", "c")
@@ -145,7 +145,7 @@ func TestRunNewWithAGoLineThatBreaksAPackage(t *testing.T) {
 	version := laterToolchain(t)
 	const p = "package p\n\nimport \"fmt\"\n\nfunc F() { fmt.Println(name) }\n"
 	repository(t, map[string]string{
-		"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  govet/printf: error\n",
+		"go.mod": withGo("1.25"), ".golyze.yaml": "rules:\n  govet/printf: error\n",
 		"m.go": copies, "p/p.go": p, "p/old.go": "//go:build !go1.26\n\npackage p\n\nconst name = \"p\"\n",
 	})
 	raise := map[string]string{"go.mod": withGo(version)}
@@ -181,7 +181,7 @@ func TestRunNewWithAGoLineThatBreaksAPackageOrItsTest(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			repository(t, tc.files)
-			put(t, map[string]string{"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  govet/printf: error\n"})
+			put(t, map[string]string{"go.mod": withGo("1.25"), ".golyze.yaml": "rules:\n  govet/printf: error\n"})
 			commitAll(t)
 			put(t, map[string]string{"go.mod": withGo(version)})
 			wantRaised(t, 1, tc.want)
@@ -194,7 +194,7 @@ func TestRunNewWithAGoLineThatBreaksAPackageOrItsTest(t *testing.T) {
 func TestRunNewWithAGoLineThatTakesALaterToolchain(t *testing.T) {
 	version := laterToolchain(t)
 	repository(t, map[string]string{
-		"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
+		"go.mod": withGo("1.25"), ".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
 		"m.go": "package m\n\nimport \"net/http/httputil\"\n\nfunc F(p *httputil.ReverseProxy) { p.Director = nil }\n",
 	})
 	put(t, map[string]string{"go.mod": withGo(version)})
@@ -210,7 +210,7 @@ func TestRunNewWithAGoLineThatBreaksADependency(t *testing.T) {
 	const own = "\nfunc H() { fmt.Printf(\"%d\", \"x\") }\n"
 	q := strings.Replace(fmt.Sprintf(caller, "q", "example.com/m/p", "p"), "import ", "import \"fmt\"\nimport ", 1) + own
 	repository(t, map[string]string{
-		"go.mod": withGo("1.25"), "golyze.yaml": "rules:\n  govet/printf: error\n  staticcheck/SA1019: error\n",
+		"go.mod": withGo("1.25"), ".golyze.yaml": "rules:\n  govet/printf: error\n  staticcheck/SA1019: error\n",
 		"p/p.go":   "package p\n\nimport \"fmt\"\n\nfunc Logf(format string, a ...any) { fmt.Printf(format, a...) }\n\nfunc F() string { return name }\n",
 		"p/old.go": "//go:build !go1.26\n\npackage p\n\nconst name = \"p\"\n",
 		"q/q.go":   q,
@@ -230,7 +230,7 @@ func TestRunNewWithAGoLineThatBreaksADependency(t *testing.T) {
 
 func TestRunNewWithAGoLineAndARuleThatFailsWithTheOldOne(t *testing.T) {
 	repository(t, map[string]string{
-		"go.mod": withGo("1.21"), "golyze.yaml": "rules:\n  local/callrule: error\n  modernize/forvar: error\n",
+		"go.mod": withGo("1.21"), ".golyze.yaml": "rules:\n  local/callrule: error\n  modernize/forvar: error\n",
 		rulesFile: rulesOf(callsRule{Name: "callrule", Message: "no calls", FailsAt: "1.21"}), "m.go": copies,
 	})
 	put(t, map[string]string{"go.mod": withGo("1.24")})

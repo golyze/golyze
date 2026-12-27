@@ -1258,7 +1258,7 @@ func assemblyOf(p *load.Package, name string) bool {
 	return report.IsAssembly(name) && (slices.Contains(p.OtherFiles, name) || slices.Contains(p.Ignored, name))
 }
 
-// lintedFiles gives the files of the roots that their golyze.yaml does not
+// lintedFiles gives the files of the roots that their .golyze.yaml does not
 // ignore. A file is true when analyzers ran on every package of it, which they
 // do not on one that does not compile or imports one that does not.
 func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgState) map[string]bool {
@@ -1319,7 +1319,7 @@ func relevantEnv() []string {
 func runKey(o Options, t *targets) cache.Key {
 	h := cache.NewHasher("run").String(BinaryID())
 	dir, _ := filepath.Abs(o.Dir)
-	// The golyze.yaml above a link is that of what the link leads to.
+	// The .golyze.yaml above a link is that of what the link leads to.
 	h.String(dir).String(config.RealDir(dir)).Int(int64(len(o.Patterns)))
 	for _, p := range o.Patterns {
 		h.String(p)

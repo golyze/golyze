@@ -13,7 +13,7 @@ const Main = "m"
 // results: a module that `replace` takes from a directory, packages that only
 // an import reaches because they are in testdata or in a directory that starts
 // with "_", an embedded file, a package imported for its side effects, and types that a
-// package reaches through another one. It has no golyze.yaml: see Config.
+// package reaches through another one. It has no .golyze.yaml: see Config.
 func Module() Files {
 	// Adding a deprecated `func (T) Close()` in another file of the package makes
 	// `t.Close()` a finding.
@@ -69,12 +69,12 @@ var Many = []string{
 	"unused/unused-object: error",
 }
 
-// Config is a golyze.yaml with rules only.
+// Config is a .golyze.yaml with rules only.
 func Config(rules ...string) string {
 	return "rules:\n  " + strings.Join(rules, "\n  ") + "\n"
 }
 
-// ManyConfig is a golyze.yaml with golyze:recommended, Many and rules.
+// ManyConfig is a .golyze.yaml with golyze:recommended, Many and rules.
 func ManyConfig(rules ...string) string {
 	all := slices.Concat(Many, rules)
 	slices.Sort(all)

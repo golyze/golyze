@@ -103,7 +103,7 @@ func TestAllowed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, text := range map[string]string{"mine/m/go.mod": "module m\n", "mine/m/golyze.yaml": "rules: {}\n", "mine/m/a.go": "package m\n", "theirs/go.mod": "module m\n"} {
+	for name, text := range map[string]string{"mine/m/go.mod": "module m\n", "mine/m/.golyze.yaml": "rules: {}\n", "mine/m/a.go": "package m\n", "theirs/go.mod": "module m\n"} {
 		if err := os.WriteFile(filepath.Join(top, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}

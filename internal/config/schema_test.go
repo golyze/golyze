@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// The keys are read from the types that golyze decodes golyze.yaml into, so
+// The keys are read from the types that golyze decodes .golyze.yaml into, so
 // that a new one fails this test until Schema has it.
 func TestSchemaHasEveryKey(t *testing.T) {
 	schema := Schema(nil, []SchemaRule{{ID: "a/b", Fixable: true}})

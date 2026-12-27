@@ -28,7 +28,7 @@ func TestWeakerWithAPackageThatARuleImports(t *testing.T) {
 	}{
 		{name: "changed", now: map[string]string{"banned/banned.go": none}, want: line},
 		{name: "a new file", now: map[string]string{"banned/init.go": "package banned\n\nfunc init() { Names = nil }\n"}, want: line},
-		{name: "unchanged", now: map[string]string{"golyze.yaml": "# the rules\n" + config}},
+		{name: "unchanged", now: map[string]string{".golyze.yaml": "# the rules\n" + config}},
 		{
 			name:  "a test beside a file that git ignores",
 			files: map[string]string{".gitignore": "gen.go\n", "banned/gen.go": "package banned\n\nvar Gen = 1\n"},
@@ -50,11 +50,11 @@ func TestWeakerWithAPackageThatARuleImports(t *testing.T) {
 		},
 		{name: "linked rules", linkedRules: true, now: map[string]string{"tools/rules/rules.go": weakerExit}, want: line},
 		{name: "a package of linked rules", linkedRules: true, now: map[string]string{"banned/banned.go": none}, want: line},
-		{name: "linked rules unchanged", linkedRules: true, now: map[string]string{"golyze.yaml": "# the rules\n" + config}},
+		{name: "linked rules unchanged", linkedRules: true, now: map[string]string{".golyze.yaml": "# the rules\n" + config}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{
-				"go.mod": goMod, "a.go": "package m\n", "golyze.yaml": config, "banned/banned.go": names,
+				"go.mod": goMod, "a.go": "package m\n", ".golyze.yaml": config, "banned/banned.go": names,
 				rulesFile: rules, ".golyze/rules/go.mod": rulesMod, ".golyze/rules/go.sum": string(goSum),
 			}
 			for name, text := range tc.files {
@@ -95,16 +95,16 @@ func TestWeakerThroughALinkedConfiguration(t *testing.T) {
 		absolute bool
 		want     string
 	}{
-		{name: "golyze.yaml", links: map[string]string{"golyze.yaml": "conf/shared.yaml"}, want: "golyze.yaml:2"},
+		{name: ".golyze.yaml", links: map[string]string{".golyze.yaml": "conf/shared.yaml"}, want: ".golyze.yaml:2"},
 		{
 			name:  "an extended file",
-			files: map[string]string{"golyze.yaml": "extends: [./conf/link.yaml]\n"},
+			files: map[string]string{".golyze.yaml": "extends: [./conf/link.yaml]\n"},
 			links: map[string]string{"conf/link.yaml": "shared.yaml"},
 			want:  "conf/link.yaml:2",
 		},
-		{name: "a link to a link", links: map[string]string{"golyze.yaml": "conf/mid.yaml", "conf/mid.yaml": "shared.yaml"}, want: "golyze.yaml:2"},
-		{name: "through a linked directory", links: map[string]string{"cfg": "conf", "golyze.yaml": "cfg/shared.yaml"}, want: "golyze.yaml:2"},
-		{name: "an absolute link", links: map[string]string{"golyze.yaml": "conf/shared.yaml"}, absolute: true, want: "golyze.yaml:2"},
+		{name: "a link to a link", links: map[string]string{".golyze.yaml": "conf/mid.yaml", "conf/mid.yaml": "shared.yaml"}, want: ".golyze.yaml:2"},
+		{name: "through a linked directory", links: map[string]string{"cfg": "conf", ".golyze.yaml": "cfg/shared.yaml"}, want: ".golyze.yaml:2"},
+		{name: "an absolute link", links: map[string]string{".golyze.yaml": "conf/shared.yaml"}, absolute: true, want: ".golyze.yaml:2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := map[string]string{"go.mod": goMod, "a.go": "package m\n", "conf/shared.yaml": on}

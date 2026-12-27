@@ -15,7 +15,7 @@ import (
 // whose lines the overlay moves.
 var overlaid = map[string]string{
 	"go.mod": "module example.com/m\n\ngo 1.27\n",
-	"golyze.yaml": `rules:
+	".golyze.yaml": `rules:
   golyze/unused-suppression: error
   govet/assign: error
   modernize/any: error
@@ -71,7 +71,7 @@ func TestOverlay(t *testing.T) {
 	cacheDir := t.TempDir()
 	run := func(cacheDir string, overlay map[string][]byte) []string {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -30,7 +30,7 @@ func TestRenamesThatAConfigurationSees(t *testing.T) {
 		for name := range strings.FieldsSeq(tc.names) {
 			text += "  local/" + name + ": error\n"
 		}
-		module(t, map[string]string{"golyze.yaml": text, rulesFile: noExit})
+		module(t, map[string]string{".golyze.yaml": text, rulesFile: noExit})
 		dir, err := os.Getwd()
 		if err != nil {
 			t.Fatal(err)
@@ -43,9 +43,9 @@ func TestRenamesThatAConfigurationSees(t *testing.T) {
 		want := baseline.Renames{}
 		for one := range strings.FieldsSeq(tc.want) {
 			old, to, _ := strings.Cut(one, ":")
-			want["golyze.yaml:local/"+old] = "local/" + to
+			want[".golyze.yaml:local/"+old] = "local/" + to
 		}
-		got, err := r.seenBy(baseline.Renames{}, dir, filepath.Join(dir, "golyze.yaml"))
+		got, err := r.seenBy(baseline.Renames{}, dir, filepath.Join(dir, ".golyze.yaml"))
 		if err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%+v: %v, error %v", tc, got, err)
 		}

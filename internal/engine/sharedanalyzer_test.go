@@ -121,12 +121,12 @@ func F() {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": tc.config, "p/p.go": code}
+			files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": tc.config, "p/p.go": code}
 			if tc.name == "options per file of a built-in rule" {
 				files["q/q.go"] = code
 			}
 			writeTree(t, dir, files)
-			cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,10 +165,10 @@ func TestGoRuleSharingAnAnalyzerInLaterWaves(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, dir, map[string]string{
-				"go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"golyze.yaml": "rules:\n" + rules,
-				"a/a.go":      "package a\n\nfunc A() {}\n",
-				"b/b.go":      "package b\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n\n\t\"example.com/m/a\"\n)\n\nfunc B() {\n\ta.A()\n\tfmt.Sprintf(\"a\")\n\tstrings.ToUpper(\"a\")\n}\n",
+				"go.mod":       "module example.com/m\n\ngo 1.27\n",
+				".golyze.yaml": "rules:\n" + rules,
+				"a/a.go":       "package a\n\nfunc A() {}\n",
+				"b/b.go":       "package b\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n\n\t\"example.com/m/a\"\n)\n\nfunc B() {\n\ta.A()\n\tfmt.Sprintf(\"a\")\n\tstrings.ToUpper(\"a\")\n}\n",
 			})
 			want := []string{
 				"b/b.go:12:2 govet/unusedresult unusedresult: result of fmt.Sprintf call not used",

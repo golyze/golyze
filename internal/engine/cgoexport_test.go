@@ -24,8 +24,8 @@ func TestCgoDeclarationsOfExports(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  govet/fieldalignment: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/fieldalignment: error\n",
 		"p.go": `package p
 
 // struct s { int x; };
@@ -43,7 +43,7 @@ func P(id int) *C.struct_s { return nil }
 func Q(b bool) *C.struct_s { return nil }
 `,
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +80,8 @@ func TestErrorsInCgoDeclarations(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  modernize/any: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
 		"generic/p.go": `package p
 
 import "C"
@@ -142,7 +142,7 @@ func f() int { return "a" }
 		"shadow/p.go:4:8 in the code that cgo generates: non-boolean condition in if statement",
 		"template/p.go:7:1" + cannotInfer + "(declared at template/g.rl:21)",
 	}
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,8 +234,8 @@ func TestRelatedInformationInCgoDeclarations(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/r: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/r: error\n",
 		"p.go": `package p
 
 // struct s { int x; };

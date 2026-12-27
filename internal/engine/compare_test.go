@@ -14,15 +14,15 @@ func TestCompare(t *testing.T) {
 	useIdentRules(t)
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.25\n\nrequire example.com/x v0.0.0\n\nreplace example.com/x => ./x\n",
-		"golyze.yaml": identRules,
-		"a.go":        "package m\n\nimport _ \"example.com/x\"\n\nvar bad1, worse1, bad2 int\n",
+		"go.mod":       "module example.com/m\n\ngo 1.25\n\nrequire example.com/x v0.0.0\n\nreplace example.com/x => ./x\n",
+		".golyze.yaml": identRules,
+		"a.go":         "package m\n\nimport _ \"example.com/x\"\n\nvar bad1, worse1, bad2 int\n",
 		// The package and its test variant both report on a.go.
 		"a_test.go": "package m\n",
 		"x/go.mod":  "module example.com/x\n\ngo 1.25\n",
 		"x/x.go":    "package x\n",
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestCompare(t *testing.T) {
 		if want := []string{"5 local/bad", "11 local/worse", "19 local/bad"}; !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", run, got, want)
 		}
-		for _, name := range []string{"a.go", "a_test.go", "go.mod", "golyze.yaml", "x/go.mod", "x/x.go"} {
+		for _, name := range []string{"a.go", "a_test.go", "go.mod", ".golyze.yaml", "x/go.mod", "x/x.go"} {
 			if !slices.Contains(res.Files, filepath.Join(dir, name)) {
 				t.Errorf("%s: %s is not among the files %q", run, name, res.Files)
 			}
@@ -54,8 +54,8 @@ func TestCompare(t *testing.T) {
 func TestUnmatchedPatternsAreNamed(t *testing.T) {
 	useIdentRules(t)
 	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n", "golyze.yaml": identRules, "a.go": "package m\n", "sub/s.go": "package sub\n"})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.25\n", ".golyze.yaml": identRules, "a.go": "package m\n", "sub/s.go": "package sub\n"})
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

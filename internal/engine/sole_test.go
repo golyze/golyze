@@ -29,7 +29,7 @@ func TestSole(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/wanted: shadow\n  local/other: error\n  golyze/unused-suppression: error\n" +
+		".golyze.yaml": "rules:\n  local/wanted: shadow\n  local/other: error\n  golyze/unused-suppression: error\n" +
 			"overrides:\n  - files: [\"p1/**\"]\n    rules:\n      local/wanted: off\n",
 		"p2/i.go": "//golyze:ignore-file local/other a reason\npackage p2\n",
 	}
@@ -39,7 +39,7 @@ func TestSole(t *testing.T) {
 	writeTree(t, dir, files)
 	lint := func(cacheDir string, sole bool) (found string, others int) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}

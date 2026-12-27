@@ -12,7 +12,7 @@ func onlyRulesModule(t *testing.T) {
 	t.Helper()
 	module(t, map[string]string{
 		"go.mod": goMod,
-		"golyze.yaml": "rules:\n  modernize/any: error\n  govet/unusedresult: error\n  golyze/unused-suppression: error\n" +
+		".golyze.yaml": "rules:\n  modernize/any: error\n  govet/unusedresult: error\n  golyze/unused-suppression: error\n" +
 			"  modernize/forvar: shadow\n  staticcheck/SA4006: off\n  unused/unused-object: off\n" +
 			"overrides:\n  - files: [\"b/*.go\"]\n    rules:\n      unused/unused-object: error\n",
 		"a.go":      twoRules,
@@ -104,9 +104,9 @@ func TestRunOnlyRulesNew(t *testing.T) {
 func TestRunOnlyRulesFixesInLaterPasses(t *testing.T) {
 	const src = "package m\n\nfunc F(v interface{}) {\n\tfor _, x := range []int{1} {\n\t\tx := x\n\t\t_ = x\n\t}\n}\n"
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  modernize/any: error\n  modernize/forvar: error\n",
-		"a.go":        src,
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/forvar: error\n",
+		"a.go":         src,
 	})
 	code, stdout, stderr := printed("run", "--rules", "modernize/any", "--fix-suggestions")
 	got, err := os.ReadFile("a.go")

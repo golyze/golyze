@@ -39,7 +39,7 @@ type Check struct {
 	// AlwaysOn: the check runs at the level error, and a configuration that
 	// names it is an error.
 	AlwaysOn bool
-	// Fixable: the check can offer fixes with its findings, so golyze.yaml can
+	// Fixable: the check can offer fixes with its findings, so .golyze.yaml can
 	// say whether they are safe. Registration sets it for the built-in checks.
 	Fixable bool
 	// Style: the check is about style, so golyze rule demote can lower it. It is

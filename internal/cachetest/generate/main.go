@@ -227,7 +227,7 @@ func (p *part) newTree() (*tree, error) {
 		return nil, err
 	}
 	files := maps.Clone(p.files)
-	files[cachetest.Main+"/golyze.yaml"] = p.config.text
+	files[cachetest.Main+"/.golyze.yaml"] = p.config.text
 	if err := files.Write(filepath.Join(dir, "files")); err != nil {
 		return nil, err
 	}

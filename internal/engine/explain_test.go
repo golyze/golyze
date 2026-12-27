@@ -11,7 +11,7 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 )
 
-// Every option that Explain lists is one golyze.yaml takes.
+// Every option that Explain lists is one .golyze.yaml takes.
 func TestExplainedOptionsAreAccepted(t *testing.T) {
 	c, err := config.Default(t.TempDir(), Presets)
 	if err != nil {
@@ -38,7 +38,7 @@ func TestExplainedOptionsAreAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "golyze.yaml")
+	path := filepath.Join(t.TempDir(), ".golyze.yaml")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
 	}

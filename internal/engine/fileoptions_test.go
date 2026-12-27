@@ -102,7 +102,7 @@ overrides:
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": tc.yaml})
+			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": tc.yaml})
 			writeTree(t, dir, tc.files)
 			got, _ := lintTree(t, dir, "")
 			if filesOf(got) != tc.want {
@@ -127,12 +127,12 @@ overrides:
 	}
 	dir, cache := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": yaml("QQ"),
-		"a.go":        strings.Replace(abcFile("m", "a"), "\n", "\n\nimport _ \"example.com/m/dep\"\n", 1),
-		"b.go":        abcFile("m", "b"),
-		"dep/a.go":    abcFile("dep", "a"),
-		"dep/b.go":    abcFile("dep", "b"),
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": yaml("QQ"),
+		"a.go":         strings.Replace(abcFile("m", "a"), "\n", "\n\nimport _ \"example.com/m/dep\"\n", 1),
+		"b.go":         abcFile("m", "b"),
+		"dep/a.go":     abcFile("dep", "a"),
+		"dep/b.go":     abcFile("dep", "b"),
 	})
 	check := func(step, want string) {
 		t.Helper()
@@ -144,11 +144,11 @@ overrides:
 		}
 	}
 	check("none", "")
-	writeTree(t, dir, map[string]string{"golyze.yaml": yaml("ABC")})
+	writeTree(t, dir, map[string]string{".golyze.yaml": yaml("ABC")})
 	check("other options", "b.go dep/b.go")
 	writeTree(t, dir, map[string]string{"dep/a.go": abcFile("dep", "a") + "\nfunc Added() {}\n"})
 	check("edited dependency", "b.go dep/b.go")
-	writeTree(t, dir, map[string]string{"golyze.yaml": yaml("QQ")})
+	writeTree(t, dir, map[string]string{".golyze.yaml": yaml("QQ")})
 	check("first options again", "")
 }
 
@@ -191,8 +191,8 @@ func TestOverrideOptionErrors(t *testing.T) {
 			if tc.rule != "" {
 				rules = "rules:\n  " + tc.id + ": " + tc.rule + "\n"
 			}
-			path := filepath.Join(dir, "golyze.yaml")
-			writeTree(t, dir, map[string]string{"golyze.yaml": rules + "overrides:\n  - { files: [b.go], rules: {\n      " + tc.id + ": " + tc.override + " } }\n"})
+			path := filepath.Join(dir, ".golyze.yaml")
+			writeTree(t, dir, map[string]string{".golyze.yaml": rules + "overrides:\n  - { files: [b.go], rules: {\n      " + tc.id + ": " + tc.override + " } }\n"})
 			c, err := config.Load(path, Presets)
 			if err != nil {
 				t.Fatal(err)
@@ -217,7 +217,7 @@ func TestOverrideSuppressionReason(t *testing.T) {
 	const file = "package m\n\n//golyze:ignore local/bad because\nvar NAME = bad\n"
 	writeTree(t, dir, map[string]string{
 		"go.mod": "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": `rules:
+		".golyze.yaml": `rules:
   local/bad: error
   golyze/suppression-reason: { level: error, options: { pattern: "^because$" } }
 overrides:

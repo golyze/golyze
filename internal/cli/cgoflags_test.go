@@ -52,10 +52,10 @@ func cgoFile(pkg, flag string) string {
 func TestRunRefusesCgoFlagEachTime(t *testing.T) {
 	reached := recordCompiler(t, harmlessFlag)
 	module(t, map[string]string{
-		"go.mod":      goMod,
-		"golyze.yaml": "rules:\n  govet/unusedresult: error\n",
-		"a/a.go":      cgoFile("a", harmlessFlag),
-		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc W() int { return a.V() }\n",
+		"go.mod":       goMod,
+		".golyze.yaml": "rules:\n  govet/unusedresult: error\n",
+		"a/a.go":       cgoFile("a", harmlessFlag),
+		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\nfunc W() int { return a.V() }\n",
 	})
 	t.Setenv("GOLYZE_CACHE", t.TempDir())
 	check := func(name string, fails bool) {

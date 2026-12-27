@@ -40,7 +40,7 @@ func TestBuild(t *testing.T) {
 		}
 	}
 	write(filepath.Join(mod, "go.mod"), "module example.com/m\n\ngo 1.27\n")
-	write(filepath.Join(mod, "golyze.yaml"), "rules:\n  local/noprint: error\n")
+	write(filepath.Join(mod, ".golyze.yaml"), "rules:\n  local/noprint: error\n")
 	write(filepath.Join(mod, "main.go"), "package main\n\nfunc main() { println(1) }\n")
 	write(filepath.Join(rules, "go.mod"), "module example.com/m/rules\n\ngo "+goLine+"\n\nrequire golang.org/x/tools v0.54.0\n")
 	var lines []string

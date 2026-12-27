@@ -45,7 +45,7 @@ var ruleAddCommand = command{
 var ruleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 // ruleNew writes a Go rule to start from, and prints what to do with it.
-// golyze.yaml stays as it is.
+// .golyze.yaml stays as it is.
 func ruleNew(inv invocation) int {
 	name := inv.args[0]
 	fail := func(err error) int {
@@ -85,7 +85,7 @@ func ruleNew(inv invocation) int {
 }
 
 // ruleAdd adds published analyzers to the Go rules, and prints what to do with
-// them. golyze.yaml stays as it is.
+// them. .golyze.yaml stays as it is.
 func ruleAdd(inv invocation) int {
 	fail := func(err error) int {
 		printError(inv.stderr, err)
@@ -146,7 +146,7 @@ func ruleAdd(inv invocation) int {
 	if len(unnamed) > 0 {
 		when := ""
 		if p.cfg.Path == "" {
-			when = ", once there is a golyze.yaml"
+			when = ", once there is a .golyze.yaml"
 		}
 		if len(added) == 1 {
 			fmt.Fprintf(inv.stdout, "<name> is the analyzer's Name, which `golyze explain local` prints%s\n", when)
@@ -182,7 +182,7 @@ func lockRules() (unlock func()) {
 // rulePlace is where a command adds a Go rule.
 type rulePlace struct {
 	dir   string // the working directory
-	home  string // has golyze.yaml, or is dir without one
+	home  string // has .golyze.yaml, or is dir without one
 	rules string // the rule module, which need not exist
 	cfg   *config.Config
 	rel   func(string) string
@@ -256,7 +256,7 @@ func inWorkspace(dir string) bool {
 }
 
 // visibleRuleDirs are the rule directories whose rules a new one in dir is next to.
-// Without a golyze.yaml, which golyze run needs to see any, they are the one
+// Without a .golyze.yaml, which golyze run needs to see any, they are the one
 // that golyze rule new writes to there.
 func visibleRuleDirs(cfg *config.Config, dir string) []string {
 	if cfg.Path != "" {
@@ -306,7 +306,7 @@ func isModuleRoot(dir string) bool {
 	return err == nil && top == dir
 }
 
-// next says how to try rules, after what todo says. They go into golyze.yaml
+// next says how to try rules, after what todo says. They go into .golyze.yaml
 // at shadow, where their findings fail no run.
 func (p *rulePlace) next(ids []string, todo string) string {
 	lines := func(ids []string, indent string) string {
@@ -321,16 +321,16 @@ func (p *rulePlace) next(ids []string, todo string) string {
 		then, also = "next: "+todo+", then ", "next: "+todo+"; "
 	}
 	switch {
-	// golyze init writes golyze.yaml at the root of a module, next to the rule
+	// golyze init writes .golyze.yaml at the root of a module, next to the rule
 	// only when that is where the rule is.
 	case p.cfg.Path == "" && isModuleRoot(p.home):
 		// Not indented: it goes below the one line that golyze init writes. init
 		// records what is there, which is the user's decision.
-		return then + "ask the user, and after they agree run `golyze init` and add to golyze.yaml:\n" +
+		return then + "ask the user, and after they agree run `golyze init` and add to .golyze.yaml:\n" +
 			"rules:\n" + lines(ids, "  ")
 	case p.cfg.Path == "":
 		// Without extends, the file would turn every other rule off.
-		return then + "create golyze.yaml here with:\n" +
+		return then + "create .golyze.yaml here with:\n" +
 			"  extends:\n    - golyze:recommended\n  rules:\n" + lines(ids, "    ")
 	}
 	where := escape.Text(p.rel(p.cfg.Path))

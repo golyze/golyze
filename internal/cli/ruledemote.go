@@ -317,7 +317,7 @@ func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[low
 	if c := preset; c != nil {
 		r := c.Rules[id]
 		if c.Path == "" {
-			return false, notLoweredf("%s sets it for files without a golyze.yaml, which golyze init writes", r.Source)
+			return false, notLoweredf("%s sets it for files without a .golyze.yaml, which golyze init writes", r.Source)
 		}
 		if r.NotInTests {
 			// The entry would need an override that turns the rule off in test files, and

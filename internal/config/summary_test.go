@@ -154,9 +154,9 @@ func TestWeakerLeavesOutAnUnknownRule(t *testing.T) {
 
 func TestWeakerNamesTheLine(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "shared/golyze.yaml", "rules:\n  a/x: error\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      a/x: off\n")
+	write(t, dir, "shared/.golyze.yaml", "rules:\n  a/x: error\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      a/x: off\n")
 	was := parsed(t, dir, "rules:\n  a/x: error\n  a/y: error\n").Summary()
-	now := parsed(t, dir, "extends: [./shared/golyze.yaml]\nrules:\n  a/y: off\nignores:\n  - \"b/**\"\n")
+	now := parsed(t, dir, "extends: [./shared/.golyze.yaml]\nrules:\n  a/y: off\nignores:\n  - \"b/**\"\n")
 	got := now.Weaker(was, allKnown)
 	type place struct {
 		key, file string
@@ -167,7 +167,7 @@ func TestWeakerNamesTheLine(t *testing.T) {
 		rel, _ := filepath.Rel(dir, w.Source)
 		places = append(places, place{w.Key, filepath.ToSlash(rel), w.Line})
 	}
-	want := []place{{"a/x in gen/** from shared", "shared/golyze.yaml", 6}, {"a/y", "golyze.yaml", 3}, {"ignores b/**", "golyze.yaml", 5}}
+	want := []place{{"a/x in gen/** from shared", "shared/.golyze.yaml", 6}, {"a/y", ".golyze.yaml", 3}, {"ignores b/**", ".golyze.yaml", 5}}
 	if !slices.Equal(places, want) {
 		t.Errorf("got %v, want %v", places, want)
 	}

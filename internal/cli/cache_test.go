@@ -123,9 +123,9 @@ func TestCacheRemoval(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	files := goRuleFiles(t, goRule("text 0"))
 	maps.Copy(files, map[string]string{
-		"golyze.yaml": "rules:\n  local/r: error\n",
-		"tagged.go":   "//go:build !never\n\npackage main\n",
-		"c/c.go":      "package c\n\n// enum { A = 1, B = 2 };\nimport \"C\"\n\nvar M = map[int]string{C.A: \"a\", C.B: \"b\"}\n",
+		".golyze.yaml": "rules:\n  local/r: error\n",
+		"tagged.go":    "//go:build !never\n\npackage main\n",
+		"c/c.go":       "package c\n\n// enum { A = 1, B = 2 };\nimport \"C\"\n\nvar M = map[int]string{C.A: \"a\", C.B: \"b\"}\n",
 	})
 	module(t, files)
 	// As a user can write it. The go command and cgo run in other directories.
@@ -308,9 +308,9 @@ func TestRemovalDuringRuns(t *testing.T) {
 	t.Setenv("GOLYZE_CACHE", "cache")
 	t.Cleanup(func() { checkRemoval(t, cacheDir) })
 	files := map[string]string{
-		".gitignore":  "cache\n",
-		"golyze.yaml": on, "main.go": "package main\n\nfunc main() { println(1) }\n",
-		"a/golyze.yaml": on, "a/a.go": "package a\n\nfunc F() { print(1) }\n",
+		".gitignore":   "cache\n",
+		".golyze.yaml": on, "main.go": "package main\n\nfunc main() { println(1) }\n",
+		"a/.golyze.yaml": on, "a/a.go": "package a\n\nfunc F() { print(1) }\n",
 	}
 	maps.Copy(files, rulesIn(t, "a", waits(callRule("print", "in a"))))
 	put(t, files)

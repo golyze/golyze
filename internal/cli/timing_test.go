@@ -10,10 +10,10 @@ import (
 func TestRunTiming(t *testing.T) {
 	t.Setenv("GOLYZE_CACHE", t.TempDir())
 	module(t, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/assign: error\n",
-		"m.go":        "package m\n\nfunc F(a int) {\n\ta = a\n}\n",
-		"b/b.go":      "package b\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/assign: error\n",
+		"m.go":         "package m\n\nfunc F(a int) {\n\ta = a\n}\n",
+		"b/b.go":       "package b\n",
 	})
 	ownGit(t)
 	git(t, "init", "-q")

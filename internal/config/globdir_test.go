@@ -105,7 +105,7 @@ func TestViews(t *testing.T) {
 	top := RealDir(t.TempDir())
 	base := write(t, top, "repo/shared/base.yaml", "ignores: [\"../gen/**\"]\n")
 	write(t, top, "repo/.git/HEAD", "")
-	own := write(t, top, "repo/golyze.yaml", "overrides:\n  - files: [\"api/**\"]\n    rules:\n      a/x: error\n")
+	own := write(t, top, "repo/.golyze.yaml", "overrides:\n  - files: [\"api/**\"]\n    rules:\n      a/x: error\n")
 	both := write(t, top, "repo/both.yaml", "extends: [./shared/base.yaml]\noverrides:\n  - files: [\"api/**\"]\n    rules:\n      a/x: error\n")
 	link := filepath.Join(top, "link")
 	if err := os.Symlink("repo", link); err != nil {

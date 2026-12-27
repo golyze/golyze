@@ -11,7 +11,7 @@ const explainBelow = "golyze: configurations below have their own rule with this
 func TestRulesOfConfigurationsBelow(t *testing.T) {
 	const on = "rules: {local/r: error}\n"
 	goModule := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n"}
-	inSvc := map[string]string{"svc/golyze.yaml": on, "svc/" + rulesFile: noTimeNow}
+	inSvc := map[string]string{"svc/.golyze.yaml": on, "svc/" + rulesFile: noTimeNow}
 	const unknown = "golyze: unknown rule \"local/r\"\n"
 	const inSvcOnly = "  (cd 'svc' && golyze explain local/r)\n"
 	for _, tc := range []struct {
@@ -31,28 +31,28 @@ func TestRulesOfConfigurationsBelow(t *testing.T) {
 			code: 2, stderr: "golyze: unknown rule \"local/s\"\n",
 		},
 		{
-			name: "explain another rule with the ID", files: []map[string]string{inSvc, {"golyze.yaml": on, rulesFile: noTimeNow}}, args: "explain local/r",
+			name: "explain another rule with the ID", files: []map[string]string{inSvc, {".golyze.yaml": on, rulesFile: noTimeNow}}, args: "explain local/r",
 			stdout: "local/r: Do not call time.Now.\n", stderr: explainBelow + inSvcOnly,
 		},
 		{
-			name: "explain the same rule", files: []map[string]string{{"golyze.yaml": on, rulesFile: noTimeNow, "svc/golyze.yaml": "extends: [../golyze.yaml]\n"}}, args: "explain local/r",
+			name: "explain the same rule", files: []map[string]string{{".golyze.yaml": on, rulesFile: noTimeNow, "svc/.golyze.yaml": "extends: [../.golyze.yaml]\n"}}, args: "explain local/r",
 			stdout: "local/r: Do not call time.Now.\n",
 		},
 		{
-			name: "explain with --config", files: []map[string]string{inSvc, {"golyze.yaml": "rules: {}\n"}}, args: "explain --config golyze.yaml local/r",
+			name: "explain with --config", files: []map[string]string{inSvc, {".golyze.yaml": "rules: {}\n"}}, args: "explain --config .golyze.yaml local/r",
 			code: 2, stderr: unknown,
 		},
 		{
 			// It is not built to find it.
-			name: "explain a Go rule", files: []map[string]string{{"svc/golyze.yaml": on, "svc/.golyze/rules/go.mod": "module example.com/rules\n"}}, args: "explain local/r",
+			name: "explain a Go rule", files: []map[string]string{{"svc/.golyze.yaml": on, "svc/.golyze/rules/go.mod": "module example.com/rules\n"}}, args: "explain local/r",
 			code: 2, stderr: unknown + explainBelow + inSvcOnly,
 		},
 		{
-			name: "explain a rule that several take from one", files: []map[string]string{inSvc, {"a/golyze.yaml": "extends: [../svc/golyze.yaml]\n"}}, args: "explain local/r",
+			name: "explain a rule that several take from one", files: []map[string]string{inSvc, {"a/.golyze.yaml": "extends: [../svc/.golyze.yaml]\n"}}, args: "explain local/r",
 			code: 2, stderr: unknown + explainBelow + inSvcOnly,
 		},
 		{
-			name: "explain different rules", files: []map[string]string{inSvc, {"a/golyze.yaml": on, "a/" + rulesFile: noTimeNow}}, args: "explain local/r",
+			name: "explain different rules", files: []map[string]string{inSvc, {"a/.golyze.yaml": on, "a/" + rulesFile: noTimeNow}}, args: "explain local/r",
 			code: 2, stderr: unknown + explainBelow + "  (cd 'a' && golyze explain local/r)\n" + inSvcOnly,
 		},
 		{
@@ -61,8 +61,8 @@ func TestRulesOfConfigurationsBelow(t *testing.T) {
 		},
 		{
 			name: "explain what go leaves out", files: []map[string]string{{
-				"testdata/golyze.yaml": on, "testdata/" + rulesFile: noTimeNow,
-				"left/golyze.yaml": on, "left/" + rulesFile: noTimeNow, "go.mod": "module example.com/m\n\ngo 1.27\n\nignore ./left\n",
+				"testdata/.golyze.yaml": on, "testdata/" + rulesFile: noTimeNow,
+				"left/.golyze.yaml": on, "left/" + rulesFile: noTimeNow, "go.mod": "module example.com/m\n\ngo 1.27\n\nignore ./left\n",
 			}}, args: "explain local/r",
 			code: 2, stderr: unknown,
 		},

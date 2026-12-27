@@ -16,14 +16,14 @@ func TestFailedRunLeavesNoWrites(t *testing.T) {
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	files := map[string]string{
 		"go.mod":                            "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":                       "extends: [golyze:recommended]\n",
+		".golyze.yaml":                      "extends: [golyze:recommended]\n",
 		".golyze/baseline/p0/snapshot.yaml": "no baseline\n",
 	}
 	for i := range 200 {
 		files[fmt.Sprintf("p%d/p.go", i)] = fmt.Sprintf("package p%d\n", i)
 	}
 	writeTree(t, dir, files)
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,8 @@
 # Configuration
 
-[`golyze init`](cli.md#golyze-init) writes a first `golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
+[`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
 
-Each file uses the nearest `golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [The preset](#the-preset) says what is in it.
+Each file uses the nearest `.golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [The preset](#the-preset) says what is in it.
 
 ```yaml
 extends:
@@ -25,7 +25,7 @@ builds:
   default: { tags: [integration] }
 ```
 
-The name has to be `golyze.yaml`: `golyze run` says so about a `golyze.yml` or `.golyze.yaml` that it does not read. A file that turns on no rule, such as one with only `ignores`, replaces the default rules by none, and `golyze run` says that too.
+The name has to be `.golyze.yaml`: `golyze run` says so about a `golyze.yaml`, `golyze.yml` or `.golyze.yml` that it does not read. A file that turns on no rule, such as one with only `ignores`, replaces the default rules by none, and `golyze run` says that too.
 
 Unknown keys, rule IDs and options are errors, and golyze suggests the nearest rule ID, so a typo does not leave a rule off without notice. An unknown rule ID is an error at every level, `off` included, under `rules`, under `overrides` and in extended files. The options of a rule that is on in no file are not checked.
 
@@ -99,8 +99,8 @@ rules:
 In a module where the premise does not hold, the rule reports nothing, and `golyze run` prints one of these lines on standard error:
 
 ```text
-local/pooled is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from golyze.yaml:2
-local/pooled is not needed in this module: it applies to go <1.22, and api/go.mod has 1.24 (set in golyze.yaml:2)
+local/pooled is no longer needed: it applies to go <1.22, and go.mod has 1.24. Remove it from .golyze.yaml:2
+local/pooled is not needed in this module: it applies to go <1.22, and api/go.mod has 1.24 (set in .golyze.yaml:2)
 ```
 
 golyze reads the `require` line of the module's `go.mod`. A `replace` to another version, and a workspace that selects a newer one, are not seen. [Premises](custom-rules.md#premises) has the rest.
@@ -128,12 +128,12 @@ A few of its rules, marked "not in tests", are off in `**/*_test.go`. An entry f
 
 `extends` applies from top to bottom, then `rules`, then the matching `overrides`. A later value replaces an earlier one entirely, options and `fix` included: a value that gives only a level puts them back to the rule's defaults. The exceptions are [`premise`](#premises) and [`style`](custom-rules.md#style-rules): only the entry under `rules` has them, and an override does not change them.
 
-`extends` takes `golyze:recommended` and other `golyze.yaml` files by relative path, which starts with `./` or `../`:
+`extends` takes `golyze:recommended` and other `.golyze.yaml` files by relative path, which starts with `./` or `../`:
 
 ```yaml
 extends:
   - golyze:recommended
-  - ../../golyze.yaml
+  - ../../.golyze.yaml
 ```
 
 It takes no Go module. Several repositories [share rules and levels](custom-rules.md#share-rules-and-levels-between-repositories) through a copy of the file.
@@ -179,7 +179,7 @@ Repeat these options in the override when you only want another level. Turning a
 
 ## Several modules
 
-A `golyze.yaml` applies to every module below it that has none of its own, so one at the root of the repository is enough. The [record of old violations](#old-violations) is per module, in `.golyze/baseline/` next to its `go.mod`.
+A `.golyze.yaml` applies to every module below it that has none of its own, so one at the root of the repository is enough. The [record of old violations](#old-violations) is per module, in `.golyze/baseline/` next to its `go.mod`.
 
 `golyze run` without targets lints the module that it runs in, and its last line names the others. What to do with those depends on whether they are in one workspace:
 
@@ -199,16 +199,16 @@ A `golyze.yaml` applies to every module below it that has none of its own, so on
 
   At the root, `golyze run` does not lint `tools`, and `golyze run ./tools/...` is a usage error. In CI, add a step for each module.
 
-[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. In a module that a `golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `golyze.yaml` would drop the rules of the first.
+[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. In a module that a `.golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `.golyze.yaml` would drop the rules of the first.
 
 ## Several configurations
 
-A directory can have a `golyze.yaml` of its own, for the files in it and below it:
+A directory can have a `.golyze.yaml` of its own, for the files in it and below it:
 
 ```text
-golyze.yaml                    rules for the rest of the repository
+.golyze.yaml                    rules for the rest of the repository
 n.go
-services/billing/golyze.yaml   rules for services/billing
+services/billing/.golyze.yaml   rules for services/billing
 services/billing/main.go
 ```
 
@@ -218,12 +218,12 @@ Configurations are not merged. A nested one stands alone unless it extends the o
 
 ```yaml
 extends:
-  - ../../golyze.yaml
+  - ../../.golyze.yaml
 rules:
   local/errcheck: off
 ```
 
-- **`go.mod`** has the `golyze.yaml` nearest to it, like any file, also when the run lints only a directory below.
+- **`go.mod`** has the `.golyze.yaml` nearest to it, like any file, also when the run lints only a directory below.
 - **A mistake** in any configuration that applies to a linted file exits with code 2, names the file and shows no issues.
 - **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. See [how they run](custom-rules.md#how-they-run).
 - **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on. The options of a Go rule can differ between configurations that see different rule modules.
@@ -231,13 +231,13 @@ rules:
 
 ## Editor completion
 
-[`golyze config schema`](cli.md#golyze-config-schema) prints a JSON Schema of `golyze.yaml` for the golyze you run. Editors that use [yaml-language-server](https://github.com/redhat-developer/yaml-language-server) then complete rule IDs, options and levels, and mark mistakes. Write it to a file:
+[`golyze config schema`](cli.md#golyze-config-schema) prints a JSON Schema of `.golyze.yaml` for the golyze you run. Editors that use [yaml-language-server](https://github.com/redhat-developer/yaml-language-server) then complete rule IDs, options and levels, and mark mistakes. Write it to a file:
 
 ```sh
 golyze config schema > golyze.schema.json
 ```
 
-and point to the file with a comment in `golyze.yaml`. The path is relative to the `golyze.yaml`:
+and point to the file with a comment in `.golyze.yaml`. The path is relative to the `.golyze.yaml`:
 
 ```yaml
 # yaml-language-server: $schema=./golyze.schema.json
@@ -270,7 +270,7 @@ package foo
 - **For a finding on a comment that has no code below it**, such as the last comment of a block, only `//golyze:ignore-file` works.
 - **In an assembly file** (`.s`), no comment suppresses. Leave the file out with [`ignores`](#files), or record the finding in the [baseline](#old-violations).
 
-A mistake in a comment, such as an unknown rule ID, a space after `//` or after a comma, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
+A mistake in a comment, such as an unknown rule ID, a space after `//` or after a comma, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `.golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 
 Two rules check these comments:
 
@@ -316,7 +316,7 @@ An agent that gets stuck on a finding can add a comment and pass, or turn the ru
 ```console
 $ golyze run --new
 new suppression: internal/db/client.go:42: //golyze:ignore local/errcheck best-effort cleanup
-weaker: golyze.yaml:5: local/errcheck went from error to off in internal/gen/**
+weaker: .golyze.yaml:5: local/errcheck went from error to off in internal/gen/**
 golyze: pass: 0 findings in 12 packages; new since origin/main (0 existing not shown)
 ```
 
@@ -324,8 +324,8 @@ golyze: pass: 0 findings in 12 packages; new since origin/main (0 existing not s
 - **For a review by a code owner,** list the files that decide what passes in `CODEOWNERS`. On GitHub, also turn on "Require review from Code Owners" for the default branch:
 
   ```text
-  .golyze/     @your-org/lint-owners
-  golyze.yaml  @your-org/lint-owners
+  .golyze/      @your-org/lint-owners
+  .golyze.yaml  @your-org/lint-owners
   ```
 
   The judgments of [`golyze feedback`](cli.md#golyze-feedback) need no review: a line `**/.golyze/feedback/` with no owner, after these, leaves them out.
@@ -336,12 +336,12 @@ See [Suppressions in the design doc](design.md#suppressions).
 
 ### Lowering rules that are not useful
 
-A rule about style that people keep judging as not useful should not fail runs. [`golyze rule demote`](cli.md#golyze-rule-demote) lowers such a rule to `warning` in `golyze.yaml` and prints the numbers that speak for it:
+A rule about style that people keep judging as not useful should not fail runs. [`golyze rule demote`](cli.md#golyze-rule-demote) lowers such a rule to `warning` in `.golyze.yaml` and prints the numbers that speak for it:
 
 ```console
 $ golyze rule demote
 staticcheck/ST1005: error -> warning (9 of 31 judged findings are not useful)
-  golyze.yaml:14
+  .golyze.yaml:14
 ```
 
 It goes by the committed judgments of [`golyze feedback`](cli.md#golyze-feedback). `golyze run` does not read those, so nothing changes until someone merges what the command wrote. Run it in a scheduled job on the default branch:
@@ -392,7 +392,7 @@ jobs:
 - **Who merges the pull request decides about the lower level**, with the numbers in its description, so do not merge it automatically.
 - **To keep the rule at `error`**, close the pull request, and narrow the rule by the reasons that `golyze rule stats <rule>` prints, or take the [mark](custom-rules.md#style-rules) off a rule of your own. Otherwise the next run opens it again.
 - **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
-- **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the `git ls-files` line above, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/golyze.yaml'` does, which finds a change to any other file. Exclude the files that `extends` names too.
+- **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the `git ls-files` line above, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/.golyze.yaml'` does, which finds a change to any other file. Exclude the files that `extends` names too.
 
 ## Old violations
 
@@ -407,7 +407,7 @@ Old violations are those that the code already has. There are two ways to keep t
 
 New code then has to follow the rule, and the old code can stay as it is:
 
-1. Set the rule to `error` in `golyze.yaml`:
+1. Set the rule to `error` in `.golyze.yaml`:
 
    ```yaml
    rules:
@@ -424,7 +424,7 @@ New code then has to follow the rule, and the old code can stay as it is:
    golyze: pass: the record matches the code
    ```
 
-3. Commit `golyze.yaml` and `.golyze`.
+3. Commit `.golyze.yaml` and `.golyze`.
 
 ### The record
 
@@ -437,7 +437,7 @@ Each rule with recorded violations has one file. It counts by package directory 
 ```
 
 - **`[test]`** marks the external test package (`foo_test`), and `init@a.go` an `init` function in `a.go`.
-- **The files are at the root of the module**, also when a directory below has a `golyze.yaml` of its own. Of a workspace, each module has its own.
+- **The files are at the root of the module**, also when a directory below has a `.golyze.yaml` of its own. Of a workspace, each module has its own.
 - **Edits elsewhere** change nothing, and neither does moving a function to another file of its package.
 
 ### Keep the record up to date

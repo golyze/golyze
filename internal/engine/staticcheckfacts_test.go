@@ -56,9 +56,9 @@ func TestGoRuleWithFactsOfStaticcheck(t *testing.T) {
 		b1 = "// Package b is old.\n//\n// Deprecated: use c.\npackage b\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc Old() {}\n\n// New is new.\n//\n// Deprecated: use Newer.\nfunc New() {}\n\n// Sum adds.\nfunc Sum(x, y int) int { println(); return x + y }\n"
 	)
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  local/uses: error\n  staticcheck/SA1019: error\n  staticcheck/SA4017: error\n",
-		"a/a.go":      "package a\n\nimport \"example.com/m/b\"\n\nfunc A() {\n\tb.Old(\n\t)\n\tb.New(\n\t)\n\tb.Sum(1, 2,\n\t)\n}\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  local/uses: error\n  staticcheck/SA1019: error\n  staticcheck/SA4017: error\n",
+		"a/a.go":       "package a\n\nimport \"example.com/m/b\"\n\nfunc A() {\n\tb.Old(\n\t)\n\tb.New(\n\t)\n\tb.Sum(1, 2,\n\t)\n}\n",
 	})
 	for _, step := range []struct {
 		b    string

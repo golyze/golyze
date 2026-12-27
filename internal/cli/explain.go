@@ -120,7 +120,7 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 	fmt.Fprintf(&level, "Level here: %s", x.Level)
 	switch place := formatPlace(x.Place, rel); {
 	case !x.Settable:
-		level.WriteString(" (always on; golyze.yaml cannot set it)")
+		level.WriteString(" (always on; .golyze.yaml cannot set it)")
 	case place != "":
 		fmt.Fprintf(&level, " (%s)", place)
 	}

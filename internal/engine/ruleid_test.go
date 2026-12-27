@@ -33,14 +33,14 @@ func TestRuleIDs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			files := map[string]string{"golyze.yaml": tc.yaml}
+			files := map[string]string{".golyze.yaml": tc.yaml}
 			maps.Copy(files, tc.files)
 			writeTree(t, dir, files)
 			t.Cleanup(func() { IsWorker, GoRuleModules = false, nil })
 			if tc.worker {
 				IsWorker, GoRuleModules = true, []string{filepath.Join(dir, ".golyze", "rules")}
 			}
-			c, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+			c, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 			if err == nil {
 				_, err = Checks(c)
 			}

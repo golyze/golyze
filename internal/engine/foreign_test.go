@@ -33,7 +33,7 @@ func TestForeign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yaml, err := os.ReadFile(filepath.Join(dir, "golyze.yaml"))
+	yaml, err := os.ReadFile(filepath.Join(dir, ".golyze.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestForeign(t *testing.T) {
 	cacheDir := t.TempDir()
 	run := func() (map[string]string, []string) {
 		t.Helper()
-		cfg, err := config.Parse(filepath.Join(dir, "golyze.yaml"), yaml, Presets)
+		cfg, err := config.Parse(filepath.Join(dir, ".golyze.yaml"), yaml, Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -239,7 +239,7 @@ func TestForeignSuppression(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": identRules + tc.yaml})
+			writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": identRules + tc.yaml})
 			writeTree(t, dir, tc.files)
 			cacheDir := t.TempDir()
 			for _, run := range []string{"cold", "unchanged", "packages from the cache"} {
@@ -256,16 +256,16 @@ func TestForeignSuppression(t *testing.T) {
 	}
 }
 
-// The nearest golyze.yaml of a file sets the rule and what it allows.
+// The nearest .golyze.yaml of a file sets the rule and what it allows.
 func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
 	const src = "package x\n\nvar a int //nolint\n\nvar b int // #nosec\n"
 	n := newNestedTree(t, map[string]string{
-		"golyze.yaml":         "rules: { golyze/foreign-suppression: error }\n",
-		"a.go":                src,
-		"allows/golyze.yaml":  "rules: { golyze/foreign-suppression: { level: warning, options: { allow: [nolint] } } }\n",
-		"allows/a.go":         src,
-		"without/golyze.yaml": "rules: { govet/assign: error }\n",
-		"without/a.go":        src,
+		".golyze.yaml":         "rules: { golyze/foreign-suppression: error }\n",
+		"a.go":                 src,
+		"allows/.golyze.yaml":  "rules: { golyze/foreign-suppression: { level: warning, options: { allow: [nolint] } } }\n",
+		"allows/a.go":          src,
+		"without/.golyze.yaml": "rules: { govet/assign: error }\n",
+		"without/a.go":         src,
 	})
 	const rule = " golyze/foreign-suppression"
 	n.want("nested", "a.go:3"+rule, "a.go:5"+rule, "allows/a.go:5"+rule)
@@ -284,9 +284,9 @@ func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
 func TestForeignSuppressionsOnOneLine(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [\"golyze:recommended\"]\n",
-		"a.go":        "package m\n\n// F is exported.\nfunc F(p string) {\n\tp = p /* #nosec G304 */ //nolint:govet\n}\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "extends: [\"golyze:recommended\"]\n",
+		"a.go":         "package m\n\n// F is exported.\nfunc F(p string) {\n\tp = p /* #nosec G304 */ //nolint:govet\n}\n",
 	})
 	got, _ := lintTree(t, dir, "")
 	want := []string{
@@ -307,7 +307,7 @@ func TestForeignSuppressionOfNamedFiles(t *testing.T) {
 		"a.go":   "package m\n\nvar a int //nolint\n",
 		"b.go":   "package m\n\nvar b int //nolint\n",
 	})
-	cfg, err := config.Parse(filepath.Join(dir, "golyze.yaml"), []byte("rules: { golyze/foreign-suppression: error }\n"), Presets)
+	cfg, err := config.Parse(filepath.Join(dir, ".golyze.yaml"), []byte("rules: { golyze/foreign-suppression: error }\n"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,9 +329,9 @@ func TestForeignSuppressionWithCgo(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": identRules + "  golyze/foreign-suppression: error\n",
-		"a.go":        "package m\n\n// int one(void) { return 1; }\nimport \"C\"\n\nvar bad1 = C.one() //nolint:local\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": identRules + "  golyze/foreign-suppression: error\n",
+		"a.go":         "package m\n\n// int one(void) { return 1; }\nimport \"C\"\n\nvar bad1 = C.one() //nolint:local\n",
 	})
 	got, _ := lintTree(t, dir, "")
 	want := []string{
@@ -349,8 +349,8 @@ func TestForeignSuppressionWithCgo(t *testing.T) {
 func TestForeignOwnFindings(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  staticcheck/ST1000: error\n  staticcheck/ST1020: error\n  unused/unused-object: error\n  golyze/foreign-suppression: error\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/ST1000: error\n  staticcheck/ST1020: error\n  unused/unused-object: error\n  golyze/foreign-suppression: error\n",
 		"a.go": `//nolint
 package a
 
@@ -365,7 +365,7 @@ func b() {}
 func c() {} //nolint
 `,
 	})
-	cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,9 +21,9 @@ func TestIndirectFactsMatchUncached(t *testing.T) {
 		deprecated = "package e\n\ntype X struct{}\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc (X) Old() {}\n"
 	)
 	base := map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
-		"e/e.go":      plain,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
+		"e/e.go":       plain,
 		// x is between: d names e.X only through what x gives it.
 		"x/x.go":         "package x\n\nimport \"example.com/m/e\"\n\ntype T struct{ F e.X }\n\nfunc New() T { return T{} }\n",
 		"d/d.go":         "package d\n\nimport \"example.com/m/x\"\n\nvar V = x.New().F\n\ntype W struct{ T x.T }\n\ntype Other struct{}\n\nfunc (Other) M() {}\n",
@@ -34,7 +34,7 @@ func TestIndirectFactsMatchUncached(t *testing.T) {
 	}
 	run := func(t *testing.T, dir, cacheDir string) ([]string, string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}

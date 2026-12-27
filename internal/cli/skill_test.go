@@ -116,7 +116,7 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 				skillModule(t)
 				// They refuse where golyze is set up.
 				if line == "golyze init" {
-					if err := os.Remove("golyze.yaml"); err != nil {
+					if err := os.Remove(".golyze.yaml"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -148,7 +148,7 @@ func skillModule(t *testing.T) {
 	t.Helper()
 	changedRepo(t)
 	put(t, map[string]string{
-		"golyze.yaml":       "extends: [golyze:recommended]\nrules:\n  local/no_time_now: shadow\n",
+		".golyze.yaml":      "extends: [golyze:recommended]\nrules:\n  local/no_time_now: shadow\n",
 		rulesFile:           noCalls("no_time_now", "time.Now"),
 		"x_windows.go":      "package m\n",
 		"clock.go":          "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
@@ -160,7 +160,7 @@ func skillModule(t *testing.T) {
 
 func TestSkillCommandsIn(t *testing.T) {
 	const text = "# golyze\n\n```sh\ngolyze run --new\ngolyze rule list # all\n```\n\n" +
-		"Run `golyze explain <rule>` or `GOOS=windows golyze run x.go`, with `--fix` too, `golyze`, `golyze.yaml` and `golyze/typecheck`.\n\n" +
+		"Run `golyze explain <rule>` or `GOOS=windows golyze run x.go`, with `--fix` too, `golyze`, `.golyze.yaml` and `golyze/typecheck`.\n\n" +
 		"- like\n\n  ```go\n  f() //golyze:ignore a/b `golyze no`\n  ```\n"
 	want := []string{"GOOS=windows golyze run x.go", "golyze explain <rule>", "golyze rule list", "golyze run --fix", "golyze run --new"}
 	if got := skillCommandsIn(text); !slices.Equal(got, want) {

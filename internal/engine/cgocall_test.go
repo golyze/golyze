@@ -40,7 +40,7 @@ func F(t *T) { C.f(unsafe.Pointer(t)) }
 				t.Setenv("CGO_ENABLED", "1")
 				t.Setenv("CGO_CFLAGS_DISALLOW", disallow)
 				dir := t.TempDir()
-				writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", "golyze.yaml": "rules:\n  govet/cgocall: error\n", "a.go": uses})
+				writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  govet/cgocall: error\n", "a.go": uses})
 				writeTree(t, dir, test.files)
 				got, _ := lintTree(t, dir, t.TempDir())
 				if !slices.Equal(got, test.want) {

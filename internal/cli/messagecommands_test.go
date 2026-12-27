@@ -17,7 +17,7 @@ import (
 
 var (
 	// mention is golyze with the two words after it, where they can be the name
-	// of a command. A file, a path or a comment such as golyze.yaml,
+	// of a command. A file, a path or a comment such as .golyze.yaml,
 	// golyze/typecheck or golyze:ignore is none.
 	mention = regexp.MustCompile(`(?:^|[^\w./-])golyze[ \t]+([a-z][\w-]*)(?:[ \t]+([a-z][\w-]*))?`)
 
@@ -287,7 +287,7 @@ func TestWrongMentions(t *testing.T) {
 		"golyze baseline lists the recorded findings":                              "",
 		"usage: golyze rule <command>":                                             "",
 		"golyze rule %s and `golyze run --new`":                                    "",
-		"golyze.yaml, golyze/typecheck, .golyze/x":                                 "",
+		".golyze.yaml, golyze/typecheck, .golyze/x":                                "",
 		"the golyze rules of this repository":                                      "",
 		"golyze: there is no %q command; use `golyze rule list` to list the rules": "",
 		"run golyze rules":                                                         "golyze rules",

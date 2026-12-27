@@ -26,19 +26,19 @@ import (
 func TestListingReuse(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
-		"a/a.go":      "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n",
-		"b/b.go":      "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
-		"e/e.go":      "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar D string\n",
-		"e/f.go":      "package e\n\nfunc F() int { return 1 }\n",
-		"e/data.txt":  "data\n",
-		"e/other.txt": "other\n",
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
+		"a/a.go":       "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n",
+		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
+		"e/e.go":       "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar D string\n",
+		"e/f.go":       "package e\n\nfunc F() int { return 1 }\n",
+		"e/data.txt":   "data\n",
+		"e/other.txt":  "other\n",
 	})
 	cache := t.TempDir()
 	run := func(cacheDir string) (issues []string, log string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +221,7 @@ func TestEditInvalidates(t *testing.T) {
 	src := "package a\n\nimport \"strings\"\n\nfunc F() {\n\tstrings.ToUpper(\"x\")\n}\n\nfunc G() {\n\tstrings.ToLower(\"y\")\n}\n"
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml":  "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
 		"a/a.go":       src,
 		"a/a_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n",
 		"a/b_plan9.go": "package a\n",
@@ -230,7 +230,7 @@ func TestEditInvalidates(t *testing.T) {
 	cacheDir := t.TempDir()
 	run := func(cacheDir string) (issues []string, log string) {
 		t.Helper()
-		cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,12 +271,12 @@ func TestGoModEdit(t *testing.T) {
 		v1   = "replace example.com/d => ./d1\n"
 	)
 	files := map[string]string{
-		"go.mod":      head + v1,
-		"golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA1019: error\n",
-		"d1/go.mod":   "module example.com/d\n\ngo 1.27\n",
-		"d1/d.go":     "package d\n\nfunc F() {}\n",
-		"d2/go.mod":   "module example.com/d\n\ngo 1.27\n",
-		"d2/d.go":     "package d\n\n// F is old.\n//\n// Deprecated: no.\nfunc F() {}\n",
+		"go.mod":       head + v1,
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA1019: error\n",
+		"d1/go.mod":    "module example.com/d\n\ngo 1.27\n",
+		"d1/d.go":      "package d\n\nfunc F() {}\n",
+		"d2/go.mod":    "module example.com/d\n\ngo 1.27\n",
+		"d2/d.go":      "package d\n\n// F is old.\n//\n// Deprecated: no.\nfunc F() {}\n",
 		"a/a.go": "package a\n\nimport \"example.com/d\"\n\nfunc A(xs []int) {\n\td.F()\n" +
 			"\tfor _, x := range xs {\n\t\tgo func() { println(x) }()\n\t}\n}\n",
 	}
@@ -298,11 +298,11 @@ func TestGoModEdit(t *testing.T) {
 			}
 			dir := t.TempDir()
 			writeTree(t, dir, files)
-			writeTree(t, dir, map[string]string{"golyze.yaml": files["golyze.yaml"] + tc.config})
+			writeTree(t, dir, map[string]string{".golyze.yaml": files[".golyze.yaml"] + tc.config})
 			cacheDir := t.TempDir()
 			run := func(cacheDir string) (issues []string, log string) {
 				t.Helper()
-				cfg, err := config.Load(filepath.Join(dir, "golyze.yaml"), Presets)
+				cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -355,10 +355,10 @@ func TestLinkTargetAppears(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, root, map[string]string{
-				"m/go.mod":      "module example.com/m\n\ngo 1.27\n",
-				"m/golyze.yaml": "rules:\n  staticcheck/SA4017: error\n  staticcheck/SA1019: error\n  govet/buildtag: error\n",
-				"m/a/a.go":      "package a\n",
-				"gen/other.txt": "",
+				"m/go.mod":       "module example.com/m\n\ngo 1.27\n",
+				"m/.golyze.yaml": "rules:\n  staticcheck/SA4017: error\n  staticcheck/SA1019: error\n  govet/buildtag: error\n",
+				"m/a/a.go":       "package a\n",
+				"gen/other.txt":  "",
 			})
 			writeTree(t, root, tc.files)
 			if err := os.Symlink(filepath.FromSlash(tc.to), filepath.Join(root, filepath.FromSlash(tc.link))); err != nil {
@@ -403,10 +403,10 @@ func TestConstraintCorrectedInDependency(t *testing.T) {
 	const p = "package p\n\n// E is old.\n//\n// Deprecated: no.\nfunc E() {}\n"
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"go.mod":      "module example.com/m\n\ngo 1.27\n",
-		"golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
-		"m.go":        "package m\n\nimport \"example.com/m/p\"\n\nfunc M() { p.E() }\n",
-		"p/p.go":      "//go:build linux ||\n\n" + p,
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
+		"m.go":         "package m\n\nimport \"example.com/m/p\"\n\nfunc M() { p.E() }\n",
+		"p/p.go":       "//go:build linux ||\n\n" + p,
 	})
 	old := time.Now().Add(-time.Hour)
 	for _, name := range []string{"p/p.go", "p"} {
