@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -151,17 +150,7 @@ func runInit(inv invocation, own bool) int {
 	for _, note := range plan.notes {
 		fmt.Fprintln(stdout, note)
 	}
-	var written []string
-	for _, f := range plan.files {
-		written = append(written, f.Name)
-	}
-	records := map[string]string{}
-	for _, f := range first {
-		for _, p := range f.update.Paths() {
-			records[p] = baseline.Path(f.module)
-		}
-	}
-	writeIgnored(stdout, repo, written, records, rel)
+	writeIgnored(stdout, repo, plan, first, rel)
 	writeOtherModules(stdout, place, lookup, inv.stderr)
 	writeNotSetUp(stdout, place, lookup)
 	writeMisnamed(stderr, lookup, place.modules, relativeTo(real))
@@ -218,57 +207,45 @@ func findWhereCode(o engine.Options, stderr io.Writer) (unrecorded, error) {
 	return findUnrecorded(o, stderr)
 }
 
-// writeIgnored names the files that git leaves out of a commit. records has, by their
-// files, the records that were written.
-func writeIgnored(w io.Writer, dir string, files []string, records map[string]string, rel func(string) string) {
+// writeIgnored names the files of golyze init that git leaves out of a commit.
+func writeIgnored(w io.Writer, dir string, plan *initPlan, first []firstRecord, rel func(string) string) {
 	repo, err := changed.Open(dir)
 	if err != nil {
 		return // not in git
 	}
-	ignored, err := repo.Ignored(slices.Concat(files, slices.Sorted(maps.Keys(records)), slices.Compact(slices.Sorted(maps.Values(records)))))
+	var paths []string
+	for _, f := range plan.files {
+		paths = append(paths, f.Name)
+	}
+	// The first file stands for the record, unless a pattern is about one rule.
+	records := map[string]string{}
+	for _, f := range first {
+		for _, p := range f.update.Paths() {
+			paths, records[p] = append(paths, p), baseline.Path(f.module)
+		}
+	}
+	ignored, err := repo.Ignored(paths)
 	if err != nil {
 		return
-	}
-	whole := map[string]bool{} // the records that git ignores as a whole
-	for _, i := range ignored {
-		whole[i.Path] = slices.Contains(slices.Collect(maps.Values(records)), i.Path)
 	}
 	type reason struct {
 		what, source string
 		line         int
 	}
-	number := map[reason]int{}
-	because := func(i changed.Ignored) reason {
-		what := i.Path
-		if record, ok := records[i.Path]; ok {
-			what = record // one line for all of its files
-		}
-		return reason{what, i.Source, i.Line}
-	}
-	for _, i := range ignored {
-		if !whole[i.Path] {
-			number[because(i)]++
-		}
-	}
 	said := map[reason]bool{}
 	for _, i := range ignored {
-		r := because(i)
-		if said[r] || whole[i.Path] {
-			continue
-		}
-		said[r] = true
-		what, then := rel(i.Path), ""
-		if _, ok := records[i.Path]; ok {
-			then = "Without it, golyze run reports the recorded findings on other machines, such as in CI."
-			if n := number[r] - 1; whole[r.what] {
-				what = rel(r.what)
-			} else if n > 0 {
-				what += fmt.Sprintf(" and %s of the record", count(n, "other file"))
-			}
+		what, then := i.Path, ""
+		if record, ok := records[i.Path]; ok {
+			what, then = record, "Without it, golyze run reports the recorded findings on other machines, such as in CI."
 		} else if filepath.Base(i.Path) == config.FileName {
 			then = "Other machines, such as CI, run without it and without the rules that it will turn on."
 		}
-		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", what, escape.Text(i.Pattern), rel(i.Source), i.Line)
+		r := reason{what, i.Source, i.Line}
+		if said[r] {
+			continue
+		}
+		said[r] = true
+		line := fmt.Sprintf("git ignores %s, by the pattern %s in %s:%d.", rel(what), escape.Text(i.Pattern), rel(i.Source), i.Line)
 		fmt.Fprintln(w, strings.TrimSuffix(line+" "+then, " "))
 	}
 }

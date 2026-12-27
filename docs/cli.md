@@ -267,7 +267,7 @@ staticcheck/ST1005: error -> warning (9 of 31 judged findings are not useful)
 It lowers a style rule from `error` to `warning` when people keep judging it as not useful, and prints the numbers that speak for it. [Lowering rules that are not useful](configuration.md#lowering-rules-that-are-not-useful) has a scheduled job that runs it and opens a pull request.
 
 - **When:** at least 30 [judgments](#golyze-feedback) of findings that `golyze rule sample` picked count and are committed, and more than 10% of them are not useful. `golyze rule stats` has the same numbers, but counts judgments before they are committed. How often a rule fires or is fixed plays no role.
-- **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark. Any other rule with such numbers is named and stays as it is. So does one that only some of the entries for it mark, and golyze names the file and line of each entry without the mark.
+- **Only style rules.** `golyze explain` says whether a rule is one, and [a rule of your own](custom-rules.md#style-rules) needs a mark. Any other rule with such numbers is named and stays as it is. When an entry has the mark and another one that decides for a configuration lacks it, golyze names the latter with its line.
 - **What it changes:** each entry that has the rule at `error`, also in `overrides` and in a file that `extends` names. When a preset sets the level for all files, it adds an entry to `.golyze.yaml`. It turns no rule off.
 - **What it cannot change**, it names with the line, and the rule stays at `error` everywhere: an entry outside the module, behind a symbolic link, or that uses a YAML alias, and a rule that `golyze:recommended` sets for all files but tests, for which the entry and an override have to be written by hand.
 - **Two rules with one ID**, in modules that do not see each other, are lowered each by its own judgments. An entry that both take from one file is not changed.
@@ -939,7 +939,6 @@ A violation is in new code when the code before the change did not have it, and 
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 | `--drop-off-rules` | Also drop the records of files where their rule is off |
 
-- **Files that git ignores:** when git ignores a file that the command wrote, it says so on stderr, with the pattern and its place. Without that file in the repository, other machines report what it records.
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
 - **`--drop-off-rules`** is for a rule that is meant to stay off somewhere, such as with an override for code that nobody will change. It drops the entries that [`golyze baseline`](#golyze-baseline) counts as `(off)`, and the line of the rule says how many. With the override below, the rule is finished once the rest is fixed:
 

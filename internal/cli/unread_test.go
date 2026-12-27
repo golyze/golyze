@@ -61,27 +61,6 @@ func TestInitUpdatesTheSkillsOfAnEarlierGolyze(t *testing.T) {
 	wantInit(t, 0, "Wrote .golyze.yaml.", "Updated "+claudeSkill+", which was from an older golyze.\n")
 }
 
-func TestBaselineUpdateNamesWhatGitIgnores(t *testing.T) {
-	const two = "package m\n\nfunc F(b bool) bool { return b == true }\n\nfunc G(x interface{}) {}\n"
-	for name, tc := range map[string]struct{ ignore, want string }{
-		"one rule": {"staticcheck/\n", "git ignores .golyze/baseline/staticcheck/S1002.yaml, by the pattern staticcheck/ in .gitignore:1. Without it, golyze run reports"},
-		"files":    {"*.yaml\n!/.golyze.yaml\n", "git ignores .golyze/baseline/modernize/any.yaml and 1 other file of the record, by the pattern *.yaml in .gitignore:1."},
-		"all":      {".golyze/\n", "git ignores .golyze/baseline, by the pattern .golyze/ in .gitignore:1."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			repository(t, map[string]string{"go.mod": goMod, "a.go": two, ".gitignore": tc.ignore, ".golyze.yaml": "rules: {staticcheck/S1002: error, modernize/any: error}\n"})
-			code, stdout, stderr := run("baseline", "update")
-			if code != 0 || strings.Count(stderr, "git ignores") != 1 || !strings.Contains(stderr, tc.want) {
-				t.Errorf("exit %d\n%s%s", code, stdout, stderr)
-			}
-			// It has written nothing.
-			if _, _, stderr := run("baseline", "update"); strings.Contains(stderr, "git ignores") {
-				t.Errorf("again: %s", stderr)
-			}
-		})
-	}
-}
-
 func TestLSPNamesAConfigurationThatIsNotRead(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "sub/a.go": "package sub\n", "golyze.yaml": "rules: {}\n"})
 	dir := workingDir(t)

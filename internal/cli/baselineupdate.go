@@ -115,10 +115,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
-		code := u.write(inv.stdout, relativeTo(dir), outside)
-		// Not on stdout, which ends with the result.
-		u.writeIgnored(inv.stderr, updates, shownFrom(dir))
-		return code
+		return u.write(inv.stdout, relativeTo(dir), outside)
 	}
 }
 
@@ -518,19 +515,6 @@ func (u *recordUpdate) write(w io.Writer, rel func(string) string, outside []rep
 		return max(code, 1)
 	}
 	return code
-}
-
-// writeIgnored names the records that were written and that git leaves out of a commit.
-func (u *recordUpdate) writeIgnored(w io.Writer, updates []*baseline.Update, rel func(string) string) {
-	records := map[string]string{}
-	for i, m := range u.modules {
-		for _, p := range updates[i].Paths() {
-			records[p] = baseline.Path(m.dir)
-		}
-	}
-	if len(records) > 0 {
-		writeIgnored(w, u.modules[0].dir, nil, records, rel)
-	}
 }
 
 // writeRules prints how the numbers of each rule changed. in names the module when
