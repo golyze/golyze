@@ -12,13 +12,15 @@ import (
 	"compress/flate"
 	"errors"
 	"fmt"
-	"io"
+	"hash/crc32"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 )
 
 func main() {
@@ -49,8 +51,12 @@ func write(dir, archive, unixTime string) error {
 		return err
 	}
 	z := zip.NewWriter(out)
-	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestCompression) })
 	entries := 0
+	// Compressing takes nearly all of the time, so the files are compressed at
+	// the same time, and written in their order.
+	var files []*file
+	var group sync.WaitGroup
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
 	// WalkDir goes in the order of the names.
 	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -89,15 +95,51 @@ func write(dir, archive, unixTime string) error {
 		if isEntry {
 			entries++
 		}
-		w, err := z.Create(name)
-		if err != nil {
-			return err
-		}
-		_, err = w.Write(data)
-		return err
+		compressed := &file{header: zip.FileHeader{Name: name, Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(data), UncompressedSize64: uint64(len(data))}}
+		files = append(files, compressed)
+		slots <- struct{}{}
+		group.Go(func() {
+			defer func() { <-slots }()
+			compressed.err = compressed.compress(data)
+		})
+		return nil
 	})
+	group.Wait()
 	if err == nil && entries == 0 {
 		err = fmt.Errorf("%s is no build cache", dir)
 	}
+	for _, f := range files {
+		if err == nil {
+			err = f.err
+		}
+		if err == nil {
+			err = f.write(z)
+		}
+	}
 	return errors.Join(err, z.Close(), out.Close())
+}
+
+type file struct {
+	header     zip.FileHeader
+	compressed bytes.Buffer
+	err        error
+}
+
+func (f *file) compress(data []byte) error {
+	w, err := flate.NewWriter(&f.compressed, flate.BestCompression)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(data)
+	return errors.Join(err, w.Close())
+}
+
+func (f *file) write(z *zip.Writer) error {
+	f.header.CompressedSize64 = uint64(f.compressed.Len())
+	w, err := z.CreateRaw(&f.header)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(f.compressed.Bytes())
+	return err
 }
