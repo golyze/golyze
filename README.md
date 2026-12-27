@@ -13,7 +13,7 @@
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/golyze/golyze?style=flat-square&amp;labelColor=3b434d&amp;color=646c76"></a>
 </p>
 
-<p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="docs/rules.md">Rules</a> · <a href="docs/README.md">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
+<p align="center"><a href="#why-golyze">Why golyze?</a> · <a href="#installation">Installation</a> · <a href="#getting-started">Getting started</a> · <a href="https://golyze.dev/rules">Rules</a> · <a href="https://golyze.dev">Documentation</a> · <a href="#roadmap">Roadmap</a></p>
 
 <p align="center">
   <picture>
@@ -33,8 +33,8 @@ The Go team is working on [`go.vet` files](https://github.com/golang/go/issues/8
 ## Highlights
 
 - **Reports what your change added.** Old violations stay out of the way, so a rule can start working before the code is clean.
-- **Any analyzer, next to a few built-in rules.** golyze has the rules of vet and staticcheck, with [every rule on one page](docs/rules.md). One command adds a published [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, and your own need no golyze-specific API.
-- **Fast enough to run on every edit.** 0.04 to 0.35 seconds after a small edit to one file ([benchmarks](docs/benchmarks.md)).
+- **Any analyzer, next to a few built-in rules.** golyze has the rules of vet and staticcheck, with [every rule on one page](https://golyze.dev/rules). One command adds a published [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, and your own need no golyze-specific API.
+- **Fast enough to run on every edit.** 0.04 to 0.35 seconds after a small edit to one file ([benchmarks](https://golyze.dev/benchmarks)).
 - **Says what to do next.** One line per issue, and last how the run ended. `golyze explain <rule>` says more about a rule.
 
 ## Why golyze?
@@ -45,12 +45,12 @@ This works for an analyzer whose findings are all fixed. Until then, one old fin
 
 | | `go.vet` file | golyze |
 |---|---|---|
-| Old violations | Fail the package before its tests run. `disable` turns the analyzer off for a whole package, new code included | Stay in a [baseline](docs/configuration.md#old-violations), and only new ones fail |
+| Old violations | Fail the package before its tests run. `disable` turns the analyzer off for a whole package, new code included | Stay in a [baseline](https://golyze.dev/configuration#old-violations), and only new ones fail |
 | Only what a change added | No | `golyze run --new` |
-| Accepting a single finding | No | A [comment](docs/configuration.md#suppressions) with the reason |
+| Accepting a single finding | No | A [comment](https://golyze.dev/configuration#suppressions) with the reason |
 | Options of an analyzer | Only in its Go code | In `golyze.yaml` |
 | Advice, such as simpler code | Not meant for it, since every finding fails | Level `warning` |
-| Where it runs | `go test`, on the packages that you test | `golyze run`, on the whole module, and in [editors](docs/editors.md) |
+| Where it runs | `go test`, on the packages that you test | `golyze run`, on the whole module, and in [editors](https://golyze.dev/editors) |
 | Checks that a library brings for its users | Yes, the library's own `go.vet` file turns them on | No |
 
 The left column is how Go 1.28 RC 1 behaves with `GOEXPERIMENT=vetfiles`, and can still change. The command `go vet` does not read `go.vet` files.
@@ -76,13 +76,13 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module, [`golyze init`](docs/cli.md#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
+In a Go module, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
 
 ```sh
 golyze init
 ```
 
-It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](docs/configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`, or each new `//nolint` fails `golyze run`.
+It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression`, or each new `//nolint` fails `golyze run`.
 
 Then lint your module:
 
@@ -124,7 +124,7 @@ api/api.go:13:9: local/errcheck: unchecked error
 4 of 4 findings, 0 judged
 ```
 
-**3. Turn it on.** Set it to `error` in `golyze.yaml`, and record the old findings in the [baseline](docs/configuration.md#old-violations), one file for each rule:
+**3. Turn it on.** Set it to `error` in `golyze.yaml`, and record the old findings in the [baseline](https://golyze.dev/configuration#old-violations), one file for each rule:
 
 ```console
 $ golyze baseline update
@@ -173,7 +173,7 @@ FAIL	example.com/shop/store [build failed]
 FAIL
 ```
 
-For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go mod tidy` without it removes the rules from `go.mod` again. Most repositories should wait with this step until the experiment is over. [Move a rule to a go.vet file](docs/custom-rules.md#move-a-rule-to-a-govet-file) has the commands, what to do about findings that come back, and which analyzers cannot move, since `go test` lets none open files by itself.
+For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go mod tidy` without it removes the rules from `go.mod` again. Most repositories should wait with this step until the experiment is over. [Move a rule to a go.vet file](https://golyze.dev/custom-rules#move-a-rule-to-a-govet-file) has the commands, what to do about findings that come back, and which analyzers cannot move, since `go test` lets none open files by itself.
 
 ### With a coding agent
 
@@ -183,13 +183,13 @@ For now, Go reads these files only with `GOEXPERIMENT=vetfiles` set, and a `go m
 - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
 ```
 
-With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](docs/cli.md#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it adds a suppression or weakens a rule. Another skill has it [turn conventions into rules](docs/custom-rules.md).
+With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](https://golyze.dev/cli#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it adds a suppression or weakens a rule. Another skill has it [turn conventions into rules](https://golyze.dev/custom-rules).
 
 ## Rules
 
-**[All rules](docs/rules.md)** are on one page, with what each reports.
+**[All rules](https://golyze.dev/rules)** are on one page, with what each reports.
 
-- **On without a configuration:** about 140 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [The preset](docs/configuration.md#the-preset) says how they are chosen.
+- **On without a configuration:** about 140 rules that are rarely wrong in any Go repository, on mistakes and on Go's own idioms, from staticcheck, govet and modernize, and a rule against `//nolint` and the other comments that golyze does not honor. [The preset](https://golyze.dev/configuration#the-preset) says how they are chosen.
 - **An analyzer that golyze does not have:** `golyze rule add` with its package. See [Custom rules](#custom-rules).
 - **A single built-in rule:** give it a level under `rules`.
 
@@ -219,7 +219,7 @@ ignores:
   - "internal/gen/**"
 ```
 
-To accept a single finding, write a [`//golyze:ignore`](docs/configuration.md#suppressions) comment that names the rule and gives the reason. See [Configuration](docs/configuration.md) for levels, the preset and options per file.
+To accept a single finding, write a [`//golyze:ignore`](https://golyze.dev/configuration#suppressions) comment that names the rule and gives the reason. See [Configuration](https://golyze.dev/configuration) for levels, the preset and options per file.
 
 ## Custom rules
 
@@ -253,7 +253,7 @@ rules:
 - **Versions live in `go.mod`.** The directory is a Go module of its own, so Dependabot and Renovate can update it.
 - **No second pass.** golyze builds the analyzers in, and they share its type checking and cache.
 
-See [Custom rules](docs/custom-rules.md) for writing one, its tests, message and fixes, and [premises](docs/custom-rules.md#premises), with which golyze tells you when a rule is no longer needed.
+See [Custom rules](https://golyze.dev/custom-rules) for writing one, its tests, message and fixes, and [premises](https://golyze.dev/custom-rules#premises), with which golyze tells you when a rule is no longer needed.
 
 ## Roadmap
 

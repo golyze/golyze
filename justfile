@@ -135,9 +135,11 @@ site-check: site-install && site-links
     cd site && corepack pnpm run build
     cd site && corepack pnpm run check-plain
 
-# The part of site-check that needs a built site and no packages.
+# The part of site-check that needs a built site and no packages. Links to
+# golyze.dev are looked up in the built site, since the published one does not
+# have the pages and headings of the change yet.
 site-links:
-    lychee --offline --include-fragments --no-progress *.md docs/*.md docs/brand/*.md
+    lychee --offline --include-fragments --no-progress --remap "https://golyze\.dev/([^#]+) file://$PWD/site/.vitepress/dist/\$1.html" *.md docs/*.md docs/brand/*.md
     lychee --offline --include-fragments --no-progress --root-dir "$PWD/site/.vitepress/dist" site/.vitepress/dist/*.html
 
 # Serve the documentation site and reload it on a change of docs.

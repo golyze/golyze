@@ -74,6 +74,8 @@ Other tests compare what is written by hand with the code: the commands, flags a
 
 `site` builds a site from the pages of `docs` for users, with [VitePress](https://vitepress.dev). The pages stay ordinary Markdown that reads well on GitHub: no front matter, HTML, components or other syntax of VitePress, and nothing but the language after a code fence. The build refuses what could run code. What only the site needs is in `site`, and `site/.vitepress/config.ts` lists the published pages. A link to any other file leads to GitHub.
 
+`README.md` links to the published pages on golyze.dev, without `.html`, as in `https://golyze.dev/cli#cache`. The pages of `docs` link to each other as files, which works on GitHub and on the site. The link check covers both.
+
 The start page shows "Why golyze?", "Installation", "Getting started" and one of the highlights of `README.md`. It finds them by their headings, and the build fails when one is gone. Its first screen and the look of the site are in `site/.vitepress/theme`. The site follows the light or dark setting of the system, and loads nothing from another host.
 
 ```sh
