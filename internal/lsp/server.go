@@ -117,8 +117,17 @@ type server struct {
 	initialized, stopping bool
 	encoding              string
 	watches               bool
-	trusted               []string
-	writeErr              error
+	// relative is whether the client watches a pattern below a base of its own,
+	// which it has to for what lies outside of its workspace folders.
+	relative bool
+	folders  []string
+	// outside are the watchers that checks wanted there, registered those of them
+	// that the client was asked for, and registrations how often.
+	outside       map[watcher]bool
+	registered    []watcher
+	registrations int
+	trusted       []string
+	writeErr      error
 	// actions are the kinds of code actions that the client can take.
 	actions []string
 
@@ -168,6 +177,8 @@ type module struct {
 	dependent, preempted bool
 	// files is what the editor has.
 	files map[string]shown
+	// reads are the files that the last check read, as reads has them.
+	reads []string
 	// problems are the messages about the last check.
 	problems []string
 }
@@ -177,6 +188,7 @@ func Serve(o Options) int {
 	s := &server{
 		Options: o, events: make(chan func()), encoding: utf16Encoding,
 		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, paths: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
+		outside: map[watcher]bool{},
 	}
 	messages := make(chan *message)
 	go func() {
@@ -352,6 +364,7 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 		return nil, err
 	}
 	s.initialized, s.trusted, s.watches = true, trusted, p.Capabilities.Workspace.DidChangeWatchedFiles.DynamicRegistration
+	s.relative, s.folders = p.Capabilities.Workspace.DidChangeWatchedFiles.RelativePatternSupport, foldersOf(p)
 	if slices.Contains(p.Capabilities.General.PositionEncodings, utf8Encoding) {
 		s.encoding = utf8Encoding
 	}
@@ -366,22 +379,6 @@ func (s *server) initialize(params json.RawMessage) (any, error) {
 		"capabilities": capabilities,
 		"serverInfo":   map[string]any{"name": "golyze", "version": s.Version},
 	}, nil
-}
-
-// watch asks the client to report changes on disk.
-func (s *server) watch() {
-	if !s.watches {
-		return
-	}
-	var watchers []any
-	for _, glob := range watched {
-		watchers = append(watchers, map[string]any{"globPattern": glob})
-	}
-	s.write(map[string]any{"id": "watch", "method": "client/registerCapability", "params": map[string]any{
-		"registrations": []any{map[string]any{
-			"id": "watch", "method": "workspace/didChangeWatchedFiles", "registerOptions": map[string]any{"watchers": watchers},
-		}},
-	}})
 }
 
 func (s *server) opened(path string, doc document) {
@@ -499,26 +496,50 @@ func (s *server) savedFile(path string) {
 
 func (s *server) closed(path string) {
 	delete(s.openRest, path)
-	doc, open := s.docs[path]
+	_, open := s.docs[path]
 	delete(s.docs, path)
-	m := s.modules[load.ModuleRoot(filepath.Dir(path))]
-	if !open || m == nil {
-		return
+	m, outdated := s.modules[load.ModuleRoot(filepath.Dir(path))], false
+	if open && m != nil {
+		// Modules that depend on this one can have read text that is gone now.
+		if s.wasRead(path) {
+			s.moduleChanged(m.dir)
+		}
+		// The findings can be about a text that is gone now, also when the editor
+		// went back to the one on disk after the check. They can also be placed in
+		// a text that was edited while the check ran.
+		last, ok := m.docs[path]
+		sh, shows := m.files[path]
+		outdated = !ok || !onDisk(path, last.text) || shows && sh.base != nil && !onDisk(path, sh.base)
 	}
-	// Modules that depend on this one can have read text that is gone now.
-	if s.wasRead(path) {
-		s.moduleChanged(m.dir)
-	}
-	// The findings can be about a text that is gone now, also when the editor
-	// went back to the one on disk after the check. They can also be placed in a
-	// text that was edited while the check ran.
-	sh, shows := m.files[path]
-	if last, ok := m.docs[path]; !ok || !onDisk(path, last.text) || shows && sh.base != nil && !onDisk(path, sh.base) {
+	s.showAgain(path)
+	if outdated {
 		s.check(m)
-	} else if len(sh.diagnostics) > 0 && sh.text != sha256.Sum256(doc.text) {
-		// The editor moved them along with edits that are gone.
-		sh.version = nil
-		s.publish(path, sh)
+	}
+}
+
+// showAgain sends the findings of a closed file, placed in the text on disk.
+// Neovim drops them with the buffer, and a check does not send what it has sent.
+func (s *server) showAgain(path string) {
+	// Not only that of its directory: a go.mod can have come or gone since the check.
+	for _, m := range s.modules {
+		sh, ok := m.files[path]
+		if !ok {
+			continue
+		}
+		had := len(sh.diagnostics) > 0
+		if !onDisk(path, sh.base) {
+			text, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			sh = movedTo(sh, document{text: text})
+		}
+		sh.version, sh.edited, sh.lines = nil, nil, nil
+		// Other editors keep what they show, so an empty list is sent too.
+		if had || len(sh.diagnostics) > 0 {
+			s.publish(path, sh)
+		}
+		m.files[path] = sh
 	}
 }
 
@@ -536,11 +557,13 @@ func (s *server) changedOnDisk(p watchedFilesParams) {
 			}
 			delete(s.saved, path)
 		}
-		s.adopt(path)
-		if root := codeOf(path); root != "" {
-			s.moduleChanged(root)
+		for _, file := range s.affected(path) {
+			s.adopt(file)
+			if root := codeOf(file); root != "" {
+				s.moduleChanged(root)
+			}
+			changed = append(changed, changes(file, reads))
 		}
-		changed = append(changed, changes(path, reads))
 	}
 	for _, m := range s.modules {
 		if slices.ContainsFunc(changed, func(concerns func(string) bool) bool { return concerns(m.dir) }) {

@@ -237,8 +237,11 @@ func changes(path string, reads func(module, path string) bool) (concerns func(m
 	}
 	switch {
 	case about != "":
+		// An event can name a file without the symbolic links of a module.
+		about = resolved(about)
 		return func(module string) bool {
-			return within(about, module) || within(module, about) || reads(module, path)
+			at := resolved(module)
+			return within(about, at) || within(at, about) || reads(module, path)
 		}
 	case isCode(path):
 		root := load.ModuleRoot(dir)
@@ -246,7 +249,8 @@ func changes(path string, reads func(module, path string) bool) (concerns func(m
 		if rel, err := filepath.Rel(root, path); err != nil || strings.Contains("/"+rel, "/.") {
 			return nowhere
 		}
-		return func(module string) bool { return module == root }
+		root = resolved(root)
+		return func(module string) bool { return resolved(module) == root }
 	}
 	return func(module string) bool { return reads(module, path) }
 }
@@ -255,7 +259,3 @@ func isGo(path string) bool { return strings.HasSuffix(path, ".go") }
 
 // isCode reports whether a file is Go or assembly, which findings are in.
 func isCode(path string) bool { return isGo(path) || report.IsAssembly(path) }
-
-// watched are the files whose changes on disk the client is asked to report.
-// A file that extends names can have any name, of which the YAML ones are watched.
-var watched = []string{"**/*.go", "**/*.s", "**/go.mod", "**/go.work", "**/*.yaml", "**/*.yml", "**/" + recordDir + "/**"}

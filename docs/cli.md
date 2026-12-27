@@ -1030,8 +1030,10 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 **When it checks.** golyze checks the whole module that a file is in, as `golyze run` does in the root of the module. A new check ends the one that runs. It starts:
 
 - when a file is opened or saved;
-- when a `.go` or `.s` file, `go.mod`, `go.work`, `.golyze.yaml` or a file below `.golyze` changes on disk, if the editor reports that;
+- when a `.go` or `.s` file, `go.mod`, `go.work`, `.golyze.yaml` or a file below `.golyze` changes on disk, or a directory with such files is renamed, moved or deleted, if the editor reports that;
 - when a configuration that [`extends`](configuration.md) leads to changes, or a file below the `.golyze` beside it, also when it lies elsewhere. This checks the modules that read it. On disk, golyze sees one with another name than `.golyze.yaml` when it ends in `.yaml` or `.yml`.
+
+golyze asks the editor to watch its workspace, and, outside of it, the directories that the last check read: those of configurations, such as a `.golyze.yaml` above the module, of a `go.work` above it, and of the modules that the `go.work` uses. An editor that cannot watch outside of its workspace (`relativePatternSupport` in the protocol) reports no change there, and golyze then sees it when a file of the module is opened or saved. So does a new `.golyze.yaml` in a directory above that no check has read.
 
 A module where no Go file has a `.golyze.yaml` in its directory or above is not checked.
 

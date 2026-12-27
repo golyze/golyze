@@ -15,7 +15,8 @@ type initializeParams struct {
 		} `json:"general"`
 		Workspace struct {
 			DidChangeWatchedFiles struct {
-				DynamicRegistration bool `json:"dynamicRegistration"`
+				DynamicRegistration    bool `json:"dynamicRegistration"`
+				RelativePatternSupport bool `json:"relativePatternSupport"`
 			} `json:"didChangeWatchedFiles"`
 		} `json:"workspace"`
 		TextDocument struct {
@@ -29,6 +30,25 @@ type initializeParams struct {
 		} `json:"textDocument"`
 	} `json:"capabilities"`
 	InitializationOptions json.RawMessage `json:"initializationOptions"`
+	RootURI               string          `json:"rootUri"`
+	WorkspaceFolders      []struct {
+		URI string `json:"uri"`
+	} `json:"workspaceFolders"`
+}
+
+// foldersOf returns the folders of the workspace, without symbolic links.
+func foldersOf(p initializeParams) []string {
+	uris := []string{p.RootURI}
+	for _, f := range p.WorkspaceFolders {
+		uris = append(uris, f.URI)
+	}
+	var out []string
+	for _, uri := range uris {
+		if path := pathOf(uri); path != "" {
+			out = append(out, resolved(path))
+		}
+	}
+	return out
 }
 
 // documentParams are those of every notification about a document. Each has a
