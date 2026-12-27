@@ -55,7 +55,7 @@ jobs:
           git config user.name "$BOT"
           git config user.email "$id+$BOT@users.noreply.github.com"
       - id: release
-        uses: golyze/release-action@v0.0.2
+        uses: golyze/release-action@v0.0.3
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         with:

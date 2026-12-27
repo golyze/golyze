@@ -19,6 +19,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: golyze/release-action@v0.0.2
+      - uses: golyze/release-action@v0.0.3
         with:
           title: ${{ github.event.pull_request.title }}
