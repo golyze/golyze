@@ -4,6 +4,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,8 +18,11 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/rulemod"
 	"golang.org/x/mod/semver"
 )
@@ -81,6 +86,7 @@ func ruleNew(inv invocation) int {
 	}
 	fmt.Fprintf(inv.stdout, "wrote %s, with a test in %s and its examples in %s\n%s", at(made.Rule), at(made.Test), at(made.Data),
 		p.next([]string{"local/" + name}, fmt.Sprintf("edit the rule and the examples, run `%s` in %s", test, escape.Text(p.rel(p.rules)))))
+	p.writeEnded(inv.stderr)
 	return 0
 }
 
@@ -154,6 +160,7 @@ func ruleAdd(inv invocation) int {
 			fmt.Fprintf(inv.stdout, "`golyze explain local` prints the names of %s%s\n", strings.Join(unnamed, ", "), when)
 		}
 	}
+	p.writeEnded(inv.stderr)
 	if len(refused) > 0 {
 		return 2
 	}
@@ -186,6 +193,8 @@ type rulePlace struct {
 	rules string // the rule module, which need not exist
 	cfg   *config.Config
 	rel   func(string) string
+	// ended has, by rule, the number of judgments that counted until write.
+	ended map[string]int
 	// goRules are the names of the Go rules there are, once nameTaken needed them.
 	goRules []string
 }
@@ -205,6 +214,45 @@ func findRulePlace() (*rulePlace, error) {
 	}
 	p.rules = config.RuleDir(filepath.Join(p.home, config.FileName))
 	return p, nil
+}
+
+// endedJudgments counts the judgments in the repository of rules that were as before
+// has it, when they are not any more.
+func (p *rulePlace) endedJudgments(before string) map[string]int {
+	if before == "" || detects.ReadGoModule(p.rules).Hash == before {
+		return nil
+	}
+	real, err := filepath.EvalSymlinks(p.home)
+	if err != nil {
+		return nil
+	}
+	top, err := rename.Top(real)
+	if err != nil {
+		top = real
+	}
+	tree, err := rename.Walk(top)
+	if err != nil {
+		return nil
+	}
+	out := map[string]int{}
+	for _, path := range tree.Judgments {
+		if j, err := baseline.ReadJudgment(path); err == nil && j.Detects == before {
+			out[j.Rule]++
+		}
+	}
+	return out
+}
+
+// writeEnded says which judgments no longer count.
+func (p *rulePlace) writeEnded(w io.Writer) {
+	if len(p.ended) == 0 {
+		return
+	}
+	var of []string
+	for _, id := range slices.Sorted(maps.Keys(p.ended)) {
+		of = append(of, fmt.Sprintf("%s (%d)", escape.Text(id), p.ended[id]))
+	}
+	fmt.Fprintf(w, "golyze: judgments that no longer count, since those of a rule hold only while the source of all rules in %s stays as it is: %s\n", escape.Text(p.rel(p.rules)), strings.Join(of, ", "))
 }
 
 func (p *rulePlace) module() rulemod.Module {
@@ -230,6 +278,11 @@ func toolsVersion() string {
 }
 
 func (p *rulePlace) write(c *rulemod.Change) error {
+	before := ""
+	if load.IsModuleRoot(p.rules) {
+		before = detects.ReadGoModule(p.rules).Hash
+	}
+	defer func() { p.ended = p.endedJudgments(before) }()
 	top, err := baseline.ModuleRoot(p.home)
 	if err != nil {
 		top = p.home

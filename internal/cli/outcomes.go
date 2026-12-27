@@ -16,6 +16,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/outcomes"
 	"github.com/golyze/golyze/internal/report"
@@ -424,8 +425,12 @@ func (n *noting) rule(id, file string) (string, error) {
 		return "", err
 	}
 	s := n.rules.StateOf(n.options.Dir, c, id, file)
-	n.states[key] = hashOf(s.Off, c.LevelFor(id, file), s.Detects, s.Options)
+	n.states[key] = stateHash(s, c.LevelFor(id, file))
 	return n.states[key], nil
+}
+
+func stateHash(s engine.RuleState, level config.Level) string {
+	return hashOf(s.Off, level, s.Detects, s.Options)
 }
 
 // sourceText is a file as the run read it.

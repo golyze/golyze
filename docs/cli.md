@@ -73,6 +73,7 @@ It takes the import paths of packages with a [`go/analysis`](https://pkg.go.dev/
 
 - **Version:** without one, it is the newest, as for `go get`. For an analyzer that is there already, golyze adds nothing and names the command that changes the version.
 - **Other versions:** as with `go get`, adding a package can upgrade or downgrade modules that the rules require already, those of other analyzers included. golyze prints a line for each of those that `go.mod` already required directly, such as `downgraded golang.org/x/tools v0.54.0 => v0.20.0`. `added` names the version that `go.mod` ends up with, and says so when that is not the version that you asked for.
+- **Judgments:** it changes the source of the rules, so all that [`golyze feedback`](#golyze-feedback) recorded for the rules in this module stop counting, as after `golyze rule new`. Both commands say how many of which rules. Add all rules before you judge the findings of one.
 - **Network:** it needs what `go get` needs, and uses the module cache of the `go` command.
 - **Code:** it runs none of the package's code.
 - **Exit code:** 0 when all analyzers were added. Otherwise 2: golyze adds those that it can and gives the reason for each of the others on stderr. The package offers no analyzer, more than one, or one that needs arguments, or the rules do not build with it.
@@ -95,6 +96,7 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 - **Configurations:** the `.golyze.yaml` next to the rule and every file in the repository that extends it, whatever its name, `overrides` included. Comments and formatting stay.
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
 - **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID when the `Name` is all that changed in the rules. Any other edit of their source, also of a comment, [ends judgments](#golyze-feedback). golyze renames those of the rule too, and names on stderr the files of those that do not count.
+- **Outcomes:** the [findings that are open](#outcomes-of-findings) in this checkout go on under the new ID. What was counted before stays under the old one.
 - **Baselines:** the file of the rule gets the new name. What another branch recorded under the old ID is reported after the merge, and [`golyze baseline update`](#golyze-baseline-update) repairs it.
 
 Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `.golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
@@ -215,6 +217,10 @@ It lints the module and lists each finding that a `//golyze:ignore` comment, a l
 - **Not held back** are findings that `golyze run` reports, that the baseline has or that the rule has at `shadow` everywhere. It only counts them.
 - **Options** that `.golyze.yaml` sets are named with their lines. What an option leaves out, golyze cannot tell.
 - **For a rule that can open files by itself**, it names the line, as [`golyze explain`](#golyze-explain) does. The rule may still [move to a `go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file): golyze cannot tell whether a run reaches the line.
+- **Where golyze never runs the rule**, it cannot tell what comes back, and prints a line instead:
+  - directories whose configuration does not have the rule, such as `not run in api: api/.golyze.yaml does not have it`;
+  - files that the build leaves out. The run takes the tags of [`builds`](configuration.md#files) and of `GOFLAGS`;
+  - the module, when the [premise](custom-rules.md#premises) of the rule does not hold there.
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 
 ## `golyze rule stats`
@@ -608,6 +614,7 @@ An issue is not new when the code before the change had:
 |---|---|
 | Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
 | A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one |
+| Code was moved here from another module | All of its issues, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](#golyze-baseline-update) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
 | Other issues are now under an old `//nolint` | The comment is not new |
 | An old `//nolint` or other comment of another tool was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
@@ -659,7 +666,7 @@ The files are those that git tracks or would add, and submodules are left out. T
 
 - **Shared configurations:** when several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names.
 - **What golyze compares:** the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now.
-- **Not listed:** an equivalent rewrite, a rule of your own that was only renamed, what an upgrade of golyze changed in a preset, and the first `.golyze.yaml` of a module. Options, `builds` and fixes are not compared.
+- **Not listed:** a new version of a module that the [Go rules](custom-rules.md) require, although an analyzer from it can detect less, an equivalent rewrite, a rule of your own that was only renamed, what an upgrade of golyze changed in a preset, and the first `.golyze.yaml` of a module. Options, `builds` and fixes are not compared.
 - **When golyze cannot read the configuration from before the change,** it says so on stderr and lists nothing.
 
 **`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
