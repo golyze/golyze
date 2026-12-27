@@ -26,15 +26,15 @@ end
 
 local function text() return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, true), "\n") .. "\n" end
 
--- quickfix chooses the one fix of the finding in a line.
-local function quickfix(line)
+-- quickfix chooses the fix of the finding in a line, or its action with a title.
+local function quickfix(line, title)
   local found
   wait("the finding in line " .. line, function()
     found = vim.diagnostic.get(0, { lnum = line - 1 })[1]
     return found ~= nil
   end)
   vim.api.nvim_win_set_cursor(0, { line, found.col })
-  vim.lsp.buf.code_action({ apply = true })
+  vim.lsp.buf.code_action({ apply = true, filter = function(a) return vim.startswith(a.title, title or "Fix ") end })
 end
 
 local function steps()
@@ -54,6 +54,14 @@ local function steps()
   quickfix(7)
   wait("the quick fix", function() return text() ~= before end)
   out.fixed = text()
+
+  -- Before the next check, which has another line for the finding.
+  vim.api.nvim_buf_set_lines(0, 0, 0, false, { "// Unsaved." })
+  wait("the finding in its new line", function() return #vim.diagnostic.get(0, { lnum = 5 }) == 1 end)
+  local unsaved = text()
+  quickfix(6, "Add //golyze:ignore ")
+  wait("the comment", function() return text() ~= unsaved end)
+  out.ignored = text()
 
   vim.cmd("silent write")
   vim.cmd.edit(project .. "/a/new.go")

@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/memory"
@@ -211,6 +212,8 @@ func (w *lspWarnings) Write(p []byte) (int, error) {
 
 func findingOf(is report.Issue) lsp.Finding {
 	f := lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, EndLine: is.End.Line, EndColumn: is.End.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()}
+	// With a Source, a //line directive shows it elsewhere than the comment belongs.
+	f.CanIgnore = is.Source.Filename == "" && (is.Rule == linters.ForeignSuppression || !report.AboutGolyze(is.Linter, is.Rule))
 	if fx := is.Fix(); fx != nil {
 		f.Fix = config.FixSuggestion
 		if fx.Safe {

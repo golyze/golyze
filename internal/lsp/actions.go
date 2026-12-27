@@ -69,6 +69,7 @@ func (s *server) codeActions(m *message) (any, error) {
 	listQuickFixes := func() {
 		if wants(quickFix) || len(only) == 0 && slices.Contains(s.actions, quickFix) {
 			actions = append(actions, s.quickFixes(in, path, p)...)
+			actions = append(actions, s.ignoreActions(in, path, p)...)
 		}
 	}
 	// Only when it is asked for: editors ask for all at each move of the cursor,
@@ -99,17 +100,12 @@ func (s *server) codeActions(m *message) (any, error) {
 	return later, nil
 }
 
-// quickFixes returns the fixes of the findings that the range touches, or that
-// the client names: Neovim 0.11 names those of the cursor's line.
+// quickFixes returns the fixes of the findings that the client asks about.
 func (s *server) quickFixes(m *module, path string, p codeActionParams) []codeAction {
 	var out []codeAction
 	outdated := false
 	for _, d := range m.files[path].diagnostics {
-		named := func(c namedDiagnostic) bool {
-			return c.Code == d.Code && c.Message == d.Message && c.Range.Start == d.Range.Start
-		}
-		touches := !d.Range.End.before(p.Range.Start) && !p.Range.End.before(d.Range.Start)
-		if d.offer.Fix == "" || !touches && !slices.ContainsFunc(p.Context.Diagnostics, named) {
+		if d.offer.Fix == "" || !p.touches(d) && !p.names(d) {
 			continue
 		}
 		if len(out) == 0 {
@@ -121,7 +117,7 @@ func (s *server) quickFixes(m *module, path string, p codeActionParams) []codeAc
 		first, _, _ := strings.Cut(d.Message, "\n")
 		a := codeAction{
 			Title: fmt.Sprintf("Fix %s: %s", d.Code, first), Kind: quickFix, Diagnostics: []diagnostic{d},
-			IsPreferred: d.offer.Fix == config.FixSafe, Data: &d.offer,
+			IsPreferred: d.offer.Fix == config.FixSafe, Data: &choice{Finding: d.offer},
 		}
 		if !a.IsPreferred {
 			a.Title += " (suggestion)"
@@ -131,20 +127,23 @@ func (s *server) quickFixes(m *module, path string, p codeActionParams) []codeAc
 	return out
 }
 
-// resolve gives a quick fix its edit. Without one, a client changes nothing, and
+// resolve gives an action its edit. Without one, a client changes nothing, and
 // the user is told why by a message: an error would not be shown in VS Code.
 func (s *server) resolve(m *message) (any, error) {
 	var chosen struct {
-		Data *Finding `json:"data"`
+		Data *choice `json:"data"`
 	}
 	if err := json.Unmarshal(m.Params, &chosen); err != nil {
 		return nil, err
 	}
 	action := m.Params
-	f := chosen.Data
-	if f == nil || len(m.ID) == 0 {
+	if chosen.Data == nil || len(m.ID) == 0 {
 		return action, nil // Neovim asks also when there is an edit
 	}
+	if chosen.Data.Ignore {
+		return s.resolveIgnore(action, *chosen.Data)
+	}
+	f := &chosen.Data.Finding
 	refuse := func(why string) (any, error) {
 		s.warn(fmt.Sprintf("golyze did not apply the fix of %s: %s", f.Rule, why))
 		return action, nil
@@ -164,18 +163,22 @@ func (s *server) resolve(m *message) (any, error) {
 		case edit == nil:
 			return refuse(res.Refused)
 		}
-		var fields map[string]any
-		if err := json.Unmarshal(action, &fields); err != nil {
-			return nil, err
-		}
-		fields["edit"] = edit
 		if res.Notes != "" {
 			s.log(severityInfo, res.Notes)
 		}
 		s.tellDeleted(res)
-		return fields, nil
+		return withEdit(action, edit)
 	})
 	return later, nil
+}
+
+func withEdit(action json.RawMessage, edit *workspaceEdit) (any, error) {
+	var fields map[string]any
+	if err := json.Unmarshal(action, &fields); err != nil {
+		return nil, err
+	}
+	fields["edit"] = edit
+	return fields, nil
 }
 
 // maxDeleted is how many deleted comments a message names, as many as a line of
@@ -365,7 +368,10 @@ func (s *server) editOf(changes []textChange) (*workspaceEdit, error) {
 		if open && !bytes.Equal(bytes.TrimPrefix(doc.text, byteOrderMark), c.before) || !open && !onDisk(c.path, c.before) {
 			return nil, errOutdated
 		}
-		e := documentEdit{Edits: c.edits}
+		e := documentEdit{Edits: make([]any, len(c.edits))}
+		for i := range c.edits {
+			e.Edits[i] = c.edits[i]
+		}
 		e.TextDocument.URI, e.TextDocument.Version = s.uriFor(c.path), doc.version
 		edit.DocumentChanges = append(edit.DocumentChanges, e)
 	}

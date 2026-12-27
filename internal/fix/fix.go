@@ -94,7 +94,7 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			before := texts[name]
-			files[i] = File{Name: name, Before: before, After: formatted(before, taken[name].apply(before))}
+			files[i] = File{Name: name, Before: before, After: Formatted(before, taken[name].apply(before))}
 		})
 	}
 	wg.Wait()
@@ -111,15 +111,15 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 	return &Pass{Files: files, Made: made, Lost: lost, taken: taken}, nil
 }
 
-// formatted returns after, formatted when gofmt accepts before: only code
+// Formatted returns after, formatted when gofmt accepts before: only code
 // that it accepts is kept so. Not when it would sort another import under a
 // //golyze:ignore. A file is accepted in spite of \r\n line ends, which it
 // keeps: a checkout on Windows can have them in every file.
-func formatted(before, after []byte) []byte {
+func Formatted(before, after []byte) []byte {
 	lf, crlf := []byte("\n"), []byte("\r\n")
 	if n := bytes.Count(before, crlf); n > 0 && n == bytes.Count(before, lf) {
 		text := bytes.ReplaceAll(after, crlf, lf)
-		if f := formatted(bytes.ReplaceAll(before, crlf, lf), text); !bytes.Equal(f, text) {
+		if f := Formatted(bytes.ReplaceAll(before, crlf, lf), text); !bytes.Equal(f, text) {
 			return bytes.ReplaceAll(f, lf, crlf)
 		}
 		return after

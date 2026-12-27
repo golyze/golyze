@@ -234,17 +234,23 @@ func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, a
 		first = line(g.Pos())
 	}
 	c.Covered = []Lines{{first, last}}
+	c.addNodes(fset, nodes)
+}
+
+// addNodes adds the lines of code that a comment on a line of its own is above.
+func (s *Scope) addNodes(fset *token.FileSet, nodes []ast.Node) {
+	line := func(p token.Pos) int { return fset.PositionFor(p, false).Line }
 	for _, n := range nodes {
-		c.Covered = append(c.Covered, Lines{line(n.Pos()), line(n.End())})
+		s.Covered = append(s.Covered, Lines{line(n.Pos()), line(n.End())})
 		ast.Inspect(n, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.BlockStmt:
-				c.Holes = append(c.Holes, Lines{line(n.Lbrace) + 1, line(n.Rbrace) - 1})
+				s.Holes = append(s.Holes, Lines{line(n.Lbrace) + 1, line(n.Rbrace) - 1})
 				return false
 			case *ast.CaseClause:
-				c.Holes = append(c.Holes, Lines{line(n.Colon) + 1, line(n.End())})
+				s.Holes = append(s.Holes, Lines{line(n.Colon) + 1, line(n.End())})
 			case *ast.CommClause:
-				c.Holes = append(c.Holes, Lines{line(n.Colon) + 1, line(n.End())})
+				s.Holes = append(s.Holes, Lines{line(n.Colon) + 1, line(n.End())})
 			}
 			return true
 		})

@@ -67,6 +67,12 @@ type editorMessage struct {
 // is this test binary.
 func startEditor(t *testing.T, bin string, utf8 bool, trusted ...string) *editor {
 	t.Helper()
+	return startEditorWith(t, bin, utf8, map[string]any{}, trusted...)
+}
+
+// startEditorWith is startEditor for one with a workspaceEdit capability.
+func startEditorWith(t *testing.T, bin string, utf8 bool, edits map[string]any, trusted ...string) *editor {
+	t.Helper()
 	e := &editor{t: t, utf8: utf8, inbox: make(chan editorMessage, 1000), files: map[string][]editorFinding{}, sent: map[string]int{}, open: map[string]int{}, running: map[string]bool{}}
 	if bin == "" {
 		exe, err := os.Executable()
@@ -123,6 +129,7 @@ func startEditor(t *testing.T, bin string, utf8 bool, trusted ...string) *editor
 			"general": map[string]any{"positionEncodings": encodings},
 			"workspace": map[string]any{
 				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+				"workspaceEdit":         edits,
 			},
 			"textDocument": map[string]any{"codeAction": map[string]any{
 				"codeActionLiteralSupport": map[string]any{}, "dataSupport": true, "resolveSupport": map[string]any{"properties": []string{"edit"}},
