@@ -49,8 +49,8 @@ test-others *args:
     (cd .golyze/rules && go test {{ args }} ./...)
 
 # Builds a release of this source and compares its two ways to build Go rules, the
-# full build and GOLYZE_RULE_BUILD=prebuilt: both have to report the same, also in
-# golyze's own lint.
+# full build and GOLYZE_RULE_BUILD=prebuilt, and checks what auto picks: all have to
+# report the same, also in golyze's own lint.
 test-release *args:
     go test {{ args }} -run '^TestReleasedGolyze$' ./internal/worker
 

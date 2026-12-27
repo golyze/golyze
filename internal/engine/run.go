@@ -108,6 +108,9 @@ func Run(o Options) (*Result, error) {
 			fmt.Fprintf(o.Log, "golyze: %6.0fms "+format+"\n", append([]any{float64(time.Since(t0).Microseconds()) / 1000}, args...)...)
 		}
 	}
+	if IsWorker {
+		logf("this golyze has the Go rules of %s: %s", strings.Join(GoRuleModules, ", "), GoRulesBuild)
+	}
 	far := startProgress(o, t0)
 	defer far.stop()
 	ed, err := newEdited(o.TempDir, o.Edited)

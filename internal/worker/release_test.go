@@ -88,7 +88,9 @@ var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "o
 	}
 
 	modcache := t.TempDir()
-	env := append(os.Environ(), "GOLYZE_CACHE="+t.TempDir(), "GOMODCACHE="+modcache, "GONOSUMDB="+modulePath, "GOWORK=", "GOFLAGS=", "TMPDIR="+filepath.Join(mod, "tmp", "t"))
+	env := append(os.Environ(), "GOLYZE_CACHE="+t.TempDir(), "GOMODCACHE="+modcache, "GONOSUMDB="+modulePath, "GOWORK=", "GOFLAGS=", "TMPDIR="+filepath.Join(mod, "tmp", "t"),
+		// As where a release cannot be reached. Nobody asked for it, so golyze does not say so.
+		urlEnv+"=file://"+filepath.ToSlash(proxy)+"/none")
 	// The files in the module cache are read-only.
 	t.Cleanup(func() { command(t, mod, env, "go", "clean", "-modcache") })
 	golyze := func(goproxy string) (string, int) {

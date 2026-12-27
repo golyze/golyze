@@ -82,11 +82,11 @@ var holdGolyze = worker.Hold
 // findGolyze returns the golyze with the Go rules in dirs, and builds it when
 // there is none.
 func findGolyze(dirs []string, stderr io.Writer) (string, error) {
-	prebuilt, err := worker.PrebuiltWanted()
+	ruleBuild, err := worker.RuleBuild()
 	if err != nil {
 		return "", err
 	}
-	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, Prebuilt: prebuilt, Log: stderr}
+	o := worker.Options{CacheDir: cache.DefaultDir(), RuleDirs: dirs, RuleBuild: ruleBuild, Log: stderr}
 	o.InFull = func(why error) {
 		printError(stderr, fmt.Errorf("compiled all of golyze and not only your Go rules: %w", why))
 	}

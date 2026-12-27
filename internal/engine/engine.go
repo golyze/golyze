@@ -466,6 +466,9 @@ func AnalyzerName(name string) string {
 // Empty, the Go rules take part in both cutoffs.
 var GoRulesHeld []string
 
+// GoRulesBuild says how this golyze was built with GoRules, for the log.
+var GoRulesBuild string
+
 // goRuleHeld reports whether a Go rule is among checks and GoRulesHeld
 // applies to it.
 func goRuleHeld(checks []*linters.Check) bool {

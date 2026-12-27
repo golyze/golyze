@@ -1,17 +1,25 @@
 package worker
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/mod/modfile"
 )
 
 // oldGo is a release of the same minor version as golyze's Go, for a user who has
@@ -126,6 +134,8 @@ var Analyzer = &analysis.Analyzer{Name: "a", Doc: "a", Run: func(pass *analysis.
 	return dir
 }
 
+var versionRule = ruleModuleCase{imports: `"runtime"`, expr: "runtime.Version()"}
+
 // testPrebuilt compares what rules report from the golyze of a release that is
 // compiled as a whole with what they report from one that starts from the packages
 // of the release in dist.
@@ -212,10 +222,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 	for _, c := range prebuiltCases(goroot, fork) {
 		t.Run(c.name, func(t *testing.T) {
 			dir := c.write(t, tools, string(sum))
-			full, fullCode, info := run(t, dir, cacheDir(t))
-			if info.Compiled != nil {
-				t.Errorf("the default is a build from the packages of the release: %q", info.Compiled)
-			}
+			full, fullCode, _ := run(t, dir, cacheDir(t), buildEnv+"=full")
 			wantCode := 1
 			if c.fails {
 				wantCode = 2
@@ -248,15 +255,16 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 	// published analyzers with facts and SSA, on all of golyze.
 	for _, tt := range []struct {
 		name, config string
+		build        string
 		linters      []string // that find something here, so that there is something to compare
 		wantCode     int
 	}{
-		{"golyze's own lint", ".golyze.yaml", nil, 0},
-		{"published analyzers", "bench/published/.golyze.yaml", []string{"errcheck", "exhaustive", "noctx", "paralleltest"}, 1},
+		{"golyze's own lint", ".golyze.yaml", BuildAuto, nil, 0},
+		{"published analyzers", "bench/published/.golyze.yaml", BuildPrebuilt, []string{"errcheck", "exhaustive", "noctx", "paralleltest"}, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			args := []string{"--format", "json", "--config", filepath.Join(src, filepath.FromSlash(tt.config)), "./..."}
-			full, fullCode, _ := runWith(t, args, src, cacheDir(t))
+			full, fullCode, _ := runWith(t, args, src, cacheDir(t), buildEnv+"=full")
 			if fullCode != tt.wantCode {
 				t.Fatalf("exit code %d, want %d:\n%s", fullCode, tt.wantCode, full)
 			}
@@ -265,7 +273,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 					t.Errorf("local/%s finds nothing", l)
 				}
 			}
-			got, code, info := runWith(t, args, src, cacheDir(t), buildEnv+"=prebuilt")
+			got, code, info := runWith(t, args, src, cacheDir(t), buildEnv+"="+tt.build, "GOCACHE="+t.TempDir())
 			// Without this, a build that falls back would compare golyze with itself.
 			if len(info.Compiled) == 0 {
 				t.Errorf("golyze was compiled as a whole")
@@ -279,7 +287,56 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		})
 	}
 
-	versionRule := ruleModuleCase{imports: `"runtime"`, expr: "runtime.Version()"}
+	t.Run("auto", func(t *testing.T) {
+		c := versionRule
+		c.want = "error: " + runtime.Version()
+		dir := c.write(t, tools, string(sum))
+		// Later ones are compared with what the first wants.
+		check := func(t *testing.T, cache, why string, more ...string) {
+			t.Helper()
+			out, code, info := run(t, dir, cache, more...)
+			if code != 1 || !strings.Contains(out, c.want) || strings.Contains(out, inFull) {
+				t.Errorf("exit code %d, want only %q:\n%s", code, c.want, out)
+			}
+			if why == "" && (len(info.Compiled) == 0 || info.InFull != "") {
+				t.Errorf("golyze was compiled as a whole: %s", info.InFull)
+			}
+			if why != "" && (info.Compiled != nil || !strings.Contains(info.InFull, why)) {
+				t.Errorf("%d packages were compiled besides those of the release, and the reason is %q, want %q", len(info.Compiled), info.InFull, why)
+			}
+		}
+		edit := func(t *testing.T) {
+			t.Helper()
+			file := filepath.Join(dir, ".golyze", "rules", "a", "a.go")
+			data, err := os.ReadFile(file)
+			if err == nil {
+				err = os.WriteFile(file, append(data, "\n// Edited.\n"...), 0o644)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		empty := t.TempDir()
+		check(t, cacheDir(t), "", "GOCACHE="+empty)
+		// That left nothing there which would make the next build a full one.
+		edit(t)
+		check(t, cacheDir(t), "", "GOCACHE="+empty)
+
+		// The runs above left a full build in the cache of the go command.
+		const compiled = "has most packages already"
+		check(t, cacheDir(t), compiled)
+		edit(t)
+		check(t, cacheDir(t), compiled)
+		check(t, t.TempDir(), compiled) // without the archive
+
+		check(t, cacheDir(t), "GOEXPERIMENT", "GOEXPERIMENT=nogreenteagc")
+	})
+	t.Run("other settings", func(t *testing.T) {
+		out, code, info := run(t, versionRule.write(t, tools, string(sum)), t.TempDir(), buildEnv+"=prebuilt", "GOEXPERIMENT=nogreenteagc")
+		if code != 1 || info.Compiled != nil || !strings.HasPrefix(out, inFull) || !strings.Contains(out, "GOEXPERIMENT=nogreenteagc") {
+			t.Errorf("exit code %d, compiled %q:\n%s", code, info.Compiled, out)
+		}
+	})
 	t.Run("older Go", func(t *testing.T) {
 		if runtime.Version() == oldGo {
 			t.Skip("golyze is built with it")
@@ -294,6 +351,21 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		out, code, _ = run(t, prebuiltCases(old, fork)[1].write(t, tools, string(sum)), cacheDir(t), user...)
 		if want := old + " " + old + " (local/a)"; code != 1 || !strings.Contains(out, want) {
 			t.Errorf("exit code %d, want %q:\n%s", code, want, out)
+		}
+	})
+	t.Run("Go too old for golyze", func(t *testing.T) {
+		const tooOldGo = "go1.26.0"
+		old := strings.TrimSpace(command(t, os.TempDir(), append(os.Environ(), "GOTOOLCHAIN="+tooOldGo, "GOWORK=off"), "go", "env", "GOROOT"))
+		user := []string{"GOTOOLCHAIN=local", "GOROOT=", "PATH=" + filepath.Join(old, "bin") + string(filepath.ListSeparator) + os.Getenv("PATH")}
+		// The module cache has golyze's source already, which its Go cannot build.
+		dir := versionRule.write(t, tools, string(sum))
+		out, code, _ := run(t, dir, cacheDir(t), append(user, buildEnv+"=prebuilt")...)
+		if want := runtime.Version() + " (local/a)"; code != 1 || !strings.Contains(out, want) || strings.Contains(out, inFull) {
+			t.Errorf("exit code %d, want %q:\n%s", code, want, out)
+		}
+		out, code, _ = run(t, dir, cacheDir(t), user...)
+		if code != 2 || !strings.Contains(out, "golyze needs Go ") || strings.Contains(out, "GOPROXY") {
+			t.Errorf("exit code %d:\n%s", code, out)
 		}
 	})
 	t.Run("damaged archive", func(t *testing.T) {
@@ -330,7 +402,6 @@ func firstDifference(got, full string) string {
 func TestNoPrebuilt(t *testing.T) {
 	sum := strings.Repeat("0", 64)
 	release := Options{Published: Published{Version: "v0.0.1"}, Release: Release{Go: runtime.Version(), Sum: sum}}
-	t.Setenv(urlEnv, "file://"+filepath.ToSlash(t.TempDir()))
 	for _, tt := range []struct {
 		name    string
 		options func(*Options)
@@ -342,16 +413,25 @@ func TestNoPrebuilt(t *testing.T) {
 		{"later Go of the rules", func(*Options) {}, "1.99.1", "the rules need go 1.99.1"},
 		{"Go that cannot be downloaded", func(o *Options) {
 			o.Release.Go = strings.Join(strings.SplitN(runtime.Version(), ".", 3)[:2], ".") + ".999"
+			// The first that fails is the one named.
+			hangs := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+			t.Cleanup(hangs.Close)
+			t.Setenv(urlEnv, hangs.URL)
 		}, "1.26", ".999, which built this release, cannot be used"},
+		{"other settings", func(o *Options) { o.Env = []string{"GOEXPERIMENT=nogreenteagc"} }, "1.26", "you have GOEXPERIMENT=nogreenteagc"},
 		{"no archive", func(*Options) {}, "1.26", "no such file"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(urlEnv, "file://"+filepath.ToSlash(t.TempDir()))
 			o := release
 			o.CacheDir = t.TempDir()
 			tt.options(&o)
-			p, err := findPrebuilt(o, tt.need, append(os.Environ(), "GOPROXY=off"))
+			env := append(append(os.Environ(), "GOPROXY=off"), o.Env...)
+			p, err := fitting(o, tt.need, env)
 			if err == nil {
-				p.close()
+				if err = p.fetch(o, env); err == nil {
+					p.close()
+				}
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, want an error with %q", err, tt.want)
@@ -360,15 +440,120 @@ func TestNoPrebuilt(t *testing.T) {
 	}
 }
 
-func TestPrebuiltWanted(t *testing.T) {
-	for value, want := range map[string]bool{"": false, "full": false, "prebuilt": true} {
+// TestAutoKeepsGo has the choices of a Go for which auto downloads none.
+func TestAutoKeepsGo(t *testing.T) {
+	other := strings.Join(strings.SplitN(runtime.Version(), ".", 3)[:2], ".") + ".999"
+	o := Options{Published: Published{Version: "v0.0.1"}, Release: Release{Go: other, Sum: strings.Repeat("0", 64)}}
+	for _, tt := range []struct {
+		build, toolchain string
+		fits             bool
+	}{
+		{BuildAuto, "auto", true},
+		{BuildAuto, runtime.Version() + "+auto", true},
+		{BuildAuto, "local", false},
+		{BuildAuto, runtime.Version(), false},
+		{BuildPrebuilt, "local", true},
+	} {
+		o.RuleBuild = tt.build
+		_, err := fitting(o, "1.26", append(os.Environ(), "GOTOOLCHAIN="+tt.toolchain))
+		if (err == nil) != tt.fits || err != nil && !strings.Contains(err.Error(), "GOTOOLCHAIN="+tt.toolchain) {
+			t.Errorf("%s with GOTOOLCHAIN=%s: %v", tt.build, tt.toolchain, err)
+		}
+	}
+}
+
+// TestSlowDownload has servers that golyze must not wait for.
+func TestSlowDownload(t *testing.T) {
+	wait := patience{all: 20 * time.Second, connect: 5 * time.Second, answer: 200 * time.Millisecond, after: 200 * time.Millisecond}
+	content := bytes.Repeat([]byte("x"), 1<<20)
+	sum := fmt.Sprintf("%x", sha256.Sum256(content))
+	for _, tt := range []struct {
+		name  string
+		serve func(w http.ResponseWriter, stop <-chan struct{})
+		want  string // empty where the download ends
+	}{
+		{"no answer", func(_ http.ResponseWriter, stop <-chan struct{}) { <-stop }, "timeout awaiting response headers"},
+		{"slow line", func(w http.ResponseWriter, stop <-chan struct{}) {
+			_, _ = w.Write(content[:1000])
+			_ = http.NewResponseController(w).Flush()
+			<-stop
+		}, "it would take longer than 20s: 1000 of 1048576 bytes"},
+		{"fast enough", func(w http.ResponseWriter, _ <-chan struct{}) {
+			_, _ = w.Write(content[:len(content)/2])
+			_ = http.NewResponseController(w).Flush()
+			time.Sleep(2 * wait.after)
+			_, _ = w.Write(content[len(content)/2:])
+		}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stop := make(chan struct{})
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+				tt.serve(w, stop)
+			}))
+			defer server.Close()
+			defer close(stop)
+			err := fetch(t.Context(), server.URL, filepath.Join(t.TempDir(), "archive"), sum, wait)
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestFailedDownload checks that auto does not try again after each edit of a rule
+// what has just failed.
+func TestFailedDownload(t *testing.T) {
+	t.Setenv(urlEnv, "file://"+filepath.ToSlash(t.TempDir()))
+	o := Options{CacheDir: t.TempDir(), RuleBuild: BuildAuto, Published: Published{Version: "v0.0.1"}, Release: Release{Go: runtime.Version(), Sum: strings.Repeat("0", 64)}}
+	p := &prebuilt{toolchain: o.Release.Go}
+	dir := t.TempDir() // without a module, which is another error
+	golyze := &modfile.File{Module: &modfile.Module{}}
+	p.current = true
+	const lately = "could not be had"
+	if err := p.worth(o, dir, golyze, os.Environ(), nil); err == nil || strings.Contains(err.Error(), lately) {
+		t.Errorf("before any download: %v", err)
+	}
+	if err := p.fetch(o, os.Environ()); err == nil {
+		t.Fatal("there is an archive")
+	}
+	if err := p.worth(o, dir, golyze, os.Environ(), nil); err == nil || !strings.Contains(err.Error(), lately) {
+		t.Errorf("after a download that failed: %v", err)
+	}
+	long := time.Now().Add(-2 * failedFor)
+	if err := os.Chtimes(objectsEntry(o)+failedSuffix, long, long); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.worth(o, dir, golyze, os.Environ(), nil); err == nil || strings.Contains(err.Error(), lately) {
+		t.Errorf("long after a download that failed: %v", err)
+	}
+}
+
+func TestRulesFault(t *testing.T) {
+	own := []string{"example.com/m/rules"}
+	for said, want := range map[string]bool{
+		"# example.com/m/rules/a\na/a.go:9:2: undefined: missing\n":                                true,
+		"# example.com/m/rules\nx\n# example.com/m/rules/a\nx\n":                                   true,
+		"# example.com/m/rules\nx\n# golang.org/x/tools/go/ssa\nx\n":                               false,
+		"# golyze.local/worker\n./main.go:14:50: undefined: rules0.Analyzers\n":                    false,
+		"package golyze.local/worker\n\timports example.com/m/rules/a: import cycle not allowed\n": false,
+		"": false,
+	} {
+		if got := rulesFault(said, own); got != want {
+			t.Errorf("%q: got %v", said, got)
+		}
+	}
+}
+
+func TestRuleBuild(t *testing.T) {
+	for value, want := range map[string]string{"": BuildAuto, "auto": BuildAuto, "full": BuildFull, "prebuilt": BuildPrebuilt} {
 		t.Setenv(buildEnv, value)
-		if got, err := PrebuiltWanted(); err != nil || got != want {
-			t.Errorf("%q: got %v, %v", value, got, err)
+		if got, err := RuleBuild(); err != nil || got != want {
+			t.Errorf("%q: got %q, %v", value, got, err)
 		}
 	}
 	t.Setenv(buildEnv, "fast")
-	if _, err := PrebuiltWanted(); err == nil || !strings.Contains(err.Error(), buildEnv+` is "fast": set it to full or prebuilt`) {
+	if _, err := RuleBuild(); err == nil || !strings.Contains(err.Error(), buildEnv+` is "fast": set it to auto, prebuilt or full`) {
 		t.Errorf("got %v", err)
 	}
 }

@@ -208,27 +208,35 @@ The findings of a rule in a package may depend only on the package, what its imp
 
 A rule that looks past what the package refers to, for example by listing what an import declares, makes golyze check more packages again after an edit. When golyze cannot tell what a rule looks up, `golyze run -v` names the line that causes it.
 
-The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. With empty caches, the first run took 50 seconds on a GitHub Linux runner, 45 of them to compile. With the Go caches of an earlier run it took 2 seconds, so keep those in CI too. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
+The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. Compiling all of golyze takes from half a minute to two minutes on a GitHub runner, so a release [starts from packages that are compiled already](#build-from-compiled-packages) where that is faster. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 > [!WARNING]
 > With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule held`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule held`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
 
 #### Build from compiled packages
 
-*(experimental)* On a CI runner without caches, most of that time goes to compiling golyze, its dependencies and the standard library. A release has them compiled already:
+*(experimental)* On a CI runner without caches, most of the time of a build goes to compiling golyze, its dependencies and the standard library. A release has them compiled already. golyze can download them from GitHub, about 100 MB, and `go build` then compiles the rules alone. With 100 small analyzers and empty caches, a first run took 7 seconds instead of 33 on 4 CPUs. The environment variable `GOLYZE_RULE_BUILD` chooses:
 
-```sh
-GOLYZE_RULE_BUILD=prebuilt golyze run ./...
-```
+| Value | Build |
+|---|---|
+| `auto` (default) | From the compiled packages when that spares the `go` command a lot, and in full otherwise |
+| `prebuilt` | From the compiled packages. When that does not work, golyze compiles everything and says why on stderr |
+| `full` | Compiles everything that is not in the build cache of the `go` command |
 
-golyze then downloads them, about 100 MB, and `go build` compiles the rules alone. With 100 small analyzers and no caches, a run on lazygit took 5 seconds instead of 28 on a GitHub Linux runner, without the time of the download. `GOLYZE_RULE_BUILD=full`, which is the default, compiles everything. Set the variable for all commands that you run, `golyze lsp` included, since each of the two builds has a binary of its own in the cache.
+`auto` compiles in full, without a word, when:
 
-- **The rules run on golyze's Go.** Compiled packages fit only the Go release that compiled them, so the rules are built with the Go that the golyze release was built with, whatever version you have. The release notes and `go version "$(command -v golyze)"` name it. The `go` command downloads it once, about 70 MB, when you have another one. A rule sees that version in `runtime.Version()`, and a finding can change with a fix in the standard library, such as in `go/types`. So a new golyze can bring a new Go to your rules, and with the same golyze they run on the same Go everywhere. `runtime.GOROOT()` stays the directory of your Go.
-- **golyze compiles everything all the same**, and says why on stderr, when the compiled packages do not fit or cannot be had: when your Go is of a later minor version than golyze's, when `go.mod` of the rules asks for a later Go, when a download fails, or when golyze is not from the archive of a release, such as with `go install`.
+- the build cache of the `go` command has most packages from an earlier full build;
+- `GOTOOLCHAIN` is `local` or names one version, and your Go is another one than golyze was built with. `actions/setup-go` sets `local` from its version 6 on;
+- the download fails or would take longer than 30 seconds. golyze then does not try again for an hour.
+
+`golyze run -v` says how the golyze that lints was built, and why. The findings are the same, but `auto` can build a rule with another patch release of Go than yours. Where that matters, set the variable to `prebuilt` or `full`, for all commands that you run, `golyze lsp` included.
+
+- **From compiled packages, the rules run on golyze's Go.** Compiled packages fit only the Go release that compiled them, so the rules are built with the Go that the golyze release was built with, whatever version you have. The release notes and `go version "$(command -v golyze)"` name it. The `go` command downloads it once, about 70 MB, when you have another one. A rule sees that version in `runtime.Version()`, and a finding can change with a fix in the standard library, such as in `go/types`. So a new golyze can bring a new Go to your rules, and with the same golyze they run on the same Go everywhere. `runtime.GOROOT()` stays the directory of your Go.
+- **golyze compiles everything all the same** when the compiled packages do not fit or cannot be had: when your Go is of a later minor version than golyze's, when `go.mod` of the rules asks for a later Go, when `GOAMD64`, `GOARM64`, `GOEXPERIMENT` or `GOFIPS140` is not at its default, when a download fails, or when golyze is not from the archive of a release, such as with `go install`.
 - **More is compiled than the rules** when they use cgo, or when their `go.mod` requires a later version of a module that golyze has, such as `golang.org/x/tools`, or replaces one. `golyze rule new` writes the version that golyze has.
 - **Without access to GitHub**, put the file `golyze_<os>_<arch>.gocache` of the release on a server of yours, and set `GOLYZE_PREBUILT_URL` to the address that `/v1.2.3/golyze_linux_amd64.gocache` follows. `file:///some/directory` works too. golyze uses a file only if it has the checksum in its own binary.
 
-To see for your own rules that both builds report the same, for example before you set the variable in CI, compare them:
+To see for your own rules that both builds report the same, compare them:
 
 ```sh
 GOLYZE_RULE_BUILD=full golyze run --no-cache ./... > full.txt
