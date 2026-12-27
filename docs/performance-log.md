@@ -622,15 +622,6 @@ build takes as long (24.5s), and the lint 1.55s instead of 1.14s.
 
 Adopted:
 
-- **The build takes no profile.** `-pgo` applies to every package, so the
-  standard library that the user's own builds left in the Go build cache was
-  compiled again. After `go build ./... && go vet ./...` in lazygit the build
-  takes 14.7s instead of 23.3s. With an empty Go build cache it saves 1s.
-  Cold, lazygit lints in 3.25s without the profile and 3.33s with it, text in
-  5.58s and 5.43s (medians of 5), and a run without a change takes the same.
-- **SA1008 no longer imports net/http**, for a function that net/textproto has.
-  It was the only importer, and brought 67 packages: 25.9s to 23.2s for the
-  build, and 2.3 MB less in every golyze.
 - **The shipped facts of the standard library stay with a published analyzer
   that is not built in.** `stdfacts.Load` gave no bundle when it lacked an
   analyzer that golyze knows by its fact type (exhaustive, contextcheck), so
@@ -677,10 +668,29 @@ Scenarios whose golyze is the same on both sides moved by up to 4% in the
 geometric mean in this container (dev-cold 1.01, edit-append 0.96), so the
 last three columns show no change that it can tell from noise. Peak memory
 of the cold run went from 2.5 to 1.9 GB on zap and from 1.3 to 0.9 GB on
-cobra, and stayed at the 3 GB limit on lazygit, text and protobuf-go. A whole
-run with everything empty took 25.6s instead of 30.5s on lazygit and 23.8s
-instead of 29.3s on zap, and 19.0s instead of 31.0s on lazygit after the
-user's `go build` and `go vet`.
+cobra, and stayed at the 3 GB limit on lazygit, text and protobuf-go.
+
+These samples include two changes to the build that were withdrawn:
+
+- **A build without the profile.** `-pgo` applies to every package, so the
+  standard library that the user's own builds left in the Go build cache is
+  compiled again: after `go build ./... && go vet ./...` in lazygit the build
+  takes 14.7s without the profile instead of 23.3s. Bench on the runners then
+  found a run without a change 3.5 to 5.8% slower on six repositories, and an
+  edit 4% slower on zap. With 30 samples here, the branch against main is
+  +5.0% on zap and +4.5% on sys for `published-edit-shift`, and with the
+  profile back +0.0% and +0.3%; the identity of the build makes no such
+  difference. A build happens once per change of the rules, and a run after
+  an edit is what golyze has a target for, so the profile stays.
+- **SA1008 without net/http.** It was the only importer of the 67 packages,
+  for 25.9s to 23.2s of build. `internal/worker` imports net/http since it
+  fetches the packages that a release has compiled, so the change removes
+  nothing any more.
+
+With both, a whole run with everything empty took 25.6s instead of 30.5s on
+lazygit and 19.0s instead of 31.0s after the user's `go build` and `go vet`.
+Without them, and after the merge of main, it takes as long as on main (33.4s
+and 33.3s in the same container on a slower day).
 
 An earlier form of the change to the shipped facts made every edit 40% slower
 with the analyzers (lo: 48 to 93ms): it turned on the flag for rules of

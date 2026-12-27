@@ -3,7 +3,7 @@ package sa1008
 import (
 	"fmt"
 	"go/ast"
-	"net/textproto"
+	"net/http"
 	"strconv"
 
 	"honnef.co/go/tools/analysis/code"
@@ -83,7 +83,7 @@ func run(pass *analysis.Pass) (any, error) {
 		if !ok {
 			return true
 		}
-		canonical := textproto.CanonicalMIMEHeaderKey(s)
+		canonical := http.CanonicalHeaderKey(s)
 		if s == canonical {
 			return true
 		}
