@@ -162,7 +162,7 @@ Some analyzers of gopls report the same as a rule with another name. `staticchec
 | `staticcheck/SA1019` | `deprecated` |
 | `staticcheck/SA1028` | `sortslice` |
 | `staticcheck/SA4005`, `golyze/lost-write` | `unusedwrite` |
-| `staticcheck/SA4023`, `staticcheck/SA4031`, `staticcheck/SA5000` | `nilness` |
+| `govet/nilfunc`, `staticcheck/SA4022`, `staticcheck/SA4023`, `staticcheck/SA4031`, `staticcheck/SA5000` | `nilness` |
 
 ### In Neovim
 
@@ -231,7 +231,7 @@ What else to turn off depends on your `golyze.yaml`, because `golyze:recommended
 
 - **`unused/unused-object`:** if it is on, add `"unusedfunc"` to your list.
 - **`staticcheck/SA1019`:** if it is on, add `"deprecated"`. gopls then no longer marks deprecated symbols, also those that `SA1019` does not report.
-- **`nilness` and `unusedwrite`:** `golyze:recommended` has `staticcheck/SA4005`, `SA4031` and `SA5000`, so you see their findings twice. Both analyzers also report what it does not have, such as other nil dereferences, so turning them off loses findings.
+- **`nilness` and `unusedwrite`:** `golyze:recommended` has `govet/nilfunc` and `staticcheck/SA4005`, `SA4022`, `SA4031` and `SA5000`, and the lists leave both analyzers on, so you still see findings of these rules twice: the lists turn off `nilfunc` of gopls, but `nilness` reports such comparisons too. Both analyzers also report what it does not have, such as other nil dereferences, so turning them off loses findings.
 - **Staticcheck:** add the codes that you see twice, such as `"S1003"`, to your list. `staticcheck` set to `false`, next to `analyses`, turns all of them off at once, also those that your `golyze.yaml` does not enable, such as `SA4000` with `golyze:recommended` alone.
 
 What you turn off in your own settings, gopls leaves out in every repository, also in one that golyze does not check. It keeps showing type and syntax errors, which golyze leaves to it.
