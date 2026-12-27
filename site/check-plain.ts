@@ -21,6 +21,7 @@ const text = {
   script: `<script setup>\nif (import.meta.env.SSR) ${write}\n</script>`,
   snippet: '<<< ../secret.txt',
   comment: '<!-- {{ 191+1146 }} -->',
+  console: `\`\`\`console\n$ <b ${active}>{{ 191+1146 }}</b>\n<b ${active}>{{ 191+1146 }}</b>\n\`\`\``,
 };
 const refused = {
   'front matter': '---\nhead: [[script, {}, "alert(1)"]]\n---',

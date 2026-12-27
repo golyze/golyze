@@ -110,12 +110,19 @@
   min-width: 100%;
   font: inherit;
 }
-/* Code has no colors: names and keywords are ink, comments are gray. */
-.doc pre [style*='--shiki-dark:#6A737D'] {
+.doc pre [style*='--shiki-light'] {
+  color: light-dark(var(--shiki-light), var(--shiki-dark));
+}
+/* The gray of a comment in the light theme is too faint on this ground. */
+.doc pre [style*='--shiki-light:#6E7781'] {
   color: var(--soft);
 }
-.doc pre :is([style*='--shiki-dark:#B392F0'], [style*='--shiki-dark:#F97583']) {
+.doc pre .console-output {
+  color: var(--soft);
+}
+.doc pre .console-command {
   color: var(--ink);
+  font-weight: 500;
 }
 .doc .lang {
   display: none;
