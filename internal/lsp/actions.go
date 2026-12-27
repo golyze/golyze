@@ -64,18 +64,25 @@ func (s *server) codeActions(m *message) (any, error) {
 	wants := func(kind string) bool {
 		return slices.Contains(s.actions, kind) && slices.ContainsFunc(only, func(k string) bool { return k == "" || strings.HasPrefix(kind+".", k+".") })
 	}
-	if wants(quickFix) || len(only) == 0 && slices.Contains(s.actions, quickFix) {
-		actions = append(actions, s.quickFixes(in, path, p)...)
+	// Listed when the answer is made: waiting for the fixes of the file, another
+	// one can change, and then none is offered.
+	listQuickFixes := func() {
+		if wants(quickFix) || len(only) == 0 && slices.Contains(s.actions, quickFix) {
+			actions = append(actions, s.quickFixes(in, path, p)...)
+		}
 	}
 	// Only when it is asked for: editors ask for all at each move of the cursor,
 	// and a check has to run to know what there is to fix.
 	if !wants(fixAll) {
+		listQuickFixes()
 		return actions, nil
 	}
 	s.fix(m.ID, in, path, nil, func(edit *workspaceEdit, res *FixResult, err error) (any, error) {
-		switch {
-		case errors.Is(err, errOutdated):
+		if errors.Is(err, errOutdated) {
 			return nil, &responseError{contentModified, err.Error()}
+		}
+		listQuickFixes()
+		switch {
 		case err != nil:
 			// Shown, it would come with each save. The check after it says why.
 			_, details := explained(err)

@@ -230,6 +230,43 @@ func TestNoFixesAfterAChangeOfAnEditedFile(t *testing.T) {
 	}
 }
 
+func TestQuickFixesListedWithFixAll(t *testing.T) {
+	s := startFixServer(t)
+	at := map[string]any{"line": 2, "character": 4}
+	ask := func() {
+		s.request("textDocument/codeAction", map[string]any{
+			"textDocument": map[string]any{"uri": s.uri("a.go")}, "range": map[string]any{"start": at, "end": at},
+			"context": map[string]any{"only": []string{quickFix, fixAll}},
+		})
+		s.run()
+	}
+	kinds := func() []string {
+		m := s.response()
+		var actions []codeAction
+		if err := json.Unmarshal(m.Result, &actions); err != nil {
+			t.Fatalf("%s, %+v", m.Result, m.Error)
+		}
+		var out []string
+		for _, a := range actions {
+			out = append(out, a.Kind)
+		}
+		return out
+	}
+	ask()
+	s.release <- []string{"a.go"}
+	if got, want := kinds(), []string{quickFix, fixAll}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	// No quick fix is offered once a file that the check read has another text.
+	ask()
+	s.edits("b.go", fileB+"// x\n")
+	s.run()
+	s.release <- []string{"a.go"}
+	if got, want := kinds(), []string{fixAll}; !slices.Equal(got, want) {
+		t.Errorf("after a change of another file: %q, want %q", got, want)
+	}
+}
+
 func TestFixesOfAFileClosedMeanwhile(t *testing.T) {
 	s := startFixServer(t)
 	s.fixAll()
