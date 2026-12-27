@@ -166,6 +166,8 @@ jobs:
           cache: false
       # release/build.sh needs GNU tar.
       - run: PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" go test ./internal/worker -count=1 -vet=off -v -run '^TestReleasedGolyze$'
+      # These skip where the file system tells letter case apart, as on Linux.
+      - run: go test ./internal/lettercase ./internal/cli -count=1 -vet=off -v -run 'LetterCase|^TestNames$'
 
   lint-actions:
     if: ${{ !inputs.docs-only }}
