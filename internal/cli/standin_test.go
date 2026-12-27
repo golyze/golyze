@@ -181,7 +181,7 @@ func carryRules() error {
 }
 
 func (r callsRule) run(pass *analysis.Pass) (any, error) {
-	if r.FailsAt != "" && pass.Module.GoVersion == r.FailsAt {
+	if r.FailsAt != "" && pass.Module.GoVersion == "go"+r.FailsAt {
 		return nil, fmt.Errorf("cannot read Go %s", r.FailsAt)
 	}
 	for _, f := range pass.Files {

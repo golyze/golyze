@@ -530,7 +530,7 @@ The constraints on the Go worker path that this showed are:
 
 - **Duplicated type checking:** The Go worker type-checks by itself, so the same work is done twice, once in the Rust core and once in the worker.
 - **The AST cannot be shared:** musttag depends on the deprecated `ast.Ident.Obj`. When parsing without producing it, 6 of 8 diagnostics disappeared with no error. The Go worker has to parse again by itself, and the Rust core's AST cannot be handed over.
-- **Reproducing go/packages information:** Without `pass.Module`, musttag runs `go list` by itself and produced false positives. The information that go/packages provides must be reproduced exactly, including old specifications. This kind of drift is found only by comparing against golangci-lint, so always run it as a regression test against real repositories.
+- **Reproducing go/packages information:** Without `pass.Module`, musttag runs `go list` by itself and produced false positives. The information that go/packages provides must be reproduced exactly, including old specifications. This kind of drift is found only by comparing against golangci-lint, so always run it as a regression test against real repositories. `pass.Module.GoVersion` is the exception: it has the `go` prefix that `go test` gives a rule, not the bare form of go/packages.
 - **Surrounding processing:** golyze reimplements the exclusion of generated code and the merging of duplicates on the same line. Suppression comments are golyze's own (see [Suppressions](#suppressions)); what they cover is dropped before the merging, so that it does not hide another diagnostic.
 - **Not measured:** with tests and cgo included, the 17 linters that depend on golangci-lint's own mechanisms, and repositories larger than 1,251 packages.
 
