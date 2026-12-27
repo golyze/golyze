@@ -733,9 +733,11 @@ func TestLSPSendsAFileAgain(t *testing.T) {
 	e.settle()
 	count("another text with the same findings", 2)
 	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
+	e.settle()
+	count("closed", 3)
 	e.opens(path, lspFiles["d/d.go"]+"\n// More.\n")
 	e.settle()
-	count("opened again", 3)
+	count("opened again", 4)
 	e.wantRun(dir, nil)
 }
 

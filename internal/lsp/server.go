@@ -496,26 +496,50 @@ func (s *server) savedFile(path string) {
 
 func (s *server) closed(path string) {
 	delete(s.openRest, path)
-	doc, open := s.docs[path]
+	_, open := s.docs[path]
 	delete(s.docs, path)
-	m := s.modules[load.ModuleRoot(filepath.Dir(path))]
-	if !open || m == nil {
-		return
+	m, outdated := s.modules[load.ModuleRoot(filepath.Dir(path))], false
+	if open && m != nil {
+		// Modules that depend on this one can have read text that is gone now.
+		if s.wasRead(path) {
+			s.moduleChanged(m.dir)
+		}
+		// The findings can be about a text that is gone now, also when the editor
+		// went back to the one on disk after the check. They can also be placed in
+		// a text that was edited while the check ran.
+		last, ok := m.docs[path]
+		sh, shows := m.files[path]
+		outdated = !ok || !onDisk(path, last.text) || shows && sh.base != nil && !onDisk(path, sh.base)
 	}
-	// Modules that depend on this one can have read text that is gone now.
-	if s.wasRead(path) {
-		s.moduleChanged(m.dir)
-	}
-	// The findings can be about a text that is gone now, also when the editor
-	// went back to the one on disk after the check. They can also be placed in a
-	// text that was edited while the check ran.
-	sh, shows := m.files[path]
-	if last, ok := m.docs[path]; !ok || !onDisk(path, last.text) || shows && sh.base != nil && !onDisk(path, sh.base) {
+	s.showAgain(path)
+	if outdated {
 		s.check(m)
-	} else if len(sh.diagnostics) > 0 && sh.text != sha256.Sum256(doc.text) {
-		// The editor moved them along with edits that are gone.
-		sh.version = nil
-		s.publish(path, sh)
+	}
+}
+
+// showAgain sends the findings of a closed file, placed in the text on disk.
+// Neovim drops them with the buffer, and a check does not send what it has sent.
+func (s *server) showAgain(path string) {
+	// Not only that of its directory: a go.mod can have come or gone since the check.
+	for _, m := range s.modules {
+		sh, ok := m.files[path]
+		if !ok {
+			continue
+		}
+		had := len(sh.diagnostics) > 0
+		if !onDisk(path, sh.base) {
+			text, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			sh = movedTo(sh, document{text: text})
+		}
+		sh.version, sh.edited, sh.lines = nil, nil, nil
+		// Other editors keep what they show, so an empty list is sent too.
+		if had || len(sh.diagnostics) > 0 {
+			s.publish(path, sh)
+		}
+		m.files[path] = sh
 	}
 }
 
