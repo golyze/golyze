@@ -19,10 +19,23 @@ func TestEditorsPageTurnsOffWhatRecommendedRepeats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Analyzers of gopls that report what a rule of another name does. Its
+	// deprecated, nilness and unusedwrite do too, but report more than the rules.
+	repeats := map[string]string{
+		"staticcheck/S1005":  "simplifyrange",
+		"staticcheck/S1010":  "simplifyslice",
+		"staticcheck/SA1027": "atomicalign",
+		"staticcheck/SA1028": "sortslice",
+	}
 	var want []string
 	for _, l := range linters.All() {
 		for _, c := range l.Checks {
-			if linter, name, _ := strings.Cut(c.ID(), "/"); c.Recommended() && (linter == "govet" || linter == "modernize") {
+			if !c.Recommended() {
+				continue
+			}
+			if linter, name, _ := strings.Cut(c.ID(), "/"); linter == "govet" || linter == "modernize" {
+				want = append(want, name)
+			} else if name := repeats[c.ID()]; name != "" {
 				want = append(want, name)
 			}
 		}
@@ -43,7 +56,7 @@ func TestEditorsPageTurnsOffWhatRecommendedRepeats(t *testing.T) {
 		}
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
-			t.Errorf("docs/editors.md turns off for %s\n%q\nand golyze:recommended has, of govet and modernize,\n%q", editor, got, want)
+			t.Errorf("docs/editors.md turns off for %s\n%q\nand golyze:recommended reports again\n%q", editor, got, want)
 		}
 	}
 }

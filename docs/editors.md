@@ -153,9 +153,21 @@ The source of a diagnostic of gopls, such as `printf` or `S1003`, is the name th
 | `modernize/<name>` | `analyses`: `<name>` set to `false` |
 | `unused/unused-object` | `analyses`: `unusedfunc` set to `false` |
 
+Some analyzers of gopls report the same as a rule with another name. `staticcheck` set to `false` leaves them on, so each needs its own entry in `analyses`:
+
+| golyze rules | Analyzer of gopls |
+|---|---|
+| `staticcheck/S1005` | `simplifyrange` |
+| `staticcheck/S1010` | `simplifyslice` |
+| `staticcheck/SA1019` | `deprecated` |
+| `staticcheck/SA1027` | `atomicalign` |
+| `staticcheck/SA1028` | `sortslice` |
+| `staticcheck/SA4005`, `golyze/lost-write` | `unusedwrite` |
+| `govet/nilfunc`, `staticcheck/SA4022`, `staticcheck/SA4023`, `staticcheck/SA4031`, `staticcheck/SA5000` | `nilness` |
+
 ### In Neovim
 
-This turns off the analyzers of `go vet` and the modernizers that `golyze:recommended` has too:
+This turns off the analyzers of `go vet` and the modernizers that `golyze:recommended` has too, and the analyzers of gopls that repeat its `staticcheck/S1005`, `S1010`, `SA1027` and `SA1028`:
 
 ```lua
 local repeated = {
@@ -169,6 +181,8 @@ local repeated = {
   "atomictypes", "errorsastype", "forvar", "mapsloop", "minmax", "plusbuild",
   "slicescontains", "slicessort", "stditerators", "stringscutprefix", "testingcontext",
   "waitgroupgo",
+  -- staticcheck
+  "atomicalign", "simplifyrange", "simplifyslice", "sortslice",
 }
 local analyses = {}
 for _, name in ipairs(repeated) do
@@ -202,7 +216,10 @@ This turns off the same analyzers for gopls, which the [Go extension](https://ma
       "mapsloop": false, "minmax": false, "plusbuild": false,
       "slicescontains": false, "slicessort": false, "stditerators": false,
       "stringscutprefix": false, "testingcontext": false,
-      "waitgroupgo": false
+      "waitgroupgo": false,
+      // staticcheck
+      "atomicalign": false, "simplifyrange": false, "simplifyslice": false,
+      "sortslice": false
     }
   }
 }
@@ -210,11 +227,13 @@ This turns off the same analyzers for gopls, which the [Go extension](https://ma
 
 ### What depends on your .golyze.yaml
 
-In test files `golyze:recommended` has `atomictypes` off, so with this list neither gopls nor golyze shows it there.
+In test files `golyze:recommended` has `atomictypes` off, so with this list neither gopls nor golyze shows it there. `simplifyrange` also reports a `_` in a range over a function, such as `for _ = range seq`, which `staticcheck/S1005` does not.
 
 What else to turn off depends on your `.golyze.yaml`, because `golyze:recommended` does not have all that gopls shows:
 
 - **`unused/unused-object`:** if it is on, add `"unusedfunc"` to your list.
+- **`staticcheck/SA1019`:** if it is on, add `"deprecated"`. gopls then no longer marks deprecated symbols, also those that `SA1019` does not report.
+- **`nilness` and `unusedwrite`:** `golyze:recommended` has `govet/nilfunc` and `staticcheck/SA4005`, `SA4022`, `SA4031` and `SA5000`, and the lists leave both analyzers on, so you still see findings of these rules twice: the lists turn off `nilfunc` of gopls, but `nilness` reports such comparisons too. Both analyzers also report what it does not have, such as other nil dereferences, so turning them off loses findings.
 - **Staticcheck:** add the codes that you see twice, such as `"S1003"`, to your list. `staticcheck` set to `false`, next to `analyses`, turns all of them off at once, also those that your `.golyze.yaml` does not enable, such as `SA4000` with `golyze:recommended` alone.
 
 What you turn off in your own settings, gopls leaves out in every repository, also in one that golyze does not check. It keeps showing type and syntax errors, which golyze leaves to it.

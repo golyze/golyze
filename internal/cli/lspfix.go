@@ -19,7 +19,7 @@ import (
 func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, error)) (*lsp.FixResult, error) {
 	var notes bytes.Buffer
 	f := &fixer{
-		only: r.File, unsaved: r.Edited, stderr: &notes, start: time.Now(),
+		dir: r.Dir, only: r.File, unsaved: r.Edited, stderr: &notes, start: time.Now(),
 		disk: map[string][]byte{}, now: map[string][]byte{}, dropped: map[ruleIn]bool{},
 	}
 	maps.Copy(f.disk, r.Edited)
@@ -39,8 +39,9 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 		if err := f.run(found.issues()); err != nil {
 			return nil, err
 		}
-		files, _ := f.result()
-		return &lsp.FixResult{Files: files, Notes: strings.TrimSpace(notes.String())}, nil
+		files, fixed := f.result()
+		deleted := f.writeNotes(fixed)
+		return &lsp.FixResult{Files: files, Notes: strings.TrimSpace(notes.String()), Deleted: deleted}, nil
 	}
 	issues := found.issues()
 	i := slices.IndexFunc(issues, func(is report.Issue) bool { return findingOf(is) == *r.Finding })
@@ -62,7 +63,8 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 	}
 	f.now = a.edited
 	files, _ := f.result()
-	return &lsp.FixResult{Files: files}, nil
+	deleted := f.writeNotes(a.fixed)
+	return &lsp.FixResult{Files: files, Notes: strings.TrimSpace(notes.String()), Deleted: deleted}, nil
 }
 
 // brokenBy says what does not type-check after a fix.

@@ -62,8 +62,11 @@ type FixResult struct {
 	Files []fix.File
 	// Refused is why the fix of the finding is not in Files.
 	Refused string
-	// Notes say which safe fixes were left out.
+	// Notes are for the log: which safe fixes were left out, and which comments
+	// the fixes delete.
 	Notes string
+	// Deleted are the lines of Notes about deleted comments, for the user.
+	Deleted []string
 }
 
 // Result of a check.
