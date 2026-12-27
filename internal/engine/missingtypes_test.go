@@ -191,6 +191,7 @@ var V X
 			{"under a line directive", "", map[string]string{"c/a.go": strings.Replace(in("A"), "func", "//line a.tmpl:1\nfunc", 1)}, []string{"c/a.go:6"}},
 			{"only ignored files", "ignores: [c/**]\n", map[string]string{"c/a.go": in("A")}, nil},
 			{"beside a syntax error", "", map[string]string{"c/a.go": "package c\n\nimport \"example.com/m/b\"\n\nfunc F() int {\n\tx :=\n\treturn b.New().OK\n}\n"}, nil},
+			{"beside an error of the go command", "", map[string]string{"c/a.go": in("A"), "c/z.go": "package c\n\nimport _ \"embed\"\n\n//go:embed dist\nvar dist string\n"}, []string{"c/a.go:5"}},
 			{"an inline constraint", "", map[string]string{"c/a.go": "package c\n\nimport \"example.com/m/b\"\n\nfunc F[A ~[]b.D](a A) int { return len(a) }\n"}, []string{"c/a.go:5"}},
 			{"a blank label", "", map[string]string{"c/a.go": "package c\n\nimport \"example.com/m/b\"\n\nfunc F() int {\n_:\n\tfor {\n\t\treturn b.New().OK\n\t}\n}\n"}, nil},
 		} {
