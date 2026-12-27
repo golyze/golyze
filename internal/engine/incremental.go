@@ -562,7 +562,8 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 // edit that gives one of the others its name back, or ends an import cycle,
 // would not be compared.
 func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
-	h := cache.NewHasher("src").String(p.ID)
+	// The name of an external test package comes from a file that is not its own.
+	h := cache.NewHasher("src").String(p.ID).String(p.Name)
 	if !p.Standard {
 		h.Int(int64(len(p.SrcImports)))
 		for _, path := range p.SrcImports {

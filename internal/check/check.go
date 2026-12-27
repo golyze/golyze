@@ -325,7 +325,15 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		} else if !record {
 			info = nil
 		}
-		pkg, _ := conf.Check(p.PkgPath, o.Fset, u.Files, info)
+		// Without a name, go/types takes the first file's, so external test
+		// files that agree with each other could name any package.
+		name := ""
+		if p.IsExternalTest() {
+			name = p.Name
+		}
+		pkg := types.NewPackage(p.PkgPath, name)
+		// The error it returns is the first of those that conf.Error gets.
+		_ = types.NewChecker(&conf, o.Fset, pkg, info).Files(u.Files)
 		return pkg, info
 	}
 	var info *types.Info

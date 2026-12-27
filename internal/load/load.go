@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
 	"go/token"
 	"go/version"
 	"io"
@@ -770,8 +771,38 @@ func build(all []*listed, tests bool) *Graph {
 	}
 	refuseCycles(g)
 	mergeCopies(g)
+	nameExternalTests(g)
 	g.Roots = roots(g, tests)
 	return g
+}
+
+// IsExternalTest reports whether p is the package of the _test files that
+// import the package beside them.
+func (p *Package) IsExternalTest() bool {
+	return p.ForTest != "" && p.PkgPath == p.ForTest+"_test"
+}
+
+// nameExternalTests corrects the name that each external test package has to
+// have. go names a directory after its first file, which can be a test file
+// copied from elsewhere, so where go found several names, this one comes from
+// the file that the type check of the package under test takes its name from.
+func nameExternalTests(g *Graph) {
+	for _, p := range g.Packages {
+		if !p.IsExternalTest() {
+			continue
+		}
+		under := g.ByID[p.ForTest+" ["+p.ForTest+".test]"]
+		if under == nil {
+			under = g.ByID[p.ForTest]
+		}
+		if under == nil || len(under.Invalid) == 0 || len(under.Sources) == 0 {
+			continue
+		}
+		f, _ := parser.ParseFile(token.NewFileSet(), under.Sources[0], nil, parser.PackageClauseOnly)
+		if f != nil && f.Name != nil && f.Name.Name != "" {
+			p.Name = f.Name.Name + "_test"
+		}
+	}
 }
 
 // placeErrors sets ErrorAt. go writes a position relative to its working
