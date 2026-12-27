@@ -33,6 +33,8 @@ type fixServer struct {
 	runs    chan FixRequest
 	release chan []string // the files that the run changes
 	id      int
+	// deleted goes with the result of every run, also of an ended one.
+	deleted []string
 }
 
 const (
@@ -40,7 +42,7 @@ const (
 	fileB = "package m\n\nvar B int\n"
 )
 
-func startFixServer(t *testing.T) *fixServer {
+func startFixServer(t *testing.T, deleted ...string) *fixServer {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -51,7 +53,7 @@ func startFixServer(t *testing.T) *fixServer {
 			t.Fatal(err)
 		}
 	}
-	s := &fixServer{t: t, dir: dir, out: make(chan *reply, 100), runs: make(chan FixRequest, 100), release: make(chan []string)}
+	s := &fixServer{t: t, dir: dir, out: make(chan *reply, 100), runs: make(chan FixRequest, 100), release: make(chan []string), deleted: deleted}
 	in, send := io.Pipe()
 	receive, out := io.Pipe()
 	s.in = send
@@ -67,9 +69,9 @@ func startFixServer(t *testing.T) *fixServer {
 				s.runs <- r
 				select {
 				case <-ctx.Done():
-					return nil, ctx.Err()
+					return &FixResult{Deleted: s.deleted}, ctx.Err()
 				case names := <-s.release:
-					res := &FixResult{}
+					res := &FixResult{Deleted: s.deleted}
 					for _, name := range names {
 						path := filepath.Join(r.Dir, name)
 						before := r.Edited[path]
