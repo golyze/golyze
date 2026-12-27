@@ -302,6 +302,9 @@ func (s *server) answer(m *message) (any, error) {
 		}
 		if m.Method == "textDocument/didOpen" {
 			delete(s.paths, p.TextDocument.URI)
+			// A file that was renamed can be opened by its new name while it is
+			// still open by the old one.
+			s.respell()
 		}
 		path := s.pathFor(p.TextDocument.URI)
 		if path == "" {
@@ -321,7 +324,11 @@ func (s *server) answer(m *message) (any, error) {
 		case "textDocument/didSave":
 			s.savedFile(path)
 		case "textDocument/didClose":
-			s.closed(path)
+			// After a rename, the file can be open by its new name already, which
+			// closing the old one leaves open.
+			if doc, open := s.docs[path]; !open || doc.uri == p.TextDocument.URI || s.paths[doc.uri] != path {
+				s.closed(path)
+			}
 			delete(s.paths, p.TextDocument.URI)
 		}
 		s.endOutdated()

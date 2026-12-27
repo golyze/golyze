@@ -48,6 +48,7 @@ func (s *server) check(m *module) {
 }
 
 func (s *server) start(m *module) {
+	s.respell()
 	docs, others := s.documentsOf(m)
 	m.docs, m.reading = docs, others
 	encoding, run, trusted := s.encoding, s.Check, s.trusted
@@ -70,7 +71,7 @@ func (s *server) start(m *module) {
 			m.cancel = nil
 			switch {
 			case s.stopping:
-			case m.again:
+			case m.again || renamed(docs) || renamed(others):
 				m.again = false
 				s.start(m)
 			case m.preempted:

@@ -73,8 +73,8 @@ func below(root, dir string) bool {
 }
 
 // spelled returns path with the names below its module as the disk has them:
-// where case does not count, an editor can open a file by other ones, which no
-// package of the build has. Those of the module's directory and above stay, as
+// where case or the Unicode form does not count, an editor can open a file by
+// other ones, which no package of the build has. Those of the module's directory and above stay, as
 // go reports the files by them as they are given, and trusted is compared with
 // them.
 func spelled(path string) string {
@@ -90,8 +90,8 @@ func spelled(path string) string {
 	return at
 }
 
-// listedName returns the name that dir lists for what name finds in it, when the two
-// differ only in case. A link keeps being one: it is not followed.
+// listedName returns the name that dir lists for what name finds in it, which can
+// differ in case or in Unicode form. A link keeps being one: it is not followed.
 func listedName(dir, name string) string {
 	found, err := os.Lstat(filepath.Join(dir, name))
 	if err != nil {
@@ -101,15 +101,19 @@ func listedName(dir, name string) string {
 	if slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return e.Name() == name }) {
 		return name
 	}
+	// Only the file system knows which names it takes for the same: a comparison
+	// of the two here would miss some. Hard links are the same file too, so a
+	// name that differs only in case goes before them.
+	listed := name
 	for _, e := range entries {
-		if !strings.EqualFold(e.Name(), name) {
-			continue
-		}
 		if info, err := e.Info(); err == nil && os.SameFile(found, info) {
-			return e.Name()
+			if strings.EqualFold(e.Name(), name) {
+				return e.Name()
+			}
+			listed = e.Name()
 		}
 	}
-	return name
+	return listed
 }
 
 // moved returns where a path below from is when from is to. Others stay.
