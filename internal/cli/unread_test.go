@@ -42,17 +42,6 @@ func TestInitRefusesBesideAConfigurationThatIsNotRead(t *testing.T) {
 	}
 }
 
-func TestMissingExtendsNamesItsEntry(t *testing.T) {
-	module(t, map[string]string{
-		"go.mod": "module example.com/m\n\ngo 1.27\n", "a.go": "package m\n",
-		".golyze.yaml": "extends:\n  - ./base.yaml\n", "base.yaml": "extends:\n  - golyze:recommended\n  - ./gone.yaml\n",
-	})
-	code, _, stderr := run("run")
-	if want := `base.yaml:3: extends "./gone.yaml": open `; code != 2 || !strings.Contains(stderr, want) || strings.Count(stderr, "extends") != 1 {
-		t.Errorf("exit %d, stderr %q, want %q", code, stderr, want)
-	}
-}
-
 func TestInitUpdatesTheSkillsOfAnEarlierGolyze(t *testing.T) {
 	old := string(oldInitSkill)
 	if !strings.Contains(old, "or changing golyze.yaml.") {

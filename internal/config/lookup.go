@@ -66,7 +66,7 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 		if p == "" {
 			return Default("", presets)
 		}
-		return load(p, from, nil)
+		return load(p, from, nil, "")
 	})
 	onDisk := l.exists
 	l.exists = func(p string) bool { return p == path || onDisk(p) }
@@ -87,7 +87,7 @@ func (l *Lookup) Edited(files map[string][]byte, presets Presets) (*Lookup, erro
 		return os.ReadFile(p)
 	}}
 	if l.every != nil {
-		c, err := load(l.every.Path, from, nil)
+		c, err := load(l.every.Path, from, nil, "")
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +97,7 @@ func (l *Lookup) Edited(files map[string][]byte, presets Presets) (*Lookup, erro
 		if p == "" {
 			return Default("", presets)
 		}
-		return load(p, from, nil)
+		return load(p, from, nil, "")
 	})
 	out.unsaved = true
 	return out, nil
@@ -117,7 +117,7 @@ func NearestIn(at func(path string) string, presets Presets) *Lookup {
 		if p == "" {
 			return Default("", presets)
 		}
-		return load(p, from, nil)
+		return load(p, from, nil, "")
 	})
 	l.exists = func(p string) bool { return Exists(at(p)) }
 	return l

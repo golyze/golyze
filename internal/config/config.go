@@ -200,16 +200,16 @@ type source struct {
 
 // Load reads a configuration file and everything it extends.
 func Load(path string, presets Presets) (*Config, error) {
-	abs, err := filepath.Abs(path)
+	abs, err := absolute(path)
 	if err != nil {
 		return nil, err
 	}
-	return load(lettercase.OnDisk(abs), source{presets, os.ReadFile}, nil)
+	return load(lettercase.OnDisk(abs), source{presets, os.ReadFile}, nil, "")
 }
 
 // Parse is Load for content that is not written to path yet.
 func Parse(path string, data []byte, presets Presets) (*Config, error) {
-	abs, err := filepath.Abs(path)
+	abs, err := absolute(path)
 	if err != nil {
 		return nil, err
 	}
@@ -231,14 +231,19 @@ func Default(dir string, presets Presets) (*Config, error) {
 	return c, c.limitToCode()
 }
 
-func load(path string, from source, stack []string) (*Config, error) {
+// load reads the file at path. by is the file and line of the entry of extends
+// that names it, or "" when no entry does.
+func load(path string, from source, stack []string, by string) (*Config, error) {
 	if slices.Contains(stack, path) {
 		return nil, fmt.Errorf("%s: extends itself through %s", path, strings.Join(stack, " -> "))
 	}
 	stack = append(stack, path)
 	data, err := from.readFile(path)
-	if err != nil {
-		return nil, &unreadable{err}
+	switch {
+	case err != nil && by != "":
+		return nil, fmt.Errorf("%s: extends: %w", by, err)
+	case err != nil:
+		return nil, err
 	}
 	c, err := parse(path, data, from, stack)
 	if err != nil || len(stack) > 1 {
@@ -246,11 +251,6 @@ func load(path string, from source, stack []string) (*Config, error) {
 	}
 	return c, c.limitToCode()
 }
-
-// unreadable is why load could not read the file itself.
-type unreadable struct{ error }
-
-func (e *unreadable) Unwrap() error { return e.error }
 
 // parse reads the content of the file at path, the last of stack.
 func parse(path string, data []byte, from source, stack []string) (*Config, error) {
@@ -275,7 +275,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		return nil, fmt.Errorf("%s: %v", path, err)
 	}
 	dir := filepath.Dir(path)
-	globsIn := newGlobDir(dir)
+	globsIn := &globDir{path: dir, given: dir == filepath.Dir(stack[0])}
 	c := &Config{Path: path, Dir: dir, Rules: map[string]Rule{}, Files: []string{path}}
 	for i, e := range f.Extends {
 		at := path
@@ -295,10 +295,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			if !ok {
 				return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(e), escape.Text(wrongExtends(e, dir, from)))
 			}
-			if base, err = load(lettercase.OnDisk(p), from, stack); err != nil {
-				if why, ok := err.(*unreadable); ok { // and none that it extends
-					return nil, fmt.Errorf(`%s: extends "%s": %w`, at, escape.Text(e), why.error)
-				}
+			if base, err = load(lettercase.OnDisk(p), from, stack, at); err != nil {
 				return nil, err
 			}
 		}
@@ -343,7 +340,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if i < len(lines.overrides) {
 			at = lines.overrides[i]
 		}
-		globs, err := readGlobs(o.Files, path, at.files)
+		globs, err := globsIn.read(o.Files, path, at.files)
 		if err != nil {
 			return nil, fmt.Errorf("%s: overrides[%d]: %v", path, i, err)
 		}
@@ -354,7 +351,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		c.Overrides = append(c.Overrides, Override{Files: globs, Rules: rules, dir: globsIn})
 	}
 	if f.Ignores != nil {
-		if c.Ignores, err = readGlobs(f.Ignores, path, lines.ignores); err != nil {
+		if c.Ignores, err = globsIn.read(f.Ignores, path, lines.ignores); err != nil {
 			return nil, fmt.Errorf("%s: ignores: %v", path, err)
 		}
 		c.ignoresDir = globsIn
@@ -404,9 +401,9 @@ func separatesTags(r rune) bool { return r == ',' || r == '\'' || unicode.IsSpac
 func extended(dir, entry string) (string, bool) {
 	switch {
 	case filepath.IsAbs(entry):
-		return entry, true
+		return join("", entry), true
 	case strings.HasPrefix(entry, "./") || strings.HasPrefix(entry, "../"):
-		return filepath.Join(dir, entry), true
+		return join(dir, entry), true
 	}
 	return "", false
 }
@@ -494,11 +491,11 @@ func (c *Config) RuleFor(id, file string) (Rule, *Override) {
 type seenFrom struct {
 	file string
 	from *globDir
-	rel  relPaths
+	rel  relPath
 }
 
-func (s *seenFrom) dir(dir *globDir) relPaths {
-	if s.rel.spelled == "" || s.from != dir {
+func (s *seenFrom) dir(dir *globDir) relPath {
+	if s.rel.path == "" || s.from != dir {
 		s.from, s.rel = dir, dir.rel(s.file)
 	}
 	return s.rel
@@ -566,10 +563,10 @@ func (c *Config) Ignored(file string) bool {
 const TestFiles = "**/*_test.go"
 
 // IgnoresTests reports whether no test file needs loading: `ignores` has the glob
-// TestFiles, in a file whose directory every linted file is below. dir is a directory
-// in their repository.
+// TestFiles, in a file whose globs are about every linted file. dir is a directory in
+// their repository.
 func (c *Config) IgnoresTests(dir string) bool {
-	return c.hasTestFiles() && (c.ignoresDir == nil || !c.ignoresDir.belowRoot() && !c.ignoresDir.belowRootOf(dir))
+	return c.hasTestFiles() && (c.ignoresDir == nil || c.ignoresDir.everywhere(dir))
 }
 
 // IgnoresTestsIn is IgnoresTests for the test files in dir.
@@ -585,7 +582,7 @@ func (c *Config) hasTestFiles() bool {
 		if g.Negate {
 			return false
 		}
-		if g.Pattern == TestFiles {
+		if g.clean == TestFiles {
 			return true
 		}
 	}
@@ -629,7 +626,9 @@ func (c *Config) ids(keep func(Level) bool) []string {
 type Glob struct {
 	Pattern string
 	Negate  bool
-	// up is true for a glob that starts with ../, after "!" and "./".
+	// clean is the glob as it is matched, without "!".
+	clean string
+	// up is true for one that starts with ../.
 	up bool
 	// Source and Line say where the pattern is written.
 	Source string
@@ -642,13 +641,23 @@ func CompileGlobs(patterns []string) ([]Glob, error) {
 	return compileGlobs(patterns, "", nil)
 }
 
-// readGlobs is compileGlobs for a list in a configuration file, where one that
-// starts by taking files out is a mistake: nothing is in yet.
-func readGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
+// read is compileGlobs for a list in a configuration file, where one that starts by
+// taking files out is a mistake: nothing is in yet. So is one by whose path no file goes.
+func (d *globDir) read(patterns []string, source string, lines []int) ([]Glob, error) {
 	if len(patterns) > 0 && strings.HasPrefix(patterns[0], "!") {
 		return nil, fmt.Errorf(`%sthe list starts with "%s", which takes files out before any is in; for every file but these, put "**" first`, lineOf(lines, 0), escape.Text(patterns[0]))
 	}
-	return compileGlobs(patterns, source, lines)
+	globs, err := compileGlobs(patterns, source, lines)
+	for _, g := range globs {
+		if dir, is, write, ok := d.renamed(g.clean); ok {
+			if g.Negate {
+				write = "!" + write
+			}
+			return nil, fmt.Errorf(`%sthe glob "%s" matches no file: %s is %s without symbolic links and "..", so write "%s"`,
+				atLine(g.Line), escape.Text(g.Pattern), escape.Text(dir), escape.Text(is), escape.Text(write))
+		}
+	}
+	return globs, err
 }
 
 func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
@@ -681,9 +690,9 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 			if i < len(lines) {
 				g.Line = lines[i]
 			}
-			p = trimDot(p)
-			g.up = p == ".." || strings.HasPrefix(p, "../")
-			if g.re, err = globRegexp(p); err != nil {
+			g.clean = cleanGlob(p)
+			g.up = g.clean == ".." || strings.HasPrefix(g.clean, "../")
+			if g.re, err = globRegexp(g.clean); err != nil {
 				return nil, err
 			}
 			out = append(out, g)
@@ -697,18 +706,14 @@ func lineOf(lines []int, i int) string {
 	if i >= len(lines) {
 		return ""
 	}
-	return fmt.Sprintf("line %d: ", lines[i])
+	return atLine(lines[i])
 }
 
-// trimDot takes "./" off the front of a glob, where it means nothing.
-func trimDot(p string) string {
-	for strings.HasPrefix(p, "./") {
-		p = strings.TrimLeft(p[2:], "/")
-		if p == "" {
-			p = "."
-		}
+func atLine(line int) string {
+	if line == 0 {
+		return ""
 	}
-	return p
+	return fmt.Sprintf("line %d: ", line)
 }
 
 // globRegexp supports *, ** and ?, matched against slash-separated paths
@@ -716,9 +721,6 @@ func trimDot(p string) string {
 // in a name without wildcards also matches the files below a directory of that
 // name, since no linted file has the name of a directory.
 func globRegexp(p string) (*regexp.Regexp, error) {
-	if p == "." {
-		p = "**"
-	}
 	slash := strings.HasSuffix(p, "/")
 	p = strings.TrimRight(p, "/")
 	last := p[strings.LastIndex(p, "/")+1:]
@@ -756,7 +758,7 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
-func matchAny(globs []Glob, file relPaths) bool {
+func matchAny(globs []Glob, file relPath) bool {
 	matched := false
 	for _, g := range globs {
 		if file.match(g) {

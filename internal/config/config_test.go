@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -140,12 +142,20 @@ func TestGlob(t *testing.T) {
 		{".", "a/b.go", true},
 		{"./", "a/b.go", true},
 		{"", "a.go", false},
+		{"a//b/**", "a/b/c.go", true},
+		{"a/./b/*.go", "a/b/c.go", true},
+		{"a/x/../b/**", "a/b/c.go", true},
+		{"a/*/../b/**", "a/b/c.go", true},
+		{"a/**/", "a/b.go", true},
+		{"a/**/", "a/b/c.go", true},
+		{"a/**/", "b.go", false},
+		{"a/..", "b.go", true},
 	} {
 		gs, err := CompileGlobs([]string{tc.glob})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := matchAny(gs, relPaths{spelled: tc.path}); got != tc.want {
+		if got := matchAny(gs, relPath{path: tc.path}); got != tc.want {
 			t.Errorf("%s ~ %s = %v, want %v", tc.glob, tc.path, got, tc.want)
 		}
 	}
@@ -158,6 +168,8 @@ func TestIgnoresTests(t *testing.T) {
 	}{
 		{nil, false},
 		{[]string{"**/*_test.go"}, true},
+		{[]string{"./**/*_test.go"}, true},
+		{[]string{"**//./*_test.go"}, true},
 		{[]string{"**/*test**"}, false},
 		{[]string{"{gen/**,**/*_test.go}"}, true},
 		{[]string{"**/*_test.go", "!{e2e,pkg}/**"}, false},
@@ -296,6 +308,31 @@ func TestUnknownLevelWarn(t *testing.T) {
 	_, err := Load(write(t, t.TempDir(), ".golyze.yaml", "rules: {a/x: warn}\n"), nil)
 	if err == nil || !strings.HasSuffix(err.Error(), `unknown level "warn" (did you mean warning?)`) {
 		t.Errorf("warn: %v", err)
+	}
+}
+
+// A file that extends names and that cannot be read is reported at the entry
+// that names it, in whichever file of the chain that is.
+func TestExtendsMissingFile(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.yaml")
+	base := write(t, dir, "base.yaml", "extends:\n  - ./missing.yaml\n")
+	for name, want := range map[string]string{
+		"direct.yaml": "direct.yaml:3",
+		"chain.yaml":  "base.yaml:2",
+	} {
+		body := "extends:\n  - golyze:recommended\n  - ./missing.yaml\n"
+		if name == "chain.yaml" {
+			body = "extends: [./base.yaml]\n"
+		}
+		_, err := Load(write(t, dir, name, body), presets)
+		prefix := filepath.Join(filepath.Dir(base), want) + ": extends: open "
+		if err == nil || !strings.HasPrefix(err.Error(), prefix) || !strings.Contains(err.Error(), filepath.Base(missing)) {
+			t.Errorf("%s: got %v, want %s...", name, err, prefix)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: %v is not fs.ErrNotExist", name, err)
+		}
 	}
 }
 

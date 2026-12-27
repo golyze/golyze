@@ -54,7 +54,7 @@ func (f *fixFlags) check(config string, since bool) error {
 	if err != nil {
 		return err
 	}
-	fi, err := os.Stat(path)
+	fi, err := os.Stat(config) // not path, whose .. can lead elsewhere
 	if err != nil {
 		return nil // reading it says why
 	}

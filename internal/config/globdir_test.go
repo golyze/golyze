@@ -1,8 +1,11 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -29,76 +32,155 @@ func TestGlobsThroughLinks(t *testing.T) {
 		{"again", "link/api/a.go", "api/a.go"},
 		{"link", "above/repo/api/a.go", "api/a.go"},
 		{"link", "repo/api/removed/x.go", "api/removed/x.go"},
+		{"repo", "link/api/removed/x.go", "api/removed/x.go"},
 		{"link/sub", "repo/api/a.go", "../api/a.go"},
 		{"link", "repo/nested/n.go", "nested/n.go"},
+		{"repo/nested", "link/api/a.go", "../api/a.go"},
+		{"other", "link/api/a.go", "../repo/api/a.go"},
 
-		// A link to a directory in the repository, from outside of it.
+		// A link to a directory in the repository, from outside of it and from there.
 		{"repo", "into/a.go", "api/a.go"},
 		{"repo", "other/into/a.go", "api/a.go"},
 		{"into", "repo/api/a.go", "a.go"},
+		{"repo", "repo/alias/a.go", "api/a.go"},
+		{"repo", "link/alias/a.go", "api/a.go"},
+		{"repo/alias", "repo/api/a.go", "a.go"},
 
-		// A link in the repository has its own name.
-		{"repo", "repo/alias/a.go", "alias/a.go"},
-		{"repo", "link/alias/a.go", "alias/a.go"},
-		{"link", "repo/alias/a.go", "alias/a.go"},
-		{"repo/alias", "repo/api/a.go", "../api/a.go"},
-		{"link/alias", "repo/api/a.go", "../api/a.go"},
-		{"repo/out", "repo/api/a.go", "../api/a.go"},
+		// One that leads out of the directory of the globs has only its name there.
+		{"repo", "repo/out/o.go", "out/o.go"},
+		{"link", "repo/out/sub/o.go", "out/sub/o.go"},
+		{"repo", "link/out/o.go", "out/o.go"},
+		{"repo/sub", "link/out/o.go", "../out/o.go"},
+		{"repo/out", "repo/api/a.go", "../repo/api/a.go"},
 
-		// Without git, the module is the repository, and else the directory.
 		{"plain-link/api", "plain/api/a.go", "a.go"},
 		{"plain-link/api", "plain/m.go", "../m.go"},
 		{"bare-link", "bare/api/a.go", "api/a.go"},
-
 		{"other", "repo/api/a.go", "../repo/api/a.go"},
-		{"other", "link/api/a.go", "../link/api/a.go"},
-		{"repo/nested", "link/api/a.go", "../../link/api/a.go"},
 		{"gone", "repo/api/a.go", "../repo/api/a.go"},
 	} {
-		d := newGlobDir(filepath.Join(top, tc.dir))
+		d := &globDir{path: filepath.Join(top, tc.dir)}
 		for range 2 {
-			spelled, err := filepath.Rel(filepath.Join(top, tc.dir), filepath.Join(top, tc.file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := relPaths{spelled: spelled}
-			if tc.want != spelled {
-				want.inRepository = tc.want
-			}
-			got := d.rel(filepath.Join(top, tc.file))
-			got.outside = false // TestGlobsOutsideTheDirectory is about it
-			if got != want {
-				t.Errorf("%s from %s: %+v, want %+v", tc.file, tc.dir, got, want)
+			if got := d.rel(filepath.Join(top, tc.file)).path; got != tc.want {
+				t.Errorf("%s from %s: %s, want %s", tc.file, tc.dir, got, tc.want)
 			}
 		}
 	}
 }
 
-func TestGlobListWithTwoPaths(t *testing.T) {
-	file := relPaths{spelled: "../link/api/gen/g.go", inRepository: "api/gen/g.go"}
-	for _, tc := range []struct {
-		globs []string
-		want  bool
+// TestGlobsBySeveralPaths enters repositories by several paths, each with git in other
+// places. What a glob matches is the same in all of them.
+func TestGlobsBySeveralPaths(t *testing.T) {
+	files := []string{"svc/m.go", "svc/gen/g.go", "svc/gen/sub/s.go", "svc/api/a_test.go"}
+	globs := []struct {
+		glob string
+		want []string
 	}{
-		{[]string{"api/**"}, true},
-		{[]string{"../link/api/**"}, true},
-		{[]string{"../real/api/**"}, false},
-		{[]string{"../link/api/**", "!api/gen/**"}, false},
-		{[]string{"api/**", "!../link/api/gen/**"}, false},
-		{[]string{"../link/api/**", "!api/gen/**", "api/gen/g.go"}, true},
-		{[]string{"!api/gen/**", "../link/api/**"}, true},
-		{[]string{"!api/**"}, false},
-		{[]string{"../**"}, true},
-		{[]string{"**/link/**"}, false},
-		{[]string{"**/*.go", "!**/link/**"}, true},
-		{[]string{"**/*.go", "!../link/**"}, false},
-	} {
-		globs, err := CompileGlobs(tc.globs)
-		if err != nil {
-			t.Fatal(err)
+		{"../svc/**", files},
+		{"../svc/gen", files[1:3]},
+		{"../svc//gen/./*.go", files[1:2]},
+		{"../svc/x/../gen/**/", files[1:3]},
+		{"../{lib,svc}/*.go", files[:1]},
+		{"../**/*_test.go", files[3:]},
+		{"../gen/**", nil}, // the directory gen is around the repository
+		{"**", nil},
+		{"**/*_test.go", nil},
+		{"./**/gen/**", nil},
+	}
+	base := "overrides:\n"
+	for i, tc := range globs {
+		base += fmt.Sprintf("  - files: [\"%s\"]\n    rules:\n      a/x%d: error\n", tc.glob, i)
+	}
+	paths := []string{"gen/repo/svc", "repo/svc", "chain/svc", "svc"}
+	for _, git := range [][]string{nil, {"."}, {".", "lint"}, {".", "lint", "svc"}, {"lint", "svc"}} {
+		top := RealDir(t.TempDir())
+		write(t, top, "gen/repo/svc/go.mod", "module example.com/m\n")
+		for _, dir := range git {
+			write(t, top, "gen/repo/"+dir+"/.git/HEAD", "")
 		}
-		if got := matchAny(globs, file); got != tc.want {
-			t.Errorf("%q: %v, want %v", tc.globs, got, tc.want)
+		for link, to := range map[string]string{"repo": "gen/repo", "chain": "repo", "svc": "gen/repo/svc", "lint": "gen/repo/lint"} {
+			if err := os.Symlink(to, filepath.Join(top, link)); err != nil {
+				t.Skip(err)
+			}
+		}
+		write(t, top, "gen/repo/lint/base.yaml", base)
+		write(t, top, "gen/repo/svc/.golyze.yaml", "extends: [../lint/base.yaml]\n")
+		for _, config := range paths {
+			c, err := Load(filepath.Join(top, config, FileName), presets)
+			if err != nil {
+				t.Fatalf("from %s: %v", config, err)
+			}
+			for _, at := range paths {
+				for _, file := range files {
+					for i, tc := range globs {
+						r, _ := c.RuleFor(fmt.Sprintf("a/x%d", i), filepath.Join(top, at, strings.TrimPrefix(file, "svc/")))
+						if got := r.Level == Error; got != slices.Contains(tc.want, file) {
+							t.Errorf("git in %q, the configuration in %s, the file in %s: %q matches %s: %v", git, config, at, tc.glob, file, got)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestGlobsByAPathOfNoFile(t *testing.T) {
+	top := RealDir(t.TempDir())
+	for _, dir := range []string{"repo/api/sub", "repo/lint/sub", "other"} {
+		write(t, top, dir+"/a.go", "")
+	}
+	for link, to := range map[string]string{"link": "repo", "repo/alias": "api", "repo/ext": "../other", "repo/tools": "lint/sub", "repo/shared": "../other", "repo/api/l.go": "a.go"} {
+		if err := os.Symlink(to, filepath.Join(top, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	for _, tc := range []struct{ dir, glob, want string }{
+		// The directory of the globs is a link itself.
+		{"repo/tools", "../api/**", "../api is ../../api without symbolic links and \"..\", so write \"../../api/**\""},
+		{"repo/tools", "../../api/**", ""},
+		{"repo/shared", "../api/**", "so write \"../repo/api/**\""},
+		// A link out of the repository keeps its name, also from beside it.
+		{"repo/lint", "../ext/**", ""},
+		{"repo", "alias/**", "line 1: the glob \"alias/**\" matches no file: alias is api without symbolic links and \"..\", so write \"api/**\""},
+		{"repo", "alias", "so write \"api\""},
+		{"repo", "./alias/sub/*.go", "so write \"api/sub/*.go\""},
+		{"repo", "{lint,alias}/**", "so write \"api/**\""},
+		{"repo/lint", "../alias/**", "so write \"../api/**\""},
+		{"repo/lint", "../../link/api/**", "so write \"../api/**\""},
+		{"repo/lint", "../lint/**", "so write \"**\""},
+		{"repo", "api/**", ""},
+		{"repo", "ext/**", ""},
+		{"repo", "api/l.go", ""},
+		{"repo", "nothing/**", ""},
+		{"repo/lint", "../**", ""},
+		{"link", "api/**", ""},
+	} {
+		_, err := Parse(filepath.Join(top, tc.dir, "x.yaml"), []byte("ignores: [\""+tc.glob+"\"]"), presets)
+		if got := fmt.Sprint(err); tc.want == "" && err != nil || !strings.Contains(got, tc.want) {
+			t.Errorf("%s in %s: %s, want %q", tc.glob, tc.dir, got, tc.want)
+		}
+	}
+	if _, err := Parse(filepath.Join(top, "repo/x.yaml"), []byte("ignores: [\"**\", \"!alias/**\"]"), presets); err == nil || !strings.Contains(err.Error(), "so write \"!api/**\"") {
+		t.Error(err)
+	}
+}
+
+// By the text alone, .. at a link leads to another file or to none.
+func TestExtendsAboveALink(t *testing.T) {
+	top := RealDir(t.TempDir())
+	write(t, top, "repo/.golyze.yaml", "rules:\n  a/x: error\n")
+	write(t, top, "repo/svc/.golyze.yaml", "extends: [../.golyze.yaml]\n")
+	write(t, top, "else/.golyze.yaml", "rules: {}\n")
+	if err := os.Symlink("../repo/svc", filepath.Join(top, "else/link")); err != nil {
+		t.Skip(err)
+	}
+	t.Chdir(filepath.Join(top, "else/link"))
+	for _, path := range []string{FileName, "../.golyze.yaml", filepath.Join(top, "else/link/.golyze.yaml"), filepath.Join(top, "else/link") + "/../.golyze.yaml"} {
+		c, err := Load(path, presets)
+		if err != nil {
+			t.Errorf("%s: %v", path, err)
+		} else if c.Rules["a/x"].Level != Error {
+			t.Errorf("%s read %v", path, c.Files)
 		}
 	}
 }
@@ -125,10 +207,10 @@ func TestViews(t *testing.T) {
 	if got := views(own, api); len(got) != 0 {
 		t.Errorf("%v for files below the only directory of globs", got)
 	}
-	if got, want := views(both, api), (View{filepath.Dir(base), api, "../api", true}); len(got) != 1 || got[0] != want {
+	if got, want := views(both, api), (View{filepath.Dir(base), api, "../api", false, true}); len(got) != 1 || got[0] != want {
 		t.Errorf("%v, want only %v", got, want)
 	}
-	got, want := views(own, linked), View{filepath.Dir(own), linked, "api", false}
+	got, want := views(own, linked), View{filepath.Dir(own), linked, "api", true, false}
 	if len(got) != 1 || got[0] != want || !got[0].Holds() {
 		t.Fatalf("%v, want only %v", got, want)
 	}
@@ -168,7 +250,7 @@ func TestGlobsOutsideTheDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := &Config{Ignores: globs, ignoresDir: newGlobDir(filepath.Join(top, tc.from))}
+		c := &Config{Ignores: globs, ignoresDir: &globDir{path: filepath.Join(top, tc.from), given: true}}
 		if got := c.Ignored(file(tc.file)); got != tc.want {
 			t.Errorf("%q in %s ignores %s: %v, want %v", tc.glob, tc.from, tc.file, got, tc.want)
 		}
@@ -185,7 +267,7 @@ func TestGlobsOutsideTheDirectory(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c := &Config{Ignores: globs, ignoresDir: newGlobDir(filepath.Join(top, "sub"))}
+			c := &Config{Ignores: globs, ignoresDir: &globDir{path: filepath.Join(top, "sub"), given: true}}
 			if got := c.Ignored(filepath.Join(top, filepath.FromSlash(file))); got != want {
 				t.Errorf("%q in a submodule ignores %s: %v, want %v", glob, file, got, want)
 			}
@@ -196,8 +278,8 @@ func TestGlobsOutsideTheDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	below := &Config{Ignores: globs, ignoresDir: newGlobDir(file("lint"))}
-	root := &Config{Ignores: globs, ignoresDir: newGlobDir(top)}
+	below := &Config{Ignores: globs, ignoresDir: &globDir{path: file("lint"), given: true}}
+	root := &Config{Ignores: globs, ignoresDir: &globDir{path: top, given: true}}
 	for _, tc := range []struct {
 		name string
 		got  bool
@@ -206,8 +288,8 @@ func TestGlobsOutsideTheDirectory(t *testing.T) {
 		{"below, everywhere", below.IgnoresTests(top), false},
 		{"below, in its directory", below.IgnoresTestsIn(file("lint/sub")), true},
 		{"below, outside", below.IgnoresTestsIn(file("pkg")), false},
-		{"submodule, everywhere", (&Config{Ignores: globs, ignoresDir: newGlobDir(file("sub"))}).IgnoresTests(top), false},
-		{"submodule, in it", (&Config{Ignores: globs, ignoresDir: newGlobDir(file("sub"))}).IgnoresTests(file("sub")), true},
+		{"submodule, everywhere", (&Config{Ignores: globs, ignoresDir: &globDir{path: file("sub"), given: true}}).IgnoresTests(top), false},
+		{"submodule, in it", (&Config{Ignores: globs, ignoresDir: &globDir{path: file("sub"), given: true}}).IgnoresTests(file("sub")), true},
 		{"root, everywhere", root.IgnoresTests(top), true},
 		{"root, in a directory", root.IgnoresTestsIn(file("pkg")), true},
 	} {

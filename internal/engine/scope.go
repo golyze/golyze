@@ -425,18 +425,24 @@ func (s *scope) paths() []string {
 	return out
 }
 
-// views lists how the globs see the files of the run, where links decide it. One
-// for each module is enough: a link below its directory has its own name.
+// views lists how the globs see the files of the run, where links decide it: one for
+// each module, and one for each directory that has another place by a link below that.
 func (s *scope) views() []config.View {
 	type way struct{ dir, module string }
-	seen := map[way]bool{}
+	seen := map[way]config.View{}
 	var out []config.View
 	add := func(c *config.Config, dir, module string) {
 		module = filepath.Dir(c.Current(filepath.Join(module, "go.mod")))
 		for _, v := range c.Views(dir, "") {
-			if w := (way{v.Dir, module}); !seen[w] {
-				seen[w] = true
-				out = append(out, v.To(module))
+			w := way{v.Dir, module}
+			of, ok := seen[w]
+			if !ok {
+				of = v.To(module)
+				seen[w] = of
+				out = append(out, of)
+			}
+			if !of.Implies(v) && !slices.Contains(out, v) {
+				out = append(out, v)
 			}
 		}
 	}
