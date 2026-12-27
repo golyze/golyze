@@ -592,9 +592,17 @@ func (t *Tree) copyIn(in *os.Root, extra extraFile, name string) (bool, error) {
 	return true, in.Chtimes(name, time.Now(), fi.ModTime())
 }
 
-// Rel returns the name of a file relative to the working tree's top, with
-// slashes, and false for one outside it.
+// Rel returns the name of a file relative to the working tree's top, as git spells
+// it and with slashes, and false for one outside it.
 func (r *Repo) Rel(file string) (string, bool) {
+	name, ok := r.rel(file)
+	if ok {
+		name = r.spelled(name)
+	}
+	return name, ok
+}
+
+func (r *Repo) rel(file string) (string, bool) {
 	if name, ok := relTo(r.Root, file); ok {
 		return name, true
 	}

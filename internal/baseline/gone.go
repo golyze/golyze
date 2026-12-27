@@ -3,7 +3,6 @@ package baseline
 import (
 	"cmp"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -65,7 +64,7 @@ func (r *Record) Renamed(above, found Counts) []Renamed {
 			continue
 		}
 		if sources[old.Dir] == nil {
-			sources[old.Dir] = ReadSource(filepath.Join(r.root, filepath.FromSlash(old.Dir)))
+			sources[old.Dir] = ReadSource(r.root, old.Dir)
 		}
 		if sources[old.Dir].Has(old) {
 			continue

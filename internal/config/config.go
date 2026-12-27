@@ -22,6 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/lettercase"
 	goload "github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/yamldoc"
@@ -203,7 +204,7 @@ func Load(path string, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return load(abs, source{presets, os.ReadFile}, nil)
+	return load(lettercase.OnDisk(abs), source{presets, os.ReadFile}, nil)
 }
 
 // Parse is Load for content that is not written to path yet.
@@ -289,7 +290,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			if !ok {
 				return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(e), escape.Text(wrongExtends(e, dir, from)))
 			}
-			if base, err = load(p, from, stack); err != nil {
+			if base, err = load(lettercase.OnDisk(p), from, stack); err != nil {
 				return nil, err
 			}
 		}

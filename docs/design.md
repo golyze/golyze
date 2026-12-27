@@ -1208,6 +1208,7 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
   - A wildcard within a name is a path when a directory matches it, and else an import path: with a directory `examples`, `example...` is that directory and no longer all of a module `example.com/m`.
   - A target without `./` is no path when a part of it cannot be in an import path, such as a name with a space. With `./` or without it, golyze cannot lint such a directory (see below).
   - A target that starts with `...` is matched against import paths as before. It names no directory, and as a path `.../lib` would leave out a `lib` directly in the current directory.
+- Where the file system ignores letter case, golyze takes the working directory, targets and configuration files by the names that the disk lists ([#956](https://github.com/golyze/golyze/issues/956)). Globs, the baseline and the state directory compare names, so `./API` for the directory `api` was linted with other rules and recorded twice. What the disk calls `Util` and git still `util` has the name of the disk in findings and in the record, and that of git where a change is compared ([#1007](https://github.com/golyze/golyze/issues/1007)).
 - For a file, golyze loads and type-checks the file's whole package and reports diagnostics for that file only.
   - golangci-lint, staticcheck, and `go vet` load a lone file as a package of its own, so symbols from the package's other files are reported as undefined (golangci-lint issue #1574). An agent passes exactly that: the edited file.
   - ESLint with typescript-eslint and `oxlint --type-aware` behave the same way: given one file, they resolve types across the project and report diagnostics for that file only (checked locally).
@@ -1356,6 +1357,7 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
   - The last line counts the existing findings that are not shown.
   - The `json` format carries the same: the added findings in `Issues`, and the reference, the number of existing findings, those that a raised `go` line shows, the added suppressions, the files and the packages beside them.
   - Findings at `shadow` alone are no reason to lint the code before the change, except for `json`, which lists the added ones. When that code cannot be linted, `json` leaves them out and names their directories in `NotCompared`, and the exit code stays 0. Failing would let a rule on trial break a run.
+  - A Go file that is a symbolic link counts as changed with the file in the repository that it leads to, since git shows only the link.
 - There is no line-level filtering like golangci-lint's `--new-from-rev` family.
   - Issues against it include an unknown revision not being fatal (#3320), misbehavior after code removal (#4622), moved files (#4349), and requests for a baseline file (#3356). Line filtering stands in for a baseline, and golyze has one.
   - Line filtering also hides diagnostics that an edit causes on other lines.

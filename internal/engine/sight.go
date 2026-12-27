@@ -212,7 +212,7 @@ func (s *sight) missing(dir string) func(baseline.Entry) bool {
 	sources := map[string]*baseline.Source{}
 	return func(e baseline.Entry) bool {
 		if sources[e.Dir] == nil {
-			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
+			sources[e.Dir] = baseline.ReadSource(dir, e.Dir)
 		}
 		return s.misses(e, sources[e.Dir])
 	}
@@ -240,7 +240,7 @@ func (r *Result) Reach(dir string) func(baseline.Entry) Reach {
 	sources := map[string]*baseline.Source{}
 	return func(e baseline.Entry) Reach {
 		if sources[e.Dir] == nil {
-			sources[e.Dir] = baseline.ReadSource(filepath.Join(dir, filepath.FromSlash(e.Dir)))
+			sources[e.Dir] = baseline.ReadSource(dir, e.Dir)
 		}
 		return r.sight.reach(e, sources[e.Dir])
 	}

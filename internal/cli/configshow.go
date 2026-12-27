@@ -17,12 +17,13 @@ import (
 )
 
 var configShowCommand = command{
-	name:    "config show",
-	usage:   "golyze config show [--config FILE] <file.go|file.s|go.mod>",
-	about:   "Print the configuration in effect for a file, and where each value comes from",
-	minArgs: 1,
-	maxArgs: 1,
-	setup:   setupConfigShow,
+	takesPaths: true,
+	name:       "config show",
+	usage:      "golyze config show [--config FILE] <file.go|file.s|go.mod>",
+	about:      "Print the configuration in effect for a file, and where each value comes from",
+	minArgs:    1,
+	maxArgs:    1,
+	setup:      setupConfigShow,
 }
 
 func setupConfigShow(flags *flag.FlagSet) runFunc {

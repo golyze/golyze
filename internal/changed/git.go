@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/golyze/golyze/internal/tempdir"
@@ -30,6 +31,9 @@ type Repo struct {
 	typed string
 	// flag is what a user gives a revision with, for messages.
 	flag string
+	// names are those of spelled, nil where a file has one name.
+	names     *gitNames
+	namesOnce sync.Once
 }
 
 // Reference is the revision a change is compared with.
@@ -309,7 +313,8 @@ func (r *Repo) Diff(ref Reference) (*Diff, error) {
 		// git add --intent-to-add would write an object to the repository.
 		var entries bytes.Buffer
 		for name := range strings.SplitSeq(strings.TrimSuffix(string(untracked), "\x00"), "\x00") {
-			fmt.Fprintf(&entries, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), name)
+			// In a directory that git has under another spelling, it is with the others.
+			fmt.Fprintf(&entries, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), r.spelled(name))
 		}
 		if _, err := r.git(call{env: c.env, stdin: &entries}, "update-index", "-z", "--index-info"); err != nil {
 			return nil, err

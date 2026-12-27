@@ -24,11 +24,12 @@ import (
 )
 
 var baselineUpdateCommand = command{
-	name:    "baseline update",
-	usage:   "golyze baseline update [--base=REV] [--config FILE] [--drop-off-rules] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
-	about:   "Make the record of existing violations match the code",
-	maxArgs: anyArgs,
-	setup:   setupBaselineUpdate,
+	takesPaths: true,
+	name:       "baseline update",
+	usage:      "golyze baseline update [--base=REV] [--config FILE] [--drop-off-rules] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
+	about:      "Make the record of existing violations match the code",
+	maxArgs:    anyArgs,
+	setup:      setupBaselineUpdate,
 }
 
 // setupBaselineUpdate is `golyze baseline update`: it records the violations that the

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/lettercase"
 )
 
 // Source is the Go files of a package's directory, whatever build they are in.
@@ -26,9 +28,14 @@ type SourceFile struct {
 }
 
 // ReadSource parses the Go files of a directory, but for those that go never
-// builds. A directory that is not there has none.
-func ReadSource(dir string) *Source {
+// builds. The directory is a slash-separated name below that of a module. One that
+// is not there has none, also where the file system finds it by another spelling.
+func ReadSource(module, name string) *Source {
+	dir := filepath.Join(module, filepath.FromSlash(name))
 	s := &Source{Dir: dir}
+	if !lettercase.Exact(module, name) {
+		return s
+	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		name := e.Name()

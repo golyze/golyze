@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/memory"
 )
 
@@ -25,6 +27,8 @@ type command struct {
 	server bool
 	// minArgs and maxArgs bound the arguments that are not flags.
 	minArgs, maxArgs int
+	// takesPaths: they name files, which the command gets as the disk spells them.
+	takesPaths bool
 	// setup declares the command's flags on fs and returns what runs once
 	// they are parsed.
 	setup func(fs *flag.FlagSet) runFunc
@@ -100,12 +104,25 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		args = append([]string{"version"}, args[1:]...)
 	}
 	if c, rest := find(args); c != nil {
+		spellDirectory()
 		return c.execute(rest, stdout, stderr)
 	}
 	if len(args) == 2 && isHelp(args[1]) && printCommands(stdout, args[0]) {
 		return 0
 	}
 	return unknown(args, stderr)
+}
+
+// spellDirectory names the working directory as the disk does, for every process that
+// golyze starts too: a shell keeps the letter case that the user typed.
+func spellDirectory() {
+	dir, err := os.Getwd()
+	if err != nil {
+		return // the command says so
+	}
+	if real := lettercase.OnDisk(dir); real != dir && os.Chdir(real) == nil {
+		_ = os.Setenv("PWD", real)
+	}
 }
 
 func isHelp(arg string) bool { return arg == "--help" || arg == "-help" || arg == "-h" }
@@ -172,6 +189,13 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 	if len(targets) < c.minArgs || len(targets) > c.maxArgs {
 		fs.Usage()
 		return 2
+	}
+	if c.takesPaths {
+		if dir, err := os.Getwd(); err == nil {
+			for i, target := range targets {
+				targets[i] = lettercase.Target(dir, target)
+			}
+		}
 	}
 	code := run(invocation{args: targets, line: args, stdout: stdout, stderr: stderr})
 	if !c.hidden && !c.server {

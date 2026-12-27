@@ -15,6 +15,7 @@ import (
 	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -178,7 +179,7 @@ func (w *weakerChange) module(module, was string) error {
 	if err != nil {
 		return err
 	}
-	paired := map[string]bool{}
+	paired := map[string]bool{} // by onDisk
 	for _, before := range w.configsIn(was) {
 		now := w.now(module, was, before)
 		if !config.Exists(now) {
@@ -201,14 +202,14 @@ func (w *weakerChange) module(module, was string) error {
 				w.add(now, "this configuration is gone")
 			}
 			for _, to := range moved {
-				paired[config.RealPath(to)] = true
+				paired[onDisk(to)] = true
 				if err := w.compare(module, was, before, to); err != nil {
 					return err
 				}
 			}
 			continue
 		}
-		paired[config.RealPath(now)] = true
+		paired[onDisk(now)] = true
 		if isBelow(module, now) && nestedIn(module, filepath.Dir(now)) {
 			continue // its files are those of the new module
 		}
@@ -217,7 +218,7 @@ func (w *weakerChange) module(module, was string) error {
 		}
 	}
 	for _, now := range w.b.now.ModuleConfigs[module] {
-		if paired[config.RealPath(now)] {
+		if paired[onDisk(now)] {
 			continue
 		}
 		dir := filepath.Dir(now)
@@ -352,6 +353,10 @@ func (w *weakerChange) configsIn(module string) []string {
 	})
 	return out
 }
+
+// onDisk returns the one name of a file that there are several names for, such as
+// that of the reference where a rename changed only the letter case.
+func onDisk(file string) string { return lettercase.OnDisk(config.RealPath(file)) }
 
 // original returns the name in the repository of a directory of the copy.
 func (w *weakerChange) original(dir string) string {

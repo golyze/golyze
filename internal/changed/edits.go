@@ -75,9 +75,9 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 	var olds, news []*unit
 	imports := map[string]map[string]bool{} // the lines, by the file at the reference
 	packages := map[string]string{}         // the names, by the file at the reference
-	for i, name := range removed {
+	before := func(name string, data []byte) {
 		imports[name], e.had[name] = map[string]bool{}, map[place]bool{}
-		for _, u := range unitsOf(name, name, text(name, contents[i])) {
+		for _, u := range unitsOf(name, name, text(name, data)) {
 			packages[name] = u.pkg
 			if u.imported {
 				imports[name][strings.Join(u.lines, "\n")] = true
@@ -87,6 +87,20 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 			}
 		}
 	}
+	after := func(name string, data []byte) {
+		old := diff.Old(name)
+		e.now[name] = unitsOf(name, cmp.Or(old, name), lines(data))
+		for _, u := range e.now[name] {
+			if u.imported {
+				u.edited = !imports[old][strings.Join(u.lines, "\n")]
+			} else {
+				news = append(news, u)
+			}
+		}
+	}
+	for i, name := range removed {
+		before(name, contents[i])
+	}
 	for _, name := range diff.Changed() {
 		if !isGo(name) {
 			continue
@@ -95,14 +109,15 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 		if err != nil {
 			continue // such as a link to nothing, which has no finding
 		}
-		e.now[name] = unitsOf(name, cmp.Or(diff.Old(name), name), lines(data))
-		for _, u := range e.now[name] {
-			if u.imported {
-				u.edited = !imports[diff.Old(name)][strings.Join(u.lines, "\n")]
-			} else {
-				news = append(news, u)
-			}
-		}
+		after(name, data)
+	}
+	linked, err := r.linkedFiles(ref, diff)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range linked {
+		before(l.name, l.before)
+		after(l.name, l.now)
 	}
 	if e.paths, err = r.renamedPaths(ref, diff); err != nil {
 		return nil, err
@@ -515,12 +530,12 @@ func (e *Edits) Wrote(is report.Issue) bool {
 	if !ok {
 		return false
 	}
-	f := e.diff.files[name]
-	if f == nil {
+	f, units := e.diff.files[name], e.now[name]
+	if f == nil && len(units) == 0 {
 		return false
 	}
 	var beside *unit
-	for _, u := range e.now[name] {
+	for _, u := range units {
 		switch from, to := u.span.From, u.span.To; {
 		case at.Line < from.Line || at.Line == from.Line && at.Column < from.Column:
 		case at.Line < to.Line || at.Line == to.Line && at.Column < to.Column:
@@ -532,7 +547,7 @@ func (e *Edits) Wrote(is report.Issue) bool {
 	if beside != nil {
 		return beside.edited
 	}
-	return f.old == "" || len(f.hunks) > 0
+	return f == nil || f.old == "" || len(f.hunks) > 0
 }
 
 // Touched reports whether the change edited, removed or moved the declaration of an

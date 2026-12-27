@@ -25,11 +25,12 @@ import (
 )
 
 var baselineCommand = command{
-	name:    "baseline",
-	usage:   "golyze baseline [--rules <rules>] [--findings] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
-	about:   "List the recorded violations that are left",
-	maxArgs: anyArgs,
-	setup:   setupBaseline,
+	takesPaths: true,
+	name:       "baseline",
+	usage:      "golyze baseline [--rules <rules>] [--findings] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
+	about:      "List the recorded violations that are left",
+	maxArgs:    anyArgs,
+	setup:      setupBaseline,
 }
 
 // setupBaseline is `golyze baseline`: it lists how many recorded violations are left

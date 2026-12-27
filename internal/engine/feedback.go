@@ -317,7 +317,7 @@ func Measure(root string, current [][]baseline.Judgment, gone []baseline.Judgmen
 	sources := map[string]*baseline.Source{}
 	declared := func(e baseline.Entry) bool {
 		if sources[e.Dir] == nil {
-			sources[e.Dir] = baseline.ReadSource(filepath.Join(root, filepath.FromSlash(e.Dir)))
+			sources[e.Dir] = baseline.ReadSource(root, e.Dir)
 		}
 		return sources[e.Dir].Has(e)
 	}
