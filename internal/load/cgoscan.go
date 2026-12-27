@@ -164,9 +164,11 @@ func (s *speculation) reach(g *Graph) map[*Package]bool {
 	return out
 }
 
+// stop ends the listing and waits for it.
 func (s *speculation) stop() {
 	if s != nil {
 		s.cancel()
+		<-s.done
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/golyze/golyze/internal/load"
 )
@@ -72,17 +71,6 @@ func endCommands() {
 	load.KillCommands()
 	if syscall.Getpgrp() == os.Getpid() {
 		_ = syscall.Kill(0, syscall.SIGTERM)
-	}
-}
-
-// removeTemp removes a directory in which commands that were just ended can
-// still make a file, for which os.RemoveAll fails.
-func removeTemp(dir string) {
-	for range 100 {
-		if os.RemoveAll(dir) == nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 

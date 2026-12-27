@@ -3,6 +3,7 @@
 package load
 
 import (
+	"os"
 	"os/exec"
 	"runtime"
 	"syscall"
@@ -31,5 +32,11 @@ func killGroup(cmd *exec.Cmd) {
 			time.Sleep(time.Millisecond)
 		}
 		return err
+	}
+}
+
+func raise(s os.Signal) {
+	if s, ok := s.(syscall.Signal); ok {
+		_ = syscall.Kill(os.Getpid(), s)
 	}
 }

@@ -287,10 +287,14 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	// listing before it got faster); it starts once that listing builds.
 	reach := spec.reach(g)
 	wait := spec != nil && !slices.ContainsFunc(jobs, func(j *cgoJob) bool { return !reach[j.p] })
+	// Waited for on every way out, after it is cancelled: a command that is left
+	// when golyze ends keeps its temporary files.
+	var racing sync.WaitGroup
+	defer racing.Wait()
 	// Every way out needs the headers, so they are read while the listing runs.
 	for _, j := range jobs {
 		if j.scan != nil {
-			go j.scan()
+			racing.Go(func() { j.scan() })
 		}
 	}
 	// Closed when the listing has ended and its files are not enough.
@@ -302,7 +306,7 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 	tool, list := make(chan result, 1), make(chan result, 1)
 	toolCtx, stopTool := context.WithCancel(ctx)
 	defer stopTool()
-	go func() {
+	racing.Go(func() {
 		if overlaid {
 			tool <- result{newCompiled(), errors.New("cgo: the C compiler takes no overlay")}
 			return
@@ -316,13 +320,13 @@ func raceCgo(ctx context.Context, g *Graph, o Options, root string, jobs []*cgoJ
 		}
 		c, err := cgoTool(toolCtx, g, o, root, jobs, lim)
 		tool <- result{c, err}
-	}()
+	})
 	listCtx, stopList := context.WithCancel(ctx)
 	defer stopList()
-	go func() {
+	racing.Go(func() {
 		c, err := listMissing(listCtx, o, g, packagesOf(jobs), spec, func() { lim.set(len(jobs)) })
 		list <- result{c, err}
-	}()
+	})
 
 	var byTool, byList result
 	ordered := false // the reasons in byList do not depend on chance
