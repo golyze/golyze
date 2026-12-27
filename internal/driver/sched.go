@@ -91,6 +91,7 @@ func execute(tasks []*task, procs int) {
 				}
 				mu.Unlock()
 				t.run()
+				t.run = nil // it holds on to the package
 				mu.Lock()
 				remaining--
 				if t.group != 0 {
@@ -105,6 +106,7 @@ func execute(tasks []*task, procs int) {
 						heap.Push(q, n)
 					}
 				}
+				t.next = nil
 				cond.Broadcast()
 			}
 		})

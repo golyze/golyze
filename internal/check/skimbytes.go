@@ -8,8 +8,9 @@ package check
 // they change nothing it looks at. It returns false for what it does not
 // read the scanner's way (a byte that is not ASCII outside strings and
 // comments, a literal or comment not terminated, a character Go does not
-// use), and the caller falls back to the scanner.
-func blankBodiesBytes(src []byte) ([]byte, bool) {
+// use), and the caller falls back to the scanner. What it changes goes to buf,
+// or to a new slice when buf is too small.
+func blankBodiesBytes(src, buf []byte) ([]byte, bool) {
 	var out []byte
 	start := 0
 	for start < len(src) {
@@ -29,8 +30,7 @@ func blankBodiesBytes(src []byte) ([]byte, bool) {
 			continue
 		}
 		if out == nil {
-			out = make([]byte, len(src))
-			copy(out, src)
+			out = append(buf[:0], src...)
 		}
 		for i := next; i < end; i++ {
 			if out[i] != '\n' {

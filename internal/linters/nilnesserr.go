@@ -23,7 +23,8 @@ func nilnesserrLinter() *Linter {
 	}
 	run := a.Run
 	// The SSA form of a package costs far more than the rule itself, so only the
-	// functions get one whose syntax leaves something to report.
+	// functions get one whose syntax leaves something to report, and of the
+	// imports only what the package refers to.
 	a.Requires = []*analysis.Analyzer{ctrlflow.Analyzer}
 	a.Run = func(pass *analysis.Pass) (any, error) {
 		files := nilErrorCandidates(pass.TypesInfo, pass.Files)
@@ -31,13 +32,9 @@ func nilnesserrLinter() *Linter {
 			return nil, nil
 		}
 		build := *pass
-		build.Analyzer, build.Files = buildssa.Analyzer, files
-		ssa, err := buildssa.Analyzer.Run(&build)
-		if err != nil {
-			return nil, err
-		}
+		build.Files = files
 		check := *pass
-		check.ResultOf = map[*analysis.Analyzer]any{buildssa.Analyzer: ssa}
+		check.ResultOf = map[*analysis.Analyzer]any{buildssa.Analyzer: partialSSA(&build)}
 		return run(&check)
 	}
 	l := &Linter{Name: "nilnesserr"}

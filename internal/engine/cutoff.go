@@ -34,7 +34,7 @@ type refCutoff struct {
 	// only their types can be asked for. It and the cutoff's other indexes
 	// are built when first needed, as a run with no change needs none.
 	hasCachedImporter func() map[*load.Package]bool
-	byPath            map[*load.Package]map[string]*load.Package
+	paths             pathIndex
 	// byID finds what the Shown of an entry names.
 	byID     func() map[string]*load.Package
 	declared *declarations
@@ -69,7 +69,6 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 		names:   strings.Join(follows.Names, "\n"),
 		state:   state,
 		frozen:  newFrozenAPIs(order, state, modcache),
-		byPath:  map[*load.Package]map[string]*load.Package{},
 		logf:    logf,
 
 		declared: declared,
@@ -312,14 +311,26 @@ type pendingRefs struct {
 	pkgs []*types.Package
 }
 
-// pathsOf returns the packages that p can refer to, by path.
+// pathIndex has the packages that one package can refer to, by path. Kept for
+// every package of a large graph, such maps took more memory than its sources, and
+// they are needed only while the package is settled.
+type pathIndex struct {
+	of     *load.Package
+	byPath map[string]*load.Package
+}
+
+// pathsOf returns the packages that p can refer to, by path. The map holds until
+// the next call for another package.
 func (c *refCutoff) pathsOf(p *load.Package) map[string]*load.Package {
-	idx := c.byPath[p]
-	if idx == nil {
-		idx = pkgsByPath(p)
-		c.byPath[p] = idx
+	if c.paths.of != p {
+		if c.paths.byPath == nil {
+			c.paths.byPath = map[string]*load.Package{}
+		}
+		clear(c.paths.byPath)
+		addPkgsByPath(c.paths.byPath, p)
+		c.paths.of = p
 	}
-	return idx
+	return c.paths.byPath
 }
 
 // shown returns the declarations in dependencies of p that a finding of a Go

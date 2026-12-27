@@ -8,6 +8,7 @@ import (
 	"go/types"
 	"iter"
 	"slices"
+	"sync"
 
 	typeindexanalyzer "honnef.co/go/tools/internal/xtools-internal/analysis/typeindex"
 	"honnef.co/go/tools/internal/xtools-internal/typesinternal/typeindex"
@@ -84,10 +85,22 @@ func Match(pass *analysis.Pass, q pattern.Pattern, node ast.Node) (*pattern.Matc
 	// Note that we ignore q.Relevant – callers of Match usually use
 	// AST inspectors that already filter on nodes we're interested
 	// in.
-	m := &pattern.Matcher{TypesInfo: pass.TypesInfo}
-	ok := m.Match(q, node)
-	return m, ok
+	// golyze: most nodes do not match, and a matcher that found nothing is used
+	// again.
+	m := matchers.Get().(*pattern.Matcher)
+	m.TypesInfo = pass.TypesInfo
+	if m.Match(q, node) {
+		return m, true
+	}
+	m.Reset()
+	matchers.Put(m)
+	return noMatch, false
 }
+
+var (
+	matchers = sync.Pool{New: func() any { return new(pattern.Matcher) }}
+	noMatch  = new(pattern.Matcher) // without State, and only read
+)
 
 func CouldMatchAny(pass *analysis.Pass, qs ...pattern.Pattern) bool {
 	index := pass.ResultOf[typeindexanalyzer.Analyzer].(*typeindex.Index)

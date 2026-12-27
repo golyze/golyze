@@ -538,6 +538,13 @@ The constraints on the Go worker path that this showed are:
 
 Release the AST and type information of a package early, once its analysis is done. A linted package keeps them until its result is written and every package that takes facts from its bodies has them. On Kubernetes, with 1,529 linted packages, keeping them until the end of the run filled the 3GiB limit, and collecting garbage took half of a cold run. staticcheck writes the result for each package to disk and drops it from memory. Memory is recorded, not a target (see [Goals](#goals)).
 
+What importers do not need goes earlier than the package:
+
+- The scopes of its functions, with the locals in them. go/types has them hang on the package for as long as anything imports it, and has no way to let go of them, so golyze empties two unexported fields (`dropLocals` in `internal/check`). With another version of go/types, where these fields are not as expected, it keeps the scopes. A rule sees a dependency with empty scopes, as `go vet` gives it one from export data without any.
+- The index of the packages that a package can refer to, which the cache needs while the package is settled.
+
+nilnesserr's SSA form has only those members of an import that the package refers to, as the IR of staticcheck does. On Kubernetes with `golyze:recommended` (4 CPUs, 2026-12-27) these changes took a cold run from 19.4 to 16.1 seconds, and what it allocates from 18 to 15 GB. The peak stays at the limit below.
+
 golyze collects garbage only past a limit, since a run keeps most of what it allocates. The limit is 3 GiB at first. A run that needs more would spend most of its time collecting, so golyze raises the limit when that happens ([#683](https://github.com/golyze/golyze/issues/683)):
 
 - **When:** collecting took more than 30% of the CPU time since the collection before, twice in a row, and twice the live heap is above the limit. The new limit is 2.5 times the live heap. The live heap alone does not decide: it raised the limit in ordinary runs too, which then took twice the memory and were no faster.

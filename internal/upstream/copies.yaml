@@ -38,6 +38,8 @@ copies:
     files:
       analysis/code/code.go:
         change: MayHaveSideEffects also takes a function that says what is pure.
+      analysis/code/visit.go:
+        change: Match uses a matcher that found nothing again.
       analysis/facts/deprecated/deprecated.go:
         change: Analyzer takes the facts from Lazy.
       analysis/facts/nilness/nilness.go:
@@ -59,7 +61,7 @@ copies:
       internal/xtools-internal/typesinternal/typeindex/typeindex.go:
         change: An index can forward to the one of golang.org/x/tools.
       pattern/match.go:
-        change: Makes the bindings on first use, and finds fields and symbols with less work.
+        change: Makes the bindings on first use, can be used again after Reset, and finds fields and symbols with less work.
       simple/s1011/s1011.go:
         change: Uses purity.Lazy.
       staticcheck/sa1016/sa1016.go:
