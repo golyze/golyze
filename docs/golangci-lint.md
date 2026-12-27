@@ -8,7 +8,7 @@ This page is for running golyze next to golangci-lint, and for moving single lin
 
 - **Stay with golangci-lint alone** when it already does what you need: its linters are on, old findings are not in the way, and nobody waits for it while editing.
 - **Add golyze** when a coding agent changes the code, when you want to turn on an analyzer that old code breaks, or when you write [rules of your own](custom-rules.md).
-- **Remove golangci-lint** only if you can do without its formatters and [the linters that golyze cannot run](#linters-that-golyze-cannot-run). Of 75 public repositories with a golangci-lint configuration, 65 turn on at least one of those linters.
+- **Remove golangci-lint** only if you can do without its formatters and [the linters that `golyze rule add` cannot add](#linters-that-golyze-rule-add-cannot-add). Of 75 public repositories with a golangci-lint configuration, 65 turn on at least one of those linters.
 
 ## What golyze checks without a configuration
 
@@ -148,12 +148,98 @@ These need a few lines of Go, because the package has several analyzers or its a
 | sqlclosecheck | `github.com/ryanrolds/sqlclosecheck/pkg/analyzer` |
 | whitespace | `github.com/ultraware/whitespace` |
 
-### Linters that golyze cannot run
+### Linters that `golyze rule add` cannot add
 
-- **dogsled, dupl, goconst, godot, misspell, prealloc, revive, unconvert and unparam** offer no [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer.
+- **dogsled, dupl, goconst, godot, misspell, prealloc, revive, unconvert and unparam** offer no [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer that it could add. With 20 to 70 lines of Go in `.golyze/rules`, each of them runs in golyze. [Below](#unconvert-as-a-rule) is the code for unconvert.
+- **Two rules of revive** have a counterpart that it can add. In 46 public repositories, `github.com/gostaticanalysis/unuseparam` reported every line that `unused-parameter` did, and `github.com/nishanths/predeclared/passes/predeclared` 90% of those of `redefines-builtin-id`.
 - **nolintlint** is a part of golangci-lint. For golyze's own comments, there are [`golyze/suppression-reason` and `golyze/unused-suppression`](configuration.md#suppressions).
 
 For a linter that is not on this page, try `golyze rule add` with its package. When it finds no analyzer, it says so and changes nothing.
+
+### unconvert as a rule
+
+This rule runs [unconvert](https://github.com/golangci/unconvert), and offers a fix where the converted expression needs no parentheses. It leaves out one kind that golangci-lint reports: conversions of values from `syscall`, `golang.org/x/sys` and cgo. Their types can differ between operating systems and architectures. `int(syscall.Stdin)`, for example, looks unnecessary on Linux and macOS, but the build for Windows needs it. The rule does not follow such a value through a variable.
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"github.com/golangci/unconvert"
+	"golang.org/x/tools/go/analysis"
+)
+
+// Analyzers are the rules. The ID of each is local/ and the analyzer's Name.
+var Analyzers = []*analysis.Analyzer{
+	{Name: "unconvert", Doc: "report unnecessary type conversions", Run: runUnconvert},
+}
+
+func runUnconvert(pass *analysis.Pass) (any, error) {
+	found := map[string]map[[2]int]bool{}
+	for _, p := range unconvert.Run(pass) {
+		if found[p.Filename] == nil {
+			found[p.Filename] = map[[2]int]bool{}
+		}
+		found[p.Filename][[2]int{p.Line, p.Column}] = true
+	}
+	for _, f := range pass.Files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			c, ok := n.(*ast.CallExpr)
+			if !ok || len(c.Args) != 1 {
+				return true
+			}
+			p := pass.Fset.Position(c.Lparen)
+			if found[p.Filename][[2]int{p.Line, p.Column}] && !platformDependent(pass, c.Args[0]) {
+				pass.Report(analysis.Diagnostic{Pos: c.Lparen, Message: "unnecessary conversion", SuggestedFixes: removal(c)})
+			}
+			return true
+		})
+	}
+	return nil, nil
+}
+
+// platformDependent reports whether e uses a value of syscall, golang.org/x/sys
+// or C, whose type can differ on another operating system or architecture.
+func platformDependent(pass *analysis.Pass, e ast.Expr) (yes bool) {
+	ast.Inspect(e, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if o := pass.TypesInfo.Uses[id]; o != nil && o.Pkg() != nil {
+				if _, name := o.(*types.PkgName); !name {
+					p := o.Pkg().Path()
+					yes = yes || p == "syscall" || p == "C" || strings.HasPrefix(p, "golang.org/x/sys/")
+				}
+			}
+		}
+		return !yes
+	})
+	return yes
+}
+
+func removal(c *ast.CallExpr) []analysis.SuggestedFix {
+	switch c.Args[0].(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.CallExpr, *ast.IndexExpr, *ast.BasicLit:
+		cut := func(from, to token.Pos) analysis.TextEdit { return analysis.TextEdit{Pos: from, End: to} }
+		return []analysis.SuggestedFix{{Message: "remove the conversion", TextEdits: []analysis.TextEdit{cut(c.Pos(), c.Args[0].Pos()), cut(c.Args[0].End(), c.End())}}}
+	}
+	return nil
+}
+```
+
+If the repository has rules already, add the entry to their list `Analyzers`. Otherwise, create the module first:
+
+```sh
+cd .golyze/rules
+go mod init example.com/shop/rules # only when there is no go.mod yet; not the path of a package of yours
+go get github.com/golangci/unconvert golang.org/x/tools/go/analysis
+go mod tidy
+```
+
+Then turn on `local/unconvert` in `.golyze.yaml`, and record the old findings with `golyze baseline update`.
 
 ## The default checks of golangci-lint
 
