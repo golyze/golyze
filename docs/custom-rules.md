@@ -338,7 +338,7 @@ rules:
 - **Leave it off a rule about correctness or security.** Without the mark no number lowers a rule.
 - **It changes nothing else**: neither what the rule finds, so it ends no judgment, nor the level.
 - **golyze marks its built-in rules itself**, those about layout, naming, comments, the size of code, or the choice between forms that do the same. No mark means that a rule can also point at a bug, a vulnerability or a performance problem, or that this is in doubt. `golyze explain` shows the mark for all rules. The key is an error on a built-in rule and under `overrides`.
-- Like a [premise](#premises), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it. The rule is lowered only when every configuration that has it at `error` has the mark.
+- Like a [premise](#premises), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it. The rule is lowered only when every configuration that has it at `error` has the mark, and `golyze rule demote` names the entries without it.
 
 ## Renaming a rule
 

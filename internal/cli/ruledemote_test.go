@@ -302,12 +302,63 @@ func TestRuleDemoteAGoRule(t *testing.T) {
 	}
 	put(t, map[string]string{"sub/.golyze.yaml": "extends: [../.golyze.yaml]\nrules:\n  local/call: error\n", "sub/a.go": "package sub\n"})
 	const numbers = "31 of 31 judged findings are not useful"
-	wantText(t, "unmarked below", golyze("rule", "demote"), "local/call: stays at error, although "+numbers+": it is not marked as a style rule\nnothing to lower\n")
+	wantText(t, "unmarked below", golyze("rule", "demote"), "local/call: stays at error, although "+numbers+": sub/.golyze.yaml:3 sets it without style: true\nnothing to lower\n")
 	if err := os.RemoveAll("sub"); err != nil {
 		t.Fatal(err)
 	}
 	wantText(t, "marked", golyze("rule", "demote"), "local/call: error -> warning ("+numbers+")\n  .golyze.yaml:2\n")
 	wantText(t, ".golyze.yaml", read(t, ".golyze.yaml"), strings.Replace(config, "error", "warning", 1))
+}
+
+func TestRuleDemoteNamesEntriesWithoutTheMark(t *testing.T) {
+	bin := goRuleModule(t, callRule("panic", "no panic"))
+	t.Setenv("GOLYZE_STATE", t.TempDir())
+	const marked = "rules:\n  local/call: { level: error, style: true }\n"
+	put(t, map[string]string{".golyze.yaml": marked, "main.go": "package main\n\nfunc main() { panic(1) }\n"})
+	golyze := func(args ...string) string {
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("golyze %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	golyze("feedback", "local/call", "main.go:3", "--not-useful", "--reason", "meant")
+	g := judgments(t)[0]
+	for i := range 30 {
+		g.Code = fmt.Sprintf("panic(%d)", i+2)
+		if _, err := baseline.AddJudgment(".", g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ownGit(t)
+	git(t, "init", "-q")
+	commitAll(t)
+	const why = "local/call: stays at error, although 31 of 31 judged findings are not useful: "
+	check := func(name, want string, files map[string]string) {
+		t.Helper()
+		put(t, files)
+		wantText(t, name, golyze("rule", "demote"), why+want+"\nnothing to lower\n")
+	}
+	const again = "extends: [../.golyze.yaml]\nrules:\n  local/call: error\n"
+	check("two entries, one of them shared", "a/.golyze.yaml:3 and base.yaml:2 set it without style: true", map[string]string{
+		"a/.golyze.yaml": again, "a/a.go": "package a\n",
+		"base.yaml": "rules:\n  local/call: error\n", "b/.golyze.yaml": "extends: [../base.yaml]\n", "b/a.go": "package b\n",
+		"c/.golyze.yaml": "extends: [../base.yaml]\n", "c/a.go": "package c\n",
+	})
+	for _, dir := range []string{"a", "b", "c"} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("overrides alone", "d/.golyze.yaml:5 sets it in overrides, with no entry under rules that has style: true", map[string]string{
+		"empty.yaml": "", "d/.golyze.yaml": "extends: [../empty.yaml]\noverrides:\n  - files: [\"**\"]\n    rules:\n      local/call: error\n", "d/a.go": "package d\n",
+	})
+	if err := os.RemoveAll("d"); err != nil {
+		t.Fatal(err)
+	}
+	check("a mark that the same file chain replaces", ".golyze.yaml:3 sets it without style: true", map[string]string{
+		"base.yaml": marked, ".golyze.yaml": "extends: [./base.yaml]\nrules:\n  local/call: error\n",
+	})
 }
 
 func TestExplainStyle(t *testing.T) {

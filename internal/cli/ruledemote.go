@@ -270,24 +270,73 @@ func fromPreset(r config.Rule) bool { return r.Line == 0 && strings.HasPrefix(r.
 // marked returns a notLowered unless every configuration that has the rule at error
 // marks it as one about style. at is false when none has it so.
 func (d *demoter) marked(lookup *config.Lookup, paths []string, id string) (at bool, err error) {
+	// The entries without the mark: under rules, and in overrides of a
+	// configuration that has none under rules, where the mark cannot be.
+	var rules, overrides []config.Rule
+	unmarked, anywhere := false, false
 	for _, path := range paths {
 		c, err := lookup.File(path)
 		if err != nil {
 			return false, err
 		}
-		if len(atError(c, id)) == 0 {
-			continue
-		}
-		at = true
 		is, err := engine.IsStyle(c, id)
 		if err != nil {
 			return false, err
 		}
-		if !is {
-			return at, notLoweredf("it is not marked as a style rule")
+		r := c.Rules[id]
+		// A mark that a later entry replaced is one that a reader of its file sees.
+		for p := &r; p != nil; p = p.Replaces {
+			anywhere = anywhere || p.Style != nil && *p.Style
 		}
+		set := atError(c, id)
+		if len(set) == 0 {
+			continue
+		}
+		at = true
+		switch {
+		case is:
+			continue
+		case r.Source != "":
+			rules = append(rules, r)
+		default:
+			// set begins with the entry under rules only when that is at error.
+			overrides = append(overrides, set...)
+		}
+		unmarked = true
 	}
-	return at, nil
+	switch {
+	case !unmarked:
+		return at, nil
+	case !anywhere:
+		return at, notLoweredf("it is not marked as a style rule")
+	}
+	var why []string
+	if len(rules) > 0 {
+		names, verb := d.entries(rules)
+		why = append(why, fmt.Sprintf("%s %s it without style: true", names, verb))
+	}
+	if len(overrides) > 0 {
+		names, verb := d.entries(overrides)
+		why = append(why, fmt.Sprintf("%s %s it in overrides, with no entry under rules that has style: true", names, verb))
+	}
+	return at, notLoweredf("%s", strings.Join(why, "; "))
+}
+
+// entries names each entry once, and returns the form of "set" that follows.
+func (d *demoter) entries(rules []config.Rule) (names, verb string) {
+	var at []loweredAt
+	for _, r := range rules {
+		at = append(at, loweredAt{d.name(r.Source), r.Line})
+	}
+	slices.SortFunc(at, func(a, b loweredAt) int { return cmp.Or(strings.Compare(a.file, b.file), a.line-b.line) })
+	var out []string
+	for _, p := range slices.Compact(at) {
+		out = append(out, fmt.Sprintf("%s:%d", p.file, p.line))
+	}
+	if last := len(out) - 1; last > 0 {
+		return strings.Join(out[:last], ", ") + " and " + out[last], "set"
+	}
+	return out[0], "sets"
 }
 
 // lowerOne lowers one entry, since the lines of the others can move with it. done
@@ -365,7 +414,7 @@ func (d *demoter) edit(file string, line int, before, after map[string][]byte, c
 	return nil
 }
 
-// loweredAt is an entry that was lowered or added.
+// loweredAt is the place of an entry.
 type loweredAt struct {
 	file string
 	line int
