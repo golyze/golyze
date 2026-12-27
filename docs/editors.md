@@ -160,13 +160,14 @@ Some analyzers of gopls report the same as a rule with another name. `staticchec
 | `staticcheck/S1005` | `simplifyrange` |
 | `staticcheck/S1010` | `simplifyslice` |
 | `staticcheck/SA1019` | `deprecated` |
+| `staticcheck/SA1027` | `atomicalign` |
 | `staticcheck/SA1028` | `sortslice` |
 | `staticcheck/SA4005`, `golyze/lost-write` | `unusedwrite` |
 | `govet/nilfunc`, `staticcheck/SA4022`, `staticcheck/SA4023`, `staticcheck/SA4031`, `staticcheck/SA5000` | `nilness` |
 
 ### In Neovim
 
-This turns off the analyzers of `go vet` and the modernizers that `golyze:recommended` has too, and the analyzers of gopls that repeat its `staticcheck/S1005`, `S1010` and `SA1028`:
+This turns off the analyzers of `go vet` and the modernizers that `golyze:recommended` has too, and the analyzers of gopls that repeat its `staticcheck/S1005`, `S1010`, `SA1027` and `SA1028`:
 
 ```lua
 local repeated = {
@@ -181,7 +182,7 @@ local repeated = {
   "slicescontains", "slicessort", "stditerators", "stringscutprefix", "testingcontext",
   "waitgroupgo",
   -- staticcheck
-  "simplifyrange", "simplifyslice", "sortslice",
+  "atomicalign", "simplifyrange", "simplifyslice", "sortslice",
 }
 local analyses = {}
 for _, name in ipairs(repeated) do
@@ -217,7 +218,8 @@ This turns off the same analyzers for gopls, which the [Go extension](https://ma
       "stringscutprefix": false, "testingcontext": false,
       "waitgroupgo": false,
       // staticcheck
-      "simplifyrange": false, "simplifyslice": false, "sortslice": false
+      "atomicalign": false, "simplifyrange": false, "simplifyslice": false,
+      "sortslice": false
     }
   }
 }

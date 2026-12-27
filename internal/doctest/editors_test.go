@@ -24,6 +24,7 @@ func TestEditorsPageTurnsOffWhatRecommendedRepeats(t *testing.T) {
 	repeats := map[string]string{
 		"staticcheck/S1005":  "simplifyrange",
 		"staticcheck/S1010":  "simplifyslice",
+		"staticcheck/SA1027": "atomicalign",
 		"staticcheck/SA1028": "sortslice",
 	}
 	var want []string
