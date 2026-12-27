@@ -73,6 +73,46 @@ func TestDeclarationsAt(t *testing.T) {
 	}
 }
 
+func TestDeclarationsAtGroup(t *testing.T) {
+	at := func(src string) string {
+		t.Helper()
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "/dir/a.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &declarations{fset: fset, comments: true, read: func(string) ([]byte, error) { return []byte(src), nil }}
+		var found string
+		ast.Inspect(f, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == "B" {
+				found = string(d.at(nil, id.Pos(), false))
+			}
+			return true
+		})
+		if found == "" {
+			t.Fatal("no B")
+		}
+		return found
+	}
+	const mark = "// Deprecated: use C.\n"
+	for _, src := range []string{
+		"package a\n\nconst (\n\tA = 1\n\tB = 2\n)\n",
+		"package a\n\nvar (\n\tA    int\n\tX, B int\n)\n",
+		"package a\n\ntype (\n\tA int\n\tB int\n)\n",
+	} {
+		marked := strings.Replace(src, "\n\n", "\n\n"+mark, 1)
+		if at(src) == at(marked) {
+			t.Errorf("a mark above the group changes nothing in\n%s", src)
+		}
+		if at(src) != at(strings.Replace(src, "\n\n", "\n\n// Prose.\n", 1)) {
+			t.Errorf("prose above the group counts in\n%s", src)
+		}
+		if at(marked) == at(strings.Replace(src, "(\n", "(\n\t"+mark, 1)) {
+			t.Errorf("a mark moved from the group to its first name changes nothing in\n%s", src)
+		}
+	}
+}
+
 func TestDeclarationsStill(t *testing.T) {
 	const src = "package a\n\n//line gen.y:40\nfunc A() {}\n\nfunc B() {}\n"
 	fset := token.NewFileSet()

@@ -644,7 +644,7 @@ A repository writes its rules in Go only ([#631](https://github.com/golyze/golyz
     | Looks an object up by a name that is a constant of the rule (`Scope().Lookup("Context")`) | an object with such a name changes in a package that it imports, directly or not |
     | Reads the import list or the Go version of another package | a package that it imports, directly or not, imports something else |
     | Lists all facts, or reads a fact of a package or an object that it found in one of the ways above | the facts of a package that it imports, directly or not, change, or an object that they are about |
-    | Asks where an object of another package is declared | the declaration moves to another column or file. With a rule that reads files, also when a mark in the comment directly above the declaration or at the end of its line changes: `//nolint:x`, `@contextcheck(...)`, `Deprecated: ...`, a word alone |
+    | Asks where an object of another package is declared | the declaration moves to another column or file. With a rule that reads files, also when a mark in the comment directly above the declaration, or above the `const`, `var` or `type` group that holds it, or at the end of its line changes: `//nolint:x`, `@contextcheck(...)`, `Deprecated: ...`, a word alone |
     | Reads files | go.mod changes |
 
     - To know that a name is a constant of the rule, the scan follows strings through variables, fields, containers, calls and concatenation. Places that can share a container, a pointer or a type have one set of strings. The scan fails when a name can come from the analyzed code, from a flag, or from a function whose effect on strings it does not know.

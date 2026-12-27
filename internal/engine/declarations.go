@@ -3,6 +3,8 @@ package engine
 import (
 	"bytes"
 	"crypto/sha256"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -29,6 +31,7 @@ type declarations struct {
 	// declaration count.
 	comments bool
 	files    sync.Map // file name → func() [][]byte, its lines
+	grouped  sync.Map // file name → func() map[int]int, its groups
 	placed   sync.Map // *token.File → *declaringFile
 }
 
@@ -38,7 +41,10 @@ type declaringFile struct {
 	base string
 	// directives: a //line directive can give a declaration a second position.
 	directives bool
-	marks      []atomic.Pointer[string] // by line, what commentsAt returns
+	// groups: by the line of a name in a const, var or type group, the line
+	// that opens the group, whose doc comment documents the name too.
+	groups map[int]int
+	marks  []atomic.Pointer[string] // by line, what commentsAt returns
 }
 
 // fileOf reads no file of the standard library: the types that golyze ships
@@ -53,6 +59,7 @@ func (d *declarations) fileOf(f *token.File, std bool) *declaringFile {
 	if d.comments && !std {
 		df.marks = make([]atomic.Pointer[string], f.LineCount()+1)
 		df.directives = slices.ContainsFunc(d.lines(f.Name()), directive)
+		df.groups = d.groups(f.Name())
 	}
 	got, _ := d.placed.LoadOrStore(f, df)
 	return got.(*declaringFile)
@@ -61,6 +68,50 @@ func (d *declarations) fileOf(f *token.File, std bool) *declaringFile {
 // directive reports whether a line has a //line directive.
 func directive(line []byte) bool {
 	return bytes.HasPrefix(line, []byte("//line ")) || bytes.Contains(line, []byte("/*line "))
+}
+
+// groups returns what declaringFile.groups holds. A file can have a token.File
+// for each package that reads it, so it is parsed once.
+func (d *declarations) groups(file string) map[int]int {
+	groups, _ := d.grouped.LoadOrStore(file, sync.OnceValue(func() map[int]int {
+		return groupLines(file, d.lines(file))
+	}))
+	return groups.(func() map[int]int)()
+}
+
+// groupLines reads the groups at the top of a file: no other package refers to
+// what a function declares.
+func groupLines(name string, lines [][]byte) map[int]int {
+	fset := token.NewFileSet()
+	// A file with an error still gives the declarations that could be read.
+	f, _ := parser.ParseFile(fset, name, bytes.Join(lines, []byte("\n")), parser.SkipObjectResolution)
+	if f == nil {
+		return nil
+	}
+	out := map[int]int{}
+	line := func(pos token.Pos) int { return fset.PositionFor(pos, false).Line }
+	for _, decl := range f.Decls {
+		g, ok := decl.(*ast.GenDecl)
+		if !ok || !g.Lparen.IsValid() {
+			continue
+		}
+		add := func(name *ast.Ident) {
+			if at := line(name.Pos()); at != line(g.Pos()) {
+				out[at] = line(g.Pos())
+			}
+		}
+		for _, spec := range g.Specs {
+			switch spec := spec.(type) {
+			case *ast.ValueSpec:
+				for _, n := range spec.Names {
+					add(n)
+				}
+			case *ast.TypeSpec:
+				add(spec.Name)
+			}
+		}
+	}
+	return out
 }
 
 // at appends to b what describes the declaration at pos, which std says is in
@@ -84,6 +135,15 @@ func (d *declarations) at(b []byte, pos token.Pos, std bool) []byte {
 		marks := df.marks[at.Line].Load()
 		if marks == nil {
 			s := d.commentsAt(at)
+			if line, ok := df.groups[at.Line]; ok {
+				opens := at
+				opens.Line = line
+				// Kept apart: a mark that moves from the group to one of its
+				// names says something else.
+				if group := d.commentsAt(opens); group != "" {
+					s = group + "\x01" + s
+				}
+			}
 			marks = &s
 			df.marks[at.Line].Store(marks)
 		}
