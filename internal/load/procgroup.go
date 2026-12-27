@@ -26,12 +26,8 @@ var grouped struct {
 // temporary files, so cmd has a directory of its own for them.
 func runGroup(cmd *exec.Cmd) error {
 	killGroup(cmd)
-	temp, err := ownTemp(cmd)
+	temp, err := startGroup(cmd)
 	if err != nil {
-		return err
-	}
-	if err := startGroup(cmd, temp); err != nil {
-		RemoveTemp(temp)
 		return err
 	}
 	err = cmd.Wait()
@@ -39,10 +35,7 @@ func runGroup(cmd *exec.Cmd) error {
 	grouped.Lock()
 	defer grouped.Unlock()
 	delete(grouped.running, cmd)
-	if len(grouped.running) == 0 {
-		signal.Stop(grouped.signals)
-		close(grouped.signals)
-	}
+	releaseSignalsIfIdle()
 	return err
 }
 
@@ -70,18 +63,19 @@ func ownTemp(cmd *exec.Cmd) (string, error) {
 	return temp, nil
 }
 
-func startGroup(cmd *exec.Cmd, temp string) error {
+// startGroup starts cmd with a directory for its temporary files, which it
+// returns.
+func startGroup(cmd *exec.Cmd) (string, error) {
 	grouped.Lock()
 	defer grouped.Unlock()
 	if grouped.ended {
-		return errors.New("golyze is ending")
-	}
-	if err := cmd.Start(); err != nil {
-		return err
+		return "", errors.New("golyze is ending")
 	}
 	if grouped.running == nil {
 		grouped.running = map[*exec.Cmd]string{}
 	}
+	// Before there is anything to leave: the handler waits for the lock, so a
+	// signal from here on finds the command and its directory.
 	if len(grouped.running) == 0 {
 		// A signal to the group of golyze does not reach the commands.
 		grouped.signals = make(chan os.Signal, 1)
@@ -93,8 +87,27 @@ func startGroup(cmd *exec.Cmd, temp string) error {
 		}
 		go endOnSignal(grouped.signals)
 	}
+	temp, err := ownTemp(cmd)
+	if err == nil {
+		if err = cmd.Start(); err != nil {
+			RemoveTemp(temp)
+		}
+	}
+	if err != nil {
+		releaseSignalsIfIdle()
+		return "", err
+	}
 	grouped.running[cmd] = temp
-	return nil
+	return temp, nil
+}
+
+// releaseSignalsIfIdle stops the handling of signals when no command runs. The
+// caller holds the lock.
+func releaseSignalsIfIdle() {
+	if len(grouped.running) == 0 {
+		signal.Stop(grouped.signals)
+		close(grouped.signals)
+	}
 }
 
 // endOnSignal ends the commands and then lets the signal end golyze.
