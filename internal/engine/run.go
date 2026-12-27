@@ -723,11 +723,12 @@ func Run(o Options) (*Result, error) {
 			// Past the filters, so that no package that does not compile, or is
 			// skipped, passes without a word. They also drop the errors in a
 			// generated or ignored file.
-			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
-			// One that a run leaves out says nothing.
-			if !slices.ContainsFunc(st.issues, func(is report.Issue) bool {
+			told := slices.ContainsFunc(st.issues, func(is report.Issue) bool {
+				// One that a run leaves out says nothing.
 				return (is.Rule == typecheckRule || is.Rule == syntaxRule) && is.ReportedIn == ""
-			}) {
+			})
+			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
+			if !told || len(f.Unit.ParseErrors) > 0 {
 				// cgo's output is no file to report, and a golyze cache inside the
 				// module makes packages of it.
 				errs := slices.DeleteFunc(compileIssues(f.Unit, st.suppressions.placer), func(is report.Issue) bool {
@@ -737,9 +738,9 @@ func Run(o Options) (*Result, error) {
 					reasons = errs
 				}
 			}
-			if is := configs.skippedIssue(f.Unit, reasons, proc); is != nil {
+			for _, is := range configs.skippedIssues(f.Unit, reasons, st.issues, told, proc) {
 				is.Place = decls.at(is.Written())
-				st.issues = append(st.issues, *is)
+				st.issues = append(st.issues, is)
 			}
 			st.foreign = st.suppressions.reportedForeign(decls)
 			st.uses = st.suppressions.uses(decls)
@@ -1174,11 +1175,13 @@ func (s *scope) addSecondTestMains(linted []*load.Package, state map[*load.Packa
 	}
 }
 
-// skippedIssue returns the one of the reasons why u does not compile, or was
-// not analyzed, that is reported when the filters left none: the first outside
-// the files golyze reports nothing in, or else the first of all. It returns nil
-// without a reason, and for a package that has only ignored files.
-func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report.Processor) *report.Issue {
+// skippedIssues returns the reasons why u does not compile, or was not
+// analyzed, that are reported although the filters left them out of shown.
+// Those are the syntax errors, since type errors elsewhere often only follow
+// from one, or else, unless told, one reason: the first outside the files golyze
+// reports nothing in, or else the first of all. A package that has only ignored
+// files gets none.
+func (s *scope) skippedIssues(u *check.Unit, reasons, shown []report.Issue, told bool, proc *report.Processor) []report.Issue {
 	c := s.files[u.Pkg]
 	for _, is := range reasons {
 		s.of(is.Pos.Filename, u.Pkg) // notes a file of another package
@@ -1187,10 +1190,19 @@ func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report
 		return nil
 	}
 	report.Sort(reasons)
+	var syntax []report.Issue
+	for _, is := range reasons {
+		if is.Rule == syntaxRule && !slices.ContainsFunc(shown, func(o report.Issue) bool { return o.Rule == syntaxRule && o.Pos == is.Pos }) {
+			syntax = append(syntax, is)
+		}
+	}
+	if told || slices.ContainsFunc(reasons, func(is report.Issue) bool { return is.Rule == syntaxRule }) {
+		return syntax
+	}
 	i := slices.IndexFunc(reasons, func(is report.Issue) bool {
 		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
 	})
-	return &reasons[max(i, 0)]
+	return []report.Issue{reasons[max(i, 0)]}
 }
 
 // unexplained returns a finding for a run that did not analyze files and has no
