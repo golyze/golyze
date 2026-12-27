@@ -234,52 +234,102 @@ func TestConfigurationAboveARetargetedPackage(t *testing.T) {
 	}
 }
 
-// TestGlobsThatNameALink runs in the link with the configuration in the repository,
-// where the paths of the files start with ../link. In the repository they do not.
+// TestGlobsThatNameALink has globs by a path that no file goes by, since each is found
+// by the one without links.
 func TestGlobsThatNameALink(t *testing.T) {
-	const (
-		on    = "rules:\n  govet/unusedresult: error\nignores: "
-		files = "ignores: []\noverrides:\n  - rules:\n      govet/unusedresult: error\n    files: "
-		api   = "api/a.go:6 govet/unusedresult\n"
-		gen   = "api/gen/g.go:6 govet/unusedresult\n"
-		lib   = "lib/l.go:6 govet/unusedresult\n"
-	)
-	for _, tc := range []struct{ config, inLink, inReal string }{
-		{files + "[\"../link/api/**\"]", api + gen, ""},
-		{files + "[\"../link/api/**\", \"!api/gen/**\"]", api, ""},
-		{files + "[\"api/**\", \"!../link/api/gen/**\"]", api, api + gen},
-		{on + "[\"../link/api/**\"]", lib, api + gen + lib},
-		{on + "[\"../link/api/**\", \"!api/gen/**\"]", gen + lib, api + gen + lib},
-		// The directory link is not in the repository.
-		{on + "[\"**/link/**\"]", api + gen + lib, api + gen + lib},
-		{files + "[\"**/*.go\", \"!**/link/**\"]", api + gen + lib, api + gen + lib},
+	for _, tc := range []struct{ glob, write string }{
+		{"../link/api/**", "api/**"},
+		{"alias/gen/**", "api/gen/**"},
 	} {
-		t.Run(tc.config, func(t *testing.T) {
+		t.Run(tc.glob, func(t *testing.T) {
 			module(t, map[string]string{
 				"real/go.mod":       goMod,
-				"real/ci.yaml":      tc.config + "\n",
-				"real/api/a.go":     dropsError,
+				"real/.golyze.yaml": "rules:\n  govet/unusedresult: error\nignores: [\"" + tc.glob + "\"]\n",
 				"real/api/gen/g.go": dropsError,
-				"real/lib/l.go":     dropsError,
 			})
-			if err := os.Symlink("real", "link"); err != nil {
-				t.Skip(err)
-			}
-			top, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			// One cache has the results of both.
-			for _, from := range []string{"link", "real", "link"} {
-				want := tc.inLink
-				if from == "real" {
-					want = tc.inReal
+			for link, to := range map[string]string{"link": "real", "real/alias": "api"} {
+				if err := os.Symlink(to, link); err != nil {
+					t.Skip(err)
 				}
-				t.Chdir(filepath.Join(top, from))
-				wantRun(t, "in "+from, min(1, len(want)), want, "--config", filepath.Join(top, "real/ci.yaml"), "./...")
+			}
+			for _, from := range []string{"link", "../real"} {
+				t.Chdir(from)
+				if code, _, stderr := run("run"); code != 2 || !strings.Contains(stderr, `.golyze.yaml: ignores: line 3: the glob "`+tc.glob+`" matches no file: `) || !strings.Contains(stderr, `so write "`+tc.write+`"`) {
+					t.Errorf("from %s: exit %d, %s", from, code, stderr)
+				}
 			}
 		})
 	}
+}
+
+// TestGlobsBelowALinkToADirectory has a link in the repository, whose files are those of
+// api, and one that leads out of it. No file changes when a link leads elsewhere.
+func TestGlobsBelowALinkToADirectory(t *testing.T) {
+	const alias, ext = "alias/a.go:6 govet/unusedresult\n", "ext/a.go:6 govet/unusedresult\n"
+	module(t, map[string]string{
+		"repo/go.mod":       goMod,
+		"repo/.golyze.yaml": "overrides:\n  - files: [\"api/**\", \"ext/**\"]\n    rules:\n      govet/unusedresult: error\n",
+		"repo/api/a.go":     dropsError,
+		"repo/lib/a.go":     dropsError,
+		"other/a.go":        dropsError,
+	})
+	info, err := os.Stat("repo/api/a.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes("repo/lib/a.go", info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("repo")
+	if err := os.Symlink("../other", "ext"); err != nil {
+		t.Skip(err)
+	}
+	for _, tc := range []struct{ to, want string }{{"api", alias + ext}, {"lib", ext}, {"api", alias + ext}} {
+		_ = os.Remove("alias")
+		if err := os.Symlink(tc.to, "alias"); err != nil {
+			t.Fatal(err)
+		}
+		wantRun(t, "alias leads to "+tc.to, 1, tc.want, "./alias", "./ext")
+	}
+}
+
+// The files that an extended configuration is about are the same with and without git,
+// and also when its directory and the module are repositories of their own.
+func TestExtendedConfigurationBesideTheModule(t *testing.T) {
+	ownGit(t)
+	module(t, map[string]string{
+		"lint/base.yaml":   "rules:\n  govet/unusedresult: error\nignores: [\"**/*.go\", \"../svc/gen/**\"]\n",
+		"svc/.golyze.yaml": "extends: [../lint/base.yaml]\n",
+		"svc/go.mod":       goMod,
+		"svc/a.go":         dropsError,
+		"svc/gen/g.go":     dropsError,
+	})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repository := range []string{"", ".", "lint", "svc"} {
+		if repository != "" {
+			t.Chdir(filepath.Join(top, repository))
+			git(t, "init", "-q")
+		}
+		t.Chdir(filepath.Join(top, "svc"))
+		wantRun(t, "git init in "+repository, 1, "a.go:6 govet/unusedresult\n")
+	}
+}
+
+// A configuration can be for repositories that it is not in.
+func TestRunWithAConfigurationOutsideTheRepository(t *testing.T) {
+	ownGit(t)
+	module(t, map[string]string{
+		"shared/ci.yaml": "overrides:\n  - files: [\"**/*.go\"]\n    rules:\n      govet/unusedresult: error\n",
+		"repo/go.mod":    goMod,
+		"repo/a.go":      dropsError,
+	})
+	t.Chdir("repo")
+	wantRun(t, "without git", 1, "a.go:6 govet/unusedresult\n", "--config", "../shared/ci.yaml")
+	git(t, "init", "-q")
+	wantRun(t, "with git", 1, "a.go:6 govet/unusedresult\n", "--config", "../shared/ci.yaml")
 }
 
 // TestConfigurationThroughAnotherLink leads the link of --config elsewhere and back.

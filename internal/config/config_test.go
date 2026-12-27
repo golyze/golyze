@@ -140,12 +140,20 @@ func TestGlob(t *testing.T) {
 		{".", "a/b.go", true},
 		{"./", "a/b.go", true},
 		{"", "a.go", false},
+		{"a//b/**", "a/b/c.go", true},
+		{"a/./b/*.go", "a/b/c.go", true},
+		{"a/x/../b/**", "a/b/c.go", true},
+		{"a/*/../b/**", "a/b/c.go", true},
+		{"a/**/", "a/b.go", true},
+		{"a/**/", "a/b/c.go", true},
+		{"a/**/", "b.go", false},
+		{"a/..", "b.go", true},
 	} {
 		gs, err := CompileGlobs([]string{tc.glob})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := matchAny(gs, relPaths{spelled: tc.path}); got != tc.want {
+		if got := matchAny(gs, relPath{path: tc.path}); got != tc.want {
 			t.Errorf("%s ~ %s = %v, want %v", tc.glob, tc.path, got, tc.want)
 		}
 	}
@@ -158,6 +166,8 @@ func TestIgnoresTests(t *testing.T) {
 	}{
 		{nil, false},
 		{[]string{"**/*_test.go"}, true},
+		{[]string{"./**/*_test.go"}, true},
+		{[]string{"**//./*_test.go"}, true},
 		{[]string{"**/*test**"}, false},
 		{[]string{"{gen/**,**/*_test.go}"}, true},
 		{[]string{"**/*_test.go", "!{e2e,pkg}/**"}, false},
