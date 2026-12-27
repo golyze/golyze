@@ -270,7 +270,13 @@ func TestTimerCPU(t *testing.T) {
 // it counts all of a run that is under way when it starts.
 func TestTimerFrom(t *testing.T) {
 	const amount = 200 * time.Millisecond
+	var timer *Timer
+	starts := false
 	waits := &analysis.Analyzer{Name: "waits", Run: func(*analysis.Pass) (any, error) {
+		// A time set before the run could pass before the analyzer starts.
+		if starts {
+			timer.From = time.Now()
+		}
 		time.Sleep(amount)
 		return nil, nil
 	}}
@@ -278,8 +284,8 @@ func TestTimerFrom(t *testing.T) {
 		from    time.Duration
 		elapsed bool
 		cpu     bool // the elapsed time stands for it
-	}{{time.Hour, false, false}, {amount / 2, true, true}, {-time.Second, true, false}} {
-		timer := &Timer{From: time.Now().Add(c.from)}
+	}{{time.Hour, false, false}, {time.Hour, true, true}, {-time.Second, true, false}} {
+		timer, starts = &Timer{From: time.Now().Add(c.from)}, c.cpu
 		timerRun(t, []*load.Package{timerPackage(t, "p")}, Options{Analyzers: []*analysis.Analyzer{waits}, Timer: timer})
 		w := timer.Works()[0]
 		if (w.Elapsed >= amount) != c.elapsed || (w.CPU >= amount) != c.cpu {

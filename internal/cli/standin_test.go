@@ -115,7 +115,7 @@ func holdStandIn(o worker.Options) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), "tmp-")
+	tmp, err := cache.MkdirTemp(filepath.Dir(dir))
 	if err != nil {
 		return "", err
 	}
