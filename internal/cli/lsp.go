@@ -212,6 +212,9 @@ func (w *lspWarnings) Write(p []byte) (int, error) {
 
 func findingOf(is report.Issue) lsp.Finding {
 	f := lsp.Finding{File: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column, EndLine: is.End.Line, EndColumn: is.End.Column, Level: is.Level, Rule: is.Rule, Message: is.Message()}
+	if is.Note != "" {
+		f.Message += "\n" + is.Note
+	}
 	// With a Source, a //line directive shows it elsewhere than the comment belongs.
 	f.CanIgnore = is.Source.Filename == "" && (is.Rule == linters.ForeignSuppression || !report.AboutGolyze(is.Linter, is.Rule))
 	if fx := is.Fix(); fx != nil {

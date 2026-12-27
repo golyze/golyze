@@ -132,3 +132,17 @@ func TestLintGOPATH(t *testing.T) {
 		t.Errorf("no finding of eqtest/equality: %+v", got.Findings)
 	}
 }
+
+func TestRelated(t *testing.T) {
+	f := findings.Finding{Rule: "staticcheck/ST1019", File: "a.go", Line: 4, Text: "ST1019: twice"}
+	at := func(line int, text string) findings.Finding {
+		return findings.Finding{Rule: f.Rule, File: f.File, Line: line, Text: "ST1019(related information): " + text}
+	}
+	got := related(f, "line 5: other import\nb.go:7: declared here\nin another package")
+	if want := []findings.Finding{at(5, "other import"), at(4, "declared here"), at(4, "in another package")}; !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got := related(f, ""); got != nil {
+		t.Errorf("no note: %+v", got)
+	}
+}

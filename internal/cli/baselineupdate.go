@@ -472,7 +472,7 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 				next = "leave " + p + " out of the targets"
 			}
 		}
-		found[i].Note = "not recorded, " + why + "\nnext: " + next
+		found[i].AddNote("not recorded, " + why + "\nnext: " + next)
 	}
 	return found, nil
 }
@@ -490,7 +490,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		if report.AboutGolyze(refused[i].Linter, refused[i].Rule) && refused[i].Rule != linters.ForeignSuppression {
 			next = "fix the code"
 		}
-		refused[i].Note = "not recorded, since this change wrote the code\nnext: " + next
+		refused[i].AddNote("not recorded, since this change wrote the code\nnext: " + next)
 	}
 	refused = append(refused, outside...)
 	report.WriteText(w, refused, rel)

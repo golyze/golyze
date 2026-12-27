@@ -1145,7 +1145,7 @@ Entries stay per declaration: old findings beside new ones made agents turn vet 
 
 - When an entry is above its number, all of its diagnostics are shown, as in ESLint and SwiftLint: a run without git cannot tell the new one. `--new` can.
 - `error` and `warning` findings count, and the entry does not say which level they had. `shadow` findings, syntax errors and type errors are never recorded or hidden.
-- [Related information](#output) on the line of its finding counts too, although golyze does not show it. Without it, the numbers in existing records would allow new findings.
+- [Related information](#output) of a Go rule on the line of its finding counts too, although golyze does not show it. Without it, the numbers in existing records would allow new findings. That of a built-in rule does not count.
 - With a file as the target, the numbers of its whole package count, and only the findings in the file are reported.
 - A diagnostic above the record names `golyze baseline update` only when a declaration with recorded violations of its rule is gone from the module: the entry whose number and name are the most alike. The hint can be wrong. Following it does no harm, since the command refuses new code.
 
@@ -1318,7 +1318,7 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
   - Rejected: one for each range. Of 95 findings that shared a range with another one, about a third were about another problem, such as `bodyclose` and `noctx` on one call.
   - Of type errors, a line shows those that `go build` prints, which leaves out a message that the line has twice in a row.
   - A line with a syntax error shows one syntax error and nothing else, since the type errors there often only follow from it ([#1012](https://github.com/golyze/golyze/issues/1012)). A syntax error after the first of its file is only counted in the first one's text, and is listed where a type error is on its line.
-  - Related information, is not a diagnostic of its own on the line of the one that it belongs to.
+  - Related information of a built-in rule, such as the other import of `staticcheck/ST1019`, stands below the diagnostic that it belongs to, so that one problem counts once and one comment suppresses it ([#995](https://github.com/golyze/golyze/issues/995)). That of a Go rule is a diagnostic of its own, except on the line of the one that it belongs to.
   - A diagnostic with the same rule, position and message as another one is shown once: the variants of a package repeat those of the files that they share.
   - `golyze rule sample`, `golyze feedback` and the outcomes that `--new` records still take one finding of a rule for each line. Another unit would make earlier judgments and numbers incomparable.
 - No format has a cap by default ([#308](https://github.com/golyze/golyze/issues/308)). `--max-diagnostics N` sets one for both formats, and the last line then has the total and how many are not shown. The `agent` format had a cap of 20.

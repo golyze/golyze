@@ -178,3 +178,17 @@ func TestRunNamedAssembly(t *testing.T) {
 	put(t, map[string]string{".golyze.yaml": "rules:\n  staticcheck/SA4006: error\n"})
 	show("add_amd64.s", "no rule that reports in assembly is on\n")
 }
+
+// Most assembly is for one architecture, so the build leaves the others out.
+func TestRunChangedNamesAssemblyThatTheBuildLeavesOut(t *testing.T) {
+	asmModule(t, asmGood)
+	put(t, map[string]string{"add_arm64.s": "#include \"textflag.h\"\n"})
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	const left = " (excluded by its build constraints)\n"
+	put(t, map[string]string{"add_arm64.s": "#include \"textflag.h\"\n\n// Edited.\n", "add_s390x.s": "#include \"textflag.h\"\n"})
+	wantSinceHead(t, 0, "not checked: add_arm64.s"+left+"not checked: add_s390x.s"+left+"0 new since HEAD (0 existing not shown)\n")
+	wantSinceHead(t, 0, "not checked: add_s390x.s"+left+"0 new since HEAD (0 existing not shown)\n", "add_s390x.s")
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/asmdecl: error\nignores: [\"*.s\"]\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n")
+}

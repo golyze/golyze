@@ -930,6 +930,10 @@ func Run(o Options) (*Result, error) {
 	res.Failed = slices.Compact(res.Failed)
 	all = append(all, foreignSuppressions(lookup, foreign, all)...)
 	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
+	if !o.Part {
+		wholly := slices.DeleteFunc(slices.Clone(g.Roots), func(p *load.Package) bool { return t.partial[p] })
+		all = append(all, goModComments(configs, wholly, o.read)...)
+	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 && !o.Part {
 		all = append(all, unusedSuppressions(lookup, uses, o.read)...)
@@ -1366,15 +1370,25 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
 			main := len(issues)
 			issues = append(issues, is)
-			// Related information becomes issues of its own, as golangci-lint
-			// prints it, so suppressions and the baseline can address it.
+			if chk.Linter.Name != "local" {
+				var notes []string
+				for _, rel := range d.Related {
+					if note := relatedNote(sup, pos, rel); note != "" && !slices.Contains(notes, note) {
+						notes = append(notes, note)
+					}
+				}
+				issues[main].Note = strings.Join(notes, "\n")
+				continue
+			}
+			// The related information of a Go rule becomes issues of its own, as
+			// its author can mean other places to look at.
 			for _, rel := range d.Related {
 				rloc, ok := sup.place(rel.Pos, rel.End, asAssigned)
 				lvl := lvl
 				if other := rloc.Pos.Filename; !ok || other != pos.Filename {
-					// Of a Go rule, whose author relies on what it says, it is not
-					// left out without a word.
-					if ok && chk.Linter.Name == "local" {
+					// Its author relies on what it says, so it is not left out
+					// without a word.
+					if ok {
 						there := config.Off
 						if s.holds(u.Pkg, other) && report.ShowsIn(other) && !generated(other) {
 							if c := s.of(other, u.Pkg); !c.Ignored(other) && s.on(c, chk) {
@@ -1411,6 +1425,23 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 		left = append(left, Unshown{Rule: id, Package: u.Pkg.PkgPath, Text: atShadow[id]})
 	}
 	return kept, errs, left
+}
+
+// relatedNote is the line of a note for related information of the finding at pos.
+// It is "" on the line of the finding.
+func relatedNote(sup *suppressions, pos token.Position, rel analysis.RelatedInformation) string {
+	loc, ok := sup.place(rel.Pos, rel.End, asAssigned)
+	switch at := loc.Pos; {
+	case !ok:
+		return rel.Message
+	case lineOf(at) == lineOf(pos):
+		return ""
+	case at.Filename == pos.Filename:
+		return fmt.Sprintf("line %d: %s", at.Line, rel.Message)
+	case filepath.Dir(at.Filename) == filepath.Dir(pos.Filename):
+		return fmt.Sprintf("%s:%d: %s", filepath.Base(at.Filename), at.Line, rel.Message)
+	}
+	return rel.Message // no path is the same in every checkout, as the cache needs
 }
 
 // cgoWrote reports whether the file of u is one that cgo wrote.

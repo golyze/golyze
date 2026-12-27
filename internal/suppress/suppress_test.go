@@ -379,3 +379,19 @@ func TestParse(t *testing.T) {
 		})
 	}
 }
+
+func TestInGoMod(t *testing.T) {
+	const src = "module example.com/m // see golyze:ignore\r\n" +
+		"//golyze:ignore local/r a reason\r\n" +
+		"replace example.com/dep => ./dep //golyze:ignore local/r\n" +
+		"require example.com/dep v1.0.0 // indirect //golyze:ignore local/r\n" +
+		"// golyze:ignore local/r\n"
+	var got []string
+	for _, c := range InGoMod("go.mod", []byte(src)) {
+		got = append(got, fmt.Sprint(c.Pos, " ", strings.Join(c.Problems, "; ")))
+	}
+	const text = " no comment suppresses a finding in go.mod"
+	if want := []string{"go.mod:2:1" + text, "go.mod:3:34" + text, "go.mod:4:44" + text, "go.mod:5:1" + text}; !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

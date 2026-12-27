@@ -274,7 +274,7 @@ package foo
 - **On a line of its own**, it covers the code that starts on the next line, with all of its lines: a statement, a declaration, a struct field, a `case` clause, an argument. The blocks inside that code are left out, so a comment above a function covers its signature and not its body. In a doc comment, it covers the doc comment too.
 - **`//golyze:ignore-file`** before the `package` clause covers the file.
 - **For a finding on a comment that has no code below it**, such as the last comment of a block, only `//golyze:ignore-file` works.
-- **In an assembly file** (`.s`), no comment suppresses. Leave the file out with [`ignores`](#files), or record the finding in the [baseline](#old-violations).
+- **In an assembly file** (`.s`) and in `go.mod`, no comment suppresses. Leave the file out with [`ignores`](#files), turn the rule `off` for it in an [override](#files), or record the finding in the [baseline](#old-violations). A `//golyze:ignore` in `go.mod` is a mistake as below.
 
 A mistake in a comment, such as an unknown rule ID, a space after `//` or after a comma, or no code directly below, is an error of the rule `golyze/invalid-suppression`, and the comment suppresses nothing. `.golyze.yaml` cannot turn that rule off. Syntax and type errors cannot be suppressed.
 

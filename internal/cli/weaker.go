@@ -37,8 +37,8 @@ type weakerChange struct {
 	out  []report.Weaker
 	// globs become lines of out after every configuration is compared.
 	globs []engine.WeakerGlob
-	// goBefore has the version that a lowered `go` line had, by go.mod.
-	goBefore map[string]string
+	// lowered has the versions before the change of what it lowered, by go.mod.
+	lowered map[string]map[string]string
 	// modBefore has whether git had a go.mod in a directory at ref.
 	modBefore map[string]bool
 }
@@ -162,7 +162,7 @@ func (w *weakerChange) module(module, was string) error {
 		return err
 	}
 	w.out = append(w.out, ignored...)
-	if err := w.goLine(module, was); err != nil {
+	if err := w.goMod(module, was); err != nil {
 		return err
 	}
 	if w.o.Config != nil {
@@ -312,8 +312,8 @@ func checks(module, dir string) bool {
 		(rel == "." || !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir))
 }
 
-// goLine compares the `go` lines of a module.
-func (w *weakerChange) goLine(module, was string) error {
+// goMod compares the versions in the go.mod of a module.
+func (w *weakerChange) goMod(module, was string) error {
 	configs := []*config.Config{w.o.Config}
 	if w.o.Config == nil {
 		c, err := w.o.Configs.In(module)
@@ -328,14 +328,9 @@ func (w *weakerChange) goLine(module, was string) error {
 			configs = append(configs, c)
 		}
 	}
-	lower := engine.LoweredGo(was, module, configs)
-	if lower == nil {
-		return nil
-	}
-	w.goBefore[filepath.Join(module, "go.mod")] = lower.From
-	if lower.Off > 0 {
-		w.out = append(w.out, lower.Weaker)
-	}
+	lower := engine.LoweredGoMod(was, module, configs)
+	w.lowered[filepath.Join(module, "go.mod")] = lower.From
+	w.out = append(w.out, lower.Weaker...)
 	return nil
 }
 

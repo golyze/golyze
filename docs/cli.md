@@ -639,7 +639,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `recorded:` | The change recorded more old findings of a rule than there were |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
-| `not checked:` | The build leaves out a Go file that the change added or edited |
+| `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
 | `not compared:` | A package could not be compared, so none of the issues in its old files are reported |
 
 **`nothing to compare:`** also comes after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself. To check those commits, name an earlier one with `--new=REV`:
@@ -659,6 +659,7 @@ The files are those that git tracks or would add, and submodules are left out. T
 | Removed an entry from `extends`. The line has the number of rules that this leaves lower | `golyze:recommended is no longer extended: 147 rules are off, 2 went to warning` |
 | Added a glob to `ignores`, or an `ignore` directive to `go.mod` | `user/** is ignored` |
 | Lowered the `go` line in `go.mod`, which turns off a rule at `warning` or `error` that needs a newer Go. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed | `go went from 1.26 to 1.20: 12 rules are off` |
+| Lowered the version of a required module in `go.mod`, or dropped the module, so that the premise of a rule of your own at `warning` or `error` no longer holds. A version that was raised is not listed, since premises are for that | `example.com/lib went from v1.5.0 to v1.1.0: 1 rule is off` |
 | Added a `.golyze.yaml` below another one, or removed one | `pay has a configuration of its own: .golyze.yaml does not apply there` |
 | Added a nested `go.mod` | `tools is a module of its own: a run in this module does not check it` |
 | Changed the code of the [Go rules](custom-rules.md) while one of them is at `warning` or `error`. golyze cannot tell which rule uses which code, so the line also appears when the change only adds a rule or edits a comment | `the code of the Go rules changed: check that no older rule detects less` |
@@ -684,7 +685,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 
-**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check them. Generated files and files in `ignores` are not listed.
+**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`, `x_amd64.s`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check them. Generated files and files in `ignores` are not listed.
 
 **`not compared:`** is about a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new.
 
@@ -1133,8 +1134,8 @@ Both commands work in any directory and without network access. An unknown name 
   golyze: fail: 1 error in 4 packages
   ```
 
-  A message of several lines is on one line. When the run has more to say about an issue, such as why `golyze baseline update` did not record it, that follows on indented lines. The command to run, if there is one, stands at the end, so it can be pasted.
-- **`json`**: every issue, including those of rules at the `shadow` level, with messages as the rules give them, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
+  A message of several lines is on one line. What belongs to an issue follows on indented lines: another place that a built-in rule refers to, as in `line 6: other import of "strings"`, or why `golyze baseline update` did not record it. It is part of the issue, so it is not counted, and a comment that suppresses the issue removes it too. The command to run, if there is one, stands at the end, so it can be pasted.
+- **`json`**: every issue, including those of rules at the `shadow` level, with messages as the rules give them, what belongs to an issue in its `Note`, and the outcome in `Outcome`. A finding at `shadow` that golyze [cannot show](#golyze-rule-sample) is not among them.
 
 Issues and the outcome go to stdout, and errors to stderr.
 

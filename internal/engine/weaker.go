@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"fmt"
 	"go/version"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/semver"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
@@ -103,73 +105,116 @@ func WeakerGoMod(o Options, was, module string) ([]report.Weaker, error) {
 	return WeakerGlobs(weakerGlobs(o, now, now.Weaker(before.Summary(), knownRule))), nil
 }
 
-// LowerGo is the line about a go.mod whose `go` line a change lowered.
-type LowerGo struct {
-	report.Weaker
-	// From is the version before.
-	From string
-	// Off is the number of rules that this turns off.
-	Off int
+// LowerGoMod is what a change lowered in a go.mod.
+type LowerGoMod struct {
+	// Weaker has a line for each version that turns rules off.
+	Weaker []report.Weaker
+	// From has the versions before: of the `go` line under "", and of the
+	// modules that go.mod still requires under their paths.
+	From map[string]string
 }
 
-// LoweredGo compares the go.mod of a module with the one that it had in the directory
-// was. configs are those that apply in the module. It returns nil unless the version
-// is lower.
-func LoweredGo(was, module string, configs []*config.Config) *LowerGo {
+// LoweredGoMod compares the go.mod of a module with the one that it had in the
+// directory was. configs are those that apply in the module.
+func LoweredGoMod(was, module string, configs []*config.Config) LowerGoMod {
+	out := LowerGoMod{From: map[string]string{}}
 	before, now := moduleFile(was), moduleFile(module)
 	if before == nil || now == nil {
-		return nil
+		return out
 	}
+	// restored is go.mod with what the change lowered as it was, so that a
+	// premise that a raised version ends does not count.
+	restored := *now
 	from, to := goLine(before), goLine(now)
-	if version.Compare("go"+to, "go"+from) >= 0 {
-		return nil
+	if version.Compare("go"+to, "go"+from) < 0 {
+		out.From[""] = from
+		restored.Go = before.Go
 	}
-	// The rest of go.mod is as it is, so that only this line counts.
-	raised := *now
-	raised.Go = before.Go
-	off := map[string]bool{}
-	add := func(rules map[string]config.Rule) {
+	restored.Require = slices.Clone(now.Require)
+	type required struct {
+		version string
+		line    int
+	}
+	versions := map[string]required{}
+	for _, r := range now.Require {
+		versions[r.Mod.Path] = required{r.Mod.Version, r.Syntax.Start.Line}
+	}
+	dropped := map[string]string{}
+	for _, r := range before.Require {
+		have, ok := versions[r.Mod.Path]
+		switch {
+		case !ok:
+			dropped[r.Mod.Path] = r.Mod.Version
+		case semver.Compare(have.version, r.Mod.Version) < 0:
+			out.From[r.Mod.Path] = r.Mod.Version
+		default:
+			continue
+		}
+		restored.Require = append(restored.Require, r) // the last one counts
+	}
+	if len(out.From) == 0 && len(dropped) == 0 {
+		return out
+	}
+
+	off := map[string]map[string]bool{} // rules, by the key of From
+	add := func(c *config.Config, rules map[string]config.Rule) {
 		for id, r := range rules {
 			if r.Level < config.Warning {
 				continue
 			}
-			if r.Premise != nil {
-				if r.Premise.Check(&raised) == nil && r.Premise.Check(now) != nil {
-					off[id] = true
+			because := ""
+			if pr := c.Rules[id].Premise; pr != nil {
+				failure := pr.Check(now)
+				if failure == nil || pr.Check(&restored) != nil {
+					continue
 				}
-				continue
+				because = failure.Module
+			} else {
+				chk, err := linters.Lookup(id)
+				if err != nil || chk.NeedsGo() == "" {
+					continue
+				}
+				needs := "go" + chk.NeedsGo()
+				if version.Compare("go"+from, needs) < 0 || version.Compare("go"+to, needs) >= 0 {
+					continue
+				}
 			}
-			c, err := linters.Lookup(id)
-			if err != nil || c.NeedsGo() == "" {
-				continue
+			if off[because] == nil {
+				off[because] = map[string]bool{}
 			}
-			needs := "go" + c.NeedsGo()
-			if version.Compare("go"+from, needs) >= 0 && version.Compare("go"+to, needs) < 0 {
-				off[id] = true
-			}
+			off[because][id] = true
 		}
 	}
 	for _, c := range configs {
-		add(c.Rules)
+		add(c, c.Rules)
 		for _, o := range c.Overrides {
-			add(o.Rules)
+			add(c, o.Rules)
 		}
 	}
-	line := 1
-	if now.Go != nil {
-		line = now.Go.Syntax.Start.Line
-	}
-	rules := fmt.Sprintf("%d rules are off", len(off))
-	if len(off) == 1 {
-		rules = "1 rule is off"
-	}
-	return &LowerGo{
-		Weaker: report.Weaker{
+	for _, path := range slices.Sorted(maps.Keys(off)) {
+		line, text := 1, ""
+		switch {
+		case path == "":
+			if now.Go != nil {
+				line = now.Go.Syntax.Start.Line
+			}
+			text = fmt.Sprintf("go went from %s to %s", from, to)
+		case dropped[path] != "":
+			text = fmt.Sprintf("%s %s is no longer required", path, dropped[path])
+		default:
+			line = versions[path].line
+			text = fmt.Sprintf("%s went from %s to %s", path, out.From[path], versions[path].version)
+		}
+		rules := "1 rule is off"
+		if n := len(off[path]); n > 1 {
+			rules = fmt.Sprintf("%d rules are off", n)
+		}
+		out.Weaker = append(out.Weaker, report.Weaker{
 			Pos:  report.Position{Filename: filepath.Join(module, "go.mod"), Line: line, Column: 1},
-			Text: fmt.Sprintf("go went from %s to %s: %s", from, to, rules),
-		},
-		From: from, Off: len(off),
+			Text: text + ": " + rules,
+		})
 	}
+	return out
 }
 
 // RaisedGo is a go.mod whose `go` line a change raised.

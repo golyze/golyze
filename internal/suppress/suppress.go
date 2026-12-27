@@ -101,6 +101,33 @@ func behind(fset *token.FileSet, f *ast.File, c *ast.Comment) *Comment {
 	return r
 }
 
+// InGoMod returns the comments in a go.mod, where none suppresses, with that as
+// their only problem.
+func InGoMod(name string, src []byte) []*Comment {
+	var out []*Comment
+	n := 0
+	for line := range strings.Lines(string(src)) {
+		n++
+		at := strings.Index(line, "//")
+		if at < 0 {
+			continue
+		}
+		pos := token.Position{Filename: name, Line: n}
+		if Read(pos, strings.TrimRight(line[at:], "\r\n")) == nil {
+			behind := written.FindStringIndex(line[at:])
+			if behind == nil {
+				continue
+			}
+			at += behind[0] + 1
+		}
+		pos.Column = at + 1
+		c := &Comment{Pos: pos}
+		c.problem("no comment suppresses a finding in go.mod")
+		out = append(out, c)
+	}
+	return out
+}
+
 // Keep returns the edit of the comment's file, a part of src and what comes there,
 // that leaves only these rules in it. Without any, the whole comment goes, with the
 // space before it, or with its line when nothing else is on it.

@@ -235,7 +235,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		fixing := fixes.on() || after != nil
 		if !fixing {
 			for _, g := range res.OfBaseline.Renamed {
-				res.Issues[g.Issue].Note = g.Hint(dir)
+				res.Issues[g.Issue].AddNote(g.Hint(dir))
 			}
 		}
 		var shown []report.Issue

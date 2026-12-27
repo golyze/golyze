@@ -407,14 +407,14 @@ func TestBaselineEntries(t *testing.T) {
 	want := `n:F:govet/unusedresult 1
 p [test]:helper:govet/unusedresult 1
 p:(*T).M:govet/unusedresult 1
-p:@p.go:staticcheck/ST1019 2
+p:@p.go:staticcheck/ST1019 1
 p:Fine:golyze/suppression-reason 1
 p:Fine:golyze/unused-suppression 1
 p:helper:govet/unusedresult 1
 p:init@p.go:govet/unusedresult 2
 p:init@q.go:govet/unusedresult 1
 `
-	if got := record(t, 0, "recorded 11 findings in FILE\n"); got != want {
+	if got := record(t, 0, "recorded 10 findings in FILE\n"); got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
 	for _, target := range []string{"./...", "./p", "p/p.go", "p/q.go", "p/p_test.go", "p/x_test.go", "n/n.go"} {
