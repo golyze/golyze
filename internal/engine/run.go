@@ -1015,6 +1015,9 @@ func Run(o Options) (*Result, error) {
 		headers, _ := cHeaders(g)
 		res.Headers = userHeaders(headers)
 	} else {
+		if len(res.Errors) == 0 {
+			all = append(all, unexplained(all, res.Unanalyzed)...)
+		}
 		res.Issues = report.Finish(all)
 		res.OfBaseline.Renamed = records.at(renamed, res.Issues)
 		for i := range res.Issues {
@@ -1184,6 +1187,20 @@ func (s *scope) skippedIssue(u *check.Unit, reasons []report.Issue, proc *report
 		return !c.Ignored(is.Pos.Filename) && !proc.IsGenerated(is.Pos.Filename)
 	})
 	return &reasons[max(i, 0)]
+}
+
+// unexplained returns a finding for a run that did not analyze files and has no
+// finding that says why, which would otherwise pass. Each cause is meant to have a
+// better one of its own, at its place in the code, so this one shows a bug of golyze.
+func unexplained(issues []report.Issue, unanalyzed []string) []report.Issue {
+	if len(unanalyzed) == 0 || slices.ContainsFunc(issues, func(is report.Issue) bool { return is.Linter == "typecheck" }) {
+		return nil
+	}
+	return []report.Issue{{
+		Rule: typecheckRule, Linter: "typecheck", Level: "error",
+		Text: "this package was not analyzed because of an error that golyze does not show, which is a bug in golyze; go vet can show the error, and https://github.com/golyze/golyze/issues takes the report",
+		Pos:  token.Position{Filename: unanalyzed[0], Line: 1, Column: 1},
+	}}
 }
 
 type sourceLine struct {
