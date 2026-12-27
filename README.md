@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source media="(max-width: 767px)" srcset="docs/assets/agent-loop-phone.svg">
-    <img alt="An agent edits token.go, golyze reports a call that breaks the repository's own rule, the agent fixes it, and the next run reports nothing new" src="docs/assets/agent-loop.svg" width="100%">
+    <img alt="An agent edits store.go, golyze reports a call that breaks the repository's own rule, the agent fixes it, and golyze and the tests pass" src="docs/assets/agent-loop.svg" width="100%">
   </picture>
 </p>
 
