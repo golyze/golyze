@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 // passRequest is what golyze internal-pass reads.
@@ -228,6 +229,7 @@ func newInterruptible(temp string) *interruptible {
 		}
 		i.hold.Lock()
 		_ = os.RemoveAll(temp)
+		tempdir.RemoveAll()
 		if s == syscall.SIGQUIT {
 			// Go prints what the process was doing.
 			signal.Reset(s)

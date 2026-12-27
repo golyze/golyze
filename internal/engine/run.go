@@ -1007,6 +1007,8 @@ func Run(o Options) (*Result, error) {
 			}
 		}
 		res.Files = ed.originals(res.Files)
+		headers, _ := cHeaders(g)
+		res.Headers = userHeaders(headers)
 	} else {
 		res.Issues = report.Finish(all)
 		res.OfBaseline.Renamed = records.at(renamed, res.Issues)
@@ -1626,21 +1628,31 @@ func goarchOf(g *load.Graph) string {
 	return goarch()
 }
 
+// userHeaders returns the paths of the headers that are not the toolchain's.
+func userHeaders(headers []load.Header) []string {
+	var out []string
+	for _, h := range headers {
+		if !load.OfToolchain(filepath.Clean(h.Path)) {
+			out = append(out, h.Path)
+		}
+	}
+	return out
+}
+
 // cHeaders returns the headers of the packages that use cgo, and whether they
-// are all known. It waits for cgo, also when every result was in the cache: a
+// are all known with their content. It waits for cgo, also when every result was in the cache: a
 // manifest without them would hold after a header changed.
 func cHeaders(g *load.Graph) (headers []load.Header, known bool) {
 	if !slices.ContainsFunc(g.Packages, func(p *load.Package) bool { return p.RunsCgo }) {
 		return nil, true
 	}
-	if g.WaitCgo() != nil || g.CgoFailed() {
+	if g.WaitCgo() != nil {
 		return nil, false
 	}
+	known = !g.CgoFailed()
 	seen := map[load.Header]bool{}
 	for _, p := range g.Packages {
-		if p.Built().HeadersUnknown {
-			return nil, false
-		}
+		known = known && !p.Built().HeadersUnknown
 		for _, h := range p.Built().Headers {
 			if !seen[h] {
 				seen[h] = true
@@ -1648,7 +1660,7 @@ func cHeaders(g *load.Graph) (headers []load.Header, known bool) {
 			}
 		}
 	}
-	return headers, true
+	return headers, known
 }
 
 func readManifest(store *cache.Store, k cache.Key) *manifest {

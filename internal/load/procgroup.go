@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 // grouped are the commands that run in a process group of their own.
@@ -31,7 +33,7 @@ func runGroup(cmd *exec.Cmd) error {
 		return err
 	}
 	err = cmd.Wait()
-	RemoveTemp(temp) // while a signal still finds it
+	tempdir.Remove(temp) // while a signal still finds it
 	grouped.Lock()
 	defer grouped.Unlock()
 	delete(grouped.running, cmd)
@@ -90,7 +92,7 @@ func startGroup(cmd *exec.Cmd) (string, error) {
 	temp, err := ownTemp(cmd)
 	if err == nil {
 		if err = cmd.Start(); err != nil {
-			RemoveTemp(temp)
+			tempdir.Remove(temp)
 		}
 	}
 	if err != nil {
@@ -120,8 +122,9 @@ func endOnSignal(signals chan os.Signal) {
 	grouped.Lock()
 	defer grouped.Unlock()
 	killRunning()
+	tempdir.RemoveAll()
 	signal.Stop(signals)
-	raise(s)
+	tempdir.Raise(s)
 	// Another handler of the signal can keep golyze running.
 	time.Sleep(100 * time.Millisecond)
 }
@@ -134,6 +137,7 @@ func KillCommands() {
 	defer grouped.Unlock()
 	grouped.ended = true
 	killRunning()
+	tempdir.RemoveAll()
 }
 
 func killRunning() {
@@ -141,17 +145,6 @@ func killRunning() {
 		_ = cmd.Cancel()
 	}
 	for _, temp := range grouped.running {
-		RemoveTemp(temp)
-	}
-}
-
-// RemoveTemp removes a directory in which commands that were just ended can
-// still make a file, for which os.RemoveAll fails.
-func RemoveTemp(dir string) {
-	for range 100 {
-		if os.RemoveAll(dir) == nil {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+		tempdir.Remove(temp)
 	}
 }

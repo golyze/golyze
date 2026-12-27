@@ -35,6 +35,7 @@ type Edits struct {
 	// it was at the reference.
 	had   map[string]map[place]bool
 	names names
+	paths importPaths
 }
 
 // place is a declaration in a package directory of the repository, named as in
@@ -70,9 +71,11 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 	}
 	var olds, news []*unit
 	imports := map[string]map[string]bool{} // the lines, by the file at the reference
+	packages := map[string]string{}         // the names, by the file at the reference
 	for i, name := range removed {
 		imports[name], e.had[name] = map[string]bool{}, map[place]bool{}
 		for _, u := range unitsOf(name, name, text(name, contents[i])) {
+			packages[name] = u.pkg
 			if u.imported {
 				imports[name][strings.Join(u.lines, "\n")] = true
 			} else {
@@ -97,6 +100,17 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 				news = append(news, u)
 			}
 		}
+	}
+	if e.paths, err = r.renamedPaths(ref, diff); err != nil {
+		return nil, err
+	}
+	// A package with another name is known by the new one, as in util.Old.
+	for name, units := range e.now {
+		was := packages[diff.Old(name)]
+		if len(units) == 0 || was == "" || was == "main" || units[0].pkg == "main" {
+			continue
+		}
+		e.names.add(strings.TrimSuffix(was, "_test"), strings.TrimSuffix(units[0].pkg, "_test"))
 	}
 	e.pair(olds, news)
 	for name, f := range diff.files {
@@ -431,25 +445,26 @@ func ownName(decl string) []string {
 type names map[string]string
 
 func (n *names) join(was, now *unit) {
-	if *n == nil {
-		*n = names{}
-	}
 	a, b := ownName(was.at.decl), ownName(now.at.decl)
 	if len(a) != len(b) {
 		return // a method that became a function
 	}
-	add := func(a, b string) {
-		if a, b = n.of(a), n.of(b); a != b {
-			(*n)[a] = b
-		}
-	}
 	for i := range a {
 		if a[i] != b[i] {
-			add(a[i], b[i])
+			n.add(a[i], b[i])
 		}
 	}
 	if len(a) == 1 && was.at.dir != now.old.dir {
-		add(was.pkg+"."+a[0], now.pkg+"."+b[0])
+		n.add(was.pkg+"."+a[0], now.pkg+"."+b[0])
+	}
+}
+
+func (n *names) add(a, b string) {
+	if a, b = n.of(a), n.of(b); a != b {
+		if *n == nil {
+			*n = names{}
+		}
+		(*n)[a] = b
 	}
 }
 
@@ -568,3 +583,6 @@ func (e *Edits) text(data []byte) []byte {
 	}
 	return []byte(e.names.in(string(data)))
 }
+
+// oldText is text for a file of the reference.
+func (e *Edits) oldText(data []byte) []byte { return e.text(e.paths.lines(data)) }

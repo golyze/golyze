@@ -35,8 +35,8 @@ import (
 // generated or that the build leaves out: a finding whose code one of them still
 // has did not move, so step 5 does not try it. In another declaration, the text of the line has to be
 // the same: otherwise one violation that was fixed would make up for another one that
-// was added. That also holds for a declaration that was renamed or moved, whose old
-// name is taken for the new one in messages and lines. The declaration comes first
+// was added. That also holds for a declaration or package that was renamed or moved,
+// whose old name is taken for the new one in messages and lines. The declaration comes first
 // because the baseline counts by it: of two lines with the same text, the one that a
 // change records has to be the added one. A golyze/foreign-suppression is known by its
 // comment, as in NewSuppressions: its message follows the findings under it.
@@ -56,9 +56,9 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 		if ok && diff.hidden(tree.repo, name) {
 			continue
 		}
-		olds = append(olds, &finding{rule: is.Rule, message: message(is.Text), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		olds = append(olds, &finding{rule: is.Rule, message: message(edits.paths.message(is.Text)), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
 		if ok {
-			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.text(text(name, data)) }
+			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.oldText(text(name, data)) }
 		}
 		if f := olds[len(olds)-1]; ok && is.Place.Decl != "" {
 			was := place{path.Dir(name), is.Place.ExternalTest, is.Place.Decl}

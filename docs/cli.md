@@ -598,7 +598,7 @@ An issue is not new when the code before the change had:
 | What changed | What golyze reports |
 |---|---|
 | Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
-| A declaration was renamed or moved | Nothing new: its old name counts as the new one |
+| A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
 | Other issues are now under an old `//nolint` | The comment is not new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |

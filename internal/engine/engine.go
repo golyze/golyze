@@ -220,8 +220,11 @@ type Result struct {
 	// the standard library, set only with Options.Compare. Some may not
 	// exist.
 	Files []string
-	Part  *Part
-	sight *sight // with Options.Fresh
+	// Headers are what the C compiler read for the packages that use cgo, but
+	// for those of the toolchain, set only with Options.Compare.
+	Headers []string
+	Part    *Part
+	sight   *sight // with Options.Fresh
 	// Listed are the packages of the main modules, set only with
 	// Options.Listed, as are TypeErrors, those in linted packages and in those
 	// with an edited file when there is one, and Hidden, the findings that the
@@ -247,6 +250,7 @@ func (m *manifest) result(o Options, t *targets) *Result {
 		for _, st := range m.Files {
 			res.Files = append(res.Files, st.Path)
 		}
+		res.Headers = userHeaders(m.CHeaders)
 	}
 	return res
 }

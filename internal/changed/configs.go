@@ -12,15 +12,17 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 // Configs is a copy of what decided at a reference what golyze checks: the
 // .golyze.yaml files with those that they extend, the go.mod files, and the rules of
 // the repository.
 type Configs struct {
-	Dir  string // stands for the root of the repository
-	tmp  string // has Dir so far below that a path up from there stays in it
-	repo *Repo
+	Dir    string // stands for the root of the repository
+	remove func()
+	tmp    string // has Dir so far below that a path up from there stays in it
+	repo   *Repo
 }
 
 // Depends names, by absolute paths, what the configurations now depend on beside
@@ -171,11 +173,11 @@ func (r *Repo) ConfigsAt(ref Reference, more Depends) (*Configs, error) {
 			return nil, err
 		}
 	}
-	dir, err := os.MkdirTemp("", "golyze-configs-")
+	dir, remove, err := tempdir.Make("golyze-configs-")
 	if err != nil {
 		return nil, err
 	}
-	c := &Configs{tmp: dir, repo: r}
+	c := &Configs{tmp: dir, remove: remove, repo: r}
 	if c.tmp, err = filepath.EvalSymlinks(dir); err == nil {
 		c.Dir = filepath.Join(c.tmp, strings.Repeat("r"+string(filepath.Separator), 30))
 		if err = os.MkdirAll(c.Dir, 0o755); err == nil {
@@ -190,7 +192,7 @@ func (r *Repo) ConfigsAt(ref Reference, more Depends) (*Configs, error) {
 }
 
 // Close removes the copy.
-func (c *Configs) Close() { _ = os.RemoveAll(c.tmp) }
+func (c *Configs) Close() { c.remove() }
 
 // Path returns the name that a file of the repository, given by its absolute name,
 // has in the copy. Another file keeps its name.

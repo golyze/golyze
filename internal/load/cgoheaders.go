@@ -103,7 +103,7 @@ type headerScan struct {
 	// one was read that is not of the toolchain, not a file of the package and
 	// not in the module cache.
 	goMayBeOlder bool
-	ok           bool // false when the headers are unknown
+	ok           bool // false when headers are missing or the hash of one is unknown
 }
 
 // scanHeaders runs the preprocessor over the preambles of p, as the cgo tool
@@ -173,13 +173,11 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 			path = p.Dir + string(filepath.Separator) + path
 		}
 		h, ok := readUnchanged(path, since)
-		if !ok {
-			return headerScan{}
-		}
+		scan.ok = scan.ok && ok
 		scan.headers = append(scan.headers, h)
 		// A module in the cache does not change, so neither does a header of one.
 		clean := filepath.Clean(path)
-		if modcache := g.GoEnv["GOMODCACHE"]; (!isSystem || !ofToolchain(clean)) && !slices.Contains(p.OtherFiles, clean) &&
+		if modcache := g.GoEnv["GOMODCACHE"]; (!isSystem || !OfToolchain(clean)) && !slices.Contains(p.OtherFiles, clean) &&
 			(modcache == "" || !strings.HasPrefix(clean, modcache+string(filepath.Separator))) {
 			scan.goMayBeOlder = true
 		}
@@ -193,14 +191,15 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 // must not be kept with the hash of this.
 func readUnchanged(path string, since time.Time) (Header, bool) {
 	h, err := readHeader(path)
+	h.Path = path
 	changed := h.MTime >= since.Add(-recent).UnixNano() && h.MTime <= time.Now().Add(recent).UnixNano()
 	return h, err == nil && !changed
 }
 
-// ofToolchain reports whether a header of the system is one of the compiler, of
+// OfToolchain reports whether a header of the system is one of the compiler, of
 // the C library or of an SDK. The compiler also calls those of -isystem and of
 // /usr/local/include headers of the system, which change like any other.
-func ofToolchain(path string) bool {
+func OfToolchain(path string) bool {
 	return slices.ContainsFunc([]string{"/usr/include/", "/usr/lib/", "/usr/lib64/", "/nix/store/", "/Library/Developer/", "/Applications/"}, func(dir string) bool {
 		return strings.HasPrefix(path, dir)
 	})

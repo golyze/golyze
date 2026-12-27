@@ -126,9 +126,7 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 			continue
 		}
 		h, ok := readUnchanged(path, since)
-		if !ok {
-			return headerScan{}, true
-		}
+		scan.ok = scan.ok && ok
 		scan.headers = append(scan.headers, h)
 	}
 	slices.SortFunc(scan.headers, func(a, b Header) int { return strings.Compare(a.Path, b.Path) })

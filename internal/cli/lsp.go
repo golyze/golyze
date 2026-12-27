@@ -18,10 +18,10 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
-	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 var lspCommand = command{
@@ -101,7 +101,7 @@ func checkForEditor(ctx context.Context, r lsp.Request, fixes bool) (*lspResult,
 		return nil, err
 	}
 	temp := filepath.Join(base, tempPrefix+rand.Text())
-	defer load.RemoveTemp(temp)
+	defer tempdir.Remove(temp)
 	cmd := exec.CommandContext(ctx, exe, lspCheckCommand.name)
 	cmd.Dir = r.Dir
 	// The go command and the C compiler leave their files when they are killed.
@@ -153,7 +153,7 @@ var lspCheckCommand = command{
 				others.end()
 				endCommands()
 				if req.check() == nil {
-					load.RemoveTemp(req.Temp)
+					tempdir.Remove(req.Temp)
 				}
 			}
 			// Before gone can run, which sends the signal to this process too.
@@ -173,7 +173,7 @@ var lspCheckCommand = command{
 				return 2
 			}
 			// Once gone has begun, this process ends there.
-			defer func() { temp.Lock(); load.RemoveTemp(req.Temp) }()
+			defer func() { temp.Lock(); tempdir.Remove(req.Temp) }()
 			out := json.NewEncoder(results)
 			res, err := lintForEditor(req, others, inv.stderr, &lspWarnings{out: out})
 			if err != nil {

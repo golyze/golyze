@@ -2,26 +2,9 @@ package changed
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
-
-// goEnvFlags returns the flags in GOFLAGS, which can also come from go env -w.
-func goEnvFlags(dir string) ([]string, error) {
-	flags := os.Getenv("GOFLAGS")
-	cmd := exec.Command("go", "env", "GOFLAGS")
-	cmd.Dir = dir
-	if out, err := cmd.Output(); err == nil {
-		flags = strings.TrimSpace(string(out))
-	}
-	out, err := splitQuoted(flags)
-	if err != nil {
-		return nil, fmt.Errorf("GOFLAGS: %w", err)
-	}
-	return out, nil
-}
 
 // goFlag returns the name and the value of a flag in GOFLAGS.
 func goFlag(f string) (name, value string) {

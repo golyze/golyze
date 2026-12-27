@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 // Repo is the git repository of a working tree.
@@ -355,11 +357,10 @@ func (r *Repo) Unchanged(ref Reference) bool {
 // when only the times of a file changed, and GIT_OPTIONAL_LOCKS does not stop
 // it.
 func (r *Repo) ownIndex() (call, func(), error) {
-	dir, err := os.MkdirTemp("", "golyze-index-")
+	dir, remove, err := tempdir.Make("golyze-index-")
 	if err != nil {
 		return call{}, nil, err
 	}
-	remove := func() { _ = os.RemoveAll(dir) }
 	index := filepath.Join(dir, "index")
 	if err := r.copyIndex(index); err != nil {
 		remove()

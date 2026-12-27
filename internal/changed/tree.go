@@ -21,6 +21,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 // Tree holds the files of the working tree as they were at a reference: the
@@ -45,7 +46,9 @@ type Tree struct {
 	state treeState
 	lock  *os.File // nil for a temporary tree
 	flags []string // those in GOFLAGS
-	close func()
+	// settings are those of goEnv for the working tree.
+	settings map[string]string
+	close    func()
 	// typesOnly are the names in Extra of which TypesOnly is true.
 	typesOnly map[string]bool
 }
@@ -86,6 +89,7 @@ type Run struct {
 	Was      string   // what Dir was at the reference; "" when it did not move
 	CacheDir string   // "" for none
 	Files    []string // that it depended on
+	Headers  []string // that the C compiler read for it, but for those of the system
 	// Workspace: it lints several modules, so that nothing can be compared
 	// without a workspace. A new workspace file then serves the old code too.
 	Workspace bool
@@ -117,10 +121,11 @@ func (t *Tree) prepare(ref Reference, home string, run Run) error {
 	work := goWork(run.Dir)
 	t.ref, t.ran, t.typed = ref, run.Dir, cmp.Or(run.Typed, run.Dir)
 	var err error
-	if t.flags, err = goEnvFlags(t.repo.Root); err != nil {
-		return err
+	t.settings = goEnv(t.repo.Root)
+	if t.flags, err = splitQuoted(t.settings["GOFLAGS"]); err != nil {
+		return fmt.Errorf("GOFLAGS: %w", err)
 	}
-	if err := t.update(ref, home, run, append(slices.Clone(run.Files), t.moduleFiles(run.Dir, work)...)); err != nil {
+	if err := t.update(ref, home, run, append(slices.Concat(run.Files, headerFiles(run.Headers)), t.moduleFiles(run.Dir, work)...)); err != nil {
 		return err
 	}
 	t.dir = cmp.Or(run.Was, run.Dir)
@@ -202,6 +207,7 @@ func (t *Tree) Command(name string, args ...string) *exec.Cmd {
 	}
 	flags, _ := joinQuoted(t.goFlags()) // see sealed
 	cmd.Env = append(cmd.Env, "GOFLAGS="+flags)
+	cmd.Env = append(cmd.Env, t.environment()...)
 	cmd.ExtraFiles = t.held()
 	return cmd
 }
@@ -262,7 +268,7 @@ func (t *Tree) hasDir(dir string) bool {
 // the repository can be.
 func (r *Repo) openTree(cacheDir string, without bool) (*Tree, string, error) {
 	if cacheDir != "" {
-		key := cache.NewHasher("changed").String(r.Root)
+		key := cache.NewHasher("changed").String("relative links").String(r.Root)
 		if without {
 			key = key.String("without")
 		}
@@ -283,11 +289,10 @@ func (r *Repo) openTree(cacheDir string, without bool) (*Tree, string, error) {
 			}
 		}
 	}
-	home, err := os.MkdirTemp("", "golyze-changed-")
+	home, remove, err := tempdir.Make("golyze-changed-")
 	if err != nil {
 		return nil, "", err
 	}
-	remove := func() { _ = os.RemoveAll(home) }
 	real, err := filepath.EvalSymlinks(home)
 	if err != nil {
 		remove()
@@ -456,7 +461,10 @@ func (t *Tree) checkOut(ref Reference, index string) error {
 		"GIT_LFS_SKIP_SMUDGE=1",
 	}
 	_, err := t.repo.git(call{env: env, files: t.held()}, "-c", "checkout.workers=0", "-c", "submodule.recurse=false", "-c", "core.sparseCheckout=false", "read-tree", "--reset", "-u", ref.Commit)
-	return err
+	if err != nil {
+		return err
+	}
+	return t.relink(index)
 }
 
 // extras returns those of files that the tree gets from the working tree:
@@ -612,8 +620,8 @@ func relTo(dir, file string) (string, bool) {
 }
 
 // outside makes the tree's surroundings anew: what the go command reads next
-// to the repository. That is the workspace file above it, and the modules that
-// the workspace or a replace directive takes from a directory.
+// to the repository. That is the workspace file above it, the modules that the
+// workspace or a replace directive takes from a directory, and C headers.
 func (t *Tree) outside(run Run, work string) error {
 	for dir := t.Path(t.repo.Root); dir != t.root; dir = filepath.Dir(dir) {
 		entries, err := os.ReadDir(filepath.Dir(dir))
@@ -641,6 +649,12 @@ func (t *Tree) outside(run Run, work string) error {
 	dirs, err := t.relativeAll(in)
 	if err != nil {
 		return err
+	}
+	// Of a relative path in #cgo flags, such as -I${SRCDIR}/../../lib.
+	for _, h := range headerFiles(run.Headers) {
+		if _, inRepo := t.repo.Rel(h); !inRepo {
+			dirs = append(dirs, t.Path(filepath.Dir(h)))
+		}
 	}
 	for _, dir := range dirs {
 		if err := t.linkDir(in, dir); err != nil {

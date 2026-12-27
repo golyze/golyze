@@ -2,11 +2,6 @@
 
 package load
 
-import (
-	"os"
-	"os/exec"
-)
+import "os/exec"
 
 func killGroup(*exec.Cmd) {}
-
-func raise(os.Signal) { os.Exit(1) }
