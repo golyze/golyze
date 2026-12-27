@@ -424,6 +424,7 @@ What golyze reports as a `golyze/typecheck` issue depends on the reason:
 
 - **The package does not type-check:** its errors. When you named only a file, those in the other files of its package are reported too, since they keep the named file from being checked.
 - **It uses what another package declares with a type that does not exist:** the first such use, with the package to fix. The package can have no error of its own, or only false ones that come from the missing type. When it has errors of its own too, golyze reports only those.
+- **A package that it imports, or one that the declarations of that package need, has a syntax error and is not in the targets:** the error, with the package that has it, at each import that leads to it. In the targets, the package reports the error itself. golyze does not read the function bodies of most dependencies, so it does not see the errors in them, nor in a package that only they use.
 - **An import cycle:** each import of the cycle in the targets, with the packages in order. When all of those packages are outside the targets, for example in a module that `replace` takes from a directory, the issue is at the import in a target that leads to them.
 - **The go command refuses to build it:** the go command's message. go names one of the last three of these in a package at a time:
   - an import that it cannot build, such as of a module that `go.mod` does not require, at each place that imports it;

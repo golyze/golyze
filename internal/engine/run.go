@@ -729,10 +729,14 @@ func Run(o Options) (*Result, error) {
 			sup := st.suppressions
 			st.suppressions = nil // holds the package's syntax
 			cut.settle(p, f)
+			// An entry of a package that does not parse, or that imports one, would
+			// not hold for other targets, which decide who reports the errors, nor
+			// for a run that reads fewer of the function bodies of a dependency.
+			unparsed := len(f.Unit.ParseErrors) > 0 || f.Unit.DepErrors
 			// No later run has an edited file at the same place. An entry of a
 			// package that golyze could not read, or that imports one, would
 			// spare the next run the check that fails.
-			if cannot.err() != nil || store == nil || placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || st.key == (cache.Key{}) {
+			if cannot.err() != nil || store == nil || placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || unparsed || st.key == (cache.Key{}) {
 				return
 			}
 			// What cgo needs can appear where no key looks, such as a header

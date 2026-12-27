@@ -56,8 +56,11 @@ type Package struct {
 	// one, its Filename is empty.
 	ErrorAt token.Position
 	Target  bool // matched by the patterns, not only a dependency
-	Cgo     bool // has files that import "C"
-	RunsCgo bool // is checked from cgo's output (see chooseCgo)
+	// Reported: a run reports the errors of this package, which is a target or
+	// a copy that go made of one for a test.
+	Reported bool
+	Cgo      bool // has files that import "C"
+	RunsCgo  bool // is checked from cgo's output (see chooseCgo)
 
 	// ImportMap maps an import path as written in source to the ID of the
 	// package it resolves to.
@@ -773,6 +776,10 @@ func build(all []*listed, tests bool, edited map[string]string) *Graph {
 	refuseCycles(g)
 	mergeCopies(g)
 	nameExternalTests(g, edited)
+	for _, p := range g.Packages {
+		plain := g.ByID[p.PkgPath]
+		p.Reported = p.Target || plain != nil && plain.Target
+	}
 	g.Roots = roots(g, tests)
 	return g
 }

@@ -78,6 +78,8 @@ type Unit struct {
 	// while these keep their meaning.
 	Refers     []types.Object
 	DotImports []string
+	// broken has the Unreported of the imported packages, by their ID.
+	broken map[string]string
 }
 
 // Import records on u the errors of dep, a package it imports. It comes
@@ -91,6 +93,12 @@ func (u *Unit) Import(dep *Unit) {
 	}
 	if len(dep.Pkg.Built().CgoErrors) > 0 || dep.DepCgoErrors {
 		u.DepCgoErrors = true
+	}
+	if why := dep.Unreported(); why != "" {
+		if u.broken == nil {
+			u.broken = map[string]string{}
+		}
+		u.broken[dep.Pkg.ID] = why
 	}
 }
 
@@ -382,6 +390,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	u.addGoReasons(o.Fset)
 	u.placeCgoErrors(o.Fset)
+	u.addBrokenImports(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
 		u.Refers, u.DotImports = referred(pkg, info, u.Files)
 	}
