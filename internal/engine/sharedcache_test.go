@@ -244,6 +244,20 @@ func TestRunsShareACache(t *testing.T) {
 			o.Within = targets
 		}})
 	}
+	// b does not parse and a imports it: only a run that keeps the issues at
+	// imports says so in a too.
+	broken := func(o *Options) {
+		o.Edited = map[string][]byte{
+			filepath.Join(dir, "a", "more.go"): []byte("package a\n\nimport _ \"example.com/m/b\"\n"),
+			filepath.Join(dir, "b", "b.go"):    []byte("package b\n\nfunc B( {}\n"),
+		}
+	}
+	runs = append(runs,
+		sharedRun{name: "b is broken", set: broken},
+		sharedRun{name: "kept at imports", from: "b is broken", set: func(o *Options) {
+			broken(o)
+			o.KeepAtImports = true
+		}})
 	base := Options{Dir: dir, Patterns: []string{"./..."}, Config: one}
 	everyOption(t, base, runs)
 
