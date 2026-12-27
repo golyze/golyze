@@ -853,6 +853,7 @@ builds:
   - The message alone says what to change.
   - It costs little next to the rest.
 - A rule that passes only outside test files is limited to those.
+- `modernize/atomictypes` and `modernize/waitgroupgo` stay in the preset although their fixes are [suggestions](#fixes) ([#911](https://github.com/golyze/golyze/issues/911)), whether or not they need the exception for a safe fix.
 - Measured on 141 public repositories and checked on 87 others (2026-12-24), with two judges for each finding. The preset had golangci-lint's default linters before: 82% of their findings were wrong, mostly those of `errcheck`, and the median repository had 68. Of the findings of the rules chosen here, 5% are wrong, and the median repository has 5. That was before [#630](https://github.com/golyze/golyze/issues/630) took out the rules of the linters that left the core, and these of the linters that stayed:
   - `govet/sqlrowserr`: 7 of 11 findings were not worth a change in the measurement for [the core](#what-the-core-holds).
   - `staticcheck/SA2002` and `staticcheck/SA5009`: `govet/testinggoroutine` and `govet/printf` report the same. That held for all 5 findings of the one, and for 65 of 67 of the other.
