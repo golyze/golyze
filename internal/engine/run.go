@@ -243,10 +243,10 @@ func Run(o Options) (*Result, error) {
 	if err := moduleNeedsNewer(g); err != nil {
 		return nil, err
 	}
-	if lookup.Every() == nil && lopts.Tests {
+	if lopts.Tests {
 		g.DropTests(func(dir string) bool {
 			c, err := lookup.In(dir)
-			return err == nil && c.IgnoresTests()
+			return err == nil && c.IgnoresTestsIn(dir)
 		})
 	}
 	if err := t.unmatched(lopts, g); err != nil {

@@ -125,7 +125,7 @@ func (b *buildOf) leavesOut(file string) bool {
 		return true
 	}
 	if strings.HasSuffix(file, "_test.go") {
-		if c, err := b.l.In(filepath.Dir(file)); err == nil && c.IgnoresTests() {
+		if c, err := b.l.In(filepath.Dir(file)); err == nil && c.IgnoresTestsIn(filepath.Dir(file)) {
 			return true
 		}
 	}

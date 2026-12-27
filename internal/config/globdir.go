@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	modules "github.com/golyze/golyze/internal/load"
@@ -36,17 +35,23 @@ type relPaths struct {
 	spelled string
 	// inRepository is "" when it is the same or there is none.
 	inRepository string
+	// outside is true when the file is not below the directory of the globs and
+	// that directory is below the root of its repository.
+	outside bool
 }
 
-// match reports whether the glob matches. Of a file with a place in the repository,
-// only a glob that starts with ../ sees the spelled path too, as it can name the link:
-// `**/build/**` is not about a link to the repository that is in a directory build.
+// match reports whether the glob matches. Only a glob that starts with ../ leaves a
+// subdirectory, as the ".." of a path would else match a leading ** or *. Of a file
+// with a place in the repository, only such a glob sees the spelled path too, as it
+// can name the link: `**/build/**` is not about a link in a directory build.
 func (p relPaths) match(g Glob) bool {
+	if p.outside && !g.up {
+		return false
+	}
 	if p.inRepository == "" {
 		return g.re.MatchString(p.spelled)
 	}
-	return g.re.MatchString(p.inRepository) ||
-		strings.HasPrefix(strings.TrimPrefix(g.Pattern, "!"), "../") && g.re.MatchString(p.spelled)
+	return g.re.MatchString(p.inRepository) || g.up && g.re.MatchString(p.spelled)
 }
 
 func (d *globDir) rel(file string) relPaths {
@@ -65,18 +70,34 @@ func (d *globDir) rel(file string) relPaths {
 				paths.inRepository = in
 			}
 		}
+		paths.outside = !filepath.IsLocal(cmp.Or(paths.inRepository, paths.spelled)) && d.belowRoot()
 	}
 	return paths
+}
+
+// belowRoot reports whether the directory of the globs is a subdirectory of its
+// repository.
+func (d *globDir) belowRoot() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.findRoot()
+	from := d.fromRoot(d.path)
+	return from != "" && from != "."
+}
+
+// findRoot is called with mu held.
+func (d *globDir) findRoot() {
+	if d.inRoot == nil {
+		d.inRoot = map[string]string{}
+		d.root, _ = os.Lstat(Repository(d.path))
+	}
 }
 
 // across returns the path to dir when both are in the repository.
 func (d *globDir) across(dir string) (string, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.inRoot == nil {
-		d.inRoot = map[string]string{}
-		d.root, _ = os.Lstat(Repository(d.path))
-	}
+	d.findRoot()
 	from, to := d.fromRoot(d.path), d.fromRoot(dir)
 	if from == "" || to == "" {
 		return "", false

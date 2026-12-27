@@ -65,7 +65,9 @@ func TestGlobsThroughLinks(t *testing.T) {
 			if tc.want != spelled {
 				want.inRepository = tc.want
 			}
-			if got := d.rel(filepath.Join(top, tc.file)); got != want {
+			got := d.rel(filepath.Join(top, tc.file))
+			got.outside = false // TestGlobsOutsideTheDirectory is about it
+			if got != want {
 				t.Errorf("%s from %s: %+v, want %+v", tc.file, tc.dir, got, want)
 			}
 		}
@@ -138,5 +140,59 @@ func TestViews(t *testing.T) {
 	}
 	if got[0].Holds() {
 		t.Error("the view holds after the link leads elsewhere")
+	}
+}
+
+func TestGlobsOutsideTheDirectory(t *testing.T) {
+	top := RealDir(t.TempDir())
+	write(t, top, "go.mod", "module example.com/g\n")
+	write(t, top, "lint/a.go", "")
+	file := func(path string) string { return filepath.Join(top, filepath.FromSlash(path)) }
+	for _, tc := range []struct {
+		from, glob, file string
+		want             bool
+	}{
+		{"lint", "**", "pkg/a.go", false},
+		{"lint", "**/*.go", "pkg/a.go", false},
+		{"lint", "**/gen/**", "pkg/gen/g.go", false},
+		{"lint", "*/*/*.go", "pkg/gen/g.go", false},
+		{"lint", "**/*.go", "lint/sub/a.go", true},
+		{"lint", "../pkg", "pkg/a.go", true},
+		{"lint", "./../pkg", "pkg/a.go", true},
+		{"lint", "..", "pkg/a.go", true},
+		{"lint/deeper", "**", "lint/a.go", false},
+		{".", "**/*.go", "pkg/a.go", true},
+		{".", "**/*.go", "../other/a.go", true},
+	} {
+		globs, err := CompileGlobs([]string{tc.glob})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := &Config{Ignores: globs, ignoresDir: newGlobDir(filepath.Join(top, tc.from))}
+		if got := c.Ignored(file(tc.file)); got != tc.want {
+			t.Errorf("%q in %s ignores %s: %v, want %v", tc.glob, tc.from, tc.file, got, tc.want)
+		}
+	}
+
+	globs, err := CompileGlobs([]string{TestFiles})
+	if err != nil {
+		t.Fatal(err)
+	}
+	below := &Config{Ignores: globs, ignoresDir: newGlobDir(file("lint"))}
+	root := &Config{Ignores: globs, ignoresDir: newGlobDir(top)}
+	for _, tc := range []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"below, everywhere", below.IgnoresTests(), false},
+		{"below, in its directory", below.IgnoresTestsIn(file("lint/sub")), true},
+		{"below, outside", below.IgnoresTestsIn(file("pkg")), false},
+		{"root, everywhere", root.IgnoresTests(), true},
+		{"root, in a directory", root.IgnoresTestsIn(file("pkg")), true},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, tc.got, tc.want)
+		}
 	}
 }

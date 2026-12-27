@@ -284,6 +284,34 @@ func TestNestedConfigurationWithoutTests(t *testing.T) {
 	n.want("tests in a only", "m.go:3 unused/unused-object", "a/a_test.go:5 staticcheck/SA4017")
 }
 
+// A glob of an extended file in a subdirectory, `**/*_test.go` too, is about the
+// files below that directory.
+func TestGlobsOfAnExtendedConfigurationInASubdirectory(t *testing.T) {
+	src := func(pkg string) string {
+		return "package " + pkg + "\n\nfunc onlyTested() {}\n"
+	}
+	test := func(pkg string) string {
+		return "package " + pkg + "\n\nimport \"strings\"\n\nfunc init() { onlyTested(); strings.ToUpper(\"x\") }\n"
+	}
+	n := newNestedTree(t, map[string]string{
+		".golyze.yaml":   "extends: [./lint/base.yaml]\nrules:\n  unused/unused-object: error\n  staticcheck/SA4017: error\n",
+		"lint/base.yaml": "ignores: [\"**/*_test.go\"]\n",
+		"a/a.go":         src("a"), "a/a_test.go": test("a"), "lint/l/l.go": src("l"), "lint/l/l_test.go": test("l"),
+	})
+	for range 2 {
+		n.want("tests outside lint", "a/a_test.go:5 staticcheck/SA4017", "lint/l/l.go:3 unused/unused-object")
+	}
+}
+
+func TestNestedBuildsOfTestsThatTheirConfigurationIgnores(t *testing.T) {
+	n := newNestedTree(t, map[string]string{
+		".golyze.yaml": "{}\n", "m.go": "package m\n",
+		"e2e/.golyze.yaml": "builds:\n  default: { tags: [e2e] }\nignores: [\"**/*_test.go\"]\n",
+		"e2e/e_test.go":    "//go:build e2e\n\npackage e2e\n",
+	})
+	n.want("no file of the other build")
+}
+
 // go list does not mention a directory whose files the build tags leave out,
 // so what is there decides nothing about the packages, but it decides whether
 // the run has one build.

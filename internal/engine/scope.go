@@ -515,7 +515,7 @@ func guessBuilds(dir string, lookup *config.Lookup, t *targets, prev *manifest) 
 		// It fails the run only if it applies to a file of it.
 		return builds{tests: true}
 	}
-	return builds{tags: c.BuildTags(), tests: !c.IgnoresTests()}
+	return builds{tags: c.BuildTags(), tests: !c.IgnoresTestsIn(FirstDir(dir, t.patterns))}
 }
 
 // wanted returns the builds that the configurations of the listed packages
@@ -526,13 +526,17 @@ func (b builds) wanted(o load.Options, lookup *config.Lookup, g *load.Graph) (bu
 		return b, nil
 	}
 	var configs []*config.Config
+	out := b
 	for _, p := range g.Packages {
 		if !p.Target || p.Dir == "" {
 			continue
 		}
 		// newScope reports a configuration that cannot be read.
-		if c, err := lookup.In(p.Dir); err == nil && !slices.Contains(configs, c) {
-			configs = append(configs, c)
+		if c, err := lookup.In(p.Dir); err == nil {
+			out.tests = out.tests || !c.IgnoresTestsIn(p.Dir)
+			if !slices.Contains(configs, c) {
+				configs = append(configs, c)
+			}
 		}
 	}
 	slices.SortFunc(configs, func(a, c *config.Config) int { return cmp.Compare(a.Path, c.Path) })
@@ -540,19 +544,20 @@ func (b builds) wanted(o load.Options, lookup *config.Lookup, g *load.Graph) (bu
 		// The tags may leave out every file of the configuration that sets
 		// others.
 		others, _ := leftOut(o, lookup, moduleAbove(o.Dir))
+		for _, c := range others {
+			out.tests = out.tests || !c.IgnoresTestsIn(c.Dir)
+		}
 		configs = append(configs, others...)
 	}
 	if b.by != nil {
 		configs = append([]*config.Config{b.by}, configs...)
 	}
-	out := b
 	for i, c := range configs {
 		if i == 0 {
 			out.by, out.tags = c, c.BuildTags()
 		} else if !sameTags(c.BuildTags(), out.tags) {
 			return b, differentBuilds(out.by, c)
 		}
-		out.tests = out.tests || !c.IgnoresTests()
 	}
 	return out, nil
 }
@@ -676,7 +681,7 @@ func leftOut(o load.Options, lookup *config.Lookup, modules map[string]string) (
 			return
 		}
 		for _, name := range names {
-			if strings.HasSuffix(name, "_test.go") && c.IgnoresTests() {
+			if strings.HasSuffix(name, "_test.go") && c.IgnoresTestsIn(dir) {
 				continue
 			}
 			if in, err := ctxt.MatchFile(dir, name); err == nil && in {

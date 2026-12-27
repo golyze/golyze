@@ -540,10 +540,21 @@ func (c *Config) Ignored(file string) bool {
 // loaded.
 const TestFiles = "**/*_test.go"
 
-// IgnoresTests reports whether `ignores` has the glob TestFiles. Another one
+// IgnoresTests reports whether no test file needs loading: `ignores` has the glob
+// TestFiles, in a file whose directory every linted file is below.
+func (c *Config) IgnoresTests() bool {
+	return c.hasTestFiles() && (c.ignoresDir == nil || !c.ignoresDir.belowRoot())
+}
+
+// IgnoresTestsIn is IgnoresTests for the test files in dir.
+func (c *Config) IgnoresTestsIn(dir string) bool {
+	return c.hasTestFiles() && !c.ignoresDir.rel(c.placed(filepath.Join(dir, "a_test.go"))).outside
+}
+
+// hasTestFiles reports whether `ignores` has the glob TestFiles. Another one
 // that covers every test file, such as **/*test**, only drops what is reported
 // in them: without the tests, unused would report what only they use.
-func (c *Config) IgnoresTests() bool {
+func (c *Config) hasTestFiles() bool {
 	for _, g := range slices.Backward(c.Ignores) {
 		if g.Negate {
 			return false
@@ -591,6 +602,8 @@ func (c *Config) ids(keep func(Level) bool) []string {
 type Glob struct {
 	Pattern string
 	Negate  bool
+	// up is true for a glob that starts with ../, after "!" and "./".
+	up bool
 	// Source and Line say where the pattern is written; Line is 0 for a
 	// glob of overrides.
 	Source string
@@ -625,6 +638,8 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 		if strings.HasPrefix(p, "/") {
 			return nil, fmt.Errorf(`%sthe glob "%s" starts with /, but globs are relative to the directory of the configuration file`, lineOf(lines, i), escape.Text(patterns[i]))
 		}
+		p = trimDot(p)
+		g.up = p == ".." || strings.HasPrefix(p, "../")
 		re, err := globRegexp(p)
 		if err != nil {
 			return nil, err
@@ -643,17 +658,22 @@ func lineOf(lines []int, i int) string {
 	return fmt.Sprintf("line %d: ", lines[i])
 }
 
-// globRegexp supports *, ** and ?, matched against slash-separated paths
-// relative to the directory of the file they are written in. A glob that ends
-// in a name without wildcards also matches the files below a directory of that
-// name, since no linted file has the name of a directory.
-func globRegexp(p string) (*regexp.Regexp, error) {
+// trimDot takes "./" off the front of a glob, where it means nothing.
+func trimDot(p string) string {
 	for strings.HasPrefix(p, "./") {
 		p = strings.TrimLeft(p[2:], "/")
 		if p == "" {
 			p = "."
 		}
 	}
+	return p
+}
+
+// globRegexp supports *, ** and ?, matched against slash-separated paths
+// relative to the directory of the file they are written in. A glob that ends
+// in a name without wildcards also matches the files below a directory of that
+// name, since no linted file has the name of a directory.
+func globRegexp(p string) (*regexp.Regexp, error) {
 	if p == "." {
 		p = "**"
 	}
