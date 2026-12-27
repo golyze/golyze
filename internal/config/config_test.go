@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -306,6 +308,31 @@ func TestUnknownLevelWarn(t *testing.T) {
 	_, err := Load(write(t, t.TempDir(), ".golyze.yaml", "rules: {a/x: warn}\n"), nil)
 	if err == nil || !strings.HasSuffix(err.Error(), `unknown level "warn" (did you mean warning?)`) {
 		t.Errorf("warn: %v", err)
+	}
+}
+
+// A file that extends names and that cannot be read is reported at the entry
+// that names it, in whichever file of the chain that is.
+func TestExtendsMissingFile(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "missing.yaml")
+	base := write(t, dir, "base.yaml", "extends:\n  - ./missing.yaml\n")
+	for name, want := range map[string]string{
+		"direct.yaml": "direct.yaml:3",
+		"chain.yaml":  "base.yaml:2",
+	} {
+		body := "extends:\n  - golyze:recommended\n  - ./missing.yaml\n"
+		if name == "chain.yaml" {
+			body = "extends: [./base.yaml]\n"
+		}
+		_, err := Load(write(t, dir, name, body), presets)
+		prefix := filepath.Join(filepath.Dir(base), want) + ": extends: open "
+		if err == nil || !strings.HasPrefix(err.Error(), prefix) || !strings.Contains(err.Error(), filepath.Base(missing)) {
+			t.Errorf("%s: got %v, want %s...", name, err, prefix)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: %v is not fs.ErrNotExist", name, err)
+		}
 	}
 }
 

@@ -204,7 +204,7 @@ func Load(path string, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return load(lettercase.OnDisk(abs), source{presets, os.ReadFile}, nil)
+	return load(lettercase.OnDisk(abs), source{presets, os.ReadFile}, nil, "")
 }
 
 // Parse is Load for content that is not written to path yet.
@@ -231,13 +231,18 @@ func Default(dir string, presets Presets) (*Config, error) {
 	return c, c.limitToCode()
 }
 
-func load(path string, from source, stack []string) (*Config, error) {
+// load reads the file at path. by is the file and line of the entry of extends
+// that names it, or "" when no entry does.
+func load(path string, from source, stack []string, by string) (*Config, error) {
 	if slices.Contains(stack, path) {
 		return nil, fmt.Errorf("%s: extends itself through %s", path, strings.Join(stack, " -> "))
 	}
 	stack = append(stack, path)
 	data, err := from.readFile(path)
-	if err != nil {
+	switch {
+	case err != nil && by != "":
+		return nil, fmt.Errorf("%s: extends: %w", by, err)
+	case err != nil:
 		return nil, err
 	}
 	c, err := parse(path, data, from, stack)
@@ -290,7 +295,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			if !ok {
 				return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(e), escape.Text(wrongExtends(e, dir, from)))
 			}
-			if base, err = load(lettercase.OnDisk(p), from, stack); err != nil {
+			if base, err = load(lettercase.OnDisk(p), from, stack, at); err != nil {
 				return nil, err
 			}
 		}

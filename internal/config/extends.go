@@ -50,5 +50,5 @@ func LoadWithout(path string, at func(path string) string, without map[string][]
 		}
 		doc["extends"] = slices.DeleteFunc(Extends(data), func(e string) bool { return slices.Contains(without[p], e) })
 		return yaml.Marshal(doc)
-	}}, nil)
+	}}, nil, "")
 }
