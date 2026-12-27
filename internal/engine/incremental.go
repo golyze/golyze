@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
@@ -53,7 +54,9 @@ type pkgEntry struct {
 	Fixes []byte
 	// Untyped: see pkgState.untyped.
 	Untyped bool
-	Refs    []byte // an encoded refSet
+	// TestMain: see pkgState.testMain.
+	TestMain token.Position
+	Refs     []byte // an encoded refSet
 	// Config is scope.wholeKey, when the entry depends on more of the
 	// configurations than its key covers.
 	Config cache.Key
@@ -70,12 +73,13 @@ type depRef struct {
 
 // pkgState is a package's standing during one run.
 type pkgState struct {
-	key     cache.Key
-	entry   *pkgEntry // the entry found by key, valid or not
-	decided bool      // api, digest and facts are final
-	miss    bool      // computed in this run
-	api     cache.Key
-	digest  cache.Key
+	testMain token.Position // of check.Unit.TestMain
+	key      cache.Key
+	entry    *pkgEntry // the entry found by key, valid or not
+	decided  bool      // api, digest and facts are final
+	miss     bool      // computed in this run
+	api      cache.Key
+	digest   cache.Key
 	// beyond stands for what a Go rule can find in the package and in all it
 	// imports without a reference to it (see refCutoff.look).
 	// Nil when none does. withBeyond is the digest together with it.

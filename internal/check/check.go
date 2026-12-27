@@ -47,6 +47,9 @@ type Unit struct {
 	// GoErrors are what the go command refuses the package for and go/types
 	// accepts. The types are complete all the same.
 	GoErrors []types.Error
+	// TestMain is where the files of a test declare the function that go test
+	// allows once for a package and its external test package.
+	TestMain token.Pos
 	// DepErrors is set when an imported package failed to parse or check.
 	DepErrors bool
 	// DepTypeErrors is set when an imported package, also an indirect one,
@@ -403,6 +406,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		u.TypeErrors = first
 	}
 	u.addGoReasons(o.Fset)
+	u.addCompilerReasons(o.Fset)
 	u.placeCgoErrors(o.Fset)
 	u.addBrokenImports(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {

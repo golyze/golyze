@@ -562,6 +562,7 @@ func Run(o Options) (*Result, error) {
 				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
 				st.setBeyond(st.entry.Beyond)
 				st.issues, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
+				st.testMain = st.entry.TestMain
 				st.atShadow = st.entry.Unshown
 				configs.relevel(st.issues, p)
 				if st.rewrite && store != nil {
@@ -734,6 +735,9 @@ func Run(o Options) (*Result, error) {
 			}
 			st.foreign = st.suppressions.reportedForeign(decls)
 			st.uses = st.suppressions.uses(decls)
+			if f.Unit.TestMain.IsValid() {
+				st.testMain = st.suppressions.reported(f.Unit.TestMain)
+			}
 		}
 		w.settle = func(p *load.Package, f driver.Finished) {
 			st := state[p]
@@ -766,7 +770,7 @@ func Run(o Options) (*Result, error) {
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, Headers: p.Built().Headers}
+			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, TestMain: st.testMain, Headers: p.Built().Headers}
 			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
 			// A finding that golyze cannot show is an error at another level.
 			if _, outside := configs.outside.Load(p); outside || len(st.atShadow) > 0 {
@@ -861,6 +865,7 @@ func Run(o Options) (*Result, error) {
 	if err := <-leftOut; err != nil {
 		return nil, err
 	}
+	configs.addSecondTestMains(g.Roots, state)
 	manifests = manifests && !full.aside.unread
 	// whole has what the packages report, also when only files are reported.
 	var whole []report.Issue
@@ -1127,6 +1132,31 @@ func missingTypeIssues(u *check.Unit, pl *placer) []report.Issue {
 	return out
 }
 
+// addSecondTestMains reports a TestMain of an external test package whose package
+// has one too. It is added after the packages, since no cache entry of one of
+// the two knows of the other.
+func (s *scope) addSecondTestMains(linted []*load.Package, state map[*load.Package]*pkgState) {
+	first := map[string]*load.Package{}
+	for _, p := range linted {
+		if st := state[p]; st != nil && st.testMain.IsValid() && !p.IsExternalTest() {
+			first[p.ForTest] = p
+		}
+	}
+	for _, p := range linted {
+		st := state[p]
+		if st == nil || !st.testMain.IsValid() || !p.IsExternalTest() || first[p.ForTest] == nil {
+			continue
+		}
+		if s.files[p].Ignored(st.testMain.Filename) {
+			p = first[p.ForTest]
+			if st = state[p]; s.files[p].Ignored(st.testMain.Filename) {
+				continue
+			}
+		}
+		st.issues = append(slices.Clip(st.issues), report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: "multiple definitions of TestMain", Pos: st.testMain})
+	}
+}
+
 // skippedIssue returns the one of the reasons why u does not compile, or was
 // not analyzed, that is reported when the filters left none: the first outside
 // the files golyze reports nothing in, or else the first of all. It returns nil
@@ -1197,21 +1227,34 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 			}
 		}
 	}
+	type typeError struct {
+		report.Issue
+		parts []string // what go/types says of other places
+	}
+	var errs []*typeError
+	var of *typeError // the last one, or nil when it is not shown
 	var last report.Issue
 	for _, e := range u.TypeErrors {
 		is := report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), CgoFailed: u.LostToCgo}
 		sameLine := lineOf(is.Pos) == lineOf(last.Pos)
-		if strings.HasPrefix(e.Msg, "\t") { // go/types goes on from the error before
-			if !sameLine {
-				issues = append(issues, is)
+		if more, ok := strings.CutPrefix(e.Msg, "\t"); ok { // go/types goes on from the error before
+			if of != nil && !sameLine {
+				of.parts = append(of.parts, fmt.Sprintf("%s at %s:%d", more, nearName(is.Pos.Filename, last.Pos.Filename), is.Pos.Line))
 			}
 			continue
 		}
 		// The go command too prints a message once that a line has twice in a row.
-		if !sameLine || is.Text != last.Text {
-			issues = append(issues, is)
+		if of = nil; !sameLine || is.Text != last.Text {
+			of = &typeError{Issue: is}
+			errs = append(errs, of)
 		}
 		last = is
+	}
+	for _, e := range errs {
+		if len(e.parts) > 0 {
+			e.Text += " (" + strings.Join(e.parts, ", ") + ")"
+		}
+		issues = append(issues, e.Issue)
 	}
 	for _, e := range u.GoErrors {
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos)})
@@ -1220,6 +1263,16 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), ReportedIn: e.ReportedIn})
 	}
 	return syntaxAlone(issues)
+}
+
+// nearName is a short name for a file in a message about a place in from. It has
+// only the directory of a file of another package, whose path is one of the
+// machine that built golyze in the standard library that the binary carries.
+func nearName(name, from string) string {
+	if dir := filepath.Dir(name); dir != filepath.Dir(from) {
+		return filepath.Base(dir) + "/" + filepath.Base(name)
+	}
+	return filepath.Base(name)
 }
 
 // unitIssues turns one linted package's errors and diagnostics into issues
@@ -1284,13 +1337,31 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			}
 			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
+			main := len(issues)
 			issues = append(issues, is)
 			// Related information becomes issues of its own, as golangci-lint
 			// prints it, so suppressions and the baseline can address it.
 			for _, rel := range d.Related {
 				rloc, ok := sup.place(rel.Pos, rel.End, asAssigned)
-				if !ok || rloc.Pos.Filename != pos.Filename {
-					rloc = loc
+				lvl := lvl
+				if other := rloc.Pos.Filename; !ok || other != pos.Filename {
+					// Of a Go rule, whose author relies on what it says, it is not
+					// left out without a word.
+					if ok && chk.Linter.Name == "local" {
+						there := config.Off
+						if s.holds(u.Pkg, other) && report.ShowsIn(other) && !generated(other) {
+							if c := s.of(other, u.Pkg); !c.Ignored(other) && s.on(c, chk) {
+								there = c.LevelFor(chk.ID(), other)
+							}
+						}
+						if there == config.Off {
+							issues[main].Text += "; " + rel.Message
+							continue
+						}
+						lvl = there
+					} else {
+						rloc = loc
+					}
 				}
 				issues = append(issues, report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(),
 					Text: d.Analyzer.Name + "(related information): " + rel.Message, Pos: rloc.Pos, End: rloc.End, Source: rloc.Source, Related: lineOf(rloc.Pos) == lineOf(pos)})

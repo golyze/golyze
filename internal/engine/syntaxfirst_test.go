@@ -2,6 +2,7 @@ package engine
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -56,8 +57,14 @@ func TestErrorsOfALine(t *testing.T) {
 			source: "package p\n\nvar a, a int\n\nvar b int\nvar b int\n",
 			want: []string{
 				"3:8 golyze/typecheck a redeclared in this block",
-				"5:5 golyze/typecheck \tother declaration of b",
-				"6:5 golyze/typecheck b redeclared in this block",
+				"6:5 golyze/typecheck b redeclared in this block (other declaration of b at p.go:5)",
+			},
+		},
+		"a type error with several places": {
+			source: "package p\n\nimport . \"bytes\"\n\nvar _ = Contains\n\nfunc Index() {}\n\ntype A struct{ b B }\n\ntype B struct{ a A }\n",
+			want: []string{
+				"7:6 golyze/typecheck Index already declared through dot-import of package bytes (\"bytes\") (other declaration of Index at bytes/bytes.go:LINE)",
+				"9:6 golyze/typecheck invalid recursive type A (B refers to A at p.go:11)",
 			},
 		},
 		// Errors in a generated file are filtered, and one is still reported.
@@ -79,6 +86,7 @@ func TestErrorsOfALine(t *testing.T) {
 			}
 			var got []string
 			for _, is := range res.Issues {
+				is.Text = regexp.MustCompile(`(bytes\.go):\d+`).ReplaceAllString(is.Text, "$1:LINE")
 				got = append(got, strings.TrimPrefix(is.Pos.String(), is.Pos.Filename+":")+" "+is.Rule+" "+is.Text)
 			}
 			if !slices.Equal(got, tc.want) || len(res.Errors) > 0 {
