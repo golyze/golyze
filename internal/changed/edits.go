@@ -22,6 +22,7 @@ import (
 // somewhere else was not edited.
 type Edits struct {
 	repo *Repo
+	ref  Reference
 	diff *Diff
 	now  map[string][]*unit // by the file in the working tree
 	// touched are the declarations of which the change left something else than it
@@ -36,6 +37,8 @@ type Edits struct {
 	had   map[string]map[place]bool
 	names names
 	paths importPaths
+	// records are those of recordBefore, by module.
+	records map[string]baseline.Counts
 }
 
 // place is a declaration in a package directory of the repository, named as in
@@ -62,7 +65,7 @@ type unit struct {
 // Edits compares the declarations of the Go files that the change touched. text
 // returns a file of the reference as it is to be compared; see Match.
 func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []byte) []byte) (*Edits, error) {
-	e := &Edits{repo: r, diff: diff, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}, had: map[string]map[place]bool{}}
+	e := &Edits{repo: r, ref: ref, diff: diff, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}, had: map[string]map[place]bool{}}
 	isGo := func(name string) bool { return strings.HasSuffix(name, ".go") }
 	removed := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !isGo(n) })
 	contents, err := r.contents(ref, removed)
@@ -544,7 +547,70 @@ func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 		}
 		dir = path.Join(top, entry.Dir)
 	}
-	return e.touched[place{dir, entry.Test, entry.Decl}]
+	if e.touched[place{dir, entry.Test, entry.Decl}] {
+		return true
+	}
+	// A module that moved as a whole has the entries from where it was.
+	from, err := e.repo.ModuleBefore(e.ref, e.diff, module)
+	if err != nil || from == "" {
+		return false
+	}
+	top, _ := e.repo.Rel(from)
+	return e.touched[place{path.Join(top, entry.Dir), entry.Test, entry.Decl}]
+}
+
+// Left returns the number that an entry of the baseline of a module should have,
+// which has recorded violations of which the code has left. In a declaration that
+// the change did not touch it lowers only what the change itself recorded, such as
+// for a function that one commit renamed and the next one removed.
+func (e *Edits) Left(module string, entry baseline.Entry, recorded, left int) int {
+	switch {
+	case left >= recorded:
+		return recorded
+	case e.Touched(module, entry):
+		return left
+	}
+	before, ok := e.records[module]
+	if !ok {
+		before = e.recordBefore(module)
+		if e.records == nil {
+			e.records = map[string]baseline.Counts{}
+		}
+		e.records[module] = before
+	}
+	if before == nil {
+		return recorded
+	}
+	return max(left, min(recorded, before[entry]))
+}
+
+// recordBefore returns the numbers of the baseline that a module had at the
+// reference, or nil when it cannot be read.
+func (e *Edits) recordBefore(module string) baseline.Counts {
+	if real, err := filepath.EvalSymlinks(module); err == nil {
+		module = real // see ModuleBefore
+	}
+	from, err := e.repo.ModuleBefore(e.ref, e.diff, module)
+	if err != nil {
+		return nil
+	}
+	from = cmp.Or(from, module)
+	older, err := e.repo.FilesAt(e.ref, filepath.Join(from, ".golyze", "approvals"))
+	if err != nil || len(older) > 0 {
+		return nil
+	}
+	files, err := e.repo.FilesAt(e.ref, baseline.Path(from))
+	if err != nil {
+		return nil
+	}
+	record, err := baseline.At(from, files)
+	if err != nil {
+		return nil
+	}
+	if record.Violations == nil {
+		return baseline.Counts{}
+	}
+	return record.Violations
 }
 
 // MovedFrom returns the entry that one of a module was before its declaration was

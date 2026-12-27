@@ -915,7 +915,7 @@ golyze: fail: 1 finding was not recorded
 It makes the [record of existing violations](configuration.md#old-violations) match the code of the module that the current directory is in or, with [targets](#targets), of what they name. Commit the files in `.golyze/baseline/` that it changes. It compares with the code before the change, which it finds as [`golyze run --new`](#only-what-a-change-added) does:
 
 - **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
-- **It lowers** the numbers of the declarations that the change edited, removed or moved. When no Go or assembly file differs from the code before, it lowers those of the whole module. The file of a rule without violations goes, and so does one of a rule that does not exist.
+- **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. The file of a rule without violations goes, and so does one of a rule that does not exist.
 - **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused and exits with 1.
 
 A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
@@ -928,7 +928,7 @@ A violation is in new code when the code before the change did not have it, and 
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 | `--drop-off-rules` | Also drop the records of files where their rule is off |
 
-- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, and functions in files that the build leaves out, such as `x_linux.go` on macOS.
+- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
 - **`--drop-off-rules`** is for a rule that is meant to stay off somewhere, such as with an override for code that nobody will change. It drops the entries that [`golyze baseline`](#golyze-baseline) counts as `(off)`, and the line of the rule says how many. With the override below, the rule is finished once the rest is fixed:
 
   ```yaml

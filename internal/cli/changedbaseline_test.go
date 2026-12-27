@@ -225,9 +225,10 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	hint := gone("Read", "lib")
 	more := strings.Replace(found, ":6", ":7", 1)
 	const left = "2 findings (1 in the baseline not shown)\n"
-	wantRun(t, "moved", 1, found+hint+more+left)
+	const told = "2 recorded findings are gone; run: golyze baseline update\n"
+	wantRun(t, "recorded by the branch", 1, found+hint+more+told+left)
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
-	wantRun(t, "with the code before", 1, found+hint+more+"2 recorded findings are gone; run: golyze baseline update\n"+left)
+	wantRun(t, "recorded before", 1, found+hint+more+told+left)
 	wantRun(t, "a package", 1, found+hint+more, "./app")
 	if _, stdout, _ := run("run", "--format", "json"); !strings.Contains(stdout, `"Note":"Read is gone from lib. `) || strings.Contains(stdout, "are gone") {
 		t.Errorf("json: %s", stdout)

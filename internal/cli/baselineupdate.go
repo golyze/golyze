@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
@@ -282,12 +283,16 @@ func (u *moduleUpdate) numbers() error {
 	for rule := range u.record.Violations.Totals() {
 		unknown[rule] = totals[rule] == 0 && !u.exists(rule)
 	}
+	hidden := u.hidden()
 	for e, n := range u.record.Violations {
 		left := there[e] - refused[e]
+		if !whole && totals[e.Rule] > 0 && left < n {
+			left = u.change.edits.Left(u.dir, e, n, left)
+		}
 		switch {
 		case unknown[e.Rule]:
 			delete(u.want, e)
-		case left >= n, !whole && totals[e.Rule] > 0 && !u.change.edits.Touched(u.dir, e), missing(e):
+		case left >= n, missing(e), hidden(e):
 		case left == 0:
 			delete(u.want, e)
 		default:
@@ -298,7 +303,7 @@ func (u *moduleUpdate) numbers() error {
 	if u.dropOff {
 		reach := u.now.Reach(u.dir)
 		for e := range u.record.Violations {
-			if u.want[e] == 0 || there[e] > 0 || reach(e) != engine.RuleOff {
+			if u.want[e] == 0 || there[e] > 0 || reach(e) != engine.RuleOff || hidden(e) {
 				continue
 			}
 			if ok, err := u.covers(e); err != nil {
@@ -330,12 +335,39 @@ func (u *moduleUpdate) numbers() error {
 	return nil
 }
 
+// hidden returns a function that reports whether the code of an entry is in a file
+// that git tracks and the working tree does not have, as in a sparse checkout.
+func (u *moduleUpdate) hidden() func(baseline.Entry) bool {
+	var repo *changed.Repo
+	if u.change != nil {
+		repo = u.change.repo
+	} else if repo, _ = changed.OpenForBase(u.dir); repo == nil {
+		return func(baseline.Entry) bool { return false }
+	}
+	left := sync.OnceValue(repo.LeftOut)
+	return func(e baseline.Entry) bool { return left().Has(u.dir, e) }
+}
+
 // exists reports whether there is a rule, on or off. One of which golyze cannot tell
 // exists.
 func (u *moduleUpdate) exists(rule string) bool {
 	start, _ := u.lookup.In(u.dir)
-	_, unknown := errors.AsType[unknownRule](knownRule(configsOf(u.lookup, start, u.now), rule, u.now, u.stderr))
-	return !unknown
+	if _, unknown := errors.AsType[unknownRule](knownRule(configsOf(u.lookup, start, u.now), rule, u.now, u.stderr)); !unknown {
+		return true
+	}
+	// Without a configuration, no rule of .golyze/rules is known.
+	name, local := strings.CutPrefix(rule, "local/")
+	for dir := u.dir; local; dir = filepath.Dir(dir) {
+		if mods := engine.GoModules([]string{filepath.Join(dir, ".golyze", "rules")}); len(mods) > 0 {
+			if names, err := goRuleNames(mods, u.stderr); err != nil || slices.Contains(names, name) {
+				return true
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil || dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	return false
 }
 
 // allowed returns an error when there is something to record of which golyze cannot
@@ -558,10 +590,15 @@ func sameFile(a, b string) bool {
 // the change edited, removed or moved. dir is where golyze runs.
 func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits *changed.Edits) {
 	for _, module := range slices.Sorted(maps.Keys(fewer)) {
+		record, err := baseline.Load(module)
+		if err != nil {
+			continue // the run has said so
+		}
 		n := 0
 		for entry, less := range fewer[module] {
-			if e, err := baseline.ParseEntry(entry); err == nil && edits.Touched(module, e) {
-				n += less
+			if e, err := baseline.ParseEntry(entry); err == nil {
+				recorded := record.Violations[e]
+				n += recorded - edits.Left(module, e, recorded, recorded-less)
 			}
 		}
 		if n == 0 {
@@ -575,26 +612,28 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 	}
 }
 
-// coversRecord reports whether a run with these targets lints the whole module that
-// dir is in, and that has a record.
+// coversRecord reports whether a run with these targets lints a whole module that has
+// a record: the one that dir is in, or one that a target names.
 func coversRecord(dir string, targets []string) bool {
 	real, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return false
 	}
+	recorded := func(module string) bool {
+		_, err := os.Stat(baseline.Path(module))
+		return err == nil
+	}
 	module, err := baseline.ModuleRoot(real)
-	if err != nil {
-		return false
-	}
-	if _, err := os.Stat(baseline.Path(module)); err != nil {
-		return false
-	}
+	inModule := err == nil && recorded(module)
 	if len(targets) == 0 {
-		return module == real
+		return inModule && module == real
 	}
 	return slices.ContainsFunc(targets, func(p string) bool {
 		from, rest := splitPattern(real, p)
-		return rest == "/..." && isBelow(from, module)
+		if rest != "/..." {
+			return false
+		}
+		return inModule && isBelow(from, module) || load.IsModuleRoot(from) && recorded(from)
 	})
 }
 
