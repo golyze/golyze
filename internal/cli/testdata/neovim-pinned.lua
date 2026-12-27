@@ -14,7 +14,7 @@ local ok, err = pcall(function()
   result.new = vim.wait(10000, function() return #vim.lsp.get_clients({ bufnr = 0 }) > 0 end, 20)
   vim.cmd.cd(vim.env.TEST_PROJECT)
   vim.cmd.enew()
-  vim.api.nvim_buf_set_name(0, "tarfile:/nowhere/x.tar::a/a.go")
+  vim.api.nvim_buf_set_name(0, "tarfile::a/a.go")
   vim.bo.filetype = "go"
   vim.wait(1000)
   result.plugin = #vim.lsp.get_clients({ bufnr = 0 })

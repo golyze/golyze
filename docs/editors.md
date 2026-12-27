@@ -81,10 +81,10 @@ vim.lsp.config("golyze", {
   filetypes = { "go" },
   root_dir = function(bufnr, on_dir)
     local name = vim.api.nvim_buf_get_name(bufnr)
-    -- A buffer of a plugin, such as zipfile://... or tarfile:..., is no file, and
-    -- the loop would take it up to ".", the current directory. A drive letter of
-    -- Windows has one letter.
-    if name:find("^%a[%w+.-]+:") then
+    -- A buffer of a plugin, such as zipfile://... or a file in a tar archive
+    -- (.../tarfile::...), is no file, and the loop would take it into the project.
+    -- The drive of a Windows path has one letter, so it is no scheme.
+    if name:find("^%a[%w+.-]+:") or name:find("/tarfile::", 1, true) then
       return
     end
     local dir = vim.fs.dirname(name)
