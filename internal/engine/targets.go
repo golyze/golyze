@@ -335,8 +335,9 @@ func outside(rel string) bool {
 }
 
 // unmatched returns a usage error when a pattern matched no package, or one of the
-// standard library.
-func (t *targets) unmatched(o load.Options, g *load.Graph) error {
+// standard library, or one of named is a directory or package of which the build
+// has no Go file.
+func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, named []string) error {
 	patterns := t.patterns
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
@@ -344,6 +345,15 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 	msgs, unmatched := t.standard(o, g)
 	for _, p := range g.Unmatched {
 		msgs = append(msgs, t.noPackages(o, g, p, ""))
+		unmatched = append(unmatched, p)
+	}
+	for _, p := range t.whole {
+		written := func(arg string) bool { return packagePattern(o.Dir, arg) == p }
+		i := slices.IndexFunc(named, written)
+		if i < 0 || severalPackages(p) || !unbuiltTarget(o.Dir, g, l, p) {
+			continue
+		}
+		msgs = append(msgs, named[i]+" matches no packages: build constraints exclude all of its Go files")
 		unmatched = append(unmatched, p)
 	}
 	// go lists a target it cannot find as a package with an error and no
@@ -383,6 +393,47 @@ func (t *targets) unmatched(o load.Options, g *load.Graph) error {
 		return nil
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
+}
+
+// unbuiltTarget reports whether the build leaves out every Go file of the
+// package that pattern names, a directory or an import path. The files on disk
+// count, not those listed: with tests off, go does not list the test files that
+// the build has. Files that ignores matches are not missed.
+func unbuiltTarget(dir string, g *load.Graph, l *config.Lookup, pattern string) bool {
+	var pkgDir string
+	excluded := map[string]bool{}
+	for _, p := range g.Packages {
+		if !p.Target || p.Dir == "" || p.ID != pattern && (!isDirPattern(pattern) || !sameDir(p.Dir, absolute(dir, pattern))) {
+			continue
+		}
+		pkgDir = p.Dir
+		for _, name := range p.Ignored {
+			excluded[filepath.Base(name)] = true
+		}
+	}
+	if len(excluded) == 0 {
+		return false
+	}
+	c, err := l.In(pkgDir)
+	if err != nil {
+		return false // the run reports it
+	}
+	entries, err := os.ReadDir(pkgDir)
+	if err != nil {
+		return false
+	}
+	missed := false
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		if !excluded[name] {
+			return false
+		}
+		missed = missed || !c.Ignored(filepath.Join(pkgDir, name))
+	}
+	return missed
 }
 
 // unreadTargets returns the error that names the files of the targets that go

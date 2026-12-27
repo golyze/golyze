@@ -349,6 +349,7 @@ A target is a path, with or without `./`. Several can be given together:
 - **A path wins over a package of the same name.** With a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path.
 - **A target that starts with `...`** names no directory, so it is matched against import paths, as the go command does.
 - **A path that does not exist, that has no packages,** such as `empty/...`, **or that go cannot load from the current module** is a usage error (exit code 2). The message says what to type instead where golyze can tell.
+- **A directory or package whose Go files the build all leaves out,** such as one with only `x_windows.go` on Linux, has no packages, also beside other targets. With `--new` too. It passes when [`ignores`](configuration.md#files) matches all of those files, and a [named file](#single-files) that the build leaves out is no error.
 
 The standard library is no target. `net/http`, `std`, or a wildcard such as `crypto/...` without such a path is an error with exit code 2, and so are `all` and `...`, for which you can use `./...`. To lint it on purpose, for example to try a rule on it, run golyze in its source tree:
 
@@ -380,7 +381,7 @@ golyze: pass: nothing to lint: README.md is not a Go file
 
 ### What a run leaves out
 
-**Other builds.** `golyze run` checks one build, or those in [`builds`](configuration.md#files). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted, and only `golyze run --new` says so for a file that the change touches.
+**Other builds.** `golyze run` checks one build, or those in [`builds`](configuration.md#files). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted. Only `golyze run --new` says so for a file that the change touches, apart from [a directory without any other file](#targets) that is a target.
 
 **Other modules.** A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, and the exit code does not change:
 

@@ -87,6 +87,10 @@ func TestTargets(t *testing.T) {
 		{args: "sub", want: []string{"sub/s.go:3 local/bad"}},
 		{args: "sub/ a.go", want: []string{"a.go:3 local/bad", "sub/s.go:3 local/bad"}},
 		{args: "nested/n.go", usage: "run golyze in nested"},
+		{args: "./excl", usage: "./excl matches no packages: build constraints exclude all of its Go files"},
+		{args: "excl sub", usage: "excl matches no packages: build constraints exclude all of its Go files"},
+		{args: "excl/e.go sub excl/", usage: "excl/ matches no packages: build constraints exclude all of its Go files"},
+		{args: "example.com/m/excl a.go", usage: "example.com/m/excl matches no packages: build constraints exclude all of its Go files"},
 	} {
 		for _, lister := range []string{"", "go"} {
 			t.Run(tc.args+" "+lister, func(t *testing.T) {
@@ -94,7 +98,7 @@ func TestTargets(t *testing.T) {
 				cache := t.TempDir()
 				// The second run takes what the first left in the cache.
 				for range 2 {
-					res, err := Run(Options{Dir: dir, Patterns: strings.Fields(tc.args), Config: cfg, CacheDir: cache})
+					res, err := Run(Options{Dir: dir, Patterns: strings.Fields(tc.args), Named: strings.Fields(tc.args), Config: cfg, CacheDir: cache})
 					if tc.usage != "" {
 						var ue *UsageError
 						if !errors.As(err, &ue) || !strings.Contains(err.Error(), tc.usage) {
@@ -116,6 +120,39 @@ func TestTargets(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// A directory without a built file passes where the configuration leaves out
+// what the build has, and where only Patterns name it.
+func TestUnbuiltTargetThatPasses(t *testing.T) {
+	useIdentRules(t)
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":        "module example.com/m\n\ngo 1.25\n",
+		".golyze.yaml":  "ignores: [\"**/*_test.go\", \"gone/**\"]\n" + identRules,
+		"off/a.go":      "//go:build never\n\npackage off\n",
+		"off/a_test.go": "package off\n",
+		"gone/a.go":     "//go:build never\n\npackage gone\n",
+		"excl/e.go":     "//go:build never\n\npackage excl\n",
+		"part/a.go":     "package part\n",
+		"part/b.go":     "//go:build never\n\npackage part\n",
+	})
+	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []Options{
+		{Patterns: []string{"./off", "./gone", "./part"}, Named: []string{"off", "gone", "part"}},
+		{Patterns: []string{"./excl"}, Named: []string{"excl/e.go"}},
+	} {
+		for _, lister := range []string{"", "go"} {
+			t.Setenv("GOLYZE_LISTER", lister)
+			o.Dir, o.Config = dir, cfg
+			if _, err := Run(o); err != nil {
+				t.Errorf("%v %s: %v", o.Named, lister, err)
+			}
 		}
 	}
 }

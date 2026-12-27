@@ -41,3 +41,46 @@ func TestTargetsArePathsInEveryCommand(t *testing.T) {
 		wantFixRun(t, "--new=HEAD internal/db net", 1, "internal/db/d.go:3:10: "+anyText+" (modernize/any)\n"+finding+"2 new since HEAD (0 existing not shown)\n", "")
 	})
 }
+
+// A directory that was named and that the build leaves out is a usage error. The
+// directory of a named file, which some commands lint in its place, is none.
+func TestUnbuiltDirectoryTargetInEveryCommand(t *testing.T) {
+	ownGit(t)
+	textModule(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		"a/a.go":       "package a\n",
+		"w/w.go":       "//go:build never\n\npackage w\n",
+	})
+	git(t, "init", "-q", "-b", "main")
+	git(t, "add", "-A")
+	git(t, "commit", "-q", "-m", "base")
+	const reason = "matches no packages: build constraints exclude all of its Go files"
+	// A run that names the file must not leave its result to one that names the
+	// directory, which has the same patterns with --new.
+	if code, stdout, stderr := run("run", "--new=HEAD", "w/w.go"); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	for _, command := range [][]string{
+		{"run", "w", "a"},
+		{"run", "--new=HEAD", "w"},
+		{"run", "--fix", "w"},
+		{"baseline", "w"},
+		{"baseline", "update", "w"},
+	} {
+		if code, stdout, stderr := run(command...); code != 2 || !strings.Contains(stderr, reason) {
+			t.Errorf("%v: exit %d, want 2\n%s%s", command, code, stdout, stderr)
+		}
+	}
+	for _, command := range [][]string{
+		{"run", "w/w.go"},
+		{"run", "--new=HEAD", "w/w.go"},
+		{"run", "--fix", "w/w.go"},
+		{"baseline", "w/w.go"},
+		{"baseline", "update", "w/w.go"},
+	} {
+		if code, stdout, stderr := run(command...); code != 0 {
+			t.Errorf("%v: exit %d, want 0\n%s%s", command, code, stdout, stderr)
+		}
+	}
+}

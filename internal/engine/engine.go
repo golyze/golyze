@@ -117,6 +117,10 @@ type Options struct {
 	// because go cannot read or import them, for a run whose patterns are wider
 	// than what it reports.
 	Within *Targets
+	// Named are the arguments as they were written. A directory or package
+	// among them of which the build has no Go file is a usage error. Patterns
+	// can also have the directory of a named file, which is none.
+	Named []string
 	// read reads a file of the run by the path it has there or, as the output
 	// of cgo names it, outside: with Edited applied.
 	read func(string) ([]byte, error)

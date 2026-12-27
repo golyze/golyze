@@ -32,6 +32,7 @@ var sharedTree = map[string]string{
 	"m/b/arch_mips.go":                     "package b\n\nimport \"fmt\"\n\nfunc R() { fmt.Printf(\"%d\", \"mips\") }\n",
 	"m/b/cgo.go":                           "//go:build cgo\n\npackage b\n\nimport \"fmt\"\n\nfunc C() { fmt.Printf(\"%d\", \"cgo\") }\n",
 	"m/b/experiment.go":                    "//go:build goexperiment.arenas\n\npackage b\n\nimport \"fmt\"\n\nfunc E() { fmt.Printf(\"%d\", \"experiment\") }\n",
+	"m/x/x.go":                             "//go:build never\n\npackage x\n",
 	"m/lib.go":                             "package m\n\nimport \"example.com/lib\"\n\nvar V int = lib.V\n",
 	"m/.golyze/baseline/govet/printf.yaml": "\"a:A\": 1\n\"a:Gone\": 2\n",
 	"lib/go.mod":                           "module example.com/lib\n\ngo 1.27\n",
@@ -183,6 +184,11 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "a/more.go", set: patterns("a/more.go")},
 		{name: "b/b.go", set: patterns("b/b.go")},
 		{name: "a/a.go ./b", set: patterns("a/a.go", "./b")},
+		{name: "./a ./x", set: patterns("./a", "./x")},
+		// x has no file that is built, which fails only a run that was asked for it.
+		{name: "x was written", from: "./a ./x", set: func(o *Options) {
+			o.Patterns, o.Named = []string{"./a", "./x"}, []string{"x"}
+		}},
 		{name: "other.yaml", set: func(o *Options) { o.Config = another }},
 		{name: "tags.yaml", set: func(o *Options) { o.Config = tagged }},
 		{name: "unsaved", set: func(o *Options) { o.Config = unsaved }},

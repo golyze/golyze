@@ -67,7 +67,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			return code
 		}
 		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff}
-		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
+		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Named: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if u.targets, err = engine.ResolveTargets(o); err != nil {
 			return fail(err)
 		}

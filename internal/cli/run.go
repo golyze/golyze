@@ -157,7 +157,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Named: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
 		if fixes.on() {
 			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
 		}

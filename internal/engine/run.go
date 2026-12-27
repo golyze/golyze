@@ -249,7 +249,7 @@ func Run(o Options) (*Result, error) {
 			return err == nil && c.IgnoresTestsIn(dir)
 		})
 	}
-	if err := t.unmatched(lopts, g); err != nil {
+	if err := t.unmatched(lopts, g, lookup, o.Named); err != nil {
 		return nil, err
 	}
 	skippedUnread, err := unreadTargets(o, g, lopts.Tags)
@@ -1403,6 +1403,12 @@ func runKey(o Options, t *targets) cache.Key {
 	h.Int(int64(len(t.whole)))
 	for _, p := range t.whole {
 		h.String(p)
+	}
+	// Of the same patterns, one run can fail on a directory that another, which
+	// names a file of it, passes.
+	h.Int(int64(len(o.Named)))
+	for _, a := range o.Named {
+		h.String(a)
 	}
 	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
 	h.Int(int64(len(o.RaiseGo)))
