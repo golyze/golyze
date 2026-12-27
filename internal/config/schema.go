@@ -27,8 +27,8 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 	for _, r := range rules {
 		builtin[r.ID] = builtinRule(r)
 	}
-	// Without the characters that compileGlobs refuses.
-	glob := object{"type": "string", "pattern": `^[^{}\[\]]*$`}
+	// Without [ab]. No pattern tells whether braces are balanced.
+	glob := object{"type": "string", "pattern": `^[^\[\]]*$`}
 	levels := []any{}
 	for l := Off; l <= Error; l++ {
 		levels = append(levels, l.String())

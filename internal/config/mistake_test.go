@@ -15,8 +15,8 @@ var goType = regexp.MustCompile(`struct \{|map\[|\[\]|interface \{|\bconfig\.|\b
 // oneEach ends the error for an entry of tags that is not one build tag.
 const oneEach = "write each tag as its own entry, without spaces, commas or quotes"
 
-// noBraces ends the error for a glob with a brace or a bracket.
-const noBraces = ", but {a,b} and [ab] are not supported: write one glob for each case, or ? for such a character in a name"
+// noClass ends the error for a glob with a bracket.
+const noClass = ", but [ab] is not supported: write {a,b}, or ? for such a character in a name"
 
 // keys lists the keys of .golyze.yaml that a t holds, as paths in which "*" is
 // a name that the file chooses or an item of a list.
@@ -85,8 +85,8 @@ func TestMistakes(t *testing.T) {
 		"overrides.*.files": {
 			{"overrides:\n  - files: a", ":2: overrides[0]: files: want a list of strings"},
 			// These are read after decoding.
-			{"overrides:\n  - files: [a]\n  - files:\n      - a\n      - '{cmd,internal}/**'", `: overrides[1]: line 5: the glob "{cmd,internal}/**" has a {` + noBraces},
-			{"overrides:\n  - files: ['[ab].go']", `: overrides[0]: line 2: the glob "[ab].go" has a [` + noBraces},
+			{"overrides:\n  - files: [a]\n  - files:\n      - a\n      - '{cmd}/**'", `: overrides[1]: line 5: the glob "{cmd}/**" has braces without a comma: write {a,b}, or ? for a brace in a name`},
+			{"overrides:\n  - files: ['[ab].go']", `: overrides[0]: line 2: the glob "[ab].go" has a [` + noClass},
 			{"overrides:\n  - files:\n      - /a", `: overrides[0]: line 3: the glob "/a" starts with /, but globs are relative to the directory of the configuration file`},
 		},
 		"overrides.*.rules":           {{"overrides:\n  - rules: a", ":2: overrides[0]: rules: want a mapping"}},
@@ -98,10 +98,17 @@ func TestMistakes(t *testing.T) {
 		"ignores": {
 			{"ignores: a", ":1: ignores: want a list of strings"},
 			// These are read after decoding.
-			{"ignores:\n  - gen/**\n  - '[gm]*/**'", `: ignores: line 3: the glob "[gm]*/**" has a [` + noBraces},
-			{"ignores: ['**', '!{a,b}/**']", `: ignores: line 1: the glob "!{a,b}/**" has a {` + noBraces},
-			{"ignores: ['a}.go']", `: ignores: line 1: the glob "a}.go" has a }` + noBraces},
-			{"ignores: ['api/\\[id\\].go']", `: ignores: line 1: the glob "api/\[id\].go" has a [` + noBraces},
+			{"ignores:\n  - gen/**\n  - '[gm]*/**'", `: ignores: line 3: the glob "[gm]*/**" has a [` + noClass},
+			{"ignores: ['**', '!{a,b/**']", `: ignores: line 1: the glob "!{a,b/**" has a { without a }; ? stands for a brace in a name`},
+			{"ignores: ['a}.go']", `: ignores: line 1: the glob "a}.go" has a } without a {; ? stands for a brace in a name`},
+			{"ignores: ['{a,b}}']", `: ignores: line 1: the glob "{a,b}}" has a } without a {; ? stands for a brace in a name`},
+			{"ignores: ['a{}']", `: ignores: line 1: the glob "a{}" has braces without a comma: write {a,b}, or ? for a brace in a name`},
+			{"ignores: ['{a,{b}}']", `: ignores: line 1: the glob "{a,{b}}" has braces without a comma: write {a,b}, or ? for a brace in a name`},
+			{"ignores: ['{a, b}/**']", `: ignores: line 1: the glob "{a, b}/**" has a space beside a comma or a brace, which would be a part of the name`},
+			{"ignores: ['{a,!b}/**']", `: ignores: line 1: the glob "{a,!b}/**" has a ! inside braces: write it in front of the glob`},
+			{"ignores: ['{a,/b}/**']", `: ignores: line 1: the glob "{a,/b}/**" starts with /, but globs are relative to the directory of the configuration file`},
+			{"ignores: ['{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}']", `: ignores: line 1: the glob "{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}" stands for more than 100 globs`},
+			{"ignores: ['api/\\[id\\].go']", `: ignores: line 1: the glob "api/\[id\].go" has a [` + noClass},
 		},
 		"builds": {
 			{"builds: [a]", ":1: builds: want a mapping"},

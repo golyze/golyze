@@ -616,7 +616,8 @@ func (c *Config) ids(keep func(Level) bool) []string {
 	return out
 }
 
-// Glob is one pattern, negated with a leading "!".
+// Glob is one pattern, negated with a leading "!". One with {a,b} in the
+// configuration is several.
 type Glob struct {
 	Pattern string
 	Negate  bool
@@ -644,36 +645,44 @@ func readGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
 
 func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error) {
 	out := make([]Glob, 0, len(patterns))
-	for i, p := range patterns {
-		g := Glob{Pattern: p, Source: source}
-		if i < len(lines) {
-			g.Line = lines[i]
+	for i, written := range patterns {
+		wrong := func(format string, args ...any) error {
+			return fmt.Errorf(`%sthe glob "%s" %s`, lineOf(lines, i), escape.Text(written), fmt.Sprintf(format, args...))
 		}
-		if strings.HasPrefix(p, "!") {
-			g.Negate, p = true, p[1:]
-		}
-		if strings.HasPrefix(p, "/") {
-			return nil, fmt.Errorf(`%sthe glob "%s" starts with /, but globs are relative to the directory of the configuration file`, lineOf(lines, i), escape.Text(patterns[i]))
-		}
+		p, negate := strings.CutPrefix(written, "!")
 		// Not only pairs: a name such as [id].go reads as a class elsewhere, and
 		// taking it for a name would leave [ab] without a word again.
-		if at := strings.IndexAny(p, unsupported); at >= 0 {
-			return nil, fmt.Errorf(`%sthe glob "%s" has a %c, but {a,b} and [ab] are not supported: write one glob for each case, or ? for such a character in a name`, lineOf(lines, i), escape.Text(patterns[i]), p[at])
+		if at := strings.IndexAny(p, "[]"); at >= 0 {
+			return nil, wrong("has a %c, but [ab] is not supported: write {a,b}, or ? for such a character in a name", p[at])
 		}
-		p = trimDot(p)
-		g.up = p == ".." || strings.HasPrefix(p, "../")
-		re, err := globRegexp(p)
+		expanded, err := expand(p)
 		if err != nil {
-			return nil, err
+			return nil, wrong("%v", err)
 		}
-		g.re = re
-		out = append(out, g)
+		for _, p := range expanded {
+			switch {
+			case strings.HasPrefix(p, "/"):
+				return nil, wrong("starts with /, but globs are relative to the directory of the configuration file")
+			case len(expanded) > 1 && strings.HasPrefix(p, "!"):
+				return nil, wrong("has a ! inside braces: write it in front of the glob")
+			}
+			g := Glob{Pattern: p, Negate: negate, Source: source}
+			if negate {
+				g.Pattern = "!" + p
+			}
+			if i < len(lines) {
+				g.Line = lines[i]
+			}
+			p = trimDot(p)
+			g.up = p == ".." || strings.HasPrefix(p, "../")
+			if g.re, err = globRegexp(p); err != nil {
+				return nil, err
+			}
+			out = append(out, g)
+		}
 	}
 	return out, nil
 }
-
-// unsupported are the characters that no glob can have.
-const unsupported = "{}[]"
 
 // lineOf starts an error about the i-th glob of a list, when its line is known.
 func lineOf(lines []int, i int) string {

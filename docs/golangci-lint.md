@@ -94,7 +94,7 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 |---|---|
 | `linters.enable` | An entry under `rules` for each check |
 | `linters.settings` | [`options`](configuration.md#rules) of the rule |
-| `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions |
+| `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}` |
 | `linters.exclusions.rules` with `path` and `linters` | [`overrides`](configuration.md#options-per-file) that turn the rule `off` |
 | `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
 | `linters.exclusions.presets` | None |
