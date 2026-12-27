@@ -479,7 +479,13 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if c.recorded, err = records.grown(repo, c.reference, weaker.moduleBefore, renamed, shown.ModuleDirs, o.Rules); err != nil {
 		return nil, err
 	}
-	edits := sync.OnceValues(func() (*changed.Edits, error) { return repo.Edits(c.reference, diff, text) })
+	edits := sync.OnceValues(func() (*changed.Edits, error) {
+		edits, err := repo.Edits(c.reference, diff, text)
+		if err == nil {
+			edits.Renames = renamed.byModule
+		}
+		return edits, err
+	})
 	if since.base || len(now.OfBaseline.Fewer) > 0 {
 		if c.edits, err = edits(); err != nil {
 			return nil, err

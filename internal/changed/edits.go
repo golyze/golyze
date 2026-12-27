@@ -39,6 +39,9 @@ type Edits struct {
 	paths importPaths
 	// records are those of recordBefore, by module.
 	records map[string]baseline.Counts
+	// Renames are the rules that the change renamed, by module. The record from before
+	// it has their old IDs.
+	Renames map[string]baseline.Renames
 }
 
 // place is a declaration in a package directory of the repository, named as in
@@ -602,6 +605,7 @@ func (e *Edits) Left(module string, entry baseline.Entry, recorded, left int) in
 // recordBefore returns the numbers of the baseline that a module had at the
 // reference, or nil when it cannot be read.
 func (e *Edits) recordBefore(module string) baseline.Counts {
+	renames := e.Renames[module]
 	if real, err := filepath.EvalSymlinks(module); err == nil {
 		module = real // see ModuleBefore
 	}
@@ -622,6 +626,7 @@ func (e *Edits) recordBefore(module string) baseline.Counts {
 	if err != nil {
 		return nil
 	}
+	record.Rename(renames)
 	if record.Violations == nil {
 		return baseline.Counts{}
 	}
