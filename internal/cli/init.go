@@ -403,7 +403,7 @@ func (p *initPlan) writeFiles(w io.Writer, rel func(string) string) {
 		case f.Before == nil:
 			fmt.Fprintf(w, "Wrote %s.\n", rel(f.Name))
 		case bytes.Equal(f.After, initSkill):
-			fmt.Fprintf(w, "Updated %s, which an earlier golyze wrote.\n", rel(f.Name))
+			fmt.Fprintf(w, "Updated %s, which was from an older golyze.\n", rel(f.Name))
 		default:
 			fmt.Fprintf(w, "Added a line to %s.\n", rel(f.Name))
 		}

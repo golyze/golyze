@@ -59,7 +59,7 @@ func TestInitUpdatesTheSkillsOfAnEarlierGolyze(t *testing.T) {
 		t.Fatalf("not the skill of v0.0.7:\n%s", old)
 	}
 	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", ".golyze.yaml": "rules: {}\n", claudeSkill: old})
-	out := wantInit(t, 0, "Updated "+claudeSkill+", which an earlier golyze wrote.\nDid nothing else, because .golyze.yaml applies here already.\n")
+	out := wantInit(t, 0, "Updated "+claudeSkill+", which was from an older golyze.\nDid nothing else, because .golyze.yaml applies here already.\n")
 	if strings.Contains(out, "Wrote") || read(t, claudeSkill) != string(initSkill) {
 		t.Errorf("%s\n%s", out, read(t, claudeSkill))
 	}
@@ -69,7 +69,7 @@ func TestInitUpdatesTheSkillsOfAnEarlierGolyze(t *testing.T) {
 	if err := os.Remove(".golyze.yaml"); err != nil {
 		t.Fatal(err)
 	}
-	wantInit(t, 0, "Wrote .golyze.yaml.", "Updated "+claudeSkill+", which an earlier golyze wrote.\n")
+	wantInit(t, 0, "Wrote .golyze.yaml.", "Updated "+claudeSkill+", which was from an older golyze.\n")
 }
 
 func TestBaselineUpdateNamesWhatGitIgnores(t *testing.T) {
