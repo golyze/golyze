@@ -27,7 +27,8 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 	for _, r := range rules {
 		builtin[r.ID] = builtinRule(r)
 	}
-	globs := object{"type": []any{"array", "null"}, "items": object{"type": "string"}}
+	// Without the characters that compileGlobs refuses.
+	glob := object{"type": "string", "pattern": `^[^{}\[\]]*$`}
 	levels := []any{}
 	for l := Off; l <= Error; l++ {
 		levels = append(levels, l.String())
@@ -68,14 +69,14 @@ func Schema(presets []string, rules []SchemaRule) map[string]any {
 					// A null item is dropped.
 					"type": []any{"object", "null"},
 					"properties": object{
-						"files": object{"type": "array", "minItems": 1, "items": object{"type": "string"}},
+						"files": object{"type": "array", "minItems": 1, "items": glob},
 						"rules": ruleMap("localRule"),
 					},
 					"required":             []any{"files"},
 					"additionalProperties": false,
 				},
 			},
-			"ignores": globs,
+			"ignores": object{"type": []any{"array", "null"}, "items": glob},
 			"builds": object{
 				"type":          []any{"object", "null"},
 				"description":   "The build to lint.",

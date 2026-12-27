@@ -331,15 +331,15 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if len(o.Files) == 0 {
 			return nil, fmt.Errorf("%s: overrides[%d]: files is required", path, i)
 		}
-		globs, err := readGlobs(o.Files, path, nil)
-		if err != nil {
-			return nil, fmt.Errorf("%s: overrides[%d]: %v", path, i, err)
-		}
-		var at map[string]int
+		var at overrideLines
 		if i < len(lines.overrides) {
 			at = lines.overrides[i]
 		}
-		rules, err := convertRules(o.Rules, path, at, true)
+		globs, err := readGlobs(o.Files, path, at.files)
+		if err != nil {
+			return nil, fmt.Errorf("%s: overrides[%d]: %v", path, i, err)
+		}
+		rules, err := convertRules(o.Rules, path, at.rules, true)
 		if err != nil {
 			return nil, err
 		}
@@ -622,8 +622,7 @@ type Glob struct {
 	Negate  bool
 	// up is true for a glob that starts with ../, after "!" and "./".
 	up bool
-	// Source and Line say where the pattern is written; Line is 0 for a
-	// glob of overrides.
+	// Source and Line say where the pattern is written.
 	Source string
 	Line   int
 	re     *regexp.Regexp
@@ -656,6 +655,11 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 		if strings.HasPrefix(p, "/") {
 			return nil, fmt.Errorf(`%sthe glob "%s" starts with /, but globs are relative to the directory of the configuration file`, lineOf(lines, i), escape.Text(patterns[i]))
 		}
+		// Not only pairs: a name such as [id].go reads as a class elsewhere, and
+		// taking it for a name would leave [ab] without a word again.
+		if at := strings.IndexAny(p, unsupported); at >= 0 {
+			return nil, fmt.Errorf(`%sthe glob "%s" has a %c, but {a,b} and [ab] are not supported: write one glob for each case, or ? for such a character in a name`, lineOf(lines, i), escape.Text(patterns[i]), p[at])
+		}
 		p = trimDot(p)
 		g.up = p == ".." || strings.HasPrefix(p, "../")
 		re, err := globRegexp(p)
@@ -667,6 +671,9 @@ func compileGlobs(patterns []string, source string, lines []int) ([]Glob, error)
 	}
 	return out, nil
 }
+
+// unsupported are the characters that no glob can have.
+const unsupported = "{}[]"
 
 // lineOf starts an error about the i-th glob of a list, when its line is known.
 func lineOf(lines []int, i int) string {

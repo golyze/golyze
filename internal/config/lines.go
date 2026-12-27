@@ -14,9 +14,14 @@ import (
 type lines struct {
 	extends   []int
 	rules     map[string]int
-	overrides []map[string]int // the rules of each override
+	overrides []overrideLines
 	ignores   []int
 	tags      []int // those of the one build
+}
+
+type overrideLines struct {
+	files []int
+	rules map[string]int
 }
 
 func readLines(data []byte) (lines, error) {
@@ -34,7 +39,12 @@ func readLines(data []byte) (lines, error) {
 	}
 	out.rules = keyLines(top["rules"].value)
 	for _, o := range elements(top["overrides"].value) {
-		out.overrides = append(out.overrides, keyLines(mapping(o)["rules"].value))
+		keys := mapping(o)
+		at := overrideLines{rules: keyLines(keys["rules"].value)}
+		for _, g := range elements(keys["files"].value) {
+			at.files = append(at.files, g.Line)
+		}
+		out.overrides = append(out.overrides, at)
 	}
 	for _, g := range elements(top["ignores"].value) {
 		out.ignores = append(out.ignores, g.Line)

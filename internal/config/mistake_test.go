@@ -15,6 +15,9 @@ var goType = regexp.MustCompile(`struct \{|map\[|\[\]|interface \{|\bconfig\.|\b
 // oneEach ends the error for an entry of tags that is not one build tag.
 const oneEach = "write each tag as its own entry, without spaces, commas or quotes"
 
+// noBraces ends the error for a glob with a brace or a bracket.
+const noBraces = ", but {a,b} and [ab] are not supported: write one glob for each case, or ? for such a character in a name"
+
 // keys lists the keys of .golyze.yaml that a t holds, as paths in which "*" is
 // a name that the file chooses or an item of a list.
 func keys(t reflect.Type, path string) []string {
@@ -79,14 +82,27 @@ func TestMistakes(t *testing.T) {
 			{"overrides: [a]", ":1: overrides[0]: want a mapping"},
 			{"overrides:\n  - {files: [a]}\n  - paths: [a]", `:3: overrides[1]: unknown key "paths" (want files or rules)`},
 		},
-		"overrides.*.files":           {{"overrides:\n  - files: a", ":2: overrides[0]: files: want a list of strings"}},
+		"overrides.*.files": {
+			{"overrides:\n  - files: a", ":2: overrides[0]: files: want a list of strings"},
+			// These are read after decoding.
+			{"overrides:\n  - files: [a]\n  - files:\n      - a\n      - '{cmd,internal}/**'", `: overrides[1]: line 5: the glob "{cmd,internal}/**" has a {` + noBraces},
+			{"overrides:\n  - files: ['[ab].go']", `: overrides[0]: line 2: the glob "[ab].go" has a [` + noBraces},
+			{"overrides:\n  - files:\n      - /a", `: overrides[0]: line 3: the glob "/a" starts with /, but globs are relative to the directory of the configuration file`},
+		},
 		"overrides.*.rules":           {{"overrides:\n  - rules: a", ":2: overrides[0]: rules: want a mapping"}},
 		"overrides.*.rules.*.level":   {{"overrides:\n  - rules:\n      a/x: {level: {}}", ":3: overrides[0]: rules: a/x: level: want a string"}},
 		"overrides.*.rules.*.options": {{"overrides:\n  - rules:\n      a/x: {options: a}", ":3: overrides[0]: rules: a/x: options: want a mapping"}},
 		"overrides.*.rules.*.fix":     {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, fix: a}", `:4: rules: a/x: unknown fix "a" (want safe or suggestion)`}},
 		"overrides.*.rules.*.style":   {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, style: 1}", ":4: overrides[0]: rules: a/x: style: want true or false"}},
 		"overrides.*.rules.*.premise": {{"overrides:\n  - files: [a]\n    rules:\n      a/x: {level: error, premise: a}", ":4: rules: a/x: premise: want a mapping"}},
-		"ignores":                     {{"ignores: a", ":1: ignores: want a list of strings"}},
+		"ignores": {
+			{"ignores: a", ":1: ignores: want a list of strings"},
+			// These are read after decoding.
+			{"ignores:\n  - gen/**\n  - '[gm]*/**'", `: ignores: line 3: the glob "[gm]*/**" has a [` + noBraces},
+			{"ignores: ['**', '!{a,b}/**']", `: ignores: line 1: the glob "!{a,b}/**" has a {` + noBraces},
+			{"ignores: ['a}.go']", `: ignores: line 1: the glob "a}.go" has a }` + noBraces},
+			{"ignores: ['api/\\[id\\].go']", `: ignores: line 1: the glob "api/\[id\].go" has a [` + noBraces},
+		},
 		"builds": {
 			{"builds: [a]", ":1: builds: want a mapping"},
 			{"builds:\n  linux: a", ":2: builds: linux: want a mapping"},
