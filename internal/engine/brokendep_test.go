@@ -150,3 +150,35 @@ func TestSyntaxErrorOutsideTargetsOtherTargets(t *testing.T) {
 		}
 	}
 }
+
+// Only the function bodies of mid use clock, and a later wave reads mid for
+// use: it must still pass on that clock does not parse.
+func TestSyntaxErrorTwoImportsDownCached(t *testing.T) {
+	const (
+		sound  = "package clock\n\nfunc Now() int { return 1 }\n"
+		broken = "package clock\n\nfunc Now() int { return 1\n"
+	)
+	for _, patterns := range [][]string{{"./..."}, {"./use", "./mid"}} {
+		dir, cacheDir := t.TempDir(), t.TempDir()
+		writeTree(t, dir, map[string]string{
+			"go.mod":       "module example.com/m\n\ngo 1.27\n",
+			".golyze.yaml": "rules:\n  staticcheck/SA4000: error\n",
+			"mid/mid.go":   "package mid\n\nimport \"example.com/m/clock\"\n\nfunc Stamp() int { return clock.Now() }\n",
+			"use/use.go":   "package use\n\nimport \"example.com/m/mid\"\n\nvar F = mid.Stamp() == mid.Stamp()\n",
+		})
+		for _, clock := range []string{sound, broken, sound} {
+			writeTree(t, dir, map[string]string{"clock/clock.go": clock})
+			got, _ := cachetest.Check(t, "after the edit", cacheDir, func(cacheDir string) ([]string, string) {
+				out, log, err := tryTree(t, dir, cacheDir, patterns...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return out, log
+			})
+			found := slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "use/use.go") })
+			if found != (clock == sound) {
+				t.Fatalf("%v, clock.go %q: got %q", patterns, clock, got)
+			}
+		}
+	}
+}

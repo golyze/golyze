@@ -681,7 +681,7 @@ func Run(o Options) (*Result, error) {
 			st.pruned, st.deps = f.Pruned, f.Kept
 			cut.finish(p, f)
 			st.untyped = f.Unit.Untyped()
-			st.brokenInFull = f.Unit.Mode == check.ModeFull && len(f.Unit.ParseErrors) > 0
+			st.brokenInFull = f.Unit.Mode == check.ModeFull && (len(f.Unit.ParseErrors) > 0 || f.Unit.DepErrors)
 			st.facts, st.digest = f.Facts, f.FactsDigest
 			if placed[p] {
 				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
