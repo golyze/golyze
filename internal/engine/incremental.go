@@ -543,8 +543,7 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 	default:
 		return frozenKey{}
 	}
-	ds := deps(p)
-	slices.SortFunc(ds, func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
+	ds := slices.SortedFunc(slices.Values(deps(p)), func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) })
 	h := cache.NewHasher("frozen").Key(base)
 	for _, d := range ds {
 		k := f.visit(d)
