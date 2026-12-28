@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -35,13 +36,55 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	update(t, 0, matches, both)
 	// The record is of the code that was committed with it, not of what comes later.
 	put(t, map[string]string{"lib/release.go": relHead + remove("Release", "y")})
-	update(t, 1, "lib/release.go:6 govet/unusedresult\n"+refusal+lowered+"1 fewer\n"+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
+	update(t, 1, "lib/release.go:6 govet/unusedresult\n"+refusedSince("origin/main")+lowered+"1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
 	git(t, "checkout", "-q", ".")
 	put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x", "y")})
 	commitAll(t)
 	if code, _, _ := run("baseline", "update"); code != 1 {
 		t.Errorf("one more, committed: exit %d, want 1", code)
 	}
+}
+
+// refusedSince is refusal with another revision than HEAD.
+func refusedSince(rev string) string { return strings.Replace(refusal, "HEAD", rev, 1) }
+
+// comparedWith is the line about --base after a refusal, for a branch that forked from
+// the tip of the default branch.
+func comparedWith(t *testing.T, branch string) string {
+	t.Helper()
+	out, err := exec.Command("git", "rev-parse", branch).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "compared with " + string(out[:12]) + ", the merge base with " + branch + "; if this change started from another commit, as on a release branch, pass that one with --base REV\n"
+}
+
+// What a release branch added long ago is refused by default, and the output leads to
+// the revision with which it is recorded.
+func TestBaselineUpdateNamesWhatItComparedWith(t *testing.T) {
+	const found = "lib/release.go:6 govet/unusedresult\n"
+	changedRepo(t)
+	put(t, map[string]string{"lib/lib.go": libHead})
+	commitAll(t)
+	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x")})
+	commitAll(t)
+	update := func(name string, code int, want string, args ...string) {
+		t.Helper()
+		got, stdout, stderr := run(append([]string{"baseline", "update"}, args...)...)
+		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+			t.Errorf("%s: exit %d, want %d\n%swant\n%sstderr: %s", name, got, code, out, want, stderr)
+		}
+	}
+	update("from the default branch", 1, found+refusedSince("origin/main")+comparedWith(t, "origin/main")+refusedFindings(1))
+	update("--base of the default branch", 1, found+refusedSince("origin/main")+refusedFindings(1), "--base=origin/main")
+	update("--base where the change started", 0, lowered+"1 more\n"+matches, "--base=HEAD")
+	commitAll(t)
+
+	// No commit has the refused code.
+	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x", "y")})
+	update("uncommitted code on the default branch", 1, "lib/release.go:7 govet/unusedresult\n"+refusedSince("origin/main")+refusedFindings(1))
 }
 
 func TestBaselineUpdateAfterAConflictOfACherryPick(t *testing.T) {

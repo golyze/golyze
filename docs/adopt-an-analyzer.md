@@ -44,7 +44,7 @@ From now on, new code has to follow the rule. A change that fixes an old finding
 ```console
 $ golyze baseline update
 store/store.go:24:14: error: unchecked error (local/errcheck)
-	not recorded, since this change wrote the code
+	not recorded, since the code is new or edited since origin/main
 	next: fix the code, or add a //golyze:ignore comment with a reason
 local/errcheck: 1 fewer
 golyze: fail: 1 finding was not recorded

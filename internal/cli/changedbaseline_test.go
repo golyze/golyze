@@ -11,8 +11,8 @@ import (
 
 const (
 	libHead = "package lib\n\nimport \"errors\"\n\nfunc Load() { _ = errors.New }\n"
-	// refusal is what follows a finding that golyze baseline update refuses.
-	refusal = "\tnot recorded, since this change wrote the code\n\tnext: fix the code, or add a //golyze:ignore comment with a reason\n"
+	// refusal is what follows a finding that golyze baseline update --base=HEAD refuses.
+	refusal = "\tnot recorded, since the code is new or edited since HEAD\n\tnext: fix the code, or add a //golyze:ignore comment with a reason\n"
 )
 
 // remove is a function with a finding for each argument.

@@ -929,7 +929,7 @@ errcheck/unchecked-error    3 (ignored)
 ```console
 $ golyze baseline update
 pay/pay.go:58:41: error: ST1005: error strings should not be capitalized (staticcheck/ST1005)
-	not recorded, since this change wrote the code
+	not recorded, since the code is new or edited since origin/main
 	next: fix the code, or add a //golyze:ignore comment with a reason
 staticcheck/ST1005: 2 more, 1 fewer
 local/errcheck: no recorded violations left
@@ -940,7 +940,7 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 
 - **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
 - **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without violations goes, and so does one of a rule that does not exist.
-- **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused and exits with 1.
+- **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused, with the revision that it compared with, and exits with 1. When that is the merge base with the default branch and your change started from another commit, as on a release branch, pass that commit with `--base`: what the release branch added before is old code then.
 - **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule.
 - **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
 

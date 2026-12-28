@@ -68,7 +68,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(start, inv.args), "baseline update", inv.line, inv.stderr); failed {
 			return code
 		}
-		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff}
+		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff, based: since.rev != ""}
 		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Named: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if u.targets, err = engine.ResolveTargets(o); err != nil {
 			return fail(err)
@@ -196,6 +196,8 @@ type recordUpdate struct {
 	noBase error
 	// dropOff: entries of rules that are off go too.
 	dropOff bool
+	// based: the user said what to compare with.
+	based bool
 }
 
 // moduleUpdate is what becomes of the record of one module.
@@ -572,7 +574,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		if report.AboutGolyze(refused[i].Linter, refused[i].Rule) && refused[i].Rule != linters.ForeignSuppression {
 			next = "fix the code"
 		}
-		refused[i].AddNote("not recorded, since this change wrote the code\nnext: " + next)
+		refused[i].AddNote("not recorded, since the code is new or edited since " + escape.Text(u.change.reference.Name) + "\nnext: " + next)
 	}
 	refused = append(refused, outside...)
 	report.WriteText(w, refused, rel)
@@ -589,6 +591,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 	}
 	writeIgnoredRecord(w, dir, written)
 	u.writeResolved(w, rel)
+	u.writeCompared(w)
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	switch n := len(refused); {
 	case n == 1:
@@ -615,6 +618,20 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		return max(code, 1)
 	}
 	return code
+}
+
+// writeCompared says, after a refusal, how to compare with another commit than the
+// merge base with the default branch, since the change may have started elsewhere. With
+// HEAD as the base, the refused code is not committed, so that no commit has it.
+func (u *recordUpdate) writeCompared(w io.Writer) {
+	if u.based || !slices.ContainsFunc(u.modules, func(m *moduleUpdate) bool { return len(m.refused) > 0 }) {
+		return
+	}
+	ref := u.change.reference
+	if head, err := u.change.repo.Reference("HEAD"); err != nil || head.Commit == ref.Commit {
+		return
+	}
+	fmt.Fprintf(w, "compared with %s, the merge base with %s; if this change started from another commit, as on a release branch, pass that one with --base REV\n", ref.Commit[:min(len(ref.Commit), 12)], escape.Text(ref.Name))
 }
 
 // writeResolved names the files that were in the conflict of a merge.
