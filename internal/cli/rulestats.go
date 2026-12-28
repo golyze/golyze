@@ -106,6 +106,11 @@ func setupRuleStats(fs *flag.FlagSet) runFunc {
 			return code
 		}
 		j.sayUnshown(inv.stderr)
+		judgments, err := baseline.Judgments(root)
+		if err != nil {
+			return fail(err)
+		}
+		j.sayGone(inv.stderr, judgments)
 		stats := ruleStats{}
 		if stats.Rules, err = j.measure(); err != nil {
 			return fail(err)
@@ -123,6 +128,38 @@ func setupRuleStats(fs *flag.FlagSet) runFunc {
 		}
 		stats.write(inv.stdout)
 		return 0
+	}
+}
+
+// sayGone names the judgments of rules that no directory of rules has any more. After a
+// merge, those that a branch recorded before a rename have the old ID.
+func (j *judging) sayGone(w io.Writer, judgments []baseline.Judgment) {
+	gone := map[string][]string{}
+	start, _ := j.lookup.In(j.root)
+	exists := map[string]bool{}
+	for _, g := range judgments {
+		if !strings.HasPrefix(g.Rule, local) {
+			continue
+		}
+		if _, ok := exists[g.Rule]; !ok {
+			_, unknown := errors.AsType[unknownRule](knownRule(configsOf(j.lookup, start, j.res), g.Rule, j.res, w))
+			exists[g.Rule] = !unknown
+		}
+		if !exists[g.Rule] {
+			path := g.Path // that of a committed one is its name
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(baseline.FeedbackDir(j.root), path)
+			}
+			gone[g.Rule] = append(gone[g.Rule], path)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(gone)) {
+		do := "do"
+		if len(gone[id]) == 1 {
+			do = "does"
+		}
+		id, files := escape.Text(id), gone[id]
+		fmt.Fprintf(w, "golyze: %s of %s %s not count, since there is no such rule: %s. If the rule was renamed, run golyze rule rename %s <new ID>; if it is gone, delete the files\n", count(len(files), "judgment"), id, do, escape.Text(some(files, "file", "files", relativeTo(j.dir))), id)
 	}
 }
 

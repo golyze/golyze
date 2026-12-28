@@ -112,3 +112,16 @@ can open files or read the environment by itself, which may keep it out of a go.
 		}
 	}
 }
+
+func TestRuleHeldNamesModulesBelow(t *testing.T) {
+	textFormat(t)
+	module(t, map[string]string{
+		".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "a.go": "package m\n", "go.mod": "module example.com/m\n\ngo 1.27\n",
+		"off/go.mod": "module example.com/off\n\ngo 1.27\n", "off/.golyze.yaml": "rules: {}\n",
+		"sub/go.mod": "module example.com/sub\n\ngo 1.27\n", "sub/a.go": "package sub\n",
+	})
+	const want = "golyze holds back no finding of govet/unusedresult\nnot run in sub: another module where the rule is on; run: (cd 'sub' && golyze rule held govet/unusedresult)\n"
+	if code, stdout, stderr := run("rule", "held", "govet/unusedresult"); code != 0 || stdout != want {
+		t.Errorf("exit %d, stdout %q, want %q, stderr %q", code, stdout, want, stderr)
+	}
+}

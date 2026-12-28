@@ -235,6 +235,20 @@ func (r *Repo) merging() ([]string, error) {
 	return out, nil
 }
 
+// CherryPicking reports whether a cherry-pick is not committed yet. In a rebase, which
+// picks commits too, HEAD is only a part of the change.
+func (r *Repo) CherryPicking() bool {
+	there := func(name string) bool {
+		file, err := r.gitPath(name)
+		if err != nil {
+			return false
+		}
+		_, err = os.Stat(file)
+		return err == nil
+	}
+	return there("CHERRY_PICK_HEAD") && !there("rebase-merge") && !there("rebase-apply")
+}
+
 // gitPath returns where git keeps name for this working tree.
 func (r *Repo) gitPath(name string) (string, error) {
 	out, err := r.git(call{}, "rev-parse", "--git-path", name)

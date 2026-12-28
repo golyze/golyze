@@ -616,12 +616,13 @@ func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 // Left returns the number that an entry of the baseline of a module should have,
 // which has recorded violations of which the code has left. In a declaration that
 // the change did not touch it lowers only what the change itself recorded, such as
-// for a function that one commit renamed and the next one removed.
+// for a function that one commit renamed and the next one removed. What a nested
+// module has now is not in this one.
 func (e *Edits) Left(module string, entry baseline.Entry, recorded, left int) int {
 	switch {
 	case left >= recorded:
 		return recorded
-	case e.Touched(module, entry):
+	case e.Touched(module, entry), !baseline.InModule(module, entry.Dir):
 		return left
 	}
 	before := e.RecordBefore(module)
@@ -646,24 +647,37 @@ func (e *Edits) RecordBefore(module string) baseline.Counts {
 }
 
 func (e *Edits) recordBefore(module string) baseline.Counts {
-	renames := e.Renames[module]
-	if real, err := filepath.EvalSymlinks(module); err == nil {
-		module = real // see ModuleBefore
+	real := module
+	if r, err := filepath.EvalSymlinks(module); err == nil {
+		real = r // see ModuleBefore
 	}
-	from, err := e.repo.ModuleBefore(e.ref, e.diff, module)
+	from, err := e.repo.ModuleBefore(e.ref, e.diff, real)
 	if err != nil {
 		return nil
 	}
-	from = cmp.Or(from, module)
-	older, err := e.repo.FilesAt(e.ref, filepath.Join(from, ".golyze", "approvals"))
+	return e.recordAt(e.ref, cmp.Or(from, real), e.Renames[module])
+}
+
+// RecordIn returns the numbers of the baseline that a module has in a commit of the
+// change, with the IDs that its rules have now, or nil when it cannot be read.
+func (e *Edits) RecordIn(commit, module string) baseline.Counts {
+	real := module
+	if r, err := filepath.EvalSymlinks(module); err == nil {
+		real = r
+	}
+	return e.recordAt(Reference{Commit: commit, Name: commit}, real, e.Renames[module])
+}
+
+func (e *Edits) recordAt(ref Reference, module string, renames map[string]string) baseline.Counts {
+	older, err := e.repo.FilesAt(ref, filepath.Join(module, ".golyze", "approvals"))
 	if err != nil || len(older) > 0 {
 		return nil
 	}
-	files, err := e.repo.FilesAt(e.ref, baseline.Path(from))
+	files, err := e.repo.FilesAt(ref, baseline.Path(module))
 	if err != nil {
 		return nil
 	}
-	record, err := baseline.At(from, files)
+	record, err := baseline.At(module, files)
 	if err != nil {
 		return nil
 	}
@@ -672,6 +686,29 @@ func (e *Edits) recordBefore(module string) baseline.Counts {
 		return baseline.Counts{}
 	}
 	return record.Violations
+}
+
+// EditsSinceLast returns what changed since the last commit after ref that changed a
+// file, or nil without one.
+func (r *Repo) EditsSinceLast(ref Reference, file string) *Edits {
+	name, ok := r.Rel(file)
+	if !ok {
+		return nil
+	}
+	last := r.ask("log", "-1", "--format=%H", ref.Commit+"..HEAD", "--", ":(top,literal)"+name)
+	if last == "" {
+		return nil
+	}
+	at := Reference{Commit: last, Name: last}
+	diff, err := r.Diff(at)
+	if err != nil {
+		return nil
+	}
+	edits, err := r.Edits(at, diff, func(_ string, data []byte) []byte { return data })
+	if err != nil {
+		return nil
+	}
+	return edits
 }
 
 // MovedFrom returns the entry that one of a module was before its declaration was

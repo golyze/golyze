@@ -97,7 +97,9 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 - **Suppressions:** `//golyze:ignore` and `//golyze:ignore-file` comments in the files under those configurations, also in files that the build leaves out. `//nolint` comments stay.
 - **Judgments:** those that [`golyze feedback`](#golyze-feedback) recorded go on counting under the new ID when the `Name` is all that changed in the rules. Any other edit of their source, also of a comment, [ends judgments](#golyze-feedback). golyze renames those of the rule too, and names on stderr the files of those that do not count.
 - **Outcomes:** the [findings that are open](#outcomes-of-findings) in this checkout go on under the new ID. What was counted before stays under the old one.
-- **Baselines:** the file of the rule gets the new name. What another branch recorded under the old ID is reported after the merge, and [`golyze baseline update`](#golyze-baseline-update) repairs it.
+- **Baselines:** the file of the rule gets the new name. When both IDs have an entry, the larger number stays.
+
+**After a merge with a branch from before the rename**, run the same command again. It gives the new ID to what that branch brought under the old one: comments, configurations, recorded violations and judgments. `golyze run` reports the comments and violations until then, and [`golyze rule stats`](#golyze-rule-stats) names the judgments that do not count.
 
 Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `.golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
 
@@ -107,7 +109,8 @@ It writes all files or none, and nothing outside the repository or through a sym
 - no analyzer has the new `Name`, or one still has the old;
 - the new name is no Go identifier, such as `no-quit`, which an analyzer [cannot have](custom-rules.md#analyzers);
 - nothing names the old ID;
-- the new ID is taken, by a rule, a configuration, a comment or a baseline of the repository, also of a rule that is gone;
+- a configuration has both IDs, or another rule has the new one;
+- no configuration has the new ID, and a comment or a baseline of the repository has it, as from a rule that is gone;
 - a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
 - the directory is in no git repository.
 
@@ -257,6 +260,7 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 - **Two [rules of your own](custom-rules.md) with one ID**, in modules that do not see each other, have a row each, with their own numbers, in the order of their directories of rules. Each row, and its verdict, names the directory relative to the module root, as in `local/noprintln (sub/.golyze/rules)`, and `--format json` has it as `Dir`. The second table counts the two as one.
 - **A renamed finding counts once.** A judged finding loses its judgment in `golyze rule sample`, and can be judged again, when its function is renamed or moved to another package. One outside a function (on the package clause, an import, a `_` declaration or `init`) also loses it when its file is renamed. The two judgments then count as one here and for [`golyze rule demote`](#golyze-rule-demote).
 - **A removed finding can count with another.** golyze cannot tell a rename from a removal: a judgment whose function or file is gone counts together with that of a finding that has the same line elsewhere, apart from the name of the function or declaration.
+- **Judgments of a rule that is gone or was renamed** do not count, and golyze names their files on stderr. After a rename, [`golyze rule rename`](#golyze-rule-rename) gives them the new ID.
 - **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.
 - `--format json` prints the same numbers, and also how many findings ended as `rule-changed`.
@@ -571,23 +575,22 @@ jobs:
         with:
           go-version-file: go.mod
       # Install golyze here.
-      - run: git remote set-head origin --auto
-      - run: golyze run --new
+      - run: golyze run --new="origin/$GITHUB_BASE_REF"
 ```
 
 > [!IMPORTANT]
 > Keep `fetch-depth: 0`. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and `golyze run --new` exits with code 2.
 
-- **The default branch:** `git remote set-head` is needed when it is not called `main` or `master`, because `actions/checkout` does not [record it](#which-branch-a-change-is-compared-with).
+- **The base of the pull request** is what the change is compared with. `golyze run --new` alone takes the [default branch](#which-branch-a-change-is-compared-with): for a pull request into a release branch, or into the branch of another pull request, it would report old findings of that branch, and miss those that the pull request brings back.
 - **The merge commit** that `actions/checkout` checks out for a pull request can stay. golyze does not report what the default branch added in the meantime.
 
 | To | Run |
 |---|---|
-| Fail on new warnings too, with exit code 1 | `golyze run --new --deny-warnings` |
+| Fail on new warnings too, with exit code 1 | the command above with `--deny-warnings` |
 | Check the commits of a push to the default branch | `golyze run --new=REV`, with the commit before the push as `REV` |
 | Fail on every finding at the `error` level that is not in the baseline | `golyze run` |
 
-In other CI systems, fetch the whole history and run the same commands. To make later runs faster, save the directory of the [cache](#cache) between them.
+In other CI systems, fetch the whole history and pass the commit where the change left its target branch, such as `golyze run --new="$(git merge-base origin/release-1.0 HEAD)"`. Most have a variable with the name of that branch, such as `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` in GitLab. To make later runs faster, save the directory of the [cache](#cache) between them.
 
 ### Which branch a change is compared with
 
@@ -903,12 +906,13 @@ tests/api_test.go:12:2: error: SA1019: "io/ioutil" has been deprecated since Go 
 
 It lints the module and lists how many [recorded violations](configuration.md#old-violations) are still in the code, most first. With one rule in `--rules`, it lists the directories directly below the module, or below the path that was given. Each is a target for the next command, with the same number: `service/...` for all below the directory, and `service` for the files directly in it.
 
-- **`--findings`** lists the violations themselves, with file, line and message, and last their number. Of a declaration that has more than the record, it lists all, since nothing tells which are old. What the run cannot see, such as the violations of a package that does not type-check, is only counted. The violations where the rule is off and those in ignored files are counted apart from that number.
+- **`--findings`** lists the violations themselves, with file, line and message, and last their number. Of a declaration that has more than the record, it lists all, since nothing tells which are old. What the run cannot see, such as the violations of a package that does not type-check, is only counted. The violations where the rule is off or its premise does not hold and those in ignored files are counted apart from that number.
 - **To fix them**, [`golyze run --fix --recorded`](#fixes) applies the fixes that the rules offer.
 
 - **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list. Paths in other modules of a workspace list what those modules have recorded, added up with the rest, also from the root of a workspace without a `go.mod`.
 - **The number** of an entry is the smaller one of the record and the code. What no run reports is not in it, and has a row of its own with the recorded number:
   - `(off)`: the rule is off, by `rules`, a preset or an [override](configuration.md#files), in every file that holds the declaration. [`golyze baseline update --drop-off-rules`](#golyze-baseline-update) drops these from the record. Of a package with a file that does not parse, the rule has to be off in every file of its directory, and the flag keeps the entries until it parses.
+  - `(premise)`: the [premise](custom-rules.md#premises) of the rule does not hold for the module, so no run reports the findings. They count again when it does.
   - `(ignored)`: [`ignores`](configuration.md#files) leaves out a file that holds the declaration, where the rule is not off, and no run reports it in another. Removing the line of `ignores` would bring it back.
 
 ```console
@@ -937,6 +941,8 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 - **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
 - **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without violations goes, and so does one of a rule that does not exist.
 - **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused and exits with 1.
+- **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule.
+- **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
 
 A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
 
@@ -944,7 +950,7 @@ A violation is in new code when the code before the change did not have it, and 
 
 | Flag | Meaning |
 |---|---|
-| `--base REV` | Compare with this revision, instead of the merge base with the remote's default branch or, without a remote, `HEAD` |
+| `--base REV` | Compare with this revision, instead of the merge base with the remote's default branch or, without a remote or during a cherry-pick, `HEAD` |
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
 | `--drop-off-rules` | Also drop the records of files where their rule is off |
 
@@ -954,6 +960,8 @@ A violation is in new code when the code before the change did not have it, and 
   resolved the conflict in the record: took the numbers of 9ed06df966ca (origin/main), and applied what the change did
   next: git add '.golyze/baseline/staticcheck/S1003.yaml'
   ```
+
+  During a `git cherry-pick`, the numbers are those of `HEAD`, since the branch that takes the commit can have a record of its own.
 
   Resolve conflicts in the code first. With targets, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.

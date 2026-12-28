@@ -139,12 +139,22 @@ type sight struct {
 	// configured is what the configuration of a file says of it and a rule,
 	// whatever the premise of the rule.
 	configured func(rule, file string) (off, ignored bool)
+	// retired has the rules whose premise does not hold in a directory, also for
+	// the files there that the build leaves out.
+	retired map[ruleInDir]bool
 }
+
+type ruleInDir struct{ dir, rule string }
 
 // newSight takes what the golyzes of a run saw, and the rules that the
 // suppressions in the files name.
 func newSight(lookup *config.Lookup, by *seen, uses []ruleUse) *sight {
-	out := &sight{files: by.Files, silenced: map[report.Place]bool{}}
+	out := &sight{files: by.Files, silenced: map[report.Place]bool{}, retired: map[ruleInDir]bool{}}
+	for file, ids := range by.Retired {
+		for _, id := range ids {
+			out.retired[ruleInDir{filepath.Dir(file), id}] = true
+		}
+	}
 	of := func(file string) (*config.Config, error) {
 		if filepath.Base(file) == "go.mod" {
 			return lookup.File(lookup.GoModPath(filepath.Dir(file)))
@@ -232,6 +242,9 @@ const (
 	// OffBroken: the rule is off in every file of the directory, one of which
 	// does not parse and can have more declarations.
 	OffBroken
+	// NoPremise: the premise of the rule does not hold for such a file, in which
+	// the rule is not off, and no other such file is reachable.
+	NoPremise
 )
 
 // Reach tells it of the entries of the module in dir, one of ModuleDirs, that
@@ -247,14 +260,16 @@ func (r *Result) Reach(dir string) func(baseline.Entry) Reach {
 }
 
 // reach goes by the configuration of each file alone, since that says the same
-// of every build and of generated code. A rule that looks off for another
-// reason, a premise or shadow, is not off here, and a package with a file that
+// of every build and of generated code, and by the premise of the rule. A rule at
+// shadow is not off here, and a package with a file that
 // does not parse can have the declaration anywhere.
 func (s *sight) reach(e baseline.Entry, src *baseline.Source) Reach {
 	of := func(file string) Reach {
 		switch off, ignored := s.configured(e.Rule, file); {
 		case off:
 			return RuleOff
+		case s.retired[ruleInDir{filepath.Dir(file), e.Rule}]:
+			return NoPremise
 		case ignored:
 			return InIgnored
 		}
@@ -263,7 +278,7 @@ func (s *sight) reach(e baseline.Entry, src *baseline.Source) Reach {
 	// No Go file has what an entry about go.mod or assembly counts.
 	if name, ok := strings.CutPrefix(e.Decl, baseline.FileMark); ok && (name == "go.mod" || report.IsAssembly(name)) {
 		// Removing a line of `ignores` brings back nothing of a file that is gone.
-		if at := of(filepath.Join(src.Dir, name)); at != InIgnored || src.Has(e) {
+		if at := of(filepath.Join(src.Dir, name)); at != InIgnored && at != NoPremise || src.Has(e) {
 			return at
 		}
 		return Reachable
@@ -288,6 +303,10 @@ func (s *sight) reach(e baseline.Entry, src *baseline.Source) Reach {
 			return Reachable
 		case InIgnored:
 			out = InIgnored
+		case NoPremise:
+			if out == RuleOff {
+				out = NoPremise
+			}
 		}
 		held = true
 	}

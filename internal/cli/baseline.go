@@ -50,7 +50,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		for _, arg := range inv.args {
-			if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "./") {
+			if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "./") && !namesPackages(dir, arg) {
 				return fail(fmt.Errorf(`unknown baseline command "%s", and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code`, escape.Text(arg), baseline.UpdateCommand))
 			}
 		}
@@ -172,7 +172,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			if len(inv.args) == 1 {
 				from = engine.FirstDir(dir, inv.args)
 			}
-			for note, of := range map[string]baseline.Counts{"": counts, offNote: l.off, ignoredNote: l.ignored} {
+			for note, of := range map[string]baseline.Counts{"": counts, offNote: l.off, premiseNote: l.noPremise, ignoredNote: l.ignored} {
 				maps.DeleteFunc(of, func(e baseline.Entry, _ int) bool { return only != nil && !slices.Contains(only, e.Rule) })
 				for rule, n := range of.Totals() {
 					totals[row{rule, note}] += n
@@ -192,6 +192,22 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		return unrecorded{res}.writeUnrecordable(inv.stderr, relativeTo(dir))
 	}
+}
+
+// namesPackages reports whether a word without a dot or slash is a target of the go
+// command in dir: one of its own patterns, or the path of a module.
+func namesPackages(dir, word string) bool {
+	if slices.Contains([]string{"all", "cmd", "std", "tool", "work"}, word) {
+		return true
+	}
+	modules := workspaceModules(dir)
+	if module, err := baseline.ModuleRoot(dir); err == nil {
+		modules = append(modules, module)
+	}
+	return slices.ContainsFunc(modules, func(m string) bool {
+		data, err := os.ReadFile(filepath.Join(m, "go.mod"))
+		return err == nil && modfile.ModulePath(data) == word
+	})
 }
 
 // workspaceModules returns the directories of the modules of the go.work that go
@@ -230,9 +246,9 @@ type baselineLeft struct {
 	covered []report.Issue
 	// left is what of counts is listed.
 	left baseline.Counts
-	// off and ignored are the numbers of the record that no run reports, once
-	// counts has run.
-	off, ignored baseline.Counts
+	// off, noPremise and ignored are the numbers of the record that no run reports,
+	// once counts has run.
+	off, noPremise, ignored baseline.Counts
 }
 
 // isOff reports whether no linted file has a rule on.
@@ -240,7 +256,7 @@ func (l *baselineLeft) isOff(rule string) bool { return l.res.RuleLevels[rule] =
 
 // counts returns the number of the record or of the code, whichever is smaller, for
 // each entry that a run can report. What this run could not see has that of the
-// record. Those of a rule that is off or of ignored files go to off and ignored.
+// record. Those that no run reports go to off, noPremise and ignored.
 func (l *baselineLeft) counts() (baseline.Counts, error) {
 	there, missing := l.res.StillThere()[l.module], l.res.Missing(l.module)
 	covered := there
@@ -259,7 +275,7 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 		covered, l.covered = in.StillThere()[l.module], in.Issues
 	}
 	out, reach := baseline.Counts{}, l.res.Reach(l.module)
-	l.off, l.ignored = baseline.Counts{}, baseline.Counts{}
+	l.off, l.noPremise, l.ignored = baseline.Counts{}, baseline.Counts{}, baseline.Counts{}
 	for e, n := range l.record.Violations {
 		if there[e] == 0 {
 			if at := reach(e); at != engine.Reachable {
@@ -271,6 +287,8 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 				case !ok:
 				case at == engine.RuleOff, at == engine.OffBroken:
 					l.off[e] = n
+				case at == engine.NoPremise:
+					l.noPremise[e] = n
 				default:
 					l.ignored[e] = n
 				}
@@ -317,9 +335,9 @@ func (l *baselineLeft) coversEntry(e baseline.Entry) (bool, error) {
 // so it lists them all.
 func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) {
 	var found []report.Issue
-	unseen, off, ignored := 0, 0, 0
+	unseen, off, noPremise, ignored := 0, 0, 0, 0
 	for _, l := range lefts {
-		off, ignored = off+l.off.Total(), ignored+l.ignored.Total()
+		off, noPremise, ignored = off+l.off.Total(), noPremise+l.noPremise.Total(), ignored+l.ignored.Total()
 		there := baseline.Counts{}
 		for _, is := range report.Distinct(l.covered) {
 			if e, ok := l.res.StillEntryOf(is, l.module); ok && l.left[e] > 0 {
@@ -338,6 +356,9 @@ func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) 
 	}
 	if off > 0 {
 		line += fmt.Sprintf("; %d more in the record where the rule is off", off)
+	}
+	if noPremise > 0 {
+		line += fmt.Sprintf("; %d more in the record where the premise of the rule does not hold", noPremise)
 	}
 	if ignored > 0 {
 		line += fmt.Sprintf("; %d more in the record in ignored files", ignored)
@@ -375,7 +396,7 @@ func byDirectory(dir, module, from string, counts baseline.Counts) map[string]in
 // apart from the violations that are left.
 type row struct{ name, note string }
 
-const offNote, ignoredNote = " (off)", " (ignored)"
+const offNote, premiseNote, ignoredNote = " (off)", " (premise)", " (ignored)"
 
 // writeNumbers lists the numbers, the largest first.
 func writeNumbers(w io.Writer, numbers map[row]int) {

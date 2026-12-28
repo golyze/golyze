@@ -284,6 +284,36 @@ func TestRenameRefuses(t *testing.T) {
 }
 
 // With --config, a configuration applies to files that are not below it.
+// A branch from before the rename brings the old ID back.
+func TestRenameAfterAMerge(t *testing.T) {
+	repository(t, map[string]string{
+		".golyze.yaml": "rules:\n  local/noexit: error\n", "a.go": exits, rulesFile: noExit, "go.mod": "module example.com/m\n\ngo 1.27\n",
+		".golyze/baseline/local/noexit.yaml": "\".:A\": 1\n",
+	})
+	renames(t)
+	put(t, map[string]string{
+		"b.go":                               strings.NewReplacer("A()", "A2()", "B()", "B2()", "C()", "C2()").Replace(exits),
+		"sub/.golyze.yaml":                   "extends: [../.golyze.yaml]\nrules:\n  local/noexit: off\n",
+		".golyze/baseline/local/noexit.yaml": "\".:A\": 1\n\".:A2\": 1\n",
+	})
+	code, stdout, stderr := run("rule", "rename", "local/noexit", "local/noquit")
+	if code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	for _, name := range []string{"b.go", "sub/.golyze.yaml"} {
+		if strings.Contains(read(t, name), "local/noexit") {
+			t.Errorf("%s still has the old ID", name)
+		}
+	}
+	if got, want := written(loadRecord(t).Violations), ".:A2:local/noquit 1\n.:A:local/noquit 1\n"; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
+	wantRun(t, "merged", 0, "0 findings (2 in the baseline not shown)\n")
+	if code, _, stderr := run("rule", "rename", "local/noexit", "local/noquit"); code != 2 || !strings.Contains(stderr, "so there is nothing to rename") {
+		t.Errorf("again: exit %d, stderr %q", code, stderr)
+	}
+}
+
 func TestRenameWithConfig(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "lint/.golyze.yaml": ownRule, "lint/" + rulesFile: noExit, "a.go": exits})
 	const with, found = "lint/.golyze.yaml", "0 findings (1 in the baseline not shown)\n"
@@ -670,7 +700,7 @@ func TestRenameGoRule(t *testing.T) {
 	golyze(2, "no analyzer in the directories of rules here has the name noquit", "rule", "rename", "local/noexit", "local/noquit")
 	renamed := strings.Replace(source, `Name: "noexit"`, `Name: "noquit"`, 1)
 	put(t, map[string]string{".golyze/rules/rules.go": renamed})
-	golyze(2, "no configuration, comment or baseline here names local/noexti", "rule", "rename", "local/noexti", "local/noquit")
+	golyze(2, "no configuration, comment, baseline or judgment here names local/noexti", "rule", "rename", "local/noexti", "local/noquit")
 	golyze(0, "renamed local/noexit to local/noquit in 4 files", "rule", "rename", "local/noexit", "local/noquit")
 	if got := read(t, ".golyze/rules/rules.go"); got != renamed {
 		t.Errorf("the Go code of the rule changed:\n%s", got)
@@ -717,6 +747,7 @@ func TestRenameJudgments(t *testing.T) {
 	if err != nil || len(judged) != 1 {
 		t.Fatal(judged, err)
 	}
+	before := read(t, judged[0])
 	rename := func(old, id string) string {
 		t.Helper()
 		change(t, rulesFile, fmt.Sprintf("Name: %q", old), fmt.Sprintf("Name: %q", id))
@@ -725,6 +756,17 @@ func TestRenameJudgments(t *testing.T) {
 	}
 	if stderr := rename("call", "calls"); strings.Contains(stderr, "count") {
 		t.Errorf("only the Name changed: %s", stderr)
+	}
+	// A merge with a branch from before the rename brings it back.
+	renamed := read(t, judged[0])
+	put(t, map[string]string{judged[0]: before})
+	const left = "1 judgment of local/call does not count, since there is no such rule: "
+	if _, stderr := golyze("rule", "stats"); !strings.Contains(stderr, left) {
+		t.Errorf("after the merge: %q, want %q", stderr, left)
+	}
+	golyze("rule", "rename", "local/call", "local/calls")
+	if got := read(t, judged[0]); got != renamed {
+		t.Errorf("after the merge\n%swant\n%s", got, renamed)
 	}
 	change(t, rulesFile, "package rules", "// Edited.\npackage rules")
 	want := "1 judgment of local/called does not count, since the source of the rules differs from what was judged in more than the string after Name:\n" + filepath.ToSlash(judged[0]) + "\n"

@@ -296,6 +296,7 @@ func (u *moduleUpdate) covers(e baseline.Entry) (bool, error) {
 // numbers finds what to record, and what not.
 func (u *moduleUpdate) numbers() error {
 	if u.change != nil {
+		committed := u.committed()
 		for _, is := range u.change.wrote {
 			module, e, ok := u.now.EntryOf(is)
 			if !ok || module != u.dir {
@@ -303,7 +304,7 @@ func (u *moduleUpdate) numbers() error {
 			}
 			if ok, err := u.covers(e); err != nil {
 				return err
-			} else if ok {
+			} else if ok && !committed(e, is) {
 				u.refused = append(u.refused, is)
 			}
 		}
@@ -382,6 +383,40 @@ func (u *moduleUpdate) numbers() error {
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
 	return nil
+}
+
+// committed returns a function that reports whether the commits of the change have
+// recorded a finding that the change wrote, as on a release branch: its entry got a
+// higher number in them, and its code is as it was in the last one that changed the
+// record of its rule. It takes one from the number for each finding.
+func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
+	repo, ref := u.change.repo, u.change.reference
+	own := sync.OnceValue(func() baseline.Counts {
+		before, head := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn("HEAD", u.dir)
+		if before == nil {
+			return nil
+		}
+		for e := range head {
+			head[e] -= before[e]
+		}
+		return head
+	})
+	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
+	return func(e baseline.Entry, is report.Issue) bool {
+		if own()[e] <= 0 {
+			return false
+		}
+		edits, ok := since[e.Rule]
+		if !ok {
+			edits = repo.EditsSinceLast(ref, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			since[e.Rule] = edits
+		}
+		if edits == nil || edits.Wrote(is) {
+			return false
+		}
+		own()[e]--
+		return true
+	}
 }
 
 // hidden returns a function that reports whether the code of an entry is in a file
@@ -762,6 +797,10 @@ func openForBase(dir, rev string) (*changed.Repo, changed.Reference, error) {
 	repo, err := changed.OpenForBase(dir)
 	if err != nil {
 		return nil, changed.Reference{}, err
+	}
+	// The branch that a commit is picked for has numbers of its own.
+	if rev == "" && repo.CherryPicking() {
+		rev = "HEAD"
 	}
 	ref, err := repo.Reference(rev)
 	if errors.Is(err, changed.ErrNoRemote) && repo.IsRevision("HEAD") {

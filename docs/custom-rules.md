@@ -348,11 +348,11 @@ The ID of a rule is in its analyzer, in `.golyze.yaml`, in suppression comments,
 golyze rule rename local/no_time_now local/use_clock
 ```
 
-Change the `Name` of the analyzer first, and nothing else in the rules: any other edit, also of a comment that has the old name, ends the judgments of all of them. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same.
+Change the `Name` of the analyzer first, and nothing else in the rules: any other edit, also of a comment that has the old name, ends the judgments of all of them. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same. After a merge with a branch that still had the old name, run the command once more.
 
 ## Move a rule to a go.vet file
 
-With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it, or lists it only in rows marked `(off)` or `(ignored)`: those are not violations that are left. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1. [Adopt an analyzer](adopt-an-analyzer.md) shows the steps before this one.
+With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it, or lists it only in rows marked `(off)`, `(premise)` or `(ignored)`: those are not violations that are left. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1. [Adopt an analyzer](adopt-an-analyzer.md) shows the steps before this one.
 
 First look at what would come back. Comments, `overrides`, `ignores` and options do not count in a `go.vet` file, and a rule with nothing left in golyze often has findings there:
 
@@ -370,6 +370,8 @@ When it lists nothing, no options, and no line about opened files or places wher
 - **A rule that can open files by itself:** go on, and let `go test` in step 3 decide. The line names code that the rule has, not code that a run reaches. `go test` fails the package only when an analyzer does open a file other than the package's own, read an environment variable or change the directory. It then says `analysis of … failed: analyzers must not access files other than their inputs`, or the same about the variable or the directory: keep the rule in golyze. errcheck can move unless its option `exclude` names a file. bodyclose fails where it follows a function into another package, such as `net/http`, and opens its source. A rule that passes can still fail later, when new code or an option makes it open such a file. `golyze explain local/<name>` names the line too, so you can look before you fix the first finding.
 
 One difference shows in no list. `go test` parses the files for a `go.vet` file without resolving identifiers, so that the field `Obj` of an `ast.Ident` is always nil. golyze resolves them. An analyzer that reads the field reports less or more after the move, without a message: with Go 1.28 RC 1, ineffassign finds nothing any more, and errorlint reports comparisons that it allows otherwise. Search the source of the analyzer for `.Obj`, on an identifier of the syntax tree and not on a type, and keep a rule that depends on it in golyze.
+
+**Other modules below this one** need the same look. A `go.vet` file and `go test ./...` do not reach them, but a line of this `.golyze.yaml` can turn the rule on in them too, and `golyze baseline` here lists nothing of theirs. `golyze rule held` ends with a line that names them. For each, run `golyze baseline` and `golyze rule held` in it, and either follow the steps below there too or keep the rule on for it in a `.golyze.yaml` of its own.
 
 Then:
 
@@ -411,7 +413,7 @@ Then:
    > [!WARNING]
    > Do not do this in a module that others import. The `go` line of your module, and with it that of each importer, rises to that of the rules, and `go list -m all` fails for them, because a `replace` counts only in the main module and nothing serves the module of the rules.
 
-3. Run `go test ./...`. When it passes, take the rule out of `.golyze.yaml`, or keep it in both: golyze then still reports it in editors and in `golyze run`.
+3. Run `go test ./...`, in each module that the rule moves in. When it passes, take the rule out of `.golyze.yaml`, unless a module below still needs it there, or keep it in both: golyze then still reports it in editors and in `golyze run`.
 
 What changes with the move:
 

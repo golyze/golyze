@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
@@ -62,6 +63,11 @@ func setupRuleHeld(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
+		nested, err := j.nested(dir)
+		if err != nil {
+			return fail(err)
+		}
+		elsewhere = append(elsewhere, nested...)
 		for _, line := range elsewhere {
 			fmt.Fprintln(inv.stdout, line)
 		}
@@ -117,6 +123,30 @@ func (j *judging) notRun(rel func(string) string) ([]string, error) {
 		out = append(out, fmt.Sprintf("not run in %s: the build leaves it out; set GOFLAGS=-tags=... or GOOS=... to look there", some(excluded, "file", "files", rel)))
 	}
 	return out, nil
+}
+
+// nested names the modules below this one where the rule is on, for a command in dir.
+// No run or go.vet file here reaches their code.
+func (j *judging) nested(dir string) ([]string, error) {
+	var in []string
+	for _, module := range engine.OtherModules(j.root) {
+		c, err := j.lookup.In(module)
+		if err != nil {
+			return nil, err
+		}
+		on := func(rules map[string]config.Rule) bool { return rules[j.rule].Level != config.Off }
+		if on(c.Rules) || slices.ContainsFunc(c.Overrides, func(o config.Override) bool { return on(o.Rules) }) {
+			in = append(in, module)
+		}
+	}
+	if len(in) == 0 {
+		return nil, nil
+	}
+	what, command := "another module", baseline.CommandAt(dir, in[0], "golyze rule held "+j.rule)
+	if len(in) > 1 {
+		what, command = "other modules", command+" and the same in each of the others"
+	}
+	return []string{fmt.Sprintf("not run in %s: %s where the rule is on; run: %s", some(in, "module", "modules", shownFrom(dir)), what, escape.Text(command))}, nil
 }
 
 // some names up to three paths, and the number of the rest.

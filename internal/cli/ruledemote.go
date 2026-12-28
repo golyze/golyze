@@ -63,6 +63,7 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
+		j.sayGone(inv.stderr, judgments)
 		ids := judgedRules(judgments)
 		slices.Sort(ids)
 		var lowered []demotion

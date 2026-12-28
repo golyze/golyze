@@ -137,6 +137,9 @@ type renamer struct {
 	uncounted []string
 	// before and after are the hashes of the Go rules with the old and the new name.
 	before, after string
+	// done: a configuration has the new ID, as after a merge with a branch from before
+	// the rename, and what is left of the old ID joins it.
+	done bool
 	// named tells that something besides the rule had the old ID.
 	named bool
 	// everywhere tells that the configuration came from --config, which applies to
@@ -406,6 +409,9 @@ func (r *renamer) edit(path string, before, after []byte) error {
 }
 
 func (r *renamer) editConfigs() error {
+	if err := r.findDone(); err != nil {
+		return err
+	}
 	for _, c := range r.seeing {
 		for _, path := range c.Files {
 			path = r.at(path)
@@ -415,15 +421,6 @@ func (r *renamer) editConfigs() error {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
-			}
-			names, err := rename.InConfig(data)
-			if err != nil {
-				return fmt.Errorf("%s: %w", r.rel(path), err)
-			}
-			for _, n := range names {
-				if n.ID == r.new {
-					return fmt.Errorf("%s:%d has %s already, which golyze writes there itself: put %s back", r.rel(path), n.Line, r.new, r.old)
-				}
 			}
 			after, err := rename.Config(data, r.ids)
 			if err != nil {
@@ -448,6 +445,30 @@ func (r *renamer) editConfigs() error {
 			} else if whose == theirs {
 				return fmt.Errorf("%s names %s for %s too, which has another rule with this ID: write the ID into the configurations instead of the file that they share", r.rel(path), r.old, r.rel(c.Path))
 			}
+		}
+	}
+	return nil
+}
+
+// findDone finds out whether the rename was done before. A file with both IDs does not
+// tell which entry is right.
+func (r *renamer) findDone() error {
+	for _, c := range r.seeing {
+		for _, path := range c.Files {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			names, err := rename.InConfig(data)
+			if err != nil {
+				return fmt.Errorf("%s: %w", r.rel(path), err)
+			}
+			has := func(id string) int { return slices.IndexFunc(names, func(n rename.Named) bool { return n.ID == id }) }
+			at := has(r.new)
+			if at >= 0 && has(r.old) >= 0 {
+				return fmt.Errorf("%s:%d has %s already, beside %s: leave one of the entries, with %[3]s", r.rel(path), names[at].Line, r.new, r.old)
+			}
+			r.done = r.done || at >= 0
 		}
 	}
 	return nil
@@ -494,6 +515,7 @@ func (r *renamer) editComments() error {
 			case err != nil:
 				return err
 			case whose != ours:
+			case n.ID == r.new && r.done:
 			case n.ID == r.new:
 				return fmt.Errorf("%s:%d has %s already, which golyze writes there itself: put %s back", r.rel(path), n.Line, r.new, r.old)
 			default:
@@ -554,6 +576,7 @@ func (r *renamer) editJudgments() error {
 		}
 		if rehashed {
 			j.Detects = r.after
+			r.named = r.named || r.done
 		}
 		if j.Rule == r.old {
 			if j.Detects != r.after {
@@ -655,6 +678,7 @@ func (r *renamer) editRecords() error {
 			switch {
 			case err != nil:
 				return err
+			case e.Rule == r.new && whose != theirs && r.done:
 			case e.Rule == r.new && whose != theirs:
 				return fmt.Errorf("the baseline in %s has %s already, from another rule: choose another ID", r.rel(filepath.Join(dir, ".golyze")), r.new)
 			case e.Rule == r.old && whose == ours:
@@ -670,7 +694,8 @@ func (r *renamer) editRecords() error {
 			if e.Rule == r.old && mine[e.Dir] {
 				e.Rule = r.new
 			}
-			now[e] += n
+			// Two branches can have recorded the same violations, under both IDs.
+			now[e] = max(now[e], n)
 		}
 		update, err := record.With(now)
 		if err != nil {
@@ -679,7 +704,7 @@ func (r *renamer) editRecords() error {
 		r.records = append(r.records, update)
 	}
 	if !r.named {
-		return fmt.Errorf("no configuration, comment or baseline here names %s, so there is nothing to rename", r.old)
+		return fmt.Errorf("no configuration, comment, baseline or judgment here names %s, so there is nothing to rename", r.old)
 	}
 	return nil
 }
@@ -687,6 +712,9 @@ func (r *renamer) editRecords() error {
 // goRulesBefore returns the hash of the Go rules with the old name put back.
 func (r *renamer) goRulesBefore() string {
 	return detects.ReadGoModuleAs(r.home, func(_ string, data []byte) []byte {
+		if r.done {
+			data = rename.Comments(data, rename.IDs{r.new: r.old})
+		}
 		return rename.Analyzer(data, strings.TrimPrefix(r.new, local), strings.TrimPrefix(r.old, local))
 	}).Hash
 }

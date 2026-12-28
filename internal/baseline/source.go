@@ -5,11 +5,13 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/lettercase"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // Source is the Go files of a package's directory, whatever build they are in.
@@ -29,11 +31,12 @@ type SourceFile struct {
 
 // ReadSource parses the Go files of a directory, but for those that go never
 // builds. The directory is a slash-separated name below that of a module. One that
-// is not there has none, also where the file system finds it by another spelling.
+// is not there has none, also where the file system finds it by another spelling, and
+// so has one in a nested module.
 func ReadSource(module, name string) *Source {
 	dir := filepath.Join(module, filepath.FromSlash(name))
 	s := &Source{Dir: dir}
-	if !lettercase.Exact(module, name) {
+	if !lettercase.Exact(module, name) || !InModule(module, name) {
 		return s
 	}
 	entries, _ := os.ReadDir(dir)
@@ -45,6 +48,17 @@ func ReadSource(module, name string) *Source {
 		s.Files = append(s.Files, ParseSource(filepath.Join(dir, name), nil))
 	}
 	return s
+}
+
+// InModule reports whether a directory, a slash-separated name below that of a module,
+// is part of it: one in a nested module has its entries there.
+func InModule(module, name string) bool {
+	for ; name != "." && name != "/"; name = path.Dir(name) {
+		if load.IsModuleRoot(filepath.Join(module, filepath.FromSlash(name))) {
+			return false
+		}
+	}
+	return true
 }
 
 // ParseSource parses a Go file, with text as its content unless that is nil.
