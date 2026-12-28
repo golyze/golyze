@@ -171,6 +171,8 @@ type Config struct {
 	RuleDirs []string
 	// Files lists every configuration file read, extended ones included.
 	Files []string
+	// read holds the text of each of Files that is from disk.
+	read map[string][]byte
 	// Unsaved: the content of one of Files did not come from disk. The file
 	// can hold something else or not exist.
 	Unsaved bool
@@ -200,6 +202,19 @@ const (
 type source struct {
 	presets  Presets
 	readFile func(path string) ([]byte, error)
+	onDisk   bool // readFile reads the paths themselves
+}
+
+func disk(presets Presets) source { return source{presets, os.ReadFile, true} }
+
+// ReadAs reports whether the files hold what the configuration was read from.
+func (c *Config) ReadAs() bool {
+	for path, text := range c.read {
+		if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, text) {
+			return false
+		}
+	}
+	return true
 }
 
 // Load reads a configuration file and everything it extends.
@@ -208,7 +223,7 @@ func Load(path string, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return load(lettercase.OnDisk(abs), source{presets, os.ReadFile}, nil, "")
+	return load(lettercase.OnDisk(abs), disk(presets), nil, "")
 }
 
 // Parse is Load for content that is not written to path yet.
@@ -217,7 +232,7 @@ func Parse(path string, data []byte, presets Presets) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := parse(abs, data, source{presets, os.ReadFile}, []string{abs})
+	c, err := parse(abs, data, disk(presets), []string{abs})
 	if err != nil {
 		return nil, err
 	}
@@ -250,8 +265,17 @@ func load(path string, from source, stack []string, by string) (*Config, error) 
 		return nil, err
 	}
 	c, err := parse(path, data, from, stack)
-	if err != nil || len(stack) > 1 {
+	if err != nil {
 		return c, err
+	}
+	if from.onDisk {
+		if c.read == nil {
+			c.read = map[string][]byte{}
+		}
+		c.read[path] = data
+	}
+	if len(stack) > 1 {
+		return c, nil
 	}
 	return c, c.limitToCode()
 }
@@ -324,6 +348,11 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			}
 		}
 		c.Files = append(c.Files, base.Files...)
+		if c.read == nil {
+			c.read = base.read
+		} else {
+			maps.Copy(c.read, base.read)
+		}
 	}
 	rules, err := convertRules(f.Rules, path, lines.rules, false)
 	if err != nil {

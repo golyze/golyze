@@ -389,6 +389,8 @@ The module version is used only as a shortcut to avoid computing source hashes. 
   - What `pkg-config --cflags` answers for the packages with a `#cgo pkg-config` line.
   - golyze's configuration and rule files.
   - The files that a linter reads by itself.
+- A run keeps no result for that when one of these inputs changed while it ran: the change can have come after golyze or go had read the input, and the stored stamp would go with a result of the text before. Files and directories tell it by a modification time after the start of the run, and configuration files by their text. The result of the run before stays, and the next run compares with that one.
+- A run that fixes compares the contents of the files that it would edit with those that the findings are about. When they differ, although the size and the modification time are the same, it lints again without what the runs before know of the files.
 
 #### What the prototype does
 

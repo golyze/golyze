@@ -39,7 +39,7 @@ func Chain(path string, read func(string) ([]byte, error)) []string {
 // no longer some entries of `extends`: without has them by the path of the file. at
 // tells where to read a file. The lines of the result are of no use.
 func LoadWithout(path string, at func(path string) string, without map[string][]string, presets Presets) (*Config, error) {
-	return load(path, source{presets, func(p string) ([]byte, error) {
+	return load(path, source{presets: presets, readFile: func(p string) ([]byte, error) {
 		data, err := os.ReadFile(at(p))
 		if err != nil || len(without[p]) == 0 {
 			return data, err

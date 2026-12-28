@@ -102,6 +102,43 @@ func modeOf(fi fs.FileInfo, usual fs.FileMode) uint32 {
 
 // Run lints.
 func Run(o Options) (*Result, error) {
+	res, err := run(o)
+	if err != nil || !o.Fixes || len(o.Edited) > 0 || res.ofFindings(o) {
+		return res, err
+	}
+	// The cache tells a change by size and modification time. A fix must not
+	// go by findings about another text.
+	o.readAll = true
+	return run(o)
+}
+
+// ofFindings reports whether the files that fixes would edit hold the text that the
+// findings are about.
+func (r *Result) ofFindings(o Options) bool {
+	if r.hashes == nil {
+		return true
+	}
+	seen := map[string]bool{}
+	for _, is := range r.Issues {
+		fx := is.Fix()
+		if fx == nil {
+			continue
+		}
+		for _, e := range fx.Edits {
+			if seen[e.File] {
+				continue
+			}
+			seen[e.File] = true
+			want, ok := r.hashes(e.File)
+			if b, err := os.ReadFile(e.File); ok && err == nil && contentHash(b) != want {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func run(o Options) (*Result, error) {
 	t0 := time.Now()
 	logf := func(format string, args ...any) {
 		if o.Log != nil {
@@ -148,7 +185,7 @@ func Run(o Options) (*Result, error) {
 	manifests := store != nil && !o.Fresh && !lookup.Unsaved()
 	others := newParts(o)
 	defer others.stop()
-	if manifests {
+	if manifests && !o.readAll {
 		prev = readManifest(store, runKey)
 		if prev != nil && prev.SkippedUnread && !o.SkipUnread {
 			prev = nil
@@ -156,7 +193,9 @@ func Run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			return prev.result(o, t), nil
+			res := prev.result(o, t)
+			res.hashes = prev.hash
+			return res, nil
 		}
 	}
 	manifests = manifests && ed.none()
@@ -1048,6 +1087,7 @@ func Run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	logf("%s", memory.State())
+	res.hashes = ft.hash
 	if manifests {
 		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {
@@ -1057,6 +1097,12 @@ func Run(o Options) (*Result, error) {
 		m.CHeaders, m.CgoFailed = headers, m.CgoFailed || !known
 		dirs := <-dirStamps
 		m.record(inputs(), ft, full, dirs)
+		if name := m.changedSince(t0, full.configs); name != "" {
+			// The stamps have what the file holds now, and the result can be of
+			// what it held before. The manifest of the run before is still right.
+			logf("not kept for the next run: %s changed during this one", name)
+			return res, nil
+		}
 		records.stamp(m)
 		m.Listing = listing
 		writes.Go(func() {
@@ -1862,6 +1908,39 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 	sort.Slice(m.Files, func(i, j int) bool { return m.Files[i].Path < m.Files[j].Path })
 	m.dirNames = dirs.names
 	m.Views = s.views()
+}
+
+// changedSince names an input that changed after the run began at start, and that the
+// run can have read before. A time still to come is not from a change.
+func (m *manifest) changedSince(start time.Time, configs []*config.Config) string {
+	// They were read before the run.
+	for _, c := range configs {
+		if !c.ReadAs() {
+			return c.Path
+		}
+	}
+	from, now := start.UnixNano(), time.Now().UnixNano()
+	during := func(t int64) bool { return from <= t && t <= now }
+	for _, st := range m.Files {
+		if during(st.MTime) {
+			return st.Path
+		}
+	}
+	for _, d := range m.Dirs {
+		if during(d.MTime) {
+			return d.Path
+		}
+	}
+	return ""
+}
+
+// hash returns that of a file as the run had it.
+func (m *manifest) hash(path string) (cache.Key, bool) {
+	i, ok := slices.BinarySearchFunc(m.Files, path, func(st fileStamp, path string) int { return strings.Compare(st.Path, path) })
+	if !ok || m.Files[i].Size < 0 {
+		return cache.Key{}, false
+	}
+	return m.Files[i].Hash, true
 }
 
 func mainModuleDirs(g *load.Graph) map[string]bool {

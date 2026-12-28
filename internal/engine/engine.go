@@ -72,6 +72,8 @@ type Options struct {
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
 	Fresh bool
+	// readAll takes no answer about a file from the run before.
+	readAll bool
 	// Fixes asks for the fixes of the issues (see report.Issue.Fix), which a
 	// result without a change since the last run leaves out otherwise.
 	Fixes bool
@@ -226,6 +228,8 @@ type Result struct {
 	Headers []string
 	Part    *Part
 	sight   *sight // with Options.Fresh
+	// hashes returns that of a file as the findings are about it.
+	hashes func(path string) (cache.Key, bool)
 	// Listed are the packages of the main modules, set only with
 	// Options.Listed, as are TypeErrors, those in linted packages and in those
 	// with an edited file when there is one, and Hidden, the findings that the

@@ -56,7 +56,7 @@ func Nearest(presets Presets) *Lookup {
 // NearestWith is Nearest as it will be once the file at path holds data. The
 // path is absolute.
 func NearestWith(path string, data []byte, presets Presets) *Lookup {
-	from := source{presets, func(p string) ([]byte, error) {
+	from := source{presets: presets, readFile: func(p string) ([]byte, error) {
 		if p == path {
 			return data, nil
 		}
@@ -77,7 +77,7 @@ func NearestWith(path string, data []byte, presets Presets) *Lookup {
 // Edited returns the lookup as it will be once files hold other text. The files go by
 // their RealPath.
 func (l *Lookup) Edited(files map[string][]byte, presets Presets) (*Lookup, error) {
-	from := source{presets, func(p string) ([]byte, error) {
+	from := source{presets: presets, readFile: func(p string) ([]byte, error) {
 		// A file can also be read through a link to itself.
 		if real, err := filepath.EvalSymlinks(p); err == nil {
 			if data, ok := files[real]; ok {
@@ -112,7 +112,7 @@ func (l *Lookup) Unsaved() bool {
 
 // NearestIn is Nearest for a copy of files, of which at tells where to read one.
 func NearestIn(at func(path string) string, presets Presets) *Lookup {
-	from := source{presets, func(p string) ([]byte, error) { return os.ReadFile(at(p)) }}
+	from := source{presets: presets, readFile: func(p string) ([]byte, error) { return os.ReadFile(at(p)) }}
 	l := newLookup(func(p string) (*Config, error) {
 		if p == "" {
 			return Default("", presets)
