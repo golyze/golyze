@@ -265,6 +265,60 @@ func (j *judging) unmatched(all []baseline.Judgment) ([]baseline.Judgment, error
 	return out, nil
 }
 
+// outdated counts the judgments of a rule that a change of the source of the rules or
+// of the options ended. A judgment can be in both numbers.
+type outdated struct{ all, source, options int }
+
+// outdatedOf returns, by homeOf, what is outdated of the judgments of the rule.
+func (j *judging) outdatedOf(all []baseline.Judgment) (map[string]outdated, error) {
+	out, seen := map[string]outdated{}, map[string]bool{}
+	add := func(g baseline.Judgment, state engine.RuleState, home string) {
+		source, options := state.Changed(g)
+		if seen[g.Path] = true; !source && !options {
+			return
+		}
+		n := out[home]
+		n.all++
+		if source {
+			n.source++
+		}
+		if options {
+			n.options++
+		}
+		out[home] = n
+	}
+	for i, judgments := range engine.JudgmentsOf(j.findings, all) {
+		f := j.findings[i]
+		for _, g := range judgments {
+			state, err := j.state(f)
+			if err != nil {
+				return nil, err
+			}
+			if !seen[g.Path] {
+				add(g, state, f.Home)
+			}
+		}
+	}
+	for _, g := range all {
+		name, _ := g.Place()
+		// As unmatched.
+		if seen[g.Path] || !filepath.IsLocal(filepath.FromSlash(name)) {
+			continue
+		}
+		file := filepath.Join(j.root, filepath.FromSlash(name))
+		state, err := j.stateOf(file, file)
+		if err != nil {
+			return nil, err
+		}
+		home, err := j.homeOf(file, j.rule)
+		if err != nil {
+			return nil, err
+		}
+		add(g, state, home)
+	}
+	return out, nil
+}
+
 // setupRuleSample is `golyze rule sample`: it prints the findings of a rule that
 // are to be read, to judge the rule by them.
 func setupRuleSample(fs *flag.FlagSet) runFunc {

@@ -245,7 +245,7 @@ local/errcheck             14      10               1        1           2     0
   A fix on another line is under "line unchanged".
 ```
 
-It lints the module and lists the rules that have a finding, a suppression or a judgment that counts.
+It lints the module and lists the rules that have a finding, a suppression or a judgment, unless the rule is off for all that was judged.
 
 | Column | Meaning |
 |---|---|
@@ -260,6 +260,12 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 - **Two [rules of your own](custom-rules.md) with one ID**, in modules that do not see each other, have a row each, with their own numbers, in the order of their directories of rules. Each row, and its verdict, names the directory relative to the module root, as in `local/noprintln (sub/.golyze/rules)`, and `--format json` has it as `Dir`. The second table counts the two as one.
 - **A renamed finding counts once.** A judged finding loses its judgment in `golyze rule sample`, and can be judged again, when its function is renamed or moved to another package. One outside a function (on the package clause, an import, a `_` declaration or `init`) also loses it when its file is renamed. The two judgments then count as one here and for [`golyze rule demote`](#golyze-rule-demote).
 - **A removed finding can count with another.** golyze cannot tell a rename from a removal: a judgment whose function or file is gone counts together with that of a finding that has the same line elsewhere, apart from the name of the function or declaration.
+- **Judgments that no longer [count](#golyze-feedback)** because the source of the rules or the options changed are in no column. A line below the table says how many files of a rule these are and which of the two changed, and `--format json` has the number as `Outdated`:
+
+  ```text
+  local/no_time_now: 30 judgments in .golyze/feedback no longer count, since the source of the rules in .golyze/rules has changed. To judge the findings again, run golyze rule sample local/no_time_now
+  ```
+
 - **Judgments of a rule that is gone or was renamed** do not count, and golyze names their files on stderr. After a rename, [`golyze rule rename`](#golyze-rule-rename) gives them the new ID.
 - **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.

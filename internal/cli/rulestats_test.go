@@ -124,8 +124,56 @@ func TestRuleStatsOtherReportsAndChanges(t *testing.T) {
 
 	put(t, map[string]string{"b.go": "package m\n"})
 	change(t, rulesFile, "is for debugging", "is for tests")
-	if got := stats(t).Rules[0]; got.Judged != 0 || got.OtherReports != 0 {
+	if got := stats(t).Rules[0]; got.Judged != 0 || got.OtherReports != 0 || got.Outdated != 31 {
 		t.Errorf("after the rule changed: %+v", got)
+	}
+}
+
+func TestRuleStatsOutdatedJudgments(t *testing.T) {
+	const inRules = " in .golyze/feedback no longer counts, since the source of the rules in .golyze/rules has changed."
+	printlns(t, 2)
+	change(t, ".golyze.yaml", "shadow\n", "shadow\n  govet/unusedresult: error\n")
+	put(t, map[string]string{
+		"b.go":   "package m\n\nimport \"errors\"\n\nfunc G() {\n\terrors.New(\"x\")\n}\n",
+		"c/c.go": "package c\n\nfunc F() {\n\tprintln()\n}\n",
+	})
+	rows := func(judged, wrong, errors string) string {
+		return "rule                level   findings  judged  not useful  suppressed  other reports\n" +
+			"govet/unusedresult  error          1       " + errors + "           0              0\n" +
+			"local/noprintln     shadow         3       " + judged + wrong + "           0              0\n\n"
+	}
+	succeed(t, "feedback", "local/noprintln", "c/c.go:4", "--not-useful", "--reason", "meant")
+	succeed(t, "feedback", "govet/unusedresult", "b.go:6", "--useful")
+	change(t, rulesFile, "is for debugging", "is for tests")
+	again := "local/noprintln: 1 judgment" + inRules + " To judge the findings again, run golyze rule sample local/noprintln\n"
+	wantStats(t, rows("0", "     too few", "1      0 (0%)")+"govet/unusedresult: meets the 10% bar.\n"+again)
+
+	// The judgment is of the options too, and the files stay after another try.
+	change(t, ".golyze.yaml", "unusedresult: error\n", "unusedresult: {level: error, options: {funcs: [errors.New]}}\n")
+	judgeSample(t, 2, 0)
+	succeed(t, "feedback", "local/noprintln", "c/c.go:4", "--useful")
+	wantStats(t, rows("3", "      0 (0%)", "0     too few")+"local/noprintln: meets the 10% bar.\n"+
+		"govet/unusedresult: 1 judgment in .golyze/feedback no longer counts, since the options of the rule have changed. To judge the findings again, run golyze rule sample govet/unusedresult\n"+
+		"local/noprintln: 1 judgment"+inRules+"\n")
+
+	// With the --config that the row is about, and also for a rule that finds nothing now.
+	put(t, map[string]string{"ci/ci.yaml": "extends: [../.golyze.yaml]\n"})
+	if out := succeed(t, "rule", "stats", "--config", "ci/ci.yaml"); !strings.Contains(out, "golyze rule sample govet/unusedresult --config ci/ci.yaml\n") {
+		t.Errorf("with --config:\n%s", out)
+	}
+	change(t, rulesFile, "is for tests", "is for debugging and tests")
+	put(t, map[string]string{"a.go": "package m\n", "c/c.go": "package c\n"})
+	if got := stats(t).Rules; len(got) != 2 || got[1].Findings != 0 || got[1].Outdated != 4 {
+		t.Errorf("without findings: %+v", got)
+	}
+	if out := succeed(t, "rule", "stats", "local/noprintln"); !strings.HasSuffix(out, "\nlocal/noprintln: 4 judgments in .golyze/feedback no longer count, since the source of the rules in .golyze/rules has changed.\n") {
+		t.Errorf("without findings:\n%s", out)
+	}
+
+	// Turned off, the rule is as it was.
+	change(t, ".golyze.yaml", "noprintln: shadow", "noprintln: off")
+	if got := stats(t, "local/noprintln").Rules; len(got) != 1 || got[0].Outdated != 0 {
+		t.Errorf("off: %+v", got)
 	}
 }
 
