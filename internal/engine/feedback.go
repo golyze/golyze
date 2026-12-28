@@ -221,7 +221,17 @@ func marked(c *config.Config, id string) bool {
 
 // Counts reports whether a judgment of a finding in the file still counts.
 func (s RuleState) Counts(j baseline.Judgment) bool {
-	return !s.Off && j.Detects == s.Detects && sameOptions(j.Options, s.Options)
+	source, options := s.Changed(j)
+	return !s.Off && !source && !options
+}
+
+// Changed reports whether the source of the rules, or the options, are others than
+// when the finding was judged, in a file that has the rule on.
+func (s RuleState) Changed(j baseline.Judgment) (source, options bool) {
+	if s.Off {
+		return false, false
+	}
+	return j.Detects != s.Detects, !sameOptions(j.Options, s.Options)
 }
 
 // sameOptions compares what two sets of options say, whichever types hold it.

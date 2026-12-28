@@ -51,6 +51,10 @@ type ruleNumbers struct {
 	Level                       string
 	Findings, Judged, NotUseful int
 	Suppressed, OtherReports    int
+	// Outdated are the judgments that a change of the rules or of the options ended.
+	Outdated int
+	// outdated says so in the text, and is empty without any.
+	outdated string
 	// TooFew: the judgments are not enough for the share.
 	TooFew bool
 	// AboveBar and MeetsBar say what more or less than 10% not useful means.
@@ -112,7 +116,7 @@ func setupRuleStats(fs *flag.FlagSet) runFunc {
 		}
 		j.sayGone(inv.stderr, judgments)
 		stats := ruleStats{}
-		if stats.Rules, err = j.measure(); err != nil {
+		if stats.Rules, err = j.measure(*cfgPath); err != nil {
 			return fail(err)
 		}
 		// The log is no part of the repository, and a broken one stops nothing.
@@ -164,8 +168,9 @@ func (j *judging) sayGone(w io.Writer, judgments []baseline.Judgment) {
 }
 
 // measure returns the numbers of the rule of j, or of every rule that has a
-// finding, a suppression or a judgment that counts.
-func (j *judging) measure() ([]ruleNumbers, error) {
+// finding, a suppression or a judgment, unless the rule is off for what was judged.
+// cfgPath is the --config of the run.
+func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 	var module string
 	for _, dir := range j.res.ModuleDirs {
 		if real(dir) == real(j.root) {
@@ -232,13 +237,16 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 			if len(j.res.Untyped) > 0 || unshown {
 				u.All = false
 			}
-			n := ruleNumbers{Rule: id, Findings: len(of.current), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id][of.home], OtherReports: u.Others, TooFew: !u.Known()}
-			if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 {
+			n := ruleNumbers{Rule: id, Findings: len(of.current), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id][of.home], OtherReports: u.Others, Outdated: of.outdated.all, TooFew: !u.Known()}
+			if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 && n.Outdated == 0 {
 				continue
 			}
 			n.AboveBar, n.MeetsBar = u.Known() && u.AboveBar(), u.Known() && u.BelowBar() && !unshown
 			if of.home != "" && j.shares(id) {
 				n.Dir = rel(of.home)
+			}
+			if n.Outdated > 0 {
+				n.outdated = r.sayOutdated(n, of, cfgPath)
 			}
 			level, err := r.level(of.home)
 			if err != nil {
@@ -252,6 +260,37 @@ func (j *judging) measure() ([]ruleNumbers, error) {
 		}
 	}
 	return out, nil
+}
+
+// sayOutdated says how many judgments of a rule no longer count and why, and how to
+// judge again while there are too few.
+func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, cfgPath string) string {
+	// From the module root, as the rest of what stats prints.
+	top := real(j.root)
+	rel := shownFrom(top)
+	var why []string
+	if of.outdated.source > 0 {
+		why = append(why, "the source of the rules in "+rel(of.home))
+	}
+	if of.outdated.options > 0 {
+		why = append(why, "the options of the rule")
+	}
+	do, has := "count", "has"
+	if n.Outdated == 1 {
+		do = "counts"
+	}
+	if len(why) > 1 || of.outdated.source == 0 {
+		has = "have"
+	}
+	out := fmt.Sprintf("%s: %s in %s no longer %s, since %s %s changed.", n.name(), count(n.Outdated, "judgment"), rel(baseline.FeedbackDir(top)), do, strings.Join(why, " and "), has)
+	if n.TooFew && n.Findings > 0 {
+		command := "golyze rule sample " + shellWord(n.Rule)
+		if cfgPath != "" {
+			command += " --config " + shellWord(cfgPath)
+		}
+		out += fmt.Sprintf(" To judge the findings again, run %s", command)
+	}
+	return out
 }
 
 // shares reports whether two rules of the repository have the ID. It goes by the
@@ -278,11 +317,13 @@ type ofRule struct {
 	// rest of those.
 	current [][]baseline.Judgment
 	others  []baseline.Judgment
+	// outdated has the judgments that do not count any more.
+	outdated outdated
 }
 
 // judgedFor returns j for one ID with its findings, and for each rule that has
 // the ID what it has. more names rules that are listed without a finding or a
-// judgment. There is at least one.
+// judgment that counts. There is at least one.
 func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []string) (r judging, rules []*ofRule, err error) {
 	r = *j
 	r.rule = id
@@ -295,6 +336,10 @@ func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []str
 		return r, nil, err
 	}
 	others, err := r.unmatched(about)
+	if err != nil {
+		return r, nil, err
+	}
+	ended, err := r.outdatedOf(about)
 	if err != nil {
 		return r, nil, err
 	}
@@ -316,6 +361,9 @@ func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []str
 			return r, nil, err
 		}
 		of(home).others = append(of(home).others, g)
+	}
+	for home, n := range ended {
+		of(home).outdated = n
 	}
 	for _, home := range more {
 		of(home)
@@ -483,6 +531,11 @@ func (s ruleStats) write(w io.Writer) {
 	for _, n := range s.Rules {
 		if n.MeetsBar {
 			verdicts = append(verdicts, n.name()+": meets the 10% bar.")
+		}
+	}
+	for _, n := range s.Rules {
+		if n.outdated != "" {
+			verdicts = append(verdicts, n.outdated)
 		}
 	}
 	if len(verdicts) > 0 {
