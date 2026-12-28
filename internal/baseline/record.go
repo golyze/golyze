@@ -138,7 +138,7 @@ func LoadInConflict(root string, unmerged []string) (*Record, error) {
 // module, that of the code before the change.
 func (r *Record) Resolve(before Counts) error {
 	for _, path := range r.Conflicts {
-		rule, err := r.ruleOf(path)
+		rule, err := r.RuleOf(path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", escape.Text(path), err)
 		}
@@ -218,7 +218,7 @@ func (r *Record) parse() error {
 			return &OldError{r.root, escape.Text(f.Path)}
 		}
 		if err == nil {
-			f.Rule, err = r.ruleOf(f.Path)
+			f.Rule, err = r.RuleOf(f.Path)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", escape.Text(f.Path), err))
@@ -232,8 +232,8 @@ func (r *Record) parse() error {
 	return errors.Join(errs...)
 }
 
-// ruleOf returns the rule that a file is about.
-func (r *Record) ruleOf(file string) (string, error) {
+// RuleOf returns the rule that a file is about.
+func (r *Record) RuleOf(file string) (string, error) {
 	rel, err := filepath.Rel(Path(r.root), file)
 	if err != nil {
 		return "", err

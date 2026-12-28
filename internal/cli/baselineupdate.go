@@ -207,8 +207,9 @@ type moduleUpdate struct {
 	record  *baseline.Record
 	want    baseline.Counts
 	refused []report.Issue
-	// dropped are the numbers that dropOff took out, by rule.
-	dropped map[string]int
+	// dropped are the numbers that dropOff took out, by rule, and unknown those of
+	// rules that this golyze does not have.
+	dropped, unknown map[string]int
 	// gone is how many violations the record keeps that the run saw are gone, since
 	// the change did not touch their code.
 	gone int
@@ -323,6 +324,10 @@ func (u *moduleUpdate) numbers() error {
 	for rule := range u.record.Violations.Totals() {
 		unknown[rule] = totals[rule] == 0 && !u.exists(rule)
 	}
+	if err := u.resolvable(totals); err != nil {
+		return err
+	}
+	u.unknown = map[string]int{}
 	hidden := u.hidden()
 	gone := baseline.Counts{}
 	for e, n := range u.record.Violations {
@@ -334,9 +339,19 @@ func (u *moduleUpdate) numbers() error {
 			}
 			left = lower
 		}
+		if unknown[e.Rule] {
+			ok, err := u.covers(e)
+			if err != nil {
+				return err
+			}
+			if ok {
+				u.unknown[e.Rule] += n
+			}
+		}
 		switch {
-		case unknown[e.Rule]:
+		case unknown[e.Rule] && isLocal(e.Rule):
 			delete(u.want, e)
+		case unknown[e.Rule]:
 		case left >= n, missing(e), hidden(e):
 		case left == 0:
 			delete(u.want, e)
@@ -348,7 +363,7 @@ func (u *moduleUpdate) numbers() error {
 	if u.dropOff {
 		reach := u.now.Reach(u.dir)
 		for e := range u.record.Violations {
-			if u.want[e] == 0 || there[e] > 0 || reach(e) != engine.RuleOff || hidden(e) {
+			if u.want[e] == 0 || there[e] > 0 || unknown[e.Rule] || reach(e) != engine.RuleOff || hidden(e) {
 				continue
 			}
 			if ok, err := u.covers(e); err != nil {
@@ -384,6 +399,26 @@ func (u *moduleUpdate) numbers() error {
 		}
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
+	return nil
+}
+
+// isLocal reports whether a rule that does not exist is gone for good. The rules of the
+// repository are in the same commit as the record. One of golyze itself can also be of
+// a newer version, whose record this one must not lose.
+func isLocal(rule string) bool { return strings.HasPrefix(rule, "local/") }
+
+// resolvable returns an error when a file in the conflict of a merge is of a rule that
+// only another golyze can have. totals are the numbers in the code, by rule.
+func (u *moduleUpdate) resolvable(totals map[string]int) error {
+	for _, path := range u.record.Conflicts {
+		rule, err := u.record.RuleOf(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", escape.Text(path), err)
+		}
+		if !isLocal(rule) && totals[rule] == 0 && !u.exists(rule) {
+			return fmt.Errorf("%s: cannot resolve the conflict, since golyze %s has no such rule: use a version that has it, or, if golyze removed the rule, remove the file with git rm", escape.Text(path), version())
+		}
+	}
 	return nil
 }
 
@@ -583,7 +618,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		if len(u.modules) > 1 {
 			in = " in " + escape.Text(rel(m.dir))
 		}
-		m.writeRules(w, in)
+		m.writeRules(w, in, rel)
 	}
 	written := map[string][]string{}
 	for i, m := range u.modules {
@@ -655,13 +690,22 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 
 // writeRules prints how the numbers of each rule changed. in names the module when
 // there are several.
-func (u *moduleUpdate) writeRules(w io.Writer, in string) {
+func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) string) {
 	before, after := u.record.Violations.Totals(), u.want.Totals()
 	more, fewer, moved := u.differences()
 	rules := maps.Clone(before)
 	maps.Copy(rules, after)
 	for _, rule := range slices.Sorted(maps.Keys(rules)) {
 		var parts []string
+		switch n := u.unknown[rule]; {
+		case n > 0 && isLocal(rule):
+			fmt.Fprintf(w, "%s: %d dropped, since no rule has this ID%s\n", escape.Text(rule), n, in)
+			continue
+		case n > 0:
+			file := filepath.Join(baseline.Path(u.dir), filepath.FromSlash(rule)+".yaml")
+			fmt.Fprintf(w, "%s: kept %s%s, since golyze %s has no such rule; only if golyze removed the rule, delete %s\n", escape.Text(rule), count(n, "recorded finding"), in, version(), escape.Text(rel(file)))
+			continue
+		}
 		if n := more[rule]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d more", n))
 		}
@@ -736,6 +780,10 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 		n := 0
 		for entry, less := range fewer[module] {
 			if e, err := baseline.ParseEntry(entry); err == nil {
+				// golyze baseline update keeps these.
+				if _, unknown := linters.Lookup(e.Rule); unknown != nil && !isLocal(e.Rule) {
+					continue
+				}
 				recorded := record.Violations[e]
 				left := recorded - less
 				if edits != nil {
