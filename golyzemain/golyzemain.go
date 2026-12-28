@@ -51,6 +51,7 @@ func RuleModules(analyzers ...int) {
 	engine.GoRulesHeld, engine.GoRulesFollow, engine.GoRuleModules = info.Held, info.Follows, info.RuleDirs
 	engine.GoRulesStateful = engine.StatefulRules(info.Stateful, info.Modules, analyzers)
 	engine.GoRulesBuild = info.Build()
+	cli.BuiltBy = info.Version
 	engine.GoRulesOpening = engine.OpeningRules(info.Opening, info.Modules, analyzers)
 }
 

@@ -181,6 +181,22 @@ func TestBaselineUpdateOfMovedCode(t *testing.T) {
 	wantSinceHead(t, 0, "0 new since HEAD (5 existing not shown)\n")
 }
 
+// The name of a method has its receiver, which can become a pointer.
+func TestMethodWithAnotherReceiver(t *testing.T) {
+	changedRepo(t)
+	const src = "package lib\n\nimport \"errors\"\n\nfunc Load() {}\n\ntype T struct{}\n\nfunc (t T) M(v int) { errors.New(\"a\") }\n\nfunc (t T) Other(v int) { errors.New(\"a\") }\n"
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "lib/lib.go": src})
+	record(t, 0, "recorded 2 findings in FILE\n")
+	commitAll(t)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "(t T) M(v int) {", "(t *T) M(w string) {", 1)})
+	const gone = "1 recorded finding is gone; run: golyze baseline update\n"
+	wantSinceHead(t, 0, gone+"0 new since HEAD (2 existing not shown)\n")
+	updates(t, 0, "govet/unusedresult: 1 moved\n"+matches, "lib:(*T).M:govet/unusedresult 1\nlib:(T).Other:govet/unusedresult 1\n")
+	commitAll(t)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "\"a\") }\n\n", "\"a\"); errors.New(\"a\") }\n\n", 1)})
+	wantSinceHead(t, 1, "lib/lib.go:9 govet/unusedresult\n"+gone+"1 new since HEAD (2 existing not shown)\n")
+}
+
 // The baseline moves with its module.
 func TestRunChangedWithTheBaselineOfAMovedModule(t *testing.T) {
 	changedRepo(t)

@@ -97,9 +97,9 @@ func findGolyze(dirs []string, stderr io.Writer) (string, error) {
 		exe, _ := os.Executable()
 		// As the golyze that built this one does it, for the same binaries.
 		info := worker.InfoOf(exe)
-		o.SourceDir, o.BuildID, o.Published, o.Release = info.SourceDir, info.BuildID, info.Published, info.Release
+		o.SourceDir, o.BuildID, o.Version, o.Published, o.Release = info.SourceDir, info.BuildID, info.Version, info.Published, info.Release
 	} else {
-		o.SourceDir, o.BuildID, o.Published, o.Release = engine.SourceDir(), engine.BinaryID(), worker.PublishedSource(), worker.ThisRelease()
+		o.SourceDir, o.BuildID, o.Version, o.Published, o.Release = engine.SourceDir(), engine.BinaryID(), version(), worker.PublishedSource(), worker.ThisRelease()
 	}
 	return holdGolyze(o)
 }

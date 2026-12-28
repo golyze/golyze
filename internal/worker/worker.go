@@ -60,8 +60,10 @@ type Info struct {
 	Opening  []rulescan.Opening
 	// To build golyze with other rules as this one was.
 	SourceDir, BuildID string
-	Published          Published
-	Release            Release
+	// Version is that of the golyze that built this one, which go does not know here.
+	Version   string
+	Published Published
+	Release   Release
 	// Compiled are the packages that a build from the packages of Release compiled. It
 	// is nil for a full build, and InFull says why it was one.
 	Compiled []string
@@ -88,6 +90,7 @@ type Options struct {
 	RuleBuild string // BuildAuto, BuildPrebuilt or, also when empty, BuildFull
 	Release   Release
 	BuildID   string          // identifies the running golyze build
+	Version   string          // what the running golyze says that it is
 	InFull    func(why error) // told when a build with BuildPrebuilt was a full one all the same
 	Env       []string        // environment for the go command; nil is the current one
 	Log       io.Writer       // where to say why the first build of a release takes long; nil for nowhere
@@ -222,7 +225,7 @@ func main() {
 	// golyze and the rule modules, whose own go.sum files pin the rest.
 	flags := "-mod=readonly"
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
-	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published, Release: o.Release}
+	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Version: o.Version, Published: o.Published, Release: o.Release}
 	fullEnv := env
 	fullFlags := []string{"-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}
 	var pre *prebuilt

@@ -346,6 +346,7 @@ func TestAddRefused(t *testing.T) {
 		"broken":       {query: "example.com/lints/broken", want: []string{"does not build", "broken.go"}},
 		"no path":      {query: "errcheck", want: []string{"is not the import path"}},
 		"a flag":       {query: "-u", want: []string{"is not the import path"}},
+		"gocritic":     {query: "github.com/go-critic/go-critic/checkers/analyzer@v0.15.0", want: []string{"lacks about 40 checks", "#gocritic-as-a-rule"}},
 		"a removal":    {query: "example.com/lints/one@none", want: []string{"removes a module"}},
 		"a built list": {files: module(declare("rules", "var Analyzers = all()\n\nfunc all() []*analysis.Analyzer { return nil }")), query: "example.com/lints/one", want: []string{"not written as a list"}, steps: []string{"one.Analyzer,"}},
 		"a broken module": {

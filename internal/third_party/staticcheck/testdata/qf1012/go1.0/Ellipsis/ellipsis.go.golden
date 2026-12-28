@@ -1,0 +1,14 @@
+package pkg
+
+import (
+	"bytes"
+	"fmt"
+)
+
+func variadic(buf *bytes.Buffer, format string, args ...interface{}) {
+	fmt.Fprintf(buf, format, args...) //@ diag(`Use fmt.Fprintf`)
+	fmt.Fprint(buf, args...)          //@ diag(`Use fmt.Fprint`)
+	fmt.Fprintln(buf, args...)        //@ diag(`Use fmt.Fprintln`)
+	fmt.Fprintf(buf, format, args...) //@ diag(`Use fmt.Fprintf`)
+	fmt.Fprint(buf, args)             //@ diag(`Use fmt.Fprint`)
+}

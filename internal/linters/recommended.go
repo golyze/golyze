@@ -66,7 +66,8 @@ var recommended = map[string]bool{
 }
 
 // modern has the rules of `golyze:modern`: those of `go fix` in the Go release
-// that golyze is built with. Each is on in test files too.
+// that golyze is built with, as the golang.org/x/tools in go.mod has them. Each is on
+// in test files too.
 var modern = []string{
 	"govet/hostport",
 	"govet/inline",

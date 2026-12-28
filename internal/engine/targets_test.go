@@ -410,12 +410,13 @@ func targetsTree(t *testing.T) (root string, lint func(dir string, args ...strin
 		"app/go.mod":           "module app\n\ngo 1.25\n",
 		"app/m.go":             src,
 		"app/app/README":       "",
-		"work/go.work":         "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n",
+		"work/go.work":         "go 1.25\n\nuse (\n\t./a\n\t./b\n\t./empty\n)\n",
 		"work/a/go.mod":        "module example.com/a\n\ngo 1.25\n",
 		"work/a/a.go":          src,
 		"work/b/go.mod":        "module example.com/b\n\ngo 1.25\n",
 		"work/b/b.go":          src,
 		"work/work/README":     "",
+		"work/empty/go.mod":    "module example.com/empty\n\ngo 1.25\n",
 		"work/unused/go.mod":   "module example.com/unused\n\ngo 1.25\n",
 		"work/unused/u.go":     src,
 		"work/unused/in/i.go":  src,
@@ -582,6 +583,9 @@ func TestTargetErrorsProposeWhatWorks(t *testing.T) {
 		{dir: "m", arg: "example.com/...", want: " (the directory hides what example.com/... means to the go command: for that, use ./...)", use: []string{"./..."}},
 		{dir: "app", arg: "ap...", want: " (the directory hides what ap... means to the go command: for that, use ./...)", use: []string{"./..."}},
 		{dir: "work", arg: "work", want: none("work/work") + " (the directory hides what work means to the go command: for that, use ./a/... ./b/...)", use: []string{"./a/...", "./b/..."}},
+
+		// A pattern of directories is no import path.
+		{dir: "work/empty", arg: "./...", want: ""},
 
 		// The workspace does not use the module.
 		{dir: "work/unused", arg: "./...", want: ": pattern ./...: directory prefix . does not contain modules listed in go.work or their selected dependencies (go.work does not use this module: run go work use ., or to lint the module by itself, run golyze with GOWORK=off)"},

@@ -64,6 +64,8 @@ copies:
         change: Makes the bindings on first use, can be used again after Reset, and finds fields and symbols with less work.
       simple/s1011/s1011.go:
         change: Uses purity.Lazy.
+      staticcheck/sa1006/sa1006.go:
+        change: Its fix reaches to the place where that of govet's printf inserts text.
       staticcheck/sa1016/sa1016.go:
         change: Offers no fix that leaves the call without signals, and SIGTERM only for Notify.
       staticcheck/sa1019/sa1019.go:
@@ -102,7 +104,7 @@ copies:
         change: Tests the call before the pattern match.
       qf1012/qf1012.go:
         from: [quickfix/qf1012/qf1012.go]
-        change: Tests the call before the pattern match.
+        change: Tests the call before the pattern match, and its fix keeps the `...` of a call.
       s1008/s1008.go:
         from: [simple/s1008/s1008.go]
         change: Tests the statements before the pattern match.
@@ -217,6 +219,8 @@ copies:
       testdata/redundanttype/go1.27/GenericMethod/generic.go.golden: Its fixes.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.
+      testdata/qf1012/go1.0/Ellipsis/ellipsis.go: Test data of QF1012 for calls with `...`.
+      testdata/qf1012/go1.0/Ellipsis/ellipsis.go.golden: Its fixes.
       testdata/sa1016/signals.go: Test data, in place of upstream's for SA1016.
       testdata/sa1016/signals.go.golden: Its fixes.
       typeset_test.go: Compares the type sets of honnef's copy with NormalTerms.
@@ -299,4 +303,5 @@ copies:
       stdsymbols/stdsymbols.go: Finds the packages that export some names, for the imports that fixes add and names a package from its path.
       stdversion/memo.go: Keeps the symbols that are too new for the run.
       stdversion/newer.go: Lists the too new symbols that a package uses, for the fixes that golyze leaves out.
+      stdversion/symbol.go: Tells whether a file can use a symbol of the standard library.
       stdversion/stdversion_test.go: Runs upstream's test data through the copy.

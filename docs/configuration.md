@@ -114,7 +114,7 @@ golyze reads the `require` line of the module's `go.mod`. A `replace` to another
 golyze has two presets. Each of their rules is an `error`, and what they hold changes only in releases that raise the minor version. [Rules](rules.md) says which rule is in which.
 
 - **`golyze:recommended`** has rules about mistakes: code that panics, hangs, loses an error, gives a wrong result or does nothing. Each was shown to be about such a mistake in a program that runs, and ordinary code that is right gets no finding from it as far as is known. Without a `.golyze.yaml`, these rules apply. Two more are about [suppression comments](#suppressions): `golyze/foreign-suppression` and `golyze/suppression-reason`.
-- **`golyze:modern`** has the rules that rewrite code to a newer form of Go, such as `for i := range n`. They are what `go fix` of the Go release that golyze is built with applies, without the two analyzers that `go vet` has too. The code they report works, so they are for a repository that wants one form everywhere.
+- **`golyze:modern`** has the rules that rewrite code to a newer form of Go, such as `for i := range n`. They are the analyzers of `go fix`, without the two that `go vet` has too. golyze has them from a release of `golang.org/x/tools`, which can be newer than the one in your Go, so they can rewrite code that `go fix` leaves alone. The code they report works, so they are for a repository that wants one form everywhere.
 
 `golyze:recommended` leaves out what `go test` and the compiler report anyway, such as `govet/printf`. For a repository whose agents do not run `go test`, turn those on by their ID.
 

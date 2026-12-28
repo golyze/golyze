@@ -120,7 +120,7 @@ func holdStandIn(o worker.Options) (string, error) {
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	info, err := json.Marshal(worker.Info{RuleDirs: o.RuleDirs, SourceDir: o.SourceDir, BuildID: o.BuildID, Published: o.Published})
+	info, err := json.Marshal(worker.Info{RuleDirs: o.RuleDirs, SourceDir: o.SourceDir, BuildID: o.BuildID, Version: o.Version, Published: o.Published})
 	if err != nil {
 		return "", err
 	}

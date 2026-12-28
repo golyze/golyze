@@ -194,3 +194,17 @@ func TestLocalOptionDeclarations(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+func TestFixImportsOption(t *testing.T) {
+	for from, want := range map[string]string{
+		"github.com/catenacyber/perfsprint/analyzer (github.com/catenacyber/perfsprint@v0.10.1)": "false",
+		"example.com/shop/rules": "true",
+	} {
+		a := &analysis.Analyzer{Name: "perfsprint"}
+		on := a.Flags.Bool("fiximports", true, "fix the imports")
+		leaveImports(a, from)
+		if f := a.Flags.Lookup("fiximports"); fmt.Sprint(*on) != want || f.DefValue != want {
+			t.Errorf("%s: %v by default %s, want %s", from, *on, f.DefValue, want)
+		}
+	}
+}

@@ -104,7 +104,7 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 
 ### Linters that golyze can run
 
-These are the linters that at least 13 of the 75 repositories turn on, without the default five. modernize is built in, with [a rule for each check](rules.md#modernize). For the others, run `golyze rule add` with the package:
+These are the linters that at least 13 of the 75 repositories turn on, without the default five. modernize is built in, with [a rule for each check](rules.md#modernize), and gocritic needs [some Go](#gocritic-as-a-rule). For the others, run `golyze rule add` with the package:
 
 | Linter | Package |
 |---|---|
@@ -117,7 +117,6 @@ These are the linters that at least 13 of the 75 repositories turn on, without t
 | exhaustive | `github.com/nishanths/exhaustive` |
 | forbidigo | `github.com/ashanbrown/forbidigo/v2/pkg/analyzer` |
 | gocheckcompilerdirectives | `4d63.com/gocheckcompilerdirectives/checkcompilerdirectives` |
-| gocritic | `github.com/go-critic/go-critic/checkers/analyzer` |
 | goprintffuncname | `github.com/golangci/go-printf-func-name/pkg/analyzer` |
 | gosec | `github.com/securego/gosec/v2/goanalysis` |
 | importas | `github.com/julz/importas` |
@@ -136,8 +135,6 @@ These are the linters that at least 13 of the 75 repositories turn on, without t
 | usetesting | `github.com/ldez/usetesting` |
 | wastedassign | `github.com/sanposhiho/wastedassign/v2` |
 
-gocritic gets the ID `local/ruleguard`, after the name that its analyzer has.
-
 These need a few lines of Go, because the package has several analyzers or its analyzer takes settings. `golyze rule add` prints what the package offers:
 
 | Linter | Package |
@@ -150,6 +147,7 @@ These need a few lines of Go, because the package has several analyzers or its a
 
 ### Linters that `golyze rule add` cannot add
 
+- **gocritic** has an analyzer, but it lacks about 40 of the checks, such as `assignOp` and `unslice`, and says nothing when an option turns one of them on. `golyze rule add` refuses it. [Below](#gocritic-as-a-rule) is a rule that runs them all.
 - **dogsled, dupl, goconst, godot, misspell, prealloc, revive, unconvert and unparam** offer no [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer that it could add. With 20 to 70 lines of Go in `.golyze/rules`, each of them runs in golyze. [Below](#unconvert-as-a-rule) is the code for unconvert.
 - **Two rules of revive** have a counterpart that it can add. In 46 public repositories, `github.com/gostaticanalysis/unuseparam` reported every line that `unused-parameter` did, and `github.com/nishanths/predeclared/passes/predeclared` 90% of those of `redefines-builtin-id`.
 - **nolintlint** is a part of golangci-lint. For golyze's own comments, there are [`golyze/suppression-reason` and `golyze/unused-suppression`](configuration.md#suppressions).
@@ -240,6 +238,87 @@ go mod tidy
 ```
 
 Then turn on `local/unconvert` in `.golyze.yaml`, and record the old findings with `golyze baseline update`.
+
+### gocritic as a rule
+
+This rule runs the checks that golangci-lint runs by default: all but those that gocritic tags as experimental, opinionated or about performance. `options` turn on others and turn some off, as in `options: { enable: hugeParam, disable: "unslice, elseif" }`. The rule has no settings for a single check.
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/go-critic/go-critic/checkers"
+	"github.com/go-critic/go-critic/linter"
+	"golang.org/x/tools/go/analysis"
+)
+
+// Analyzers are the rules. The ID of each is local/ and the analyzer's Name.
+var Analyzers = []*analysis.Analyzer{gocritic}
+
+var gocritic = &analysis.Analyzer{Name: "gocritic", Doc: "run the checks of gocritic", Run: runGocritic}
+
+var enable, disable string
+
+func init() {
+	gocritic.Flags.StringVar(&enable, "enable", "", "checks that are off by default, separated by commas")
+	gocritic.Flags.StringVar(&disable, "disable", "", "checks to turn off, separated by commas")
+	// Without this, gocritic lacks the checks that it writes as ruleguard rules.
+	if err := checkers.InitEmbeddedRules(); err != nil {
+		panic(err)
+	}
+}
+
+func runGocritic(pass *analysis.Pass) (any, error) {
+	on := map[string]bool{}
+	for _, info := range linter.GetCheckersInfo() {
+		on[info.Name] = !slices.ContainsFunc(info.Tags, func(tag string) bool {
+			return tag == linter.ExperimentalTag || tag == linter.OpinionatedTag || tag == linter.PerformanceTag
+		})
+	}
+	for value, names := range map[bool]string{true: enable, false: disable} {
+		for name := range strings.SplitSeq(names, ",") {
+			if name = strings.TrimSpace(name); name == "" {
+				continue
+			}
+			if _, ok := on[name]; !ok {
+				return nil, fmt.Errorf("gocritic has no check %q", name)
+			}
+			on[name] = value
+		}
+	}
+	ctx := linter.NewContext(pass.Fset, pass.TypesSizes)
+	ctx.SetPackageInfo(pass.TypesInfo, pass.Pkg)
+	for _, info := range linter.GetCheckersInfo() {
+		if !on[info.Name] {
+			continue
+		}
+		c, err := linter.NewChecker(ctx, info)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range pass.Files {
+			ctx.SetFileInfo(filepath.Base(pass.Fset.Position(f.Pos()).Filename), f)
+			for _, w := range c.Check(f) {
+				d := analysis.Diagnostic{Pos: w.Pos, Message: info.Name + ": " + w.Text}
+				if w.HasQuickFix() {
+					edit := analysis.TextEdit{Pos: w.Suggestion.From, End: w.Suggestion.To, NewText: w.Suggestion.Replacement}
+					d.SuggestedFixes = []analysis.SuggestedFix{{Message: "apply the replacement", TextEdits: []analysis.TextEdit{edit}}}
+				}
+				pass.Report(d)
+			}
+		}
+	}
+	return nil, nil
+}
+```
+
+Create the module as for [unconvert](#unconvert-as-a-rule), with `go get github.com/go-critic/go-critic/checkers`, and turn on `local/gocritic`.
 
 ## The default checks of golangci-lint
 

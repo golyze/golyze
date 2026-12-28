@@ -87,6 +87,8 @@ func run(pass *analysis.Pass) (any, error) {
 					Sel: ast.NewIdent(newName),
 				},
 				Args: append([]ast.Expr{recv}, args...),
+				// golyze: upstream drops it.
+				Ellipsis: ellipsis(node),
 			}))
 			report.Report(pass, node, msg, report.Fixes(fix))
 		} else if m, ok := code.Match(pass, checkWriteStringSprintfQ, node); ok {
@@ -111,6 +113,8 @@ func run(pass *analysis.Pass) (any, error) {
 					Sel: ast.NewIdent(newName),
 				},
 				Args: append([]ast.Expr{recv}, args...),
+				// golyze: upstream drops it.
+				Ellipsis: ellipsis(node),
 			}))
 			report.Report(pass, node, msg, report.Fixes(fix))
 		}
@@ -120,4 +124,14 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	code.Preorder(pass, fn, (*ast.CallExpr)(nil))
 	return nil, nil
+}
+
+// golyze: ellipsis returns where the call of fmt.Sprint, Sprintf or Sprintln that a
+// match of either pattern writes has its "...", if it does.
+func ellipsis(write ast.Node) token.Pos {
+	arg := match.Unwrap(write.(*ast.CallExpr).Args[0]).(*ast.CallExpr)
+	if _, ok := match.Unwrap(arg.Fun).(*ast.ArrayType); ok { // []byte(...)
+		arg = match.Unwrap(arg.Args[0]).(*ast.CallExpr)
+	}
+	return arg.Ellipsis
 }

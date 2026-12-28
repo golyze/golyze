@@ -236,12 +236,14 @@ func checkGo(_ *testing.T, e example) error {
 var missing = regexp.MustCompile(`could not import (\S+) `)
 
 var readersPackage = map[string]bool{
-	"example.com/shop/rules/ctxfirst": true,
-	"go.uber.org/nilaway":             true,
-	"github.com/kkHAIKE/contextcheck": true,
-	"github.com/golangci/unconvert":   true,
-	"github.com/acme/golyze":          true,
-	"github.com/acme/golyze/noprint":  true,
+	"example.com/shop/rules/ctxfirst":         true,
+	"go.uber.org/nilaway":                     true,
+	"github.com/kkHAIKE/contextcheck":         true,
+	"github.com/golangci/unconvert":           true,
+	"github.com/go-critic/go-critic/checkers": true,
+	"github.com/go-critic/go-critic/linter":   true,
+	"github.com/acme/golyze":                  true,
+	"github.com/acme/golyze/noprint":          true,
 }
 
 func write(t *testing.T, path, content string) {

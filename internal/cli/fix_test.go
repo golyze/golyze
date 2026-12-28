@@ -80,6 +80,21 @@ func TestRunFixDiffOverlap(t *testing.T) {
 	}
 }
 
+// Two fixes of a call that each make the other wrong, though they change different
+// words, are not both applied.
+func TestRunFixPrintWithADynamicFormat(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/printf: error\n  staticcheck/SA1006: error\n  staticcheck/QF1012: error\n",
+		"a.go":         "package m\n\nimport (\n\t\"bytes\"\n\t\"fmt\"\n)\n\nfunc F(b *bytes.Buffer, s string, args ...any) {\n\tfmt.Printf(s)\n\tfmt.Fprintf(b, s)\n\tb.WriteString(fmt.Sprintf(s, args...))\n}\n",
+	})
+	code, stdout, stderr := run("run", "--fix-suggestions")
+	const want = "\tfmt.Print(s)\n\tfmt.Fprint(b, s)\n\tfmt.Fprintf(b, s, args...)\n}\n"
+	if got := read(t, "a.go"); code != 0 || !strings.HasSuffix(got, want) {
+		t.Errorf("exit %d\n%s%s%s", code, stdout, stderr, got)
+	}
+}
+
 // Findings that are not reported, or only recorded, are not fixed.
 func TestRunFixDiffLeavesOut(t *testing.T) {
 	module(t, map[string]string{

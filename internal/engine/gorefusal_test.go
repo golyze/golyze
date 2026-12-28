@@ -35,6 +35,13 @@ func TestGoRefusal(t *testing.T) {
 			files: map[string]string{"a/a.go": embed},
 			want:  []string{"a/a.go:5:12 golyze/typecheck " + noFile, "a/a.go:8:12 govet/assign"},
 		},
+		"a package with only test files": {
+			files: map[string]string{
+				"a/a.go":     "package a\n\nimport (\n\t_ \"example.com/m/other\"\n\t_ \"example.com/m/tests\"\n)\n",
+				"other/o.go": "//go:build never\n\npackage other\n", "other/o_test.go": "package other\n", "tests/t_test.go": "package tests\n",
+			},
+			want: []string{"a/a.go:4:2 golyze/typecheck build constraints exclude all Go files in ", "a/a.go:5:2 golyze/typecheck no non-test Go files in "},
+		},
 		"an internal package": {
 			files: map[string]string{"a/a.go": private},
 			want:  []string{"a/a.go:3:8 golyze/typecheck " + refused},

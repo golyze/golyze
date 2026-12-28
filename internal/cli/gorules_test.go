@@ -227,9 +227,13 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	if err != nil || len(built) != 1 {
 		t.Fatalf("golyze with the Go rules: %q, %v", built, err)
 	}
-	// The version of the user's repository is not golyze's.
-	if out, err := exec.Command(built[0], "version").CombinedOutput(); err != nil || string(out) != "golyze (devel)\n" {
-		t.Errorf("version: %v:\n%s", err, out)
+	// Neither the version of the user's repository nor that of the generated module.
+	want, err := exec.Command(bin, "version").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(built[0], "version").CombinedOutput(); err != nil || string(out) != string(want) {
+		t.Errorf("version: %v:\n%swant %s", err, out, want)
 	}
 }
 

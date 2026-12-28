@@ -160,6 +160,50 @@ func ConfigsBelow(dir string) []string {
 	return out
 }
 
+// excludedAlone returns the files that the build leaves out in the directories of the
+// module in dir that have no other Go file. go takes them for no packages, so they
+// are not among packages, the directories of those by module.
+func excludedAlone(dir, modcache string, o load.Options, packages map[string][]string) ([]string, error) {
+	has := map[string]bool{}
+	for _, dirs := range packages {
+		for _, d := range dirs {
+			has[real(d)] = true
+		}
+	}
+	root := load.ModuleRoot(dir)
+	if root == "" {
+		return nil, nil
+	}
+	here, left := real(root), caches(modcache)
+	ignored := load.Ignores(here)
+	found := map[string]bool{}
+	var patterns []string
+	// A run reports what cannot be read.
+	_ = filepath.WalkDir(here, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+		case d.IsDir():
+			if p != here && (load.SkippedDir(d.Name()) || ignored(p) || left[p] || load.IsModuleRoot(p)) {
+				return filepath.SkipDir
+			}
+		case strings.HasSuffix(p, ".go") && !has[filepath.Dir(p)] && !found[filepath.Dir(p)]:
+			found[filepath.Dir(p)] = true
+			patterns = append(patterns, dirPattern(here, filepath.Dir(p)))
+		}
+		return nil
+	})
+	var out []string
+	o.Dir = root
+	for o.Patterns = range slices.Chunk(patterns, 500) {
+		files, err := load.Excluded(o)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, files...)
+	}
+	return out, nil
+}
+
 // walker looks for what go does not lint in the directories of a module.
 type walker struct {
 	main map[string]bool // the modules that go lints

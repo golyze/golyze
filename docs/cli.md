@@ -219,7 +219,7 @@ It lints the module and lists each finding that a `//golyze:ignore` comment, a l
 - **For a rule that can open files by itself**, it names the line, as [`golyze explain`](#golyze-explain) does. The rule may still [move to a `go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file): golyze cannot tell whether a run reaches the line.
 - **Where golyze never runs the rule**, it cannot tell what comes back, and prints a line instead:
   - directories whose configuration does not have the rule, such as `not run in api: api/.golyze.yaml does not have it`;
-  - files that the build leaves out. The run takes the tags of [`builds`](configuration.md#files) and of `GOFLAGS`;
+  - files that the build leaves out, also where that is every file of a directory. The run takes the tags of [`builds`](configuration.md#files) and of `GOFLAGS`;
   - the module, when the [premise](custom-rules.md#premises) of the rule does not hold there.
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 
@@ -614,6 +614,7 @@ An issue is not new when the code before the change had:
 |---|---|
 | Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
 | A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one |
+| The receiver of a method became a pointer, or no longer is one | Nothing new: it is the same declaration |
 | Code was moved here from another module | All of its issues, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](#golyze-baseline-update) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
 | Other issues are now under an old `//nolint` | The comment is not new |

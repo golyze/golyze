@@ -17,6 +17,10 @@ import (
 	"honnef.co/go/tools/stylecheck"
 )
 
+// ownData has the directories in testdata with what upstream's data of a check lacks:
+// a generic instantiation that only the declared type completes, and a call with "...".
+var ownData = map[string]string{"QF1011": "redundanttype", "ST1023": "redundanttype", "QF1012": "qf1012"}
+
 // TestUpstream runs the upstream test data of every check: the copies,
 // the checks on the IR, and the others, which golyze's copy of the module
 // (internal/third_party/honnef) changes through the pattern matcher. The
@@ -56,10 +60,8 @@ func TestUpstream(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if name == "QF1011" || name == "ST1023" {
-					// Upstream's data has no generic instantiation that only the
-					// declared type completes.
-					if err := os.CopyFS(filepath.Join(tmp, "testdata"), os.DirFS(filepath.Join("testdata", "redundanttype"))); err != nil {
+				if own := ownData[name]; own != "" {
+					if err := os.CopyFS(filepath.Join(tmp, "testdata"), os.DirFS(filepath.Join("testdata", own))); err != nil {
 						t.Fatal(err)
 					}
 				}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/nilness"
 
 	"github.com/golyze/golyze/internal/config"
 )
@@ -205,7 +206,12 @@ func TestNestedRulesOfSeveralModules(t *testing.T) {
 	n.wantError(".", "b/.golyze.yaml:2: unknown rule \"local/more\"; it belongs to "+filepath.Join(n.dir, "c/.golyze.yaml"))
 	n.put(map[string]string{"b/.golyze.yaml": "{}\n"})
 	GoRules[1].Name = "call"
-	n.wantError(".", "local/call is defined twice")
+	n.wantError(".", "local/call is defined twice, in "+filepath.Join(n.dir, ".golyze", "rules")+" and in "+filepath.Join(n.dir, "c", ".golyze", "rules"))
+	GoRuleModules, GoRuleCounts = GoRuleModules[:1], []int{2}
+	n.remove("c/.golyze.yaml")
+	n.wantError(".", "local/call is twice in the Analyzers of "+filepath.Join(n.dir, ".golyze", "rules")+": ")
+	GoRules[1].Run = nilness.Analyzer.Run
+	n.wantError(".", "local/call is defined twice in the Analyzers of "+filepath.Join(n.dir, ".golyze", "rules")+", by github.com/golyze/golyze/internal/engine and by golang.org/x/tools/go/analysis/passes/nilness")
 }
 
 // Without Options.Golyzes, a configuration that turns on a Go rule of others

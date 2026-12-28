@@ -163,7 +163,8 @@ type Kept struct {
 	// package or one that it imports has errors, of those that the patterns cover
 	// and no configuration ignores.
 	Unanalyzed []string
-	// Excluded are the files that the build leaves out, of a comparison.
+	// Excluded are the files that the build leaves out, of a comparison. With
+	// Options.Held, those of directories without a package are among them.
 	Excluded []string
 	// Untyped are the files of the packages that did not parse or type-check,
 	// where findings can be missing.

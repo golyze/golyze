@@ -6,7 +6,12 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
+	"path"
+	"reflect"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -43,6 +48,7 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 	var all []*linters.Linter
 	var goChecks []*linters.Check
 	for _, a := range GoRules {
+		leaveImports(a, definedBy(a))
 		goChecks = append(goChecks, &linters.Check{Name: a.Name, Analyzer: a, FindsByName: len(GoRulesHeld) > 0, IgnoresGoMod: len(GoRulesHeld) == 0 && !GoRulesFollow.Files, Fixable: true})
 	}
 	for _, c := range configs {
@@ -51,7 +57,7 @@ func registerLocal(configs []*config.Config, built func(*config.Config) []string
 				continue
 			}
 			if other := rules[c][chk.Name]; other != nil {
-				return nil, fmt.Errorf("rule local/%s is defined twice, in %s and in %s: give one of them another name", chk.Name, goRuleHome(built(c), slices.Index(goChecks, other)), goRuleHome(built(c), i))
+				return nil, definedTwice(built(c), slices.Index(goChecks, other), i)
 			}
 			rules[c][chk.Name] = chk
 		}
@@ -149,6 +155,52 @@ func goRuleHome(built []string, i int) string {
 	return "this golyze"
 }
 
+// definedTwice is the error about GoRules[i] and GoRules[j], which have one name and
+// are seen together.
+func definedTwice(built []string, i, j int) error {
+	name, home, other := GoRules[i].Name, goRuleHome(built, i), goRuleHome(built, j)
+	if home != other {
+		return fmt.Errorf("rule local/%s is defined twice, in %s and in %s: give one of them another name", name, home, other)
+	}
+	from, otherFrom := definedBy(GoRules[i]), definedBy(GoRules[j])
+	if from == otherFrom {
+		return fmt.Errorf("rule local/%s is twice in the Analyzers of %s: take one out, or give it another name", name, home)
+	}
+	return fmt.Errorf("rule local/%s is defined twice in the Analyzers of %s, by %s and by %s: take one out, or give it another name", name, home, from, otherFrom)
+}
+
+// definedBy names the package of the function that an analyzer runs, with the version
+// of its module when that is a dependency.
+func definedBy(a *analysis.Analyzer) string {
+	f := runtime.FuncForPC(reflect.ValueOf(a.Run).Pointer())
+	if f == nil {
+		return "an unknown package"
+	}
+	dir, last := path.Split(f.Name())
+	last, _, _ = strings.Cut(last, ".")
+	pkg, err := url.PathUnescape(dir + last) // the linker escapes a dot in the last element
+	if err != nil {
+		return "an unknown package"
+	}
+	info, _ := debug.ReadBuildInfo()
+	if info == nil {
+		return pkg
+	}
+	var of *debug.Module
+	for _, m := range info.Deps {
+		if (pkg == m.Path || strings.HasPrefix(pkg, m.Path+"/")) && (of == nil || len(m.Path) > len(of.Path)) {
+			of = m
+		}
+	}
+	switch {
+	case of == nil || of.Version == "" || of.Version == "(devel)":
+		return pkg
+	case of.Path == pkg:
+		return pkg + "@" + of.Version
+	}
+	return fmt.Sprintf("%s (%s@%s)", pkg, of.Path, of.Version)
+}
+
 // lookup finds the check that a rule ID means under a configuration. Nil with
 // no error is a local ID that may name a Go rule this golyze was not built
 // with: the names are known only by building the rules.
@@ -225,6 +277,19 @@ func goRuleOptions(a *analysis.Analyzer) []linters.Option {
 		out = append(out, o)
 	})
 	return out
+}
+
+// leaveImports turns off, by default, the finding of perfsprint about the imports that
+// its fixes need or leave unused. It is no finding about the code, and its fix meets
+// golyze's own change of the imports, which every fix gets. from is definedBy(a).
+func leaveImports(a *analysis.Analyzer, from string) {
+	f := a.Flags.Lookup("fiximports")
+	if f == nil || f.DefValue != "true" || !strings.HasPrefix(from, "github.com/catenacyber/perfsprint/") {
+		return
+	}
+	if a.Flags.Set(f.Name, "false") == nil {
+		f.DefValue = "false"
+	}
 }
 
 // goRuleFlagText is the text of an option value for a flag of a Go rule. Only

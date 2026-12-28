@@ -158,6 +158,13 @@ func (a *adder) add(query string, check func() error) error {
 	return nil
 }
 
+// incomplete says why golyze adds no rule from a package whose analyzer passes without a
+// word about what it does not check.
+var incomplete = map[string]string{
+	"github.com/go-critic/go-critic/checkers/analyzer": "this analyzer lacks about 40 checks of gocritic, such as assignOp, and says nothing when an option turns one on; " +
+		"https://golyze.dev/golangci-lint#gocritic-as-a-rule has a rule that runs them all",
+}
+
 func (a *adder) try(query string) (Added, *source, error) {
 	none := func(err error) (Added, *source, error) { return Added{}, nil, err }
 	pkgPath, version, _ := strings.Cut(query, "@")
@@ -167,6 +174,9 @@ func (a *adder) try(query string) (Added, *source, error) {
 	}
 	if version == "none" {
 		return none(fmt.Errorf("%q removes a module: run `go get %s` in %s", query, query, a.m.Shown))
+	}
+	if why := incomplete[pkgPath]; why != "" {
+		return none(errors.New(why))
 	}
 	if err := a.d.get(query); err != nil {
 		return none(err)

@@ -19,6 +19,8 @@ func TestRuleHeldNamesWhereTheRuleDoesNotRun(t *testing.T) {
 		"sub/.golyze.yaml": "extends: [golyze:recommended]\n",
 		"sub/a.go":         "package sub" + call,
 		"tagged.go":        "//go:build integration\n\npackage main" + call,
+		"tagged_test.go":   "package main\n",
+		"alone/a.go":       "//go:build integration\n\npackage alone" + call,
 		"ignored/a.go":     "package ignored\n",
 		"ignored/tag.go":   "//go:build integration\n\npackage ignored\n",
 	})
@@ -29,7 +31,7 @@ func TestRuleHeldNamesWhereTheRuleDoesNotRun(t *testing.T) {
 			t.Errorf("%v:\n%s\nwant:\n%s", err, out, want)
 		}
 	}
-	held("not run in sub: sub/.golyze.yaml does not have it\nnot run in tagged.go: the build leaves it out; set GOFLAGS=-tags=... or GOOS=... to look there\n")
+	held("not run in sub: sub/.golyze.yaml does not have it\nnot run in alone/a.go, tagged.go: the build leaves it out; set GOFLAGS=-tags=... or GOOS=... to look there\n")
 	put(t, map[string]string{".golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.20\"}}\n"})
 	out, err := exec.Command(bin, "rule", "held", "local/call").CombinedOutput()
 	if want := "not run in this module: it applies to go <1.20, and go.mod has 1."; err != nil || !strings.Contains(string(out), want) || strings.Contains(string(out), "not run in sub") {

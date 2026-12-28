@@ -69,6 +69,9 @@ SA4013 offers "Remove double negation" before "Turn into single negation",
 which changes the value, since golyze applies the first fix. The removal
 keeps the parentheses of the operand. Its findings are the same.
 
+The edit of SA1006's fix reaches to the format, so that golyze does not apply the one of
+govet's printf to the same call: each of them makes the other wrong.
+
 Update the copy by taking the upstream packages again (the list is
 `go list -deps -test ./...` filtered to the module) and reapplying these
 changes.

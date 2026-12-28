@@ -21,6 +21,16 @@ func TestCommandsNameAConfigurationThatIsNotRead(t *testing.T) {
 			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
 		}
 	}
+	for _, args := range [][]string{{"rule", "sample", "local/x"}, {"rule", "held", "local/x"}, {"feedback", "local/x", "a.go:3", "--useful"}, {"rule", "stats", "local/x"}} {
+		if code, _, stderr := run(args...); code != 2 || !strings.HasPrefix(stderr, unreadNote+"golyze: unknown rule") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+	}
+	for _, args := range [][]string{{"rule", "stats"}, {"rule", "demote"}} {
+		if code, _, stderr := run(args...); code != 0 || strings.Count(stderr, unreadNote) != 1 {
+			t.Errorf("%v: exit %d, stderr %q", args, code, stderr)
+		}
+	}
 	if err := os.Rename("golyze.yaml", "other.yaml"); err != nil {
 		t.Fatal(err)
 	}

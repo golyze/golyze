@@ -1021,6 +1021,16 @@ func Run(o Options) (*Result, error) {
 				res.Excluded = append(res.Excluded, p.Ignored...)
 			}
 		}
+		if o.Held {
+			without, err := excludedAlone(o.Dir, g.GoEnv["GOMODCACHE"], lopts, res.Packages)
+			if err != nil {
+				return nil, err
+			}
+			res.Excluded = append(res.Excluded, without...)
+		}
+		// The variants of a package for its tests have the files too.
+		slices.Sort(res.Excluded)
+		res.Excluded = slices.Compact(res.Excluded)
 		res.Files = ed.originals(res.Files)
 		headers, _ := cHeaders(g)
 		res.Headers = userHeaders(headers)

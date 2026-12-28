@@ -109,11 +109,12 @@ func (t *targets) instead(o load.Options, g *load.Graph, pattern, word, reason s
 // importPathDirs returns the patterns of directories for what go takes a word
 // for in the main modules.
 func importPathDirs(dir string, modules []load.LocalModule, word string) []string {
-	word = path.Clean(filepath.ToSlash(word))
-	before, tail, wild := strings.Cut(word, "...")
+	// Before Clean, which takes the "./" away.
 	if isDirPattern(word) {
 		return nil
 	}
+	word = path.Clean(filepath.ToSlash(word))
+	before, tail, wild := strings.Cut(word, "...")
 	var out []string
 	for _, m := range modules {
 		if !m.Main {

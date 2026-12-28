@@ -90,6 +90,12 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 		o.Rules = append(o.Rules, linters.InvalidSuppression)
 	}
 	res, err := engine.Run(o)
+	linted := []string{dir}
+	if err == nil {
+		linted = append(linted, packageDirs(res)...)
+	}
+	// First, since a rule can be unknown for that reason alone.
+	writeMisnamed(stderr, lookup, linted, relativeTo(dir))
 	if err != nil {
 		return fail(err)
 	}

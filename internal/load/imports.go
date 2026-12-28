@@ -1,6 +1,9 @@
 package load
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 // Stated is what the listing says of an import, and all that the check of the
 // importer reads of the imported package's listing. The importer's cache key
@@ -34,10 +37,22 @@ func (p *Package) Stated(path string) Stated {
 	}
 	s := Stated{Name: d.Name}
 	// Not Built, which would wait for cgo while the keys are computed.
-	if len(d.Sources) == 0 && len(d.Errors) > 0 {
-		s.Unbuilt = d.Errors[0]
+	if len(d.Sources) == 0 {
+		s.Unbuilt = d.unbuilt()
 	}
 	return s
+}
+
+// unbuilt says why go has no file to build p from. go list gives a package with test
+// files no error, which go build does.
+func (p *Package) unbuilt() string {
+	switch {
+	case len(p.Errors) > 0:
+		return p.Errors[0]
+	case slices.ContainsFunc(p.Ignored, func(f string) bool { return strings.HasSuffix(f, ".go") }):
+		return "build constraints exclude all Go files in " + p.Dir
+	}
+	return "no non-test Go files in " + p.Dir
 }
 
 // InCycle reports whether an import of p is refused.

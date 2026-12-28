@@ -266,7 +266,13 @@ func (e *Edits) pair(olds, news []*unit) {
 			added = append(added, u)
 		}
 	}
-	renamed := alike(gone, added)
+	renamed := otherReceiver(gone, added)
+	is := map[*unit]bool{}
+	for _, p := range renamed {
+		is[p.was], is[p.now] = true, true
+	}
+	isPaired := func(u *unit) bool { return is[u] }
+	renamed = append(renamed, alike(slices.DeleteFunc(gone, isPaired), slices.DeleteFunc(added, isPaired))...)
 	for _, p := range renamed {
 		e.names.join(p.was, p.now)
 		e.was[p.now.old] = p.was.at
@@ -284,6 +290,36 @@ func (e *Edits) pair(olds, news []*unit) {
 }
 
 type renaming struct{ was, now *unit }
+
+// withoutStar is the name of a declaration with a value receiver for a pointer. A type
+// cannot have both methods.
+func withoutStar(decl string) string {
+	if rest, ok := strings.CutPrefix(decl, "(*"); ok {
+		return "(" + rest
+	}
+	return decl
+}
+
+// otherReceiver pairs the methods whose receiver changed between a value and a
+// pointer: the name of the declaration has it.
+func otherReceiver(gone, added []*unit) []renaming {
+	key := func(p place) place {
+		p.decl = withoutStar(p.decl)
+		return p
+	}
+	was := map[place]*unit{}
+	for _, u := range gone {
+		was[key(u.at)] = u
+	}
+	var out []renaming
+	for _, u := range added {
+		if old := was[key(u.old)]; old != nil && old.at.decl != u.old.decl {
+			out = append(out, renaming{old, u})
+			delete(was, key(u.old))
+		}
+	}
+	return out
+}
 
 // alike pairs the declarations that are gone with new ones that have the same text
 // apart from the name, or most of its lines.
@@ -654,7 +690,8 @@ func (e *Edits) MovedFrom(module string, entry baseline.Entry) (baseline.Entry, 
 }
 
 // before returns the declaration at the reference that the one of a finding in a file
-// of the working tree was, and whether it was renamed or moved.
+// of the working tree was, and whether it was renamed or moved. A receiver that is now a
+// pointer, or no longer one, makes it no other declaration.
 func (e *Edits) before(name string, p report.Place) (place, bool) {
 	old := cmp.Or(e.diff.Old(name), name)
 	at := place{path.Dir(old), p.ExternalTest, p.Decl}
@@ -662,7 +699,7 @@ func (e *Edits) before(name string, p report.Place) (place, bool) {
 		at.decl = decl + baseline.FileMark + path.Base(old)
 	}
 	if was, ok := e.was[at]; ok {
-		return was, true
+		return was, was.dir != at.dir || was.test != at.test || withoutStar(was.decl) != withoutStar(at.decl)
 	}
 	return at, false
 }

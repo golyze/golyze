@@ -109,7 +109,22 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 		report.Report(pass, call,
 			"printf-style function with dynamic format string and no further arguments should use print-style function instead",
-			report.Fixes(edit.Fix(fmt.Sprintf("Use %s instead of %s", alt, name), edit.ReplaceWithString(call.Fun, alt))))
+			report.Fixes(edit.Fix(fmt.Sprintf("Use %s instead of %s", alt, name), rename(pass, call, arg, alt))))
 	}
 	return nil, nil
+}
+
+// golyze: rename replaces the function of a call. Its edit reaches to the format, before
+// which govet's printf inserts "%s", so that golyze does not apply both: the other
+// function would print the "%s".
+func rename(pass *analysis.Pass, call *ast.CallExpr, format ast.Expr, name string) analysis.TextEdit {
+	if pass.ReadFile == nil { // as in staticcheck's own runner
+		return edit.ReplaceWithString(call.Fun, name)
+	}
+	from, to := pass.Fset.PositionFor(call.Fun.End(), false), pass.Fset.PositionFor(format.Pos(), false)
+	src, err := pass.ReadFile(from.Filename)
+	if err != nil || from.Offset > to.Offset || to.Offset > len(src) {
+		return edit.ReplaceWithString(call.Fun, name)
+	}
+	return analysis.TextEdit{Pos: call.Fun.Pos(), End: format.Pos(), NewText: append([]byte(name), src[from.Offset:to.Offset]...)}
 }
