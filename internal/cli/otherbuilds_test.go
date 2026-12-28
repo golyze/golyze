@@ -54,6 +54,42 @@ func TestBaselineUpdateSaysWhatOtherBuildsHave(t *testing.T) {
 	updates(t, 0, lowered+"no recorded violations left\n"+matches, "")
 }
 
+// Once a change is committed on the default branch, as without a remote, it touched no
+// file, and only what the update drops says that there is something to check.
+func TestBaselineUpdateSaysWhatOtherBuildsHaveOfALoweredPackage(t *testing.T) {
+	const file, notChecked = "lib/s_windows.go", "not checked: lib/s_windows.go (excluded by its build constraints)\n" + onWindows
+	const others = "golyze: pass: the record matches the code of this build, which leaves out 2 Go files\n"
+	repository(t, map[string]string{
+		"go.mod": withGo("1.25"), ".golyze.yaml": dropped, "lib/lib.go": libHead + remove("Fixed", "a", "b"),
+		file: relHead + remove("Old", "a"), "app/app.go": "package app\n", "app/app_windows.go": "package app\n\nfunc W() {}\n",
+	})
+	step := func(goos, want string) {
+		t.Helper()
+		git(t, "add", "-A")
+		git(t, "commit", "-q", "--allow-empty", "-m", "all")
+		t.Setenv("GOOS", goos)
+		if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != want {
+			t.Errorf("exit %d\n%swant\n%sstderr: %s", code, stdout, want, stderr)
+		}
+		t.Setenv("GOOS", "")
+	}
+	step("windows", lowered+"3 more\n"+matches)
+	step("", others)
+	put(t, map[string]string{file: relHead + remove("New", "a")})
+	step("", lowered+"1 fewer\n"+notChecked+others)
+	step("", others)
+	step("windows", lowered+"1 more\n"+matches)
+	// An issue that only the other build finds can be in this file too.
+	put(t, map[string]string{"lib/lib.go": libHead + remove("Fixed", "a")})
+	step("", lowered+"1 fewer\n"+notChecked+others)
+	// No build finds anything with the rule off.
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: off\n"})
+	commitAll(t)
+	if code, stdout, stderr := run("baseline", "update", "--drop-off-rules"); code != 0 || strings.Contains(stdout, "not checked") {
+		t.Errorf("a rule that is off: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
 func TestInitSaysWhatOtherBuildsHave(t *testing.T) {
 	textFormat(t)
 	files := map[string]string{"go.mod": goMod, "a.go": "package m\n"}

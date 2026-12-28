@@ -111,6 +111,9 @@ type comparison struct {
 	// ignored are the hand-written files that git ignores, whose findings are in
 	// neither added nor existing.
 	ignored []ignoredFile
+	// ignoredByHand returns those of some files with findings that are hand-written and
+	// that git ignores. It is set with compared.
+	ignoredByHand func(files []string) ([]changed.Ignored, error)
 	// unchecked are the changed files that are generated, and those that the
 	// build leaves out, also outside the targets, by their name in the repository.
 	unchecked []string
@@ -658,13 +661,20 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			c.wrote = append(c.wrote, is)
 		}
 	}
+	c.ignoredByHand = func(files []string) ([]changed.Ignored, error) {
+		ignored, err := tree.Ignored(files)
+		for i, f := range ignored {
+			ignored[i].Source = spell(f.Source)
+		}
+		return slices.DeleteFunc(ignored, func(i changed.Ignored) bool { return saysGenerated(i.Path) }), err
+	}
 	if !since.base {
-		c.ignored, existing, err = splitIgnored(tree, records, existing, func(is report.Issue) bool { return covered[is] })
+		c.ignored, existing, err = splitIgnored(c.ignoredByHand, records, existing, func(is report.Issue) bool { return covered[is] })
 		if err != nil {
 			return nil, err
 		}
 		for i, f := range c.ignored {
-			c.ignored[i].Path, c.ignored[i].Source = spell(f.Path), spell(f.Source)
+			c.ignored[i].Path = spell(f.Path)
 		}
 	}
 	added, recorded := records.divide(added, c.edits)

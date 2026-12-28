@@ -52,13 +52,7 @@ func (u unrecorded) unchecked(o engine.Options, modules []string) ([]load.OtherB
 // the one with most of the files first. The files in first are named before the others.
 func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) string) (files, builds string) {
 	const most = 3
-	setting := func(o load.OtherBuild) string {
-		env := slices.Clone(o.Env)
-		if len(o.Tags) > 0 {
-			env = append(env, goFlagsSetting(o.Tags))
-		}
-		return strings.Join(env, " ")
-	}
+	setting := func(o load.OtherBuild) string { return buildSetting(o.Env, o.Tags) }
 	var settings []string
 	number := map[string]int{}
 	for _, o := range slices.Concat(first, others) {
@@ -103,6 +97,15 @@ func list(words []string, last string) string {
 		return strings.Join(words, "")
 	}
 	return strings.Join(words[:len(words)-1], ", ") + " " + last + " " + words[len(words)-1]
+}
+
+// buildSetting is what goes before a command for a build with these settings of go and
+// tags, which stay as they are when nil.
+func buildSetting(env, tags []string) string {
+	if tags != nil {
+		env = append(slices.Clone(env), goFlagsSetting(tags))
+	}
+	return strings.Join(env, " ")
 }
 
 // goFlagsSetting is what goes before a command that is to build with these tags. The

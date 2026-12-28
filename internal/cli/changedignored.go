@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -21,18 +22,32 @@ import (
 // code before the change has the file as it is now, so each of them seems old.
 type ignoredFile struct {
 	changed.Ignored
-	// findings is the number of them that golyze run reports.
+	// findings is the number of them that golyze run reports or, with recorded, that
+	// golyze baseline update has just recorded.
 	findings int
+	recorded bool
 }
 
 // reason says why the file is not compared. rel shortens a path.
 func (f ignoredFile) reason(rel func(string) string) string {
-	return fmt.Sprintf("git ignores it, by the pattern %s in %s:%d, so its %s can be new", f.Pattern, rel(f.Source), f.Line, count(f.findings, "finding"))
+	which := "its " + count(f.findings, "finding")
+	if f.recorded {
+		which = "the " + count(f.findings, "finding") + " recorded in it now"
+	}
+	return fmt.Sprintf("git ignores it, by the pattern %s in %s:%d, so %s can be new", f.Pattern, rel(f.Source), f.Line, which)
+}
+
+// lists is the command that lists its findings.
+func (f ignoredFile) lists() string {
+	if f.recorded {
+		return "golyze baseline --findings"
+	}
+	return "golyze run"
 }
 
 // splitIgnored takes the findings of hand-written files that git ignores out of the
 // existing ones, as far as shows picks them and the baseline has no room for them.
-func splitIgnored(tree *changed.Tree, records *changedBaseline, existing []report.Issue, shows func(report.Issue) bool) (files []ignoredFile, left []report.Issue, err error) {
+func splitIgnored(ignoredByHand func(files []string) ([]changed.Ignored, error), records *changedBaseline, existing []report.Issue, shows func(report.Issue) bool) (files []ignoredFile, left []report.Issue, err error) {
 	in := map[string][]report.Issue{}
 	for _, is := range existing {
 		if shows(is) && is.Level != "shadow" {
@@ -43,15 +58,12 @@ func splitIgnored(tree *changed.Tree, records *changedBaseline, existing []repor
 	for name := range in {
 		names = append(names, name)
 	}
-	ignored, err := tree.Ignored(names)
+	ignored, err := ignoredByHand(names)
 	if err != nil {
 		return nil, nil, err
 	}
 	took := map[report.Issue]bool{}
 	for _, i := range ignored {
-		if saysGenerated(i.Path) {
-			continue
-		}
 		var found []report.Issue
 		for _, is := range in[i.Path] {
 			// The baseline cannot have a type error.
@@ -66,10 +78,47 @@ func splitIgnored(tree *changed.Tree, records *changedBaseline, existing []repor
 		for _, is := range found {
 			took[is] = true
 		}
-		files = append(files, ignoredFile{i, len(report.Finish(found))})
+		files = append(files, ignoredFile{Ignored: i, findings: len(report.Finish(found))})
 	}
 	slices.SortFunc(files, func(a, b ignoredFile) int { return cmp.Compare(a.Path, b.Path) })
 	return files, slices.DeleteFunc(existing, func(is report.Issue) bool { return took[is] }), nil
+}
+
+// newlyIgnored returns the hand-written files that git ignores and of which the records
+// get more findings.
+func (u *recordUpdate) newlyIgnored() ([]ignoredFile, error) {
+	// Nothing more is recorded then.
+	if u.change == nil || !u.change.compared {
+		return nil, nil
+	}
+	var files []ignoredFile
+	for _, m := range u.modules {
+		more, _, _ := m.changes()
+		in := map[string][]baseline.Entry{}
+		for _, is := range report.Distinct(u.now.Issues) {
+			if module, e, ok := u.now.EntryOf(is); ok && module == m.dir && more[e] > 0 {
+				in[is.Written().Filename] = append(in[is.Written().Filename], e)
+			}
+		}
+		ignored, err := u.change.ignoredByHand(slices.Collect(maps.Keys(in)))
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range ignored {
+			n := 0
+			for _, e := range in[i.Path] {
+				if more[e] > 0 {
+					more[e]--
+					n++
+				}
+			}
+			if n > 0 {
+				files = append(files, ignoredFile{Ignored: i, findings: n, recorded: true})
+			}
+		}
+	}
+	slices.SortFunc(files, func(a, b ignoredFile) int { return cmp.Compare(a.Path, b.Path) })
+	return files, nil
 }
 
 var generatedLine = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.\r?$`)
@@ -95,11 +144,11 @@ func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string
 			for _, f := range files[i:] {
 				more += f.findings
 			}
-			fmt.Fprintf(w, "not compared: %d more files that git ignores, with %s: golyze run lists them\n", len(files)-i, count(more, "finding"))
+			fmt.Fprintf(w, "not compared: %d more files that git ignores, with %s: %s lists them\n", len(files)-i, count(more, "finding"), f.lists())
 			return
 		}
 		name := rel(f.Path)
-		fmt.Fprintf(w, "not compared: %s (%s): see golyze run %s\n", escape.Text(name), escape.Text(f.reason(rel)), escape.Text(shellArg(name)))
+		fmt.Fprintf(w, "not compared: %s (%s): see %s %s\n", escape.Text(name), escape.Text(f.reason(rel)), f.lists(), escape.Text(shellArg(name)))
 	}
 }
 

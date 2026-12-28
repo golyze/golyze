@@ -67,11 +67,15 @@ func fileContext(env map[string]string, tags []string) gobuild.Context {
 // its name or its use of cgo. It asks no go list, which has no files of a
 // directory whose package go cannot import.
 func LeavesOut(env map[string]string, tags []string, file string) bool {
+	return leavesOut(fileContext(env, tags), file)
+}
+
+func leavesOut(ctxt gobuild.Context, file string) bool {
 	fi, err := os.Stat(file)
 	if err != nil {
 		return false
 	}
-	ctxt, name := fileContext(env, tags), filepath.Base(file)
+	name := filepath.Base(file)
 	// Opening another file of the directory might not end, if it is a pipe.
 	ctxt.ReadDir = func(string) ([]fs.FileInfo, error) { return []fs.FileInfo{namedInfo{fi, name}}, nil }
 	p, _ := ctxt.ImportDir(filepath.Dir(file), 0)

@@ -123,11 +123,15 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
+		ignored, err := u.newlyIgnored()
+		if err != nil {
+			return fail(err)
+		}
 		defer holdSignals()()
 		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
-		return u.write(inv.stdout, dir, updates, outside, others)
+		return u.write(inv.stdout, dir, updateResult{updates, outside, ignored, others})
 	}
 }
 
@@ -617,10 +621,17 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 	return found, nil
 }
 
+// updateResult is what became of the records.
+type updateResult struct {
+	updates []*baseline.Update // of each module
+	outside []report.Issue     // the findings that are in none of them
+	ignored []ignoredFile      // those of which newlyIgnored tells
+	others  []load.OtherBuild  // the files of other builds
+}
+
 // write prints what became of the records, and returns the exit code. dir is where
-// golyze runs, updates has that of each module, outside are findings that are in none of
-// them, and others are the files of other builds.
-func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update, outside []report.Issue, others []load.OtherBuild) int {
+// golyze runs.
+func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	rel := relativeTo(dir)
 	var refused []report.Issue
 	for _, m := range u.modules {
@@ -633,7 +644,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		}
 		refused[i].AddNote("not recorded, since the code is new or edited since " + escape.Text(u.change.reference.Name) + "\nnext: " + next)
 	}
-	refused = append(refused, outside...)
+	refused = append(refused, done.outside...)
 	report.WriteText(w, refused, rel)
 	for _, m := range u.modules {
 		in := ""
@@ -642,9 +653,10 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		}
 		m.writeRules(w, in, rel)
 	}
+	writeIgnoredFiles(w, done.ignored, rel)
 	written := map[string][]string{}
 	for i, m := range u.modules {
-		written[m.dir] = updates[i].Paths()
+		written[m.dir] = done.updates[i].Paths()
 	}
 	writeIgnoredRecord(w, dir, written)
 	u.writeResolved(w, rel)
@@ -652,8 +664,8 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 	noteLeftOut(u.now.Issues, u.now.Tags, shownFrom(dir), tagsForRun(u.now, shownFrom(dir)))
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	if code == 0 { // or the errors come first
-		if touched, rest := u.toCheck(others); len(touched)+len(rest) > 0 {
-			files, builds := describeOtherBuilds(touched, rest, shownFrom(dir))
+		if first, rest := u.toCheck(done.others); len(first)+len(rest) > 0 {
+			files, builds := describeOtherBuilds(first, rest, shownFrom(dir))
 			fmt.Fprintf(w, "not checked: %s\nnext: where golyze checks another build too, as CI may do, run this command there, or here with %s\n", files, builds)
 		}
 	}
@@ -672,8 +684,8 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		switch gone {
 		case 0:
 			of := ""
-			if len(others) > 0 {
-				of = " of this build, which leaves out " + count(len(others), "Go file")
+			if len(done.others) > 0 {
+				of = " of this build, which leaves out " + count(len(done.others), "Go file")
 			}
 			fmt.Fprintf(w, "golyze: pass: the record matches the code%s\n", of)
 		case 1:
@@ -702,32 +714,41 @@ func (u *recordUpdate) writeCompared(w io.Writer) {
 	fmt.Fprintf(w, "compared with %s, the merge base with %s; if this change started from another commit, as on a release branch, pass that one with --base REV\n", ref.Commit[:min(len(ref.Commit), 12)], escape.Text(ref.Name))
 }
 
-// toCheck returns those of the files of other builds that the change can have something
-// to record or to lower in: those that it touched, and the rest when it changed a
-// configuration or found more in old code, as with a rule that was turned on. In other
-// runs the rest would be the same list each time.
-func (u *recordUpdate) toCheck(others []load.OtherBuild) (touched, rest []load.OtherBuild) {
-	if u.change == nil || len(others) == 0 {
+// toCheck returns those of the files of other builds that can have something to record
+// or to lower: those that the change touched or whose package lost some of its record
+// here, and the rest when the change edited a configuration or this found more in old
+// code, as with a rule that was turned on. In other runs the rest would be the same list
+// each time.
+func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.OtherBuild) {
+	if len(others) == 0 {
 		return nil, nil
 	}
+	var notChecked []string
+	all := false
+	if u.change != nil {
+		notChecked = u.change.notChecked
+		all = slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
+	}
+	lowered := map[string]bool{} // by directory
+	for _, m := range u.modules {
+		more, fewer, _ := m.changes()
+		all = all || more.Total() > 0
+		reach := u.now.Reach(m.dir)
+		for e, n := range fewer {
+			// No build reports a rule that is off or gone.
+			if n > 0 && m.unknown[e.Rule] == 0 && reach(e) != engine.RuleOff {
+				lowered[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
+			}
+		}
+	}
 	for _, o := range others {
-		if slices.ContainsFunc(u.change.notChecked, func(f string) bool { return sameFile(f, o.File) }) {
-			touched = append(touched, o)
-		} else {
+		if lowered[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+			first = append(first, o)
+		} else if all {
 			rest = append(rest, o)
 		}
 	}
-	all := slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
-	for _, m := range u.modules {
-		more, _, _ := m.differences()
-		for _, n := range more {
-			all = all || n > 0
-		}
-	}
-	if !all {
-		rest = nil
-	}
-	return touched, rest
+	return first, rest
 }
 
 // writeResolved names the files that were in the conflict of a merge.
@@ -753,7 +774,8 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 // there are several.
 func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) string) {
 	before, after := u.record.Violations.Totals(), u.want.Totals()
-	more, fewer, moved := u.differences()
+	moreIn, fewerIn, movedIn := u.changes()
+	more, fewer, moved := moreIn.Totals(), fewerIn.Totals(), movedIn.Totals()
 	rules := maps.Clone(before)
 	maps.Copy(rules, after)
 	for _, rule := range slices.Sorted(maps.Keys(rules)) {
@@ -792,29 +814,25 @@ func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) strin
 	}
 }
 
-// differences returns, by rule, how many violations the record has more and fewer
-// than before, without those of declarations that were renamed or moved.
-func (u *moduleUpdate) differences() (more, fewer, moved map[string]int) {
-	more, fewer, moved = map[string]int{}, map[string]int{}, map[string]int{}
-	left := baseline.Counts{}
+// changes returns, by entry, how many violations the record has more and fewer than
+// before, without those of declarations that were renamed or moved, which moved has.
+func (u *moduleUpdate) changes() (more, fewer, moved baseline.Counts) {
+	more, fewer, moved = baseline.Counts{}, baseline.Counts{}, baseline.Counts{}
 	for e, n := range u.record.Violations {
 		if n > u.want[e] {
-			left[e] = n - u.want[e]
+			fewer[e] = n - u.want[e]
 		}
 	}
 	for e, n := range u.record.Above(u.want) {
 		if u.change != nil {
 			if old, ok := u.change.edits.MovedFrom(u.dir, e); ok {
-				same := min(n, left[old])
-				moved[e.Rule] += same
-				left[old] -= same
+				same := min(n, fewer[old])
+				moved[e] = same
+				fewer[old] -= same
 				n -= same
 			}
 		}
-		more[e.Rule] += n
-	}
-	for e, n := range left {
-		fewer[e.Rule] += n
+		more[e] = n
 	}
 	return more, fewer, moved
 }

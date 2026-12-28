@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -23,9 +25,9 @@ type uneditedCode struct {
 }
 
 // findUnedited returns, by module, the findings that the change added in code that it
-// did not edit, with the command that records them. It leaves out each one that the
-// command would not record. config and rev are --config and the revision of --new, and
-// dir is where golyze runs.
+// did not edit, with the command that records them, also on another system. It leaves
+// out each one that the command would not record, or that the change can have written.
+// config and rev are --config and the revision of --new, and dir is where golyze runs.
 func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 	if !c.compared || len(c.now.Errors) > 0 {
 		return nil
@@ -49,19 +51,26 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 			continue
 		}
 		base, found := c.baseToRecord(module, rev, in[module])
-		if len(found) == 0 {
+		if found = c.withoutIgnored(found); len(found) == 0 {
 			continue
 		}
 		command := baseline.UpdateCommand
+		if setting := buildSetting(load.SettingsFor(c.now.Tags, filesOf(found))); setting != "" {
+			command = setting + " " + command
+		}
 		if base != "" {
 			command += " --base=" + shellArg(base)
 		}
 		from, to := real(dir), real(module)
 		if config != "" {
-			if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(config) {
-				config = filepath.Join(from, config)
+			at := config
+			if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(at) {
+				at = filepath.Join(from, at)
+				if rel, err := filepath.Rel(to, at); err == nil {
+					at = rel
+				}
 			}
-			command += " --config " + shellArg(config)
+			command += " --config " + shellArg(at)
 		}
 		u := uneditedCode{Unedited: report.Unedited{Command: baseline.CommandIn(from, to, command)}}
 		u.named = u.Command == baseline.UpdateCommand && slices.ContainsFunc(c.raisedGo, func(r report.RaisedGo) bool {
@@ -73,6 +82,27 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 		out = append(out, u)
 	}
 	return out
+}
+
+// withoutIgnored takes out the findings in hand-written files that git ignores, of which
+// golyze cannot tell whether the change wrote them. It leaves none when git fails.
+func (c *comparison) withoutIgnored(found []report.Issue) []report.Issue {
+	ignored, err := c.ignoredByHand(filesOf(found))
+	if err != nil {
+		return nil
+	}
+	return slices.DeleteFunc(found, func(is report.Issue) bool {
+		return slices.ContainsFunc(ignored, func(i changed.Ignored) bool { return i.Path == is.Written().Filename })
+	})
+}
+
+// filesOf returns the files that findings are written in.
+func filesOf(found []report.Issue) []string {
+	in := map[string]bool{}
+	for _, is := range found {
+		in[is.Written().Filename] = true
+	}
+	return slices.Sorted(maps.Keys(in))
 }
 
 // baseToRecord returns the --base with which golyze baseline update records findings

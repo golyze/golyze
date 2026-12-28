@@ -715,7 +715,8 @@ golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown
 ```
 
 - **What to do:** fix them when you can. Otherwise run the command at the end of the line, which [records](#golyze-baseline-update) them, and the run no longer fails on them.
-- **Not named:** the issues that the command refuses. These are the ones in code that the change wrote or edited, and code that does not compile.
+- **Files that only some builds have:** the command then starts with the settings of the build that has them, such as `GOOS=linux golyze baseline update` for `app_linux.go`. Run it as it is, also on another system: without them it would record nothing there. golyze goes by the build constraints and the names of the files with the issues. For an issue in a file of every build that only one build shows, as when the function is deprecated in `lib_linux.go`, set `GOOS` yourself.
+- **Not named:** the issues that the command refuses. These are the ones in code that the change wrote or edited, and code that does not compile. Neither are those in a file that git ignores, since golyze cannot tell whether the change wrote them. The command does record them, and [names the file](#golyze-baseline-update).
 - **No line** although there are such issues: when the command would write nothing, as for a package that did not type-check before, or when it would compare with another commit than the run, as during a cherry-pick.
 - **More than four places:** the text format names the first three and has the number of the others.
 
@@ -1012,6 +1013,11 @@ A violation is in new code when the code before the change did not have it, and 
 
   Resolve conflicts in the code first. With targets, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
+- **Code that git ignores:** golyze cannot tell whether the change wrote what is in such a file, so it records its issues instead of refusing them. When it records more of a file than before, it names the file, unless that is generated. Look at the issues with the command at the end of the line, and fix those that are new:
+
+  ```text
+  not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so the 2 findings recorded in it now can be new): see golyze baseline --findings cmd/app/env.go
+  ```
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
 - **A rule that this golyze does not have** keeps its file, since a newer version may have recorded it, and an older one cannot tell that from a rule that golyze removed. The output names the version and the file. If golyze removed the rule, delete the file. When the file is in the conflict of a merge, the command exits with 2 and writes nothing: use a version that has the rule, or remove the file with `git rm`.
 
@@ -1045,7 +1051,7 @@ A violation is in new code when the code before the change did not have it, and 
   golyze: pass: the record matches the code of this build, which leaves out 14 Go files
   ```
 
-  The `not checked:` line names such files that the change added or edited. When the change edited a `.golyze.yaml`, or the command recorded more than before, as after a rule was turned on, it is about all of them, and has their number and the first three. Not counted are generated files and those in `ignores`, files with nothing but imports, such as a `tools.go`, and files that no build of this Go release has, such as those with `//go:build ignore`.
+  The `not checked:` line names such files that the change added or edited, and those of a package of which the command lowered the record. When the change edited a `.golyze.yaml`, or the command recorded more than before, as after a rule was turned on, it is about all of them, and has their number and the first three. Not counted are generated files and those in `ignores`, files with nothing but imports, such as a `tools.go`, and files that no build of this Go release has, such as those with `//go:build ignore`.
 - **A finding outside the module** cannot be recorded: a record has only the findings in the files of its module. That is one in a dependency that a target names, such as `example.com/dep`, or one that a [Go rule](custom-rules.md#analyzers) reports in the standard library or another module. With targets, it lists those that `golyze run` of the same packages reports. The command writes the rest, lists these with why, and exits with 1.
 - **Syntax and type errors** are not recorded. golyze prints them, writes the rest and exits with 1. Fix them and run it again, because they hide other issues of their packages.
 - **Without the code before the change**, as outside git or in a shallow clone, it still lowers the numbers of the whole module. When there is something to record, it writes nothing and exits with 2.

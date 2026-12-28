@@ -192,6 +192,121 @@ func TestRunNewNamesTheUpdateInEachModule(t *testing.T) {
 	}
 }
 
+// Whoever reads the line in the log of CI can run the command on another system, where
+// it would record nothing in a file that only the build of CI has.
+func TestRunNewNamesTheUpdateForItsBuild(t *testing.T) {
+	const update = "golyze baseline update"
+	tagged := "//go:build e2e\n\n" + loader("app", "Tagged")
+	for _, tc := range []struct {
+		name          string
+		env           map[string]string // of golyze run
+		before        map[string]string
+		args          []string
+		noRemote      bool
+		places        []string
+		command       string
+		alsoRaisedGo  bool
+		withoutUpdate bool // the command is not run
+	}{
+		{
+			name: "a file that every build has", env: map[string]string{"GOOS": "windows", "GOFLAGS": "-tags=e2e"},
+			before: map[string]string{"app/app.go": loader("app", "A")},
+			places: []string{"app/app.go:5"}, command: update,
+		},
+		{
+			name: "a file of a system", env: map[string]string{"GOOS": "windows"},
+			before: map[string]string{"app/app_windows.go": loader("app", "A"), "app/z.go": loader("app", "Z")},
+			places: []string{"app/app_windows.go:5", "app/z.go:5"}, command: "GOOS=windows " + update,
+		},
+		{
+			name: "a file of a build tag", env: map[string]string{"GOFLAGS": "-tags=e2e"},
+			before: map[string]string{"app/e2e.go": tagged},
+			places: []string{"app/e2e.go:7"}, command: "GOFLAGS=-tags=e2e " + update,
+		},
+		{
+			name:   "a build tag of the configuration",
+			before: map[string]string{"app/e2e.go": tagged, ".golyze.yaml": callerRules + "builds:\n  default:\n    tags: [e2e]\n"},
+			places: []string{"app/e2e.go:7"}, command: update,
+		},
+		{
+			name: "with a base and a configuration", env: map[string]string{"GOOS": "windows"}, noRemote: true,
+			before: map[string]string{"app/app_windows.go": loader("app", "A"), ".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "ci.yaml": callerRules},
+			args:   []string{"--new=main", "--config", "ci.yaml"},
+			places: []string{"app/app_windows.go:5"}, command: "GOOS=windows " + update + " --base=main --config ci.yaml",
+		},
+		{
+			name: "in another module", env: map[string]string{"GOOS": "windows", "GOFLAGS": "-tags=e2e"},
+			before: map[string]string{
+				"ci.yaml": callerRules, ".golyze.yaml": dropped, "go.work": "go 1.25\n\nuse (\n\t.\n\t./b\n)\n", "b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": "package b\n",
+				"b/e2e_windows.go": strings.Replace(tagged, "package app", "package b", 1),
+			},
+			args:   []string{"--new", "--config", "ci.yaml", "./b/..."},
+			places: []string{"b/e2e_windows.go:7"}, command: "(cd 'b' && GOOS=windows GOFLAGS=-tags=e2e " + update + " --config ../ci.yaml)", withoutUpdate: true,
+		},
+		{
+			// The command that the line about the go line names leaves this out.
+			name: "beside a raised go line", env: map[string]string{"GOOS": "windows"}, alsoRaisedGo: true,
+			before: map[string]string{"go.mod": withGo("1.21"), "m.go": copies, ".golyze.yaml": callerRules + "  modernize/forvar: error\n", "app/app_windows.go": loader("app", "A")},
+			places: []string{"app/app_windows.go:5"}, command: "GOOS=windows " + update,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, name := range []string{"GOOS", "GOFLAGS"} {
+				t.Setenv(name, "")
+			}
+			set := func(env map[string]string) {
+				for name, value := range env {
+					t.Setenv(name, value)
+				}
+			}
+			unset := func() { set(map[string]string{"GOOS": "", "GOFLAGS": ""}) }
+			files := map[string]string{"go.mod": withGo("1.25"), ".golyze.yaml": callerRules, "lib/lib.go": loads, "app/doc.go": "package app\n"}
+			maps.Copy(files, tc.before)
+			if tc.noRemote {
+				repository(t, files)
+				git(t, "switch", "-q", "-c", "feature")
+			} else {
+				branch(t, files)
+			}
+			change := map[string]string{"lib/lib.go": deprecated}
+			if tc.alsoRaisedGo {
+				change["go.mod"] = withGo("1.24")
+			}
+			put(t, change)
+			if tc.noRemote {
+				commitAll(t)
+			}
+			args := tc.args
+			if args == nil {
+				args = []string{"--new"}
+			}
+			args = append([]string{"run"}, args...)
+			set(tc.env)
+			code, stdout, stderr := run(args...)
+			if want := unedited(tc.command, tc.places...); code != 1 || !strings.Contains(stdout, want) {
+				t.Fatalf("exit %d\n%swant\n%sstderr: %s", code, stdout, want, stderr)
+			}
+			if tc.withoutUpdate {
+				return
+			}
+			unset()
+			words := strings.Fields(tc.command)
+			for ; words[0] != "golyze"; words = words[1:] {
+				name, value, _ := strings.Cut(words[0], "=")
+				t.Setenv(name, value)
+			}
+			if code, stdout, stderr := run(words[1:]...); code != 0 {
+				t.Fatalf("%s: exit %d\n%s%s", tc.command, code, stdout, stderr)
+			}
+			unset()
+			set(tc.env)
+			if code, stdout, stderr := run(args...); code != 0 {
+				t.Errorf("after the command: exit %d\n%s%s", code, stdout, stderr)
+			}
+		})
+	}
+}
+
 // The line about the raised go line names the command already.
 func TestRunNewNamesTheUpdateOnceWithARaisedGoLine(t *testing.T) {
 	branch(t, map[string]string{
