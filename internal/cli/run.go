@@ -367,7 +367,7 @@ func addFoundLevels(rules []string, res *engine.Result) {
 
 // writeUnusedConfigs says which configuration files have no effect that their
 // author may take a passing run for: one that is not read because of its name,
-// and one that turns no rule on.
+// one that turns no rule on, and one with globs that match no file.
 func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, rel func(string) string) {
 	writeMisnamed(w, lookup, packageDirs(res), rel)
 	var paths []string
@@ -375,11 +375,41 @@ func writeUnusedConfigs(w io.Writer, lookup *config.Lookup, res *engine.Result, 
 		paths = append(paths, in...)
 	}
 	slices.Sort(paths)
-	for _, path := range slices.Compact(paths) {
+	paths = slices.Compact(paths)
+	for _, path := range paths {
 		// The run has read it, so there is no error left to report.
 		if c, err := lookup.File(path); err == nil && path != "" && len(c.Enabled()) == 0 {
 			fmt.Fprintf(w, "golyze: %s turns on no rule: for the default ones, add extends: [golyze:recommended]\n", escape.Text(rel(path)))
 		}
+	}
+	writeUnmatched(w, lookup.Unmatched(paths, packageDirs(res)), rel)
+}
+
+// writeUnmatched names the globs that match no file, in one line for each file that
+// they are written in.
+func writeUnmatched(w io.Writer, globs []config.Unmatched, rel func(string) string) {
+	const limit = 3
+	for len(globs) > 0 {
+		first := globs[0]
+		n := slices.IndexFunc(globs, func(g config.Unmatched) bool { return g.Source != first.Source })
+		if n < 0 {
+			n = len(globs)
+		}
+		file := escape.Text(rel(first.Source))
+		fmt.Fprintf(w, "golyze: %s:%d: the glob \"%s\" matches no file that golyze lints: it is only about files below the directory of %s, unless it starts with ../, as in \"%s\"",
+			file, first.Line, escape.Text(first.Pattern), file, escape.Text(first.Write))
+		var more []string
+		for _, g := range globs[1:min(n, 1+limit)] {
+			more = append(more, fmt.Sprintf("\"%s\" (line %d)", escape.Text(g.Pattern), g.Line))
+		}
+		if left := n - 1 - len(more); left > 0 {
+			more = append(more, fmt.Sprintf("and %d more", left))
+		}
+		if len(more) > 0 {
+			fmt.Fprintf(w, ". The same holds for %s", strings.Join(more, ", "))
+		}
+		fmt.Fprintln(w)
+		globs = globs[n:]
 	}
 }
 

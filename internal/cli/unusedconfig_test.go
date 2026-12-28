@@ -68,3 +68,36 @@ func TestConfigurationMistakesSayWhatToWrite(t *testing.T) {
 		})
 	}
 }
+
+func TestRunNamesGlobsThatMatchNoFile(t *testing.T) {
+	repository(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		"a/a.go":       "package a\n\n" + boolComparison,
+		"b/b.go":       "package b\n",
+		".golyze.yaml": "extends: [./lint/base.yaml]\nrules: {staticcheck/S1005: error}\noverrides: [{files: [\"none/**\"], rules: {staticcheck/S1005: off}}]\n",
+		"lint/base.yaml": `overrides:
+  - files: ["**/*.go"]
+    rules: {staticcheck/S1002: error}
+  - files: ["a/**", "a/*.go", "a/a.go"]
+    rules: {staticcheck/S1005: off}
+  - files:
+      - a
+    rules: {staticcheck/S1005: off}
+`,
+	})
+	want := `golyze: lint/base.yaml:2: the glob "**/*.go" matches no file that golyze lints: it is only about files below the directory of lint/base.yaml, unless it starts with ../, as in "../**/*.go". ` +
+		`The same holds for "a/**" (line 4), "a/*.go" (line 4), "a/a.go" (line 4), and 1 more` + "\n"
+	// The second run has the result from the cache.
+	for _, args := range [][]string{{"run"}, {"run", "./b"}, {"run", "--format=json"}, {"run", "--new=HEAD"}} {
+		for range 2 {
+			if code, _, stderr := run(args...); code != 0 || stderr != want {
+				t.Errorf("%v: exit %d, stderr:\n%swant:\n%s", args, code, stderr, want)
+			}
+		}
+	}
+	// What the line says to write.
+	put(t, map[string]string{"lint/base.yaml": "overrides:\n  - files: [\"../**/*.go\"]\n    rules: {staticcheck/S1002: error}\n"})
+	if code, stdout, stderr := run("run"); code != 1 || stderr != "" || !strings.Contains(stdout, "staticcheck/S1002") {
+		t.Errorf("exit %d with ../, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
