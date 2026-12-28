@@ -343,8 +343,12 @@ type Suppression struct {
 type NotChecked struct{ Filename, Reason string }
 
 // NotCompared is a package whose issues are not told apart from the old
-// ones, and are left out.
-type NotCompared struct{ Dir, Reason string }
+// ones, and are left out. With a Filename it is only that file of the package.
+type NotCompared struct {
+	Dir      string
+	Filename string `json:",omitempty"`
+	Reason   string
+}
 
 // Extra is what the JSON report says beside the issues.
 type Extra struct {

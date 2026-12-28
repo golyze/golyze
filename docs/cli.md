@@ -631,6 +631,7 @@ An issue is not new when the code before the change had:
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
+- **Files that git ignores** are not compared either, since git does not have them as they were. [A line](#lines-before-the-outcome) names those with issues, unless they are generated.
 
 ### Lines before the outcome
 
@@ -644,7 +645,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
 | `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
-| `not compared:` | A package could not be compared, so none of the issues in its old files are reported |
+| `not compared:` | A package could not be compared, so none of the issues in its old files are reported. Or git ignores a file that has issues |
 
 **`nothing to compare:`** also comes after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself. To check those commits, name an earlier one with `--new=REV`:
 
@@ -653,7 +654,7 @@ nothing to compare: no file differs from origin/main; --new=REV compares with an
 golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
 ```
 
-The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
+The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change. When a `not compared:` line names a file that git ignores, this one says `no other file differs`.
 
 **`weaker:`** shows the reviewer each of these. `--rules` does not narrow the list either.
 
@@ -699,6 +700,18 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 - **When the line is printed:** when there is an issue to compare that is not at `shadow`.
 - **Importers:** any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
 
+**`not compared:` with a file** is about a file that git ignores, as when `app` in `.gitignore`, meant for a binary, also matches `cmd/app/`. git does not have the file as it was before the change, so golyze cannot tell which of its issues are new:
+
+```text
+not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so its 1 finding can be new): see golyze run cmd/app/env.go
+nothing to compare: no other file differs from HEAD; --new=REV compares with an earlier commit
+golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
+```
+
+- **What to do:** run the command at the end of the line, which lists the issues. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
+- **Not named:** a file without an issue that `golyze run` reports, and generated files, also in assembly.
+- **More than four files:** the text format names the first three and has the number of the others.
+
 ### New issues in JSON
 
 In the `json` format, the new issues are in `Issues` as always. The report also has:
@@ -707,7 +720,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 |---|---|
 | `Reference` | `Commit` and `Name` of what the run compared with |
 | `Existing` | The number of issues not shown |
-| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say |
+| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |

@@ -261,7 +261,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
 		if cmp != nil {
-			extra.Changes = cmp.changes()
+			extra.Changes = cmp.changes(rel)
 		}
 		out.NotLinted, out.NotAnalyzed = res.NotLinted, report.NotAnalyzed(res.Unanalyzed)
 		if out.Packages == 0 {

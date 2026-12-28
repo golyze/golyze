@@ -2,8 +2,10 @@ package changed
 
 import (
 	"errors"
+	"maps"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,4 +49,41 @@ func (r *Repo) Ignored(paths []string) ([]Ignored, error) {
 		found = append(found, Ignored{Path: fields[3], Source: source, Pattern: pattern, Line: line})
 	}
 	return found, nil
+}
+
+// Ignored returns those of the files of the working tree that git ignores and that
+// the tree therefore has as they are now, with the paths as they were given.
+func (t *Tree) Ignored(files []string) ([]Ignored, error) {
+	copied := map[string]bool{}
+	for _, extra := range t.state.Extra {
+		copied[extra.From] = true
+	}
+	given := map[string]string{} // by the name in the repository
+	for _, f := range files {
+		if name, ok := t.repo.Rel(f); ok && copied[name] {
+			given[name] = f
+		}
+	}
+	asked := map[string]string{}
+	var paths []string
+	for chunk := range slices.Chunk(slices.Sorted(maps.Keys(given)), 500) {
+		// Repo.Ignored fails on a file of a submodule, which the tree has too.
+		out, err := t.repo.git(call{}, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"}, chunk...)...)
+		if err != nil {
+			return nil, err
+		}
+		names := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+		for _, name := range chunk {
+			// git names only the directory of another repository.
+			if slices.ContainsFunc(names, func(n string) bool { return n == name || strings.HasSuffix(n, "/") && strings.HasPrefix(name, n) }) {
+				paths = append(paths, t.repo.path(name))
+				asked[t.repo.path(name)] = given[name]
+			}
+		}
+	}
+	found, err := t.repo.Ignored(paths)
+	for i := range found {
+		found[i].Path = asked[found[i].Path]
+	}
+	return found, err
 }
