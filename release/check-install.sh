@@ -26,6 +26,8 @@ cmp golyze "$bin"
 mkdir m
 cd m
 printf 'module example.com/m\n\ngo 1.25\n' > go.mod
+# Named here, so that the check does not depend on what the default preset holds.
+printf 'rules:\n  govet/printf: error\n' > .golyze.yaml
 printf 'package m\n\nimport "fmt"\n\nfunc F() { fmt.Printf("%%d", "x") }\n' > m.go
 status=0
 out=$(golyze run ./...) || status=$?
