@@ -10,3 +10,9 @@ func (r *Repo) Head() (commit, branch string) {
 	}
 	return commit, branch
 }
+
+// IsAncestor reports whether a commit is in the history of another.
+func (r *Repo) IsAncestor(old, of Reference) bool {
+	_, err := r.git(call{}, "merge-base", "--is-ancestor", old.Commit, of.Commit)
+	return err == nil
+}

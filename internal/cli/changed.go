@@ -123,6 +123,8 @@ type comparison struct {
 	// untold are the findings left out of added since their package did not
 	// type-check before, so golyze cannot tell whether the change wrote them.
 	untold []report.Issue
+	// unedited are those of added in code that the change did not edit. See findUnedited.
+	unedited []uneditedCode
 	// recorded are the rules of which the baseline has more findings than before.
 	recorded []report.RuleCount
 	diff     *changed.Diff
@@ -188,6 +190,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, r := range c.raisedGo {
 		fmt.Fprintf(w, "%s:%d: %s\n", name(r.Pos.Filename), r.Pos.Line, escape.Text(r.Text))
 	}
+	writeUnedited(w, c.unedited, rel)
 	for _, s := range c.suppressions {
 		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(strings.Join(strings.Fields(s.Text), " ")))
 	}
@@ -227,6 +230,9 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		NotCompared:     []report.NotCompared{},
 	}
 	out.Reference.Commit, out.Reference.Name = c.reference.Commit, c.reference.Name
+	for _, u := range c.unedited {
+		out.Unedited = append(out.Unedited, u.Unedited)
+	}
 	for _, s := range c.suppressions {
 		out.NewSuppressions = append(out.NewSuppressions, report.Suppression{Text: s.Text, Pos: report.Position{Filename: s.File, Line: s.Line, Column: s.Column}})
 	}

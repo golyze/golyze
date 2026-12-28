@@ -41,7 +41,7 @@ func TestRunNewWithHeadersOfAnAbsolutePath(t *testing.T) {
 		t.Run(env[0], func(t *testing.T) {
 			t.Setenv(env[0], env[1])
 			put(t, map[string]string{"include/h.h": "typedef double num;\n"})
-			wantSinceHead(t, 1, "m.go:10 govet/printf\n1 new since HEAD (0 existing not shown)\n")
+			wantSinceHead(t, 1, "m.go:10 govet/printf\n"+unedited("golyze baseline update", "m.go:10")+"1 new since HEAD (0 existing not shown)\n")
 			put(t, map[string]string{"include/h.h": old, "m.go": code + "\n// F2 is new.\nfunc F2() {}\n"})
 			wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n")
 			put(t, map[string]string{"m.go": code})

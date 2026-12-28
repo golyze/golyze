@@ -99,13 +99,17 @@ func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string
 			return
 		}
 		name := rel(f.Path)
-		arg := escape.Text(name)
-		if !plainArg.MatchString(name) {
-			arg = escape.Text(baseline.ShellQuote(name))
-		}
-		fmt.Fprintf(w, "not compared: %s (%s): see golyze run %s\n", escape.Text(name), escape.Text(f.reason(rel)), arg)
+		fmt.Fprintf(w, "not compared: %s (%s): see golyze run %s\n", escape.Text(name), escape.Text(f.reason(rel)), escape.Text(shellArg(name)))
 	}
 }
 
 // plainArg matches a path that a shell takes as it is.
 var plainArg = regexp.MustCompile(`^[\w./][\w./-]*$`)
+
+// shellArg quotes an argument for a POSIX shell where that is needed.
+func shellArg(s string) string {
+	if plainArg.MatchString(s) {
+		return s
+	}
+	return baseline.ShellQuote(s)
+}

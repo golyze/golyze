@@ -348,12 +348,13 @@ func TestRunChangedReportsACallerInAnUntouchedFile(t *testing.T) {
 	changedRepo(t)
 	put(t, map[string]string{".golyze.yaml": callerRules, "lib/lib.go": strings.Replace(oldViolation, "func Load", "// Deprecated: gone.\nfunc Load", 1)})
 	const caller = "app/app.go:6:2: SA1019: example.com/m/lib.Load is deprecated: gone. (staticcheck/SA1019)\n"
-	wantChanged(t, 1, caller+"1 new since origin/main (1 existing not shown)\n")
-	wantChanged(t, 1, caller+"1 new since origin/main (0 existing not shown)\n", "./app")
-	wantChanged(t, 1, caller+"1 new since origin/main (0 existing not shown)\n", "app/app.go")
+	line := unedited("golyze baseline update", "app/app.go:6")
+	wantChanged(t, 1, caller+line+"1 new since origin/main (1 existing not shown)\n")
+	wantChanged(t, 1, caller+line+"1 new since origin/main (0 existing not shown)\n", "./app")
+	wantChanged(t, 1, caller+line+"1 new since origin/main (0 existing not shown)\n", "app/app.go")
 	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n", "lib/lib.go")
 	t.Chdir("lib")
-	wantChanged(t, 1, "../"+caller+"1 new since origin/main (1 existing not shown)\n")
+	wantChanged(t, 1, "../"+caller+unedited("golyze baseline update", "../app/app.go:6")+"1 new since origin/main (1 existing not shown)\n")
 }
 
 func TestRunChangedKnowsWhatMoved(t *testing.T) {

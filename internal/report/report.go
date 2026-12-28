@@ -300,6 +300,9 @@ type Changes struct {
 	Reference struct{ Commit, Name string }
 	// Existing is the number of issues that were there before.
 	Existing int
+	// Unedited has those of the issues that are in code that the change did not edit,
+	// by the command that records them, left out when there is none.
+	Unedited []Unedited `json:",omitempty"`
 	// Weaker is what makes golyze check less, left out when nothing does.
 	Weaker []Weaker `json:",omitempty"`
 	// Recorded are the rules of which the baseline has more than before.
@@ -309,6 +312,13 @@ type Changes struct {
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
+}
+
+// Unedited are the places of new issues in code that the change did not edit, and the
+// command that records them as existing.
+type Unedited struct {
+	Command  string
+	Findings []Position
 }
 
 // RuleCount is a number of findings of a rule.

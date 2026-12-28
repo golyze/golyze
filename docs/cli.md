@@ -649,6 +649,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `weaker:` | The change makes golyze check less |
 | `recorded:` | The change recorded more old findings of a rule than there were |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
+| `2 findings are in code that this change did not edit` | The change caused issues elsewhere, and `golyze baseline update` can record them |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
 | `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
 | `not compared:` | A package could not be compared, so none of the issues in its old files are reported. Or git ignores a file that has issues |
@@ -696,6 +697,18 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 - **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
 - **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its issues the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 
+**`... in code that this change did not edit`** is about issues that the change caused elsewhere, such as in the callers of a function that it deprecated:
+
+```text
+2 findings are in code that this change did not edit (main.go:6, main.go:10): fix them if you can; to accept them as existing findings instead, run this and commit the files that it changes: golyze baseline update
+golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown)
+```
+
+- **What to do:** fix them when you can. Otherwise run the command at the end of the line, which [records](#golyze-baseline-update) them, and the run no longer fails on them.
+- **Not named:** the issues that the command refuses. These are the ones in code that the change wrote or edited, and code that does not compile.
+- **No line** although there are such issues: when the command would write nothing, as for a package that did not type-check before, or when it would compare with another commit than the run, as during a cherry-pick.
+- **More than four places:** the text format names the first three and has the number of the others.
+
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 
 **`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`, `x_amd64.s`). Run golyze again with `GOFLAGS=-tags=...` or `GOOS=...` to check them. Generated files and files in `ignores` are not listed.
@@ -731,6 +744,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
+| `Unedited` | For each module with issues in code that the change did not edit: their places as `Findings`, and the `Command` that records them |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
 
 The `nothing to compare:` line goes to stderr. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail: they are left out, `NotCompared` lists their directories, and stderr says why.

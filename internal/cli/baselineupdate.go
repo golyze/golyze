@@ -491,6 +491,19 @@ func (u *moduleUpdate) exists(rule string) bool {
 	return false
 }
 
+// undecided returns the entries of a module above its record of which golyze cannot
+// tell whether the change wrote them. With one, golyze baseline update writes nothing.
+func (c *comparison) undecided(module string, above baseline.Counts) []baseline.Entry {
+	var out []baseline.Entry
+	for _, is := range c.untold {
+		in, e, ok := c.now.EntryOf(is)
+		if ok && in == module && above[e] > 0 && c.edits.Wrote(is) && !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // allowed returns an error when there is something to record of which golyze cannot
 // tell whether the change wrote it.
 func (u *recordUpdate) allowed(rel func(string) string) error {
@@ -502,13 +515,9 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 			n += above.Total()
 			continue
 		}
-		for _, is := range u.change.untold {
-			module, e, ok := u.now.EntryOf(is)
-			if ok && module == m.dir && above[e] > 0 && u.change.edits.Wrote(is) {
-				n += above[e]
-				delete(above, e)
-				dirs = append(dirs, escape.Text(rel(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))))
-			}
+		for _, e := range u.change.undecided(m.dir, above) {
+			n += above[e]
+			dirs = append(dirs, escape.Text(rel(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))))
 		}
 	}
 	if n == 0 {
