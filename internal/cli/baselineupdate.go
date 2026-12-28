@@ -119,12 +119,24 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			}
 			updates = append(updates, update)
 		}
+		others, err := otherBuilds(u.now, moduleDirs(u.modules), u.targets)
+		if err != nil {
+			return fail(err)
+		}
 		defer holdSignals()()
 		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
-		return u.write(inv.stdout, dir, updates, outside)
+		return u.write(inv.stdout, dir, updates, outside, others)
 	}
+}
+
+func moduleDirs(modules []*moduleUpdate) []string {
+	var out []string
+	for _, m := range modules {
+		out = append(out, m.dir)
+	}
+	return out
 }
 
 // loadToUpdate reads the record of a module, also one with files in the conflict of a
@@ -207,8 +219,9 @@ type moduleUpdate struct {
 	record  *baseline.Record
 	want    baseline.Counts
 	refused []report.Issue
-	// dropped are the numbers that dropOff took out, by rule.
-	dropped map[string]int
+	// dropped are the numbers that dropOff took out, by rule, and unknown those of
+	// rules that this golyze does not have.
+	dropped, unknown map[string]int
 	// gone is how many violations the record keeps that the run saw are gone, since
 	// the change did not touch their code.
 	gone int
@@ -323,6 +336,10 @@ func (u *moduleUpdate) numbers() error {
 	for rule := range u.record.Violations.Totals() {
 		unknown[rule] = totals[rule] == 0 && !u.exists(rule)
 	}
+	if err := u.resolvable(totals); err != nil {
+		return err
+	}
+	u.unknown = map[string]int{}
 	hidden := u.hidden()
 	gone := baseline.Counts{}
 	for e, n := range u.record.Violations {
@@ -334,9 +351,19 @@ func (u *moduleUpdate) numbers() error {
 			}
 			left = lower
 		}
+		if unknown[e.Rule] {
+			ok, err := u.covers(e)
+			if err != nil {
+				return err
+			}
+			if ok {
+				u.unknown[e.Rule] += n
+			}
+		}
 		switch {
-		case unknown[e.Rule]:
+		case unknown[e.Rule] && isLocal(e.Rule):
 			delete(u.want, e)
+		case unknown[e.Rule]:
 		case left >= n, missing(e), hidden(e):
 		case left == 0:
 			delete(u.want, e)
@@ -348,7 +375,7 @@ func (u *moduleUpdate) numbers() error {
 	if u.dropOff {
 		reach := u.now.Reach(u.dir)
 		for e := range u.record.Violations {
-			if u.want[e] == 0 || there[e] > 0 || reach(e) != engine.RuleOff || hidden(e) {
+			if u.want[e] == 0 || there[e] > 0 || unknown[e.Rule] || reach(e) != engine.RuleOff || hidden(e) {
 				continue
 			}
 			if ok, err := u.covers(e); err != nil {
@@ -384,6 +411,26 @@ func (u *moduleUpdate) numbers() error {
 		}
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
+	return nil
+}
+
+// isLocal reports whether a rule that does not exist is gone for good. The rules of the
+// repository are in the same commit as the record. One of golyze itself can also be of
+// a newer version, whose record this one must not lose.
+func isLocal(rule string) bool { return strings.HasPrefix(rule, "local/") }
+
+// resolvable returns an error when a file in the conflict of a merge is of a rule that
+// only another golyze can have. totals are the numbers in the code, by rule.
+func (u *moduleUpdate) resolvable(totals map[string]int) error {
+	for _, path := range u.record.Conflicts {
+		rule, err := u.record.RuleOf(path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", escape.Text(path), err)
+		}
+		if !isLocal(rule) && totals[rule] == 0 && !u.exists(rule) {
+			return fmt.Errorf("%s: cannot resolve the conflict, since golyze %s has no such rule: use a version that has it, or, if golyze removed the rule, remove the file with git rm", escape.Text(path), version())
+		}
+	}
 	return nil
 }
 
@@ -562,8 +609,9 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 }
 
 // write prints what became of the records, and returns the exit code. dir is where
-// golyze runs, updates has that of each module, and outside are findings that are in none of them.
-func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update, outside []report.Issue) int {
+// golyze runs, updates has that of each module, outside are findings that are in none of
+// them, and others are the files of other builds.
+func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update, outside []report.Issue, others []load.OtherBuild) int {
 	rel := relativeTo(dir)
 	var refused []report.Issue
 	for _, m := range u.modules {
@@ -583,7 +631,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		if len(u.modules) > 1 {
 			in = " in " + escape.Text(rel(m.dir))
 		}
-		m.writeRules(w, in)
+		m.writeRules(w, in, rel)
 	}
 	written := map[string][]string{}
 	for i, m := range u.modules {
@@ -594,6 +642,12 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 	u.writeCompared(w)
 	noteLeftOut(u.now.Issues, u.now.Tags, shownFrom(dir), tagsForRun(u.now, shownFrom(dir)))
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
+	if code == 0 { // or the errors come first
+		if touched, rest := u.toCheck(others); len(touched)+len(rest) > 0 {
+			files, builds := describeOtherBuilds(touched, rest, shownFrom(dir))
+			fmt.Fprintf(w, "not checked: %s\nnext: where golyze checks another build too, as CI may do, run this command there, or here with %s\n", files, builds)
+		}
+	}
 	switch n := len(refused); {
 	case n == 1:
 		fmt.Fprintln(w, "golyze: fail: 1 finding was not recorded")
@@ -608,7 +662,11 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		}
 		switch gone {
 		case 0:
-			fmt.Fprintln(w, "golyze: pass: the record matches the code")
+			of := ""
+			if len(others) > 0 {
+				of = " of this build, which leaves out " + count(len(others), "Go file")
+			}
+			fmt.Fprintf(w, "golyze: pass: the record matches the code%s\n", of)
 		case 1:
 			fmt.Fprintln(w, "golyze: pass: recorded what the change did; 1 recorded finding is gone from other code")
 		default:
@@ -635,6 +693,34 @@ func (u *recordUpdate) writeCompared(w io.Writer) {
 	fmt.Fprintf(w, "compared with %s, the merge base with %s; if this change started from another commit, as on a release branch, pass that one with --base REV\n", ref.Commit[:min(len(ref.Commit), 12)], escape.Text(ref.Name))
 }
 
+// toCheck returns those of the files of other builds that the change can have something
+// to record or to lower in: those that it touched, and the rest when it changed a
+// configuration or found more in old code, as with a rule that was turned on. In other
+// runs the rest would be the same list each time.
+func (u *recordUpdate) toCheck(others []load.OtherBuild) (touched, rest []load.OtherBuild) {
+	if u.change == nil || len(others) == 0 {
+		return nil, nil
+	}
+	for _, o := range others {
+		if slices.ContainsFunc(u.change.notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+			touched = append(touched, o)
+		} else {
+			rest = append(rest, o)
+		}
+	}
+	all := slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
+	for _, m := range u.modules {
+		more, _, _ := m.differences()
+		for _, n := range more {
+			all = all || n > 0
+		}
+	}
+	if !all {
+		rest = nil
+	}
+	return touched, rest
+}
+
 // writeResolved names the files that were in the conflict of a merge.
 func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	var files []string
@@ -656,13 +742,22 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 
 // writeRules prints how the numbers of each rule changed. in names the module when
 // there are several.
-func (u *moduleUpdate) writeRules(w io.Writer, in string) {
+func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) string) {
 	before, after := u.record.Violations.Totals(), u.want.Totals()
 	more, fewer, moved := u.differences()
 	rules := maps.Clone(before)
 	maps.Copy(rules, after)
 	for _, rule := range slices.Sorted(maps.Keys(rules)) {
 		var parts []string
+		switch n := u.unknown[rule]; {
+		case n > 0 && isLocal(rule):
+			fmt.Fprintf(w, "%s: %d dropped, since no rule has this ID%s\n", escape.Text(rule), n, in)
+			continue
+		case n > 0:
+			file := filepath.Join(baseline.Path(u.dir), filepath.FromSlash(rule)+".yaml")
+			fmt.Fprintf(w, "%s: kept %s%s, since golyze %s has no such rule; only if golyze removed the rule, delete %s\n", escape.Text(rule), count(n, "recorded finding"), in, version(), escape.Text(rel(file)))
+			continue
+		}
 		if n := more[rule]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d more", n))
 		}
@@ -737,6 +832,10 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 		n := 0
 		for entry, less := range fewer[module] {
 			if e, err := baseline.ParseEntry(entry); err == nil {
+				// golyze baseline update keeps these.
+				if _, unknown := linters.Lookup(e.Rule); unknown != nil && !isLocal(e.Rule) {
+					continue
+				}
 				recorded := record.Violations[e]
 				left := recorded - less
 				if edits != nil {

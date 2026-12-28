@@ -108,6 +108,9 @@ type comparison struct {
 	raisedGo                []report.RaisedGo
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
+	// ignored are the hand-written files that git ignores, whose findings are in
+	// neither added nor existing.
+	ignored []ignoredFile
 	// unchecked are the changed files that are generated, and those that the
 	// build leaves out, also outside the targets, by their name in the repository.
 	unchecked []string
@@ -167,7 +170,11 @@ func (c *comparison) notComparedReason() string {
 // of cgo is new also then.
 func (c *comparison) writeUnchanged(w io.Writer) {
 	if c.unchanged && len(c.added) == 0 {
-		fmt.Fprintf(w, "nothing to compare: no file differs from %s; --new=REV compares with an earlier commit\n", c.reference.Name)
+		file := "file"
+		if len(c.ignored) > 0 {
+			file = "other file"
+		}
+		fmt.Fprintf(w, "nothing to compare: no %s differs from %s; --new=REV compares with an earlier commit\n", file, c.reference.Name)
 	}
 }
 
@@ -190,6 +197,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, d := range c.notCompared {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
+	writeIgnoredFiles(w, c.ignored, rel)
 	for _, r := range c.recorded {
 		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", escape.Text(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
 	}
@@ -208,7 +216,7 @@ func counted(issues []report.Issue) int {
 }
 
 // changes is what the json format says beside the added findings.
-func (c *comparison) changes() *report.Changes {
+func (c *comparison) changes(rel func(string) string) *report.Changes {
 	out := &report.Changes{
 		Existing:        counted(c.existing),
 		Weaker:          c.weaker,
@@ -227,6 +235,9 @@ func (c *comparison) changes() *report.Changes {
 	}
 	for _, d := range c.notCompared {
 		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: c.notComparedReason()})
+	}
+	for _, f := range c.ignored {
+		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: filepath.Dir(f.Path), Filename: f.Path, Reason: f.reason(rel)})
 	}
 	for _, d := range c.unknown {
 		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: "cannot be linted at " + c.reference.Name})
@@ -639,6 +650,15 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	for _, is := range added {
 		if c.edits.Wrote(is) {
 			c.wrote = append(c.wrote, is)
+		}
+	}
+	if !since.base {
+		c.ignored, existing, err = splitIgnored(tree, records, existing, func(is report.Issue) bool { return covered[is] })
+		if err != nil {
+			return nil, err
+		}
+		for i, f := range c.ignored {
+			c.ignored[i].Path, c.ignored[i].Source = spell(f.Path), spell(f.Source)
 		}
 	}
 	added, recorded := records.divide(added, c.edits)

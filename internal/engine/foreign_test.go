@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
@@ -95,6 +97,7 @@ func TestForeign(t *testing.T) {
 
 func TestForeignSuppression(t *testing.T) {
 	useIdentRules(t)
+	GoRules = append(GoRules, identRule("Vet", "vet", func(*analysis.Pass) bool { return true }), identRule("gosec", "sec", func(*analysis.Pass) bool { return true }))
 	const (
 		on      = "  golyze/foreign-suppression: error\n"
 		rule    = "golyze/foreign-suppression golyze does not honor "
@@ -145,6 +148,43 @@ func TestForeignSuppression(t *testing.T) {
 				"other.go:3:5 local/bad bad2",
 				"wide.go:3:1 " + rule + "//lint:file-ignore; write //golyze:ignore-file " + nothing + " above the package clause",
 				"wide.go:5:5 local/bad bad9",
+			},
+		},
+		"Go rules called like the linters": {
+			yaml: "  local/Vet: warning\n  local/gosec: error\n" + on + "overrides:\n  - files: [shadow.go]\n    rules:\n      local/bad: shadow\n",
+			files: map[string]string{
+				"a.go":       "package m\n\nvar worse1, bad1 int //nolint:bad\n",
+				"several.go": "package m\n\nvar worse2, bad2 int //nolint:Bad,worse,vet // why\n",
+				"alias.go":   "package m\n\nvar vetted int //nolint:vet\n",
+				"none.go":    "package m\n\nvar a int //nolint:bad\n\nvar bad3 int //nolint:ba\n",
+				"body.go":    "package m\n\n//nolint:bad\nfunc f() {\n\tvar bad4 int\n\t_ = bad4 //nolint:bad\n}\n",
+				"file.go":    "//nolint:bad\npackage m\n\nvar bad5 int\n",
+				"shadow.go":  "package m\n\nvar bad6 int //nolint:bad\n",
+				"own.go":     "package m\n\nvar sec1, bad7 int // #nosec G1\n",
+			},
+			want: []string{
+				"a.go:3:13 local/bad bad1",
+				"a.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"a.go:3:5 local/worse worse1",
+				"alias.go:3:16 " + rule + "//nolint; write //golyze:ignore local/Vet",
+				"alias.go:3:5 local/Vet vetted",
+				"body.go:3:1 " + rule + "//nolint; write //golyze:ignore " + nothing,
+				"body.go:5:6 local/bad bad4",
+				"body.go:6:11 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"body.go:6:6 local/bad bad4",
+				"file.go:1:1 " + rule + "//nolint; write //golyze:ignore-file local/bad",
+				"file.go:4:5 local/bad bad5",
+				"none.go:3:11 " + rule + "//nolint; write //golyze:ignore " + nothing,
+				"none.go:5:14 " + rule + "//nolint; write //golyze:ignore " + nothing,
+				"none.go:5:5 local/bad bad3",
+				"own.go:3:11 local/bad bad7",
+				"own.go:3:20 " + rule + "#nosec; write //golyze:ignore " + nothing,
+				"own.go:3:5 local/gosec sec1",
+				"several.go:3:13 local/bad bad2",
+				"several.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad,local/worse",
+				"several.go:3:5 local/worse worse2",
+				"shadow.go:3:14 " + rule + "//nolint; write //golyze:ignore " + nothing,
+				"shadow.go:3:5 local/bad bad6",
 			},
 		},
 		"allowed": {

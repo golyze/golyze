@@ -49,8 +49,14 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if w.then, err = w.repo.ConfigsAt(w.ref, more); w.then == nil || err != nil {
+	if w.then, err = w.repo.ConfigsAt(w.ref, more); err != nil {
 		return nil, err
+	}
+	if w.then == nil {
+		if err := w.movedCode(); err != nil {
+			return nil, err
+		}
+		return w.lines(), nil
 	}
 	defer func() {
 		w.then.Close()
@@ -75,6 +81,14 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 		return nil, err
 	}
 	w.out = append(w.out, engine.WeakerGlobs(w.globs)...)
+	if err := w.movedCode(); err != nil {
+		return nil, err
+	}
+	return w.lines(), nil
+}
+
+// lines returns out in order, each once.
+func (w *weakerChange) lines() (out []report.Weaker) {
 	slices.SortStableFunc(w.out, func(a, b report.Weaker) int {
 		return cmp.Or(cmp.Compare(a.Pos.Filename, b.Pos.Filename), a.Pos.Line-b.Pos.Line)
 	})
@@ -84,7 +98,7 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 			out = append(out, is)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // depends lists what the configurations of the run depend on beside the files that

@@ -37,9 +37,9 @@ The last line is the outcome, such as `golyze: fail: 2 errors, 1 warning in 3 pa
 These lines are no findings:
 
 - `not checked: x_windows.go`: this build leaves the file out. Run `GOOS=windows golyze run x_windows.go`, or set `GOFLAGS=-tags=<tag>` for a tag other than `ignore`.
-- `not compared: internal/db`: new findings there can be missing. `golyze run internal/db` lists all of them, also old ones: fix only yours.
+- `not compared: internal/db`: new findings there can be missing. `golyze run internal/db` lists all of them, also old ones: fix only yours. When the line says that git ignores a file, the file will not be committed: if you wrote it as source, tell the user, with the pattern.
 - `recorded:` lists the rules of which your change recorded more old findings. Tell the user.
-- `weaker:` lists what you changed that makes golyze check less, such as a lower level or a glob in `ignores`. Undo it unless the user agreed to it. For `the code of the Go rules changed`, check that no older rule in `.golyze/rules` detects less, and undo only what makes one detect less. The line also appears when a rule was only added.
+- `weaker:` lists what you changed that makes golyze check less, such as a lower level or a glob in `ignores`. Undo it unless the user agreed to it. For `svc/api moved to api`, keep the move and set the rules that the line names, or those of the `.golyze.yaml` that it names, for the new place too. For `the code of the Go rules changed`, check that no older rule in `.golyze/rules` detects less, and undo only what makes one detect less. The line also appears when a rule was only added.
 - `new suppression:` lists a comment that you added.
 - `go.mod:3: go went from 1.21 to 1.27, which shows 2 findings in code from before this change`: the raised `go` line shows them, not your code. Do not edit that code for them. Run `golyze baseline update` to record them, and tell the user. When `go test` fails on one, fix that one.
 
@@ -89,10 +89,12 @@ Run it after you fixed, renamed or moved code with recorded findings, when golyz
 
 - `git ignores ...`: the files that it names will not be committed, and `golyze run` fails on their findings elsewhere, such as in CI. Tell the user, with the pattern. Do not change `.gitignore` unless they ask.
 - It refuses findings in code that you wrote: `not recorded, since the code is new or edited since origin/main`. Fix those. When the code was there before you started, as on a release branch, run `golyze baseline update --base <commit>` with the commit that your work started from. Never pass one that has code of yours: that would record your own findings.
+- `not checked: x_linux.go`, with `next:`: this build leaves the file out, so its findings are not in the record. When CI or the user runs golyze for that build, run the command once more with the setting that the line names, such as `GOOS=linux golyze baseline update`. Otherwise it needs nothing. Once for each build is enough: the other one then leaves out files of this one.
 - It cannot record a finding in a file outside the module: `not recorded`, with why. Fix the code that causes it. When you cannot, ask the user before you turn the rule off or down.
 - When it writes nothing because a package `does not type-check` at the base, fix the findings in the declarations that you wrote or edited there, which `golyze run ./pkg` lists, then run `golyze baseline update` again. If some are left, ask the user before you run `golyze baseline update --base <commit> ./pkg`, with a commit where the package type-checks: that also records what the branch wrote in the package. Do not edit the record by hand.
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
 - When a merge or rebase conflicts in `.golyze/baseline/`, resolve the conflicts in the code first, then run the command without paths. It resolves those of the record, whichever side is in the files: do not take a side or edit them. Then run the `git add` that it prints.
+- `kept 1 recorded finding`, since this version `has no such rule`: another version of golyze recorded it. Leave the file, and tell the user. Delete it only when they say that golyze removed the rule.
 - `recorded what the change did; 1 recorded finding is gone from other code` needs nothing from you. Do not edit the record by hand.
 
 `golyze baseline` marks with `(off)` the records of files where the rule is off, and with `(premise)` those of a rule that does not apply to the module. They do no harm. Only when the user asks you to drop them, run `golyze baseline update --drop-off-rules`: once the rule is on there again, their findings fail the run. The flag keeps the records marked `(ignored)`, which removing a line of `ignores` would bring back, and also those of a rule at `shadow` or whose premise does not hold.

@@ -1,0 +1,116 @@
+package cli
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/load"
+)
+
+// otherBuilds returns the Go files of some modules of a run that only another build has,
+// each with one. targets are those whose files count.
+func otherBuilds(res *engine.Result, modules []string, targets *engine.Targets) ([]load.OtherBuild, error) {
+	var files []string
+	for _, m := range modules {
+		excluded, err := res.ExcludedIn(m, targets)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range excluded {
+			if ok, err := targets.CoversFile(f); err != nil {
+				return nil, err
+			} else if ok && strings.HasSuffix(f, ".go") {
+				files = append(files, f)
+			}
+		}
+	}
+	return load.OtherBuilds(res.Tags, files), nil
+}
+
+// unchecked is otherBuilds for all of some modules that a run with o was to record. Those
+// without a file in this build are not in the run.
+func (u unrecorded) unchecked(o engine.Options, modules []string) ([]load.OtherBuild, error) {
+	targets, err := engine.ResolveTargets(o)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for _, m := range modules {
+		if i := slices.IndexFunc(u.ModuleDirs, func(d string) bool { return sameFile(d, m) }); i >= 0 {
+			m = u.ModuleDirs[i]
+		}
+		dirs = append(dirs, m)
+	}
+	return otherBuilds(u.Result, dirs, targets)
+}
+
+// describeOtherBuilds names the files, or some of many, and what to set to build them,
+// the one with most of the files first. The files in first are named before the others.
+func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) string) (files, builds string) {
+	const most = 3
+	setting := func(o load.OtherBuild) string {
+		env := slices.Clone(o.Env)
+		if len(o.Tags) > 0 {
+			env = append(env, goFlagsSetting(o.Tags))
+		}
+		return strings.Join(env, " ")
+	}
+	var settings []string
+	number := map[string]int{}
+	for _, o := range slices.Concat(first, others) {
+		s := setting(o)
+		if number[s]++; number[s] == 1 {
+			settings = append(settings, s)
+		}
+	}
+	// Of those with as many files, the one for Linux, which is what CI mostly runs.
+	other := func(s string) int {
+		if strings.HasPrefix(s, "GOOS=linux") {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(settings, func(a, b string) int {
+		return cmp.Or(cmp.Compare(number[b], number[a]), cmp.Compare(other(a), other(b)))
+	})
+	others = slices.SortedStableFunc(slices.Values(others), func(a, b load.OtherBuild) int {
+		return cmp.Compare(slices.Index(settings, setting(a)), slices.Index(settings, setting(b)))
+	})
+	var names []string
+	for _, o := range slices.Concat(first, others) {
+		names = append(names, rel(o.File))
+	}
+	files = list(names, "and") + " (excluded by its build constraints)"
+	switch {
+	case len(names) > most:
+		files = fmt.Sprintf("%d Go files, such as %s (excluded by their build constraints)", len(names), list(names[:most], "and"))
+	case len(names) > 1:
+		files = list(names, "and") + " (excluded by their build constraints)"
+	}
+	if len(settings) > most {
+		return files, "another setting, such as " + list(settings[:most], "or")
+	}
+	return files, list(settings, "or")
+}
+
+// list joins words as a sentence does.
+func list(words []string, last string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " " + last + " " + words[len(words)-1]
+}
+
+// goFlagsSetting is what goes before a command that is to build with these tags. The
+// other flags of GOFLAGS stay.
+func goFlagsSetting(tags []string) string {
+	value := load.GoFlagsWithTags(tags)
+	if strings.ContainsAny(value, " \"'$`\\") {
+		value = baseline.ShellQuote(value)
+	}
+	return "GOFLAGS=" + value
+}

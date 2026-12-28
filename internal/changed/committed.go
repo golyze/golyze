@@ -3,6 +3,7 @@ package changed
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -47,6 +48,22 @@ func (r *Repo) FilesAt(ref Reference, dir string) (map[string][]byte, error) {
 		return nil, nil
 	}
 	return r.filesIn(ref.Commit, in, "-r")
+}
+
+// Differs reports whether a file, given by its absolute name, is not as it was at ref.
+func (r *Repo) Differs(ref Reference, file string) bool {
+	name, ok := r.Rel(file)
+	if !ok {
+		return false
+	}
+	before, err := r.git(call{}, "cat-file", "blob", ref.Commit+":"+name)
+	if err != nil {
+		return true // the change added it
+	}
+	now, err := os.ReadFile(file)
+	// git can check out a file with other line ends.
+	lines := func(data []byte) []byte { return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")) }
+	return err == nil && !bytes.Equal(lines(before), lines(now))
 }
 
 // Unmerged returns the files of a directory, given by its absolute name, and of those

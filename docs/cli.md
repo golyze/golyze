@@ -647,6 +647,7 @@ An issue is not new when the code before the change had:
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
+- **Files that git ignores** are not compared either, since git does not have them as they were. [A line](#lines-before-the-outcome) names those with issues, unless they are generated.
 
 ### Lines before the outcome
 
@@ -660,7 +661,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
 | `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
-| `not compared:` | A package could not be compared, so none of the issues in its old files are reported |
+| `not compared:` | A package could not be compared, so none of the issues in its old files are reported. Or git ignores a file that has issues |
 
 **`nothing to compare:`** also comes after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself. To check those commits, name an earlier one with `--new=REV`:
 
@@ -669,7 +670,7 @@ nothing to compare: no file differs from origin/main; --new=REV compares with an
 golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not shown)
 ```
 
-The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change.
+The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change. When a `not compared:` line names a file that git ignores, this one says `no other file differs`.
 
 **`weaker:`** shows the reviewer each of these. `--rules` does not narrow the list either.
 
@@ -681,12 +682,14 @@ The files are those that git tracks or would add, and submodules are left out. T
 | Lowered the `go` line in `go.mod`, which turns off a rule at `warning` or `error` that needs a newer Go. golyze then does not say that a rule of your own with a [premise](custom-rules.md#premises) is no longer needed | `go went from 1.26 to 1.20: 12 rules are off` |
 | Lowered the version of a required module in `go.mod`, or dropped the module, so that the premise of a rule of your own at `warning` or `error` no longer holds. A version that was raised is not listed, since premises are for that | `example.com/lib went from v1.5.0 to v1.1.0: 1 rule is off` |
 | Added a `.golyze.yaml` below another one, or removed one | `pay has a configuration of its own: .golyze.yaml does not apply there` |
+| Moved a package or a module to where rules that were at `warning` or `error` for it are off or lower. The line names the configuration of the old place | `svc/.golyze.yaml:1: svc/api moved to api: govet/printf went from error to off` |
 | Added a nested `go.mod` | `tools is a module of its own: a run in this module does not check it` |
 | Changed the code of the [Go rules](custom-rules.md) while one of them is at `warning` or `error`. golyze cannot tell which rule uses which code, so the line also appears when the change only adds a rule or edits a comment | `the code of the Go rules changed: check that no older rule detects less` |
 | Changed the premise of a rule of your own at `warning` or `error` | `local/no-exit detects something else than before` |
 
 - **Shared configurations:** when several configurations extend a file, what the file makes weaker in the same way for all of them is one line. A glob ends with `from` and a directory when it is relative to another directory than that of the file that the line names.
 - **What golyze compares:** the files as git has them before the change with those of the working tree. Files that git ignores and that a rule of your own is read from, such as generated code, are taken as they are now.
+- **What counts as moved:** a package whose old directory has no Go files left, to the directory where most of the files that git takes for renamed went. When git takes none of them for renamed, since the change also rewrote them, golyze takes a new package for the old one if its directory has the same name and it declares at least half of the same names, and no other package fits. A single file that moved to another package, a part that was split off and a copy are not listed.
 - **Not listed:** a new version of a module that the [Go rules](custom-rules.md) require, although an analyzer from it can detect less, an equivalent rewrite, a rule of your own that was only renamed, what an upgrade of golyze changed in a preset, and the first `.golyze.yaml` of a module. Options, `builds` and fixes are not compared.
 - **When golyze cannot read the configuration from before the change,** it says so on stderr and lists nothing.
 
@@ -715,6 +718,18 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 - **When the line is printed:** when there is an issue to compare that is not at `shadow`.
 - **Importers:** any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
 
+**`not compared:` with a file** is about a file that git ignores, as when `app` in `.gitignore`, meant for a binary, also matches `cmd/app/`. git does not have the file as it was before the change, so golyze cannot tell which of its issues are new:
+
+```text
+not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so its 1 finding can be new): see golyze run cmd/app/env.go
+nothing to compare: no other file differs from HEAD; --new=REV compares with an earlier commit
+golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
+```
+
+- **What to do:** run the command at the end of the line, which lists the issues. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
+- **Not named:** a file without an issue that `golyze run` reports, and generated files, also in assembly.
+- **More than four files:** the text format names the first three and has the number of the others.
+
 ### New issues in JSON
 
 In the `json` format, the new issues are in `Issues` as always. The report also has:
@@ -723,7 +738,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 |---|---|
 | `Reference` | `Commit` and `Name` of what the run compared with |
 | `Existing` | The number of issues not shown |
-| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say |
+| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
@@ -894,6 +909,7 @@ After that, it says what is left to do:
 
 - **Comments for other linters.** When some of the recorded findings are `//nolint` and the like, it says how many. A repository that keeps the other linter lists its comments in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`.
 - **Build tags.** When `GOFLAGS` has a `-tags`, the `.golyze.yaml` also has those tags in [`builds`](configuration.md#files), and golyze says so: a run without `GOFLAGS` then checks the code that the record is of. When one run also reads another `.golyze.yaml`, golyze leaves them out and says what to add to each, since all have to set the same tags.
+- **Files of other builds.** When the build leaves out Go files, golyze has recorded nothing of them, and names their number, the first three, and the `GOOS` or tags with which to run [`golyze baseline update`](#golyze-baseline-update) if golyze also checks that build.
 - **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
 - **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`.
 - **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.
@@ -956,7 +972,7 @@ golyze: fail: 1 finding was not recorded
 It makes the [record of existing violations](configuration.md#old-violations) match the code of the module that the current directory is in or, with [targets](#targets), of what they name. Commit the files in `.golyze/baseline/` that it changes. It compares with the code before the change, which it finds as [`golyze run --new`](#only-what-a-change-added) does:
 
 - **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
-- **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without violations goes, and so does one of a rule that does not exist.
+- **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without violations goes, and so does one of a `local/` rule that does not exist.
 - **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused, with the revision that it compared with, and exits with 1. When that is the merge base with the default branch and your change started from another commit, as on a release branch, pass that commit with `--base`: what the release branch added before is old code then.
 - **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule.
 - **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
@@ -983,6 +999,11 @@ A violation is in new code when the code before the change did not have it, and 
   Resolve conflicts in the code first. With targets, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
+- **A rule that this golyze does not have** keeps its file, since a newer version may have recorded it, and an older one cannot tell that from a rule that golyze removed. The output names the version and the file. If golyze removed the rule, delete the file. When the file is in the conflict of a merge, the command exits with 2 and writes nothing: use a version that has the rule, or remove the file with `git rm`.
+
+  ```text
+  golyze/scanner-err-in-loop: kept 1 recorded finding, since golyze v0.0.9 has no such rule; only if golyze removed the rule, delete .golyze/baseline/golyze/scanner-err-in-loop.yaml
+  ```
 - **`--drop-off-rules`** is for a rule that is meant to stay off somewhere, such as with an override for code that nobody will change. It drops the entries that [`golyze baseline`](#golyze-baseline) counts as `(off)`, and the line of the rule says how many. With the override below, the rule is finished once the rest is fixed:
 
   ```yaml
@@ -998,11 +1019,19 @@ A violation is in new code when the code before the change did not have it, and 
   golyze: pass: the record matches the code
   ```
 
-  - It keeps the entries of rules at `shadow` or whose premise does not hold, of files of `ignores` where the rule is on, of a declaration that is on in one of its files, and of a package with a file that does not parse. The configuration of a file alone says whether the rule is off there, also for a generated file, one that the build leaves out, or one of `ignores`.
+  - It keeps the files of rules that this golyze does not have, which `golyze baseline` counts as `(off)` too, and the entries of rules at `shadow` or whose premise does not hold, of files of `ignores` where the rule is on, of a declaration that is on in one of its files, and of a package with a file that does not parse. The configuration of a file alone says whether the rule is off there, also for a generated file, one that the build leaves out, or one of `ignores`.
   - A declaration that is in no file goes when the rule is off in every Go file of its directory or, with no Go file left there, off for a file that would be in it.
   - With targets, it drops only in their packages. It drops nothing when the command exits with 2.
   - With `--config FILE`, that file says what is off. A looser configuration drops records that the shared one still needs.
-- **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. An issue that only another build finds in a file they share is lowered away.
+- **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. An issue that only another build finds in a file they share is lowered away. When the build leaves out Go files, the last line has their number:
+
+  ```text
+  not checked: internal/cpu/cpu_linux.go (excluded by its build constraints)
+  next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS=linux
+  golyze: pass: the record matches the code of this build, which leaves out 14 Go files
+  ```
+
+  The `not checked:` line names such files that the change added or edited. When the change edited a `.golyze.yaml`, or the command recorded more than before, as after a rule was turned on, it is about all of them, and has their number and the first three. Not counted are generated files and those in `ignores`, files with nothing but imports, such as a `tools.go`, and files that no build of this Go release has, such as those with `//go:build ignore`.
 - **A finding outside the module** cannot be recorded: a record has only the findings in the files of its module. That is one in a dependency that a target names, such as `example.com/dep`, or one that a [Go rule](custom-rules.md#analyzers) reports in the standard library or another module. With targets, it lists those that `golyze run` of the same packages reports. The command writes the rest, lists these with why, and exits with 1.
 - **Syntax and type errors** are not recorded. golyze prints them, writes the rest and exits with 1. Fix them and run it again, because they hide other issues of their packages.
 - **Without the code before the change**, as outside git or in a shallow clone, it still lowers the numbers of the whole module. When there is something to record, it writes nothing and exits with 2.

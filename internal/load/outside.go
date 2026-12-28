@@ -4,12 +4,9 @@ import (
 	"bytes"
 	"go/ast"
 	gobuild "go/build"
-	"go/build/constraint"
 	"go/parser"
 	"go/token"
-	"io"
 	"maps"
-	"math/bits"
 	"os"
 	"path/filepath"
 	"slices"
@@ -180,110 +177,22 @@ func outside(ctxt gobuild.Context, path string, src []byte, f *ast.File) (Outsid
 	if builds(ctxt, name, src) {
 		return Outside{}, false
 	}
-	const most = 8 // tags whose sets are tried
-	o := Outside{File: path, ByName: !builds(ctxt, name, noConstraint), rank: most + 2}
+	o := Outside{File: path, ByName: !builds(ctxt, name, noConstraint), rank: mostTags + 2}
 	linux := ctxt
 	linux.GOOS = "linux"
 	if builds(linux, name, src) {
-		o.rank = most + 1
+		o.rank = mostTags + 1
 	}
 	if builds(ctxt, "x.go", src) {
 		return o, true
 	}
-	lines := constraintLines(f)
-	o.Constraint = strings.Join(lines, " and ")
-	var tags []string
-	for _, line := range lines {
-		x, err := constraint.Parse(line)
-		if err != nil {
-			return o, true
-		}
-		// Eval asks about every tag, whatever the answers.
-		x.Eval(func(tag string) bool {
-			if !slices.Contains(tags, tag) && !slices.Contains(ctxt.BuildTags, tag) && isUserTag(tag) {
-				tags = append(tags, tag)
-			}
-			return true
-		})
-	}
-	tags = tags[:min(len(tags), most)]
-	for set := uint(1); set < 1<<len(tags); set++ {
-		size := bits.OnesCount(set)
-		if size >= o.rank {
-			continue
-		}
-		with := ctxt
-		with.BuildTags = slices.Clone(ctxt.BuildTags)
-		for i, tag := range tags {
-			if set&(1<<i) != 0 {
-				with.BuildTags = append(with.BuildTags, tag)
-			}
-		}
-		if builds(with, name, src) {
-			o.Tags, o.rank = with.BuildTags, size
-		}
+	o.Constraint = strings.Join(constraintLines(f), " and ")
+	if tags := tagsFor(ctxt, name, src, f); len(tags) > 0 {
+		o.Tags, o.rank = tags, len(tags)-len(ctxt.BuildTags)
 	}
 	return o, true
-}
-
-// noConstraint is the text of a file that only its name can leave out.
-var noConstraint = []byte("package p\n")
-
-// builds reports whether ctxt takes a file with this name and text. One that go
-// cannot read counts, since no constraint is why it is missing.
-func builds(ctxt gobuild.Context, name string, text []byte) bool {
-	ctxt.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(text)), nil }
-	ok, err := ctxt.MatchFile("", name)
-	return err != nil || ok
-}
-
-// constraintLines returns the //go:build line of a file or, without one, its
-// lines of the older form.
-func constraintLines(f *ast.File) []string {
-	var old []string
-	for _, g := range f.Comments {
-		if g.Pos() > f.Package {
-			break
-		}
-		for _, c := range g.List {
-			if constraint.IsGoBuild(c.Text) {
-				return []string{c.Text}
-			}
-			if constraint.IsPlusBuild(c.Text) {
-				old = append(old, c.Text)
-			}
-		}
-	}
-	return old
-}
-
-// isUserTag reports whether a tag is one to pass with -tags, and not one that go
-// sets by itself or the tag ignore.
-func isUserTag(tag string) bool {
-	if slices.Contains([]string{"ignore", "unix", "cgo", "gc", "gccgo", "race", "msan", "asan"}, tag) ||
-		strings.HasPrefix(tag, "go1.") || strings.HasPrefix(tag, "goexperiment.") {
-		return false
-	}
-	// go/build does not export its list of systems, but leaves out a file that has
-	// another one in its name.
-	return builds(gobuild.Context{GOOS: "none", GOARCH: "none", Compiler: "gc"}, "x_"+tag+".go", noConstraint)
 }
 
 // GoFlagsTags returns the build tags of GOFLAGS, of the environment or of
 // go env -w.
 func GoFlagsTags() []string { return buildTags(nil, goFlags()) }
-
-// GoFlagsWithTags returns GOFLAGS as go has it, with other build tags.
-func GoFlagsWithTags(tags []string) string {
-	var flags []string
-	for _, f := range SplitGoFlags(goFlags()) {
-		if _, ok := tagsFlag(f); ok {
-			continue
-		}
-		if strings.ContainsAny(f, " \t") {
-			f = `"` + f + `"`
-		}
-		flags = append(flags, f)
-	}
-	return strings.Join(append(flags, "-tags="+strings.Join(tags, ",")), " ")
-}

@@ -90,7 +90,7 @@ func runInit(inv invocation, own bool) int {
 		return 0
 	}
 	lookup := config.NearestWith(place.config(), []byte(initConfig), engine.Presets)
-	var patterns, kept []string
+	var patterns, recorded, kept []string
 	for _, m := range place.modules {
 		// One with a .golyze.yaml of its own is set up already.
 		if lookup.Path(m) != place.config() {
@@ -101,7 +101,7 @@ func runInit(inv invocation, own bool) int {
 		case err != nil:
 			return fail(fmt.Errorf("%w; nothing was written", err))
 		case record.Empty():
-			patterns = append(patterns, below(place.top, m))
+			patterns, recorded = append(patterns, below(place.top, m)), append(recorded, m)
 		default:
 			of := ""
 			if place.workspace {
@@ -119,6 +119,7 @@ func runInit(inv invocation, own bool) int {
 		}
 	}
 	var first []firstRecord
+	var unchecked []load.OtherBuild
 	if len(patterns) > 0 {
 		// The new .golyze.yaml turns no Go rule on, so this golyze lints it. Those
 		// of a .golyze.yaml below run as in any run.
@@ -137,6 +138,9 @@ func runInit(inv invocation, own bool) int {
 			return fail(errors.New("golyze could not check all of the code, so nothing was written; " + then))
 		}
 		if first, err = found.first(); err != nil {
+			return fail(fmt.Errorf("%w; nothing was written", err))
+		}
+		if unchecked, err = found.unchecked(engine.Options{Dir: place.top, Patterns: patterns, Configs: lookup}, recorded); err != nil {
 			return fail(fmt.Errorf("%w; nothing was written", err))
 		}
 		others = append(others, slices.DeleteFunc(slices.Clone(found.Configs), func(path string) bool { return path == place.config() })...)
@@ -175,6 +179,16 @@ func runInit(inv invocation, own bool) int {
 	}
 	for _, note := range plan.notes {
 		fmt.Fprintln(stdout, note)
+	}
+	if len(unchecked) > 0 {
+		files, builds := describeOtherBuilds(nil, unchecked, rel)
+		command := baseline.UpdateCommand
+		if place.workspace {
+			for _, m := range recorded {
+				command += " " + baseline.ShellQuote(below(real, m))
+			}
+		}
+		fmt.Fprintf(stdout, "Not checked: %s.\nWhere golyze checks another build too, as CI may do, run %s there, or here with %s.\n", files, command, builds)
 	}
 	writeIgnored(stdout, repo, plan, rel)
 	records := map[string][]string{}

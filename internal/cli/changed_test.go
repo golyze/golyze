@@ -1136,7 +1136,8 @@ func TestRunChangedNamesAnotherModuleAfterAMove(t *testing.T) {
 		}
 	}
 	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t.\n\t./b\n)\n"})
-	const one, two = "0 new since HEAD (1 existing not shown)\n", "0 new since HEAD (2 existing not shown)\n"
+	const one = "0 new since HEAD (1 existing not shown)\n"
+	const two = "not compared: app/x.gen.go (git ignores it, by the pattern *.gen.go in .gitignore:1, so its 1 finding can be new): see golyze run app/x.gen.go\n" + one
 	wantSinceHead(t, 0, one, "./b/...")
 	wantSinceHead(t, 0, two)
 	top, err := os.Getwd()

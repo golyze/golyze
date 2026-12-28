@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
@@ -88,16 +87,6 @@ func tagsForRun(res *engine.Result, rel func(string) string) func(tags []string)
 		}
 		return fmt.Sprintf("set `builds: { %s }` in %s, or %s", defaultBuild(tags), in, once)
 	}
-}
-
-// goFlagsSetting is what goes before a command that is to build with these tags. The
-// other flags of GOFLAGS stay.
-func goFlagsSetting(tags []string) string {
-	value := load.GoFlagsWithTags(tags)
-	if strings.ContainsAny(value, " \"'$`\\") {
-		value = baseline.ShellQuote(value)
-	}
-	return "GOFLAGS=" + value
 }
 
 // defaultBuild is the entry for these tags in the builds of a .golyze.yaml.

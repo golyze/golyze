@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -157,7 +158,7 @@ func written(entries baseline.Counts) string {
 
 // updated runs golyze baseline update as update does, and again to see that it changes
 // nothing, and returns the entries of the record. want is without the last line, unless
-// that is the one for errors in the code.
+// that is the one for errors in the code. The files of other builds do not matter.
 func updated(t *testing.T, want string, args ...string) string {
 	t.Helper()
 	wantCode, last := 0, matches
@@ -165,15 +166,19 @@ func updated(t *testing.T, want string, args ...string) string {
 		wantCode, last, want = 1, hiding, before
 	}
 	code, stdout, stderr := update(t, args...)
+	stdout = ofThisBuild.ReplaceAllString(stdout, "")
 	if code != wantCode || stdout != want+last {
 		t.Errorf("exit %d, stdout:\n%swant:\n%sstderr: %s", code, stdout, want+last, stderr)
 	}
 	once := tree(t)
-	if code, stdout, stderr := update(t, args...); code != wantCode || stdout != last || !maps.Equal(tree(t), once) {
+	if code, stdout, stderr := update(t, args...); code != wantCode || ofThisBuild.ReplaceAllString(stdout, "") != last || !maps.Equal(tree(t), once) {
 		t.Errorf("again: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	return written(loadRecord(t).Violations)
 }
+
+// ofThisBuild is what the last line of golyze baseline update has when files are left out.
+var ofThisBuild = regexp.MustCompile(` of this build, which leaves out \d+ Go files?`)
 
 const (
 	matches = "golyze: pass: the record matches the code\n"
