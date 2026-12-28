@@ -160,6 +160,23 @@ func ConfigsBelow(dir string) []string {
 	return out
 }
 
+// ExcludedIn returns the files of a module of the run that its build leaves out and that
+// it would lint in another one, also in directories without any other Go file. The run
+// needs Options.Compare.
+func (r *Result) ExcludedIn(module string, t *Targets) ([]string, error) {
+	alone, err := excludedAlone(module, load.ReadGoEnv(load.Options{Dir: module})["GOMODCACHE"], load.Options{Tags: r.Tags}, r.Packages)
+	if err != nil {
+		return nil, err
+	}
+	inPackage := map[string]bool{}
+	for _, d := range r.Packages[module] {
+		inPackage[real(d)] = true
+	}
+	return slices.DeleteFunc(append(slices.DeleteFunc(slices.Clone(r.Excluded), func(f string) bool { return !inPackage[real(filepath.Dir(f))] }), alone...), func(f string) bool {
+		return !t.Lints(module, f, false)
+	}), nil
+}
+
 // excludedAlone returns the files that the build leaves out in the directories of the
 // module in dir that have no other Go file. go takes them for no packages, so they
 // are not among packages, the directories of those by module.

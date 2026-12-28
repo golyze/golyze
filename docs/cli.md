@@ -898,6 +898,7 @@ It sets golyze up in the module that the current directory is in. The `.golyze.y
 After that, it says what is left to do:
 
 - **Comments for other linters.** When some of the recorded findings are `//nolint` and the like, it says how many. A repository that keeps the other linter lists its comments in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`.
+- **Files of other builds.** When the build leaves out Go files, golyze has recorded nothing of them, and names their number, the first three, and the `GOOS` or tags with which to run [`golyze baseline update`](#golyze-baseline-update) if golyze also checks that build.
 - **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
 - **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`.
 - **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.
@@ -1011,7 +1012,15 @@ A violation is in new code when the code before the change did not have it, and 
   - A declaration that is in no file goes when the rule is off in every Go file of its directory or, with no Go file left there, off for a file that would be in it.
   - With targets, it drops only in their packages. It drops nothing when the command exits with 2.
   - With `--config FILE`, that file says what is off. A looser configuration drops records that the shared one still needs.
-- **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. An issue that only another build finds in a file they share is lowered away.
+- **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. An issue that only another build finds in a file they share is lowered away. When the build leaves out Go files, the last line has their number:
+
+  ```text
+  not checked: internal/cpu/cpu_linux.go (excluded by its build constraints)
+  next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS=linux
+  golyze: pass: the record matches the code of this build, which leaves out 14 Go files
+  ```
+
+  The `not checked:` line names such files that the change added or edited. When the change edited a `.golyze.yaml`, or the command recorded more than before, as after a rule was turned on, it is about all of them, and has their number and the first three. Not counted are generated files and those in `ignores`, files with nothing but imports, such as a `tools.go`, and files that no build of this Go release has, such as those with `//go:build ignore`.
 - **A finding outside the module** cannot be recorded: a record has only the findings in the files of its module. That is one in a dependency that a target names, such as `example.com/dep`, or one that a [Go rule](custom-rules.md#analyzers) reports in the standard library or another module. With targets, it lists those that `golyze run` of the same packages reports. The command writes the rest, lists these with why, and exits with 1.
 - **Syntax and type errors** are not recorded. golyze prints them, writes the rest and exits with 1. Fix them and run it again, because they hide other issues of their packages.
 - **Without the code before the change**, as outside git or in a shallow clone, it still lowers the numbers of the whole module. When there is something to record, it writes nothing and exits with 2.

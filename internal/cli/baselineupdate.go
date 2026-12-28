@@ -119,12 +119,24 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			}
 			updates = append(updates, update)
 		}
+		others, err := otherBuilds(u.now, moduleDirs(u.modules), u.targets)
+		if err != nil {
+			return fail(err)
+		}
 		defer holdSignals()()
 		if err := baseline.Write(updates...); err != nil {
 			return fail(err)
 		}
-		return u.write(inv.stdout, dir, updates, outside)
+		return u.write(inv.stdout, dir, updates, outside, others)
 	}
+}
+
+func moduleDirs(modules []*moduleUpdate) []string {
+	var out []string
+	for _, m := range modules {
+		out = append(out, m.dir)
+	}
+	return out
 }
 
 // loadToUpdate reads the record of a module, also one with files in the conflict of a
@@ -597,8 +609,9 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 }
 
 // write prints what became of the records, and returns the exit code. dir is where
-// golyze runs, updates has that of each module, and outside are findings that are in none of them.
-func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update, outside []report.Issue) int {
+// golyze runs, updates has that of each module, outside are findings that are in none of
+// them, and others are the files of other builds.
+func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update, outside []report.Issue, others []load.OtherBuild) int {
 	rel := relativeTo(dir)
 	var refused []report.Issue
 	for _, m := range u.modules {
@@ -628,6 +641,12 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 	u.writeResolved(w, rel)
 	u.writeCompared(w)
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
+	if code == 0 { // or the errors come first
+		if touched, rest := u.toCheck(others); len(touched)+len(rest) > 0 {
+			files, builds := describeOtherBuilds(touched, rest, shownFrom(dir))
+			fmt.Fprintf(w, "not checked: %s\nnext: where golyze checks another build too, as CI may do, run this command there, or here with %s\n", files, builds)
+		}
+	}
 	switch n := len(refused); {
 	case n == 1:
 		fmt.Fprintln(w, "golyze: fail: 1 finding was not recorded")
@@ -642,7 +661,11 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 		}
 		switch gone {
 		case 0:
-			fmt.Fprintln(w, "golyze: pass: the record matches the code")
+			of := ""
+			if len(others) > 0 {
+				of = " of this build, which leaves out " + count(len(others), "Go file")
+			}
+			fmt.Fprintf(w, "golyze: pass: the record matches the code%s\n", of)
 		case 1:
 			fmt.Fprintln(w, "golyze: pass: recorded what the change did; 1 recorded finding is gone from other code")
 		default:
@@ -667,6 +690,34 @@ func (u *recordUpdate) writeCompared(w io.Writer) {
 		return
 	}
 	fmt.Fprintf(w, "compared with %s, the merge base with %s; if this change started from another commit, as on a release branch, pass that one with --base REV\n", ref.Commit[:min(len(ref.Commit), 12)], escape.Text(ref.Name))
+}
+
+// toCheck returns those of the files of other builds that the change can have something
+// to record or to lower in: those that it touched, and the rest when it changed a
+// configuration or found more in old code, as with a rule that was turned on. In other
+// runs the rest would be the same list each time.
+func (u *recordUpdate) toCheck(others []load.OtherBuild) (touched, rest []load.OtherBuild) {
+	if u.change == nil || len(others) == 0 {
+		return nil, nil
+	}
+	for _, o := range others {
+		if slices.ContainsFunc(u.change.notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+			touched = append(touched, o)
+		} else {
+			rest = append(rest, o)
+		}
+	}
+	all := slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
+	for _, m := range u.modules {
+		more, _, _ := m.differences()
+		for _, n := range more {
+			all = all || n > 0
+		}
+	}
+	if !all {
+		rest = nil
+	}
+	return touched, rest
 }
 
 // writeResolved names the files that were in the conflict of a merge.
