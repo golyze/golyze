@@ -31,7 +31,11 @@ type foreignComment struct {
 	// it is for, and Rules patterns of the IDs of single rules.
 	All            bool
 	Linters, Rules []string
-	Place          report.Place
+	// Nolint are the names in a //nolint, in lower case. A Go rule called like
+	// one counts as that linter. The comments of a single linter do not name it:
+	// an added analyzer honors its own, so they do not cover what it reports.
+	Nolint []string
+	Place  report.Place
 	// End is where the comment ends. A finding there is not about it: code can
 	// follow a /* */ one, and whitespace reports an empty line after it there.
 	End report.End
@@ -89,6 +93,7 @@ func (fc *foreignComment) name(c suppress.ForeignComment) {
 			for _, n := range r.Names {
 				n = strings.ToLower(n)
 				fc.Linters = append(fc.Linters, cmp.Or(aliases[n], n))
+				fc.Nolint = append(fc.Nolint, n)
 			}
 		case len(r.Names) == 0:
 			fc.Linters = append(fc.Linters, r.Reader)
@@ -105,7 +110,13 @@ func (fc *foreignComment) name(c suppress.ForeignComment) {
 
 // names reports whether the comment is for the findings of a rule.
 func (fc *foreignComment) names(is report.Issue) bool {
-	return fc.All || slices.Contains(fc.Linters, is.Linter) || slices.ContainsFunc(fc.Rules, func(pattern string) bool {
+	if fc.All || slices.Contains(fc.Linters, is.Linter) {
+		return true
+	}
+	if added, ok := strings.CutPrefix(is.Rule, "local/"); ok && slices.Contains(fc.Nolint, strings.ToLower(added)) {
+		return true
+	}
+	return slices.ContainsFunc(fc.Rules, func(pattern string) bool {
 		ok, err := path.Match(pattern, is.Rule)
 		return ok && err == nil
 	})
