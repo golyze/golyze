@@ -190,6 +190,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		} else {
 			writeNumbers(inv.stdout, totals)
 		}
+		noteLeftOut(res.Issues, res.Tags, shownFrom(dir), tagsForRun(res, shownFrom(dir)))
 		return unrecorded{res}.writeUnrecordable(inv.stderr, relativeTo(dir))
 	}
 }

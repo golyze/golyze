@@ -1345,6 +1345,7 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 		}
 		// The go command too prints a message once that a line has twice in a row.
 		if of = nil; !sameLine || is.Text != last.Text {
+			is.Undefined = strings.Join(u.Undefined(e), "\x00")
 			of = &typeError{Issue: is}
 			errs = append(errs, of)
 		}

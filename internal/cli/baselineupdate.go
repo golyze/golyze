@@ -592,6 +592,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, updates []*baseline.Update
 	writeIgnoredRecord(w, dir, written)
 	u.writeResolved(w, rel)
 	u.writeCompared(w)
+	noteLeftOut(u.now.Issues, u.now.Tags, shownFrom(dir), tagsForRun(u.now, shownFrom(dir)))
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	switch n := len(refused); {
 	case n == 1:

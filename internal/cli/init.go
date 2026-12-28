@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/build/constraint"
 	"io"
 	"io/fs"
 	"os"
@@ -110,6 +111,13 @@ func runInit(inv invocation, own bool) int {
 		}
 	}
 
+	// The other .golyze.yaml files of the same runs.
+	var others []string
+	for _, m := range place.modules {
+		if path := lookup.Path(m); path != "" && path != place.config() {
+			others = append(others, path)
+		}
+	}
 	var first []firstRecord
 	if len(patterns) > 0 {
 		// The new .golyze.yaml turns no Go rule on, so this golyze lints it. Those
@@ -118,12 +126,30 @@ func runInit(inv invocation, own bool) int {
 		if err != nil {
 			return fail(fmt.Errorf("%w\nnothing was written", err))
 		}
+		tagged := noteLeftOut(found.Issues, found.Tags, rel, func(tags []string) string {
+			return "run " + goFlagsSetting(tags) + " golyze init"
+		})
 		if found.writeUnrecordable(stderr, rel) != 0 {
-			return fail(errors.New("golyze could not check all of the code, so nothing was written; fix the errors and run golyze init again"))
+			then := "fix the errors and run golyze init again"
+			if tagged {
+				then = "run golyze init again with the build tags named above, or fix the errors first"
+			}
+			return fail(errors.New("golyze could not check all of the code, so nothing was written; " + then))
 		}
 		if first, err = found.first(); err != nil {
 			return fail(fmt.Errorf("%w; nothing was written", err))
 		}
+		others = append(others, slices.DeleteFunc(slices.Clone(found.Configs), func(path string) bool { return path == place.config() })...)
+	}
+	// A tag that no constraint can name leaves nothing out, and could break the YAML.
+	unusable := func(tag string) bool {
+		x, err := constraint.Parse("//go:build " + tag)
+		_, one := x.(*constraint.TagExpr)
+		return err != nil || !one
+	}
+	// Later runs have to see the code that the record is of.
+	if tags := slices.DeleteFunc(load.GoFlagsTags(), unusable); len(tags) > 0 {
+		plan.setTags(place.config(), tags, others, rel)
 	}
 
 	if err := plan.write(first); err != nil {
@@ -372,6 +398,23 @@ func (p *initPlan) writeFiles(w io.Writer, rel func(string) string) {
 			fmt.Fprintf(w, "Added a line to %s.\n", rel(f.Name))
 		}
 	}
+}
+
+// setTags has the new .golyze.yaml in path set the build tags of GOFLAGS, or says
+// to do so when a run also reads others, which would need the same tags.
+func (p *initPlan) setTags(path string, tags, others []string, rel func(string) string) {
+	builds := defaultBuild(tags)
+	from := "The build tags of GOFLAGS (" + escape.Text(strings.Join(tags, ", ")) + ")"
+	if len(others) > 0 {
+		p.notes = append(p.notes, fmt.Sprintf("%s are not in %s, because one run also reads %s, and all have to set the same ones. To have golyze run without GOFLAGS check the same code, add this to each:\nbuilds:\n  %s", from, rel(path), rel(others[0]), builds))
+		return
+	}
+	for i := range p.files {
+		if p.files[i].Name == path {
+			p.files[i].After = []byte(initConfig + "\nbuilds:\n  " + builds + "\n")
+		}
+	}
+	p.notes = append(p.notes, fmt.Sprintf("%s are in builds of %s, so that golyze run without GOFLAGS checks the same code.", from, rel(path)))
 }
 
 // refresh plans only the skills that an earlier golyze wrote, where the

@@ -442,6 +442,16 @@ It says `tests of a` when the errors leave out only test files, such as those of
 What golyze reports as a `golyze/typecheck` issue depends on the reason:
 
 - **The package does not type-check:** its errors. When you named only a file, those in the other files of its package are reported too, since they keep the named file from being checked.
+
+  Lines below an undefined name can say that a file which build constraints leave out declares it, with the constraint. Where build tags are all that is missing, one also says how to set them:
+
+  ```text
+  app/app.go:5:26: error: undefined: fx.Retention (golyze/typecheck)
+  	fx/fx.go declares Retention, but //go:build test_dep leaves it out of this build
+  	next: set `builds: { default: { tags: [test_dep] } }` in .golyze.yaml, or run golyze with GOFLAGS=-tags=test_dep
+  ```
+
+  `next:` comes once for each set of tags. For another system there is only the line with the file: write the declaration for this system too, or run golyze with that `GOOS`.
 - **It uses what another package declares with a type that does not exist:** the first such use, with the package to fix. The package can have no error of its own, or only false ones that come from the missing type. When it has errors of its own too, golyze reports only those.
 - **A package that it imports, or one that the declarations of that package need, has a syntax error and is not in the targets:** the error, with the package that has it, at each import that leads to it. In the targets, the package reports the error itself, also with `--new`, where the targets of the command count, not the whole module that golyze lints. golyze does not read the function bodies of most dependencies, so it does not see the errors in them, nor in a package that only they use.
 - **An import cycle:** each import of the cycle in the targets, with the packages in order. When all of those packages are outside the targets, for example in a module that `replace` takes from a directory, the issue is at the import in a target that leads to them.
@@ -877,6 +887,7 @@ It sets golyze up in the module that the current directory is in. The `.golyze.y
 After that, it says what is left to do:
 
 - **Comments for other linters.** When some of the recorded findings are `//nolint` and the like, it says how many. A repository that keeps the other linter lists its comments in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`.
+- **Build tags.** When `GOFLAGS` has a `-tags`, the `.golyze.yaml` also has those tags in [`builds`](configuration.md#files), and golyze says so: a run without `GOFLAGS` then checks the code that the record is of. When one run also reads another `.golyze.yaml`, golyze leaves them out and says what to add to each, since all have to set the same tags.
 - **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
 - **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`.
 - **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.

@@ -268,6 +268,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			out.NothingToLint = res.Unlinted
 		}
 		if !fixes.diff {
+			noteLeftOut(shown, res.Tags, shownFrom(dir), tagsForRun(res, shownFrom(dir)))
 			shown, out.NotShown = report.Limit(shown, *maxDiag)
 			// The json format lists all that was fixed.
 			extra.Fixed = fixed

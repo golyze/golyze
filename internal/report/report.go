@@ -52,6 +52,10 @@ type Issue struct {
 	// Note has the lines that the text format prints below the finding: the
 	// related information of a built-in rule, and what the run has to say about it.
 	Note string
+	// Undefined is set on a type error about a name that does not exist: the
+	// directory and the name of the package that lacks it, the type whose method
+	// it would be or "", and the name, separated by NULs.
+	Undefined string `json:",omitempty"`
 
 	fix *Fix // see SetFix
 }
