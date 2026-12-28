@@ -386,38 +386,81 @@ func (p ConfigPair) fromExtends(o Options, all []config.Weakening, to func(strin
 		if len(rules[i]) == 0 {
 			continue
 		}
-		count := map[config.Level]int{}
-		for _, level := range rules[i] {
-			count[level]++
-		}
-		var said []string
-		for _, level := range []config.Level{config.Off, config.Shadow, config.Warning} {
-			n := count[level]
-			if n == 0 {
-				continue
-			}
-			what := fmt.Sprint(n)
-			if len(said) == 0 {
-				what += " rule"
-				if n > 1 {
-					what += "s"
-				}
-			}
-			switch {
-			case level != config.Off:
-				what += " went to " + level.String()
-			case n == 1:
-				what += " is off"
-			default:
-				what += " are off"
-			}
-			said = append(said, what)
-		}
 		pos := placeOfLine(o, p.Now, e.now, 1)
 		lines = append(lines, report.Weaker{
 			Pos:  report.Position{Filename: pos.Filename, Line: pos.Line, Column: pos.Column},
-			Text: e.name + " is no longer extended: " + strings.Join(said, ", "),
+			Text: e.name + " is no longer extended: " + numberOfRules(slices.Collect(maps.Values(rules[i]))),
 		})
 	}
 	return lines, left, nil
+}
+
+// numberOfRules says how many rules went to each of the levels.
+func numberOfRules(levels []config.Level) string {
+	count := map[config.Level]int{}
+	for _, level := range levels {
+		count[level]++
+	}
+	var said []string
+	for _, level := range []config.Level{config.Off, config.Shadow, config.Warning} {
+		n := count[level]
+		if n == 0 {
+			continue
+		}
+		what := fmt.Sprint(n)
+		if len(said) == 0 {
+			what += " rule"
+			if n > 1 {
+				what += "s"
+			}
+		}
+		switch {
+		case level != config.Off:
+			what += " went to " + level.String()
+		case n == 1:
+			what += " is off"
+		default:
+			what += " are off"
+		}
+		said = append(said, what)
+	}
+	return strings.Join(said, ", ")
+}
+
+// LowerLevels has, by the ID of a rule, how much lower its level is.
+type LowerLevels map[string]LowerLevel
+
+// LowerLevel is a level before a change and after it.
+type LowerLevel struct{ From, To config.Level }
+
+// Add takes over the levels of another file, of two the greater fall.
+func (l LowerLevels) Add(more LowerLevels) {
+	for id, level := range more {
+		if had, ok := l[id]; ok {
+			level = LowerLevel{max(had.From, level.From), min(had.To, level.To)}
+		}
+		l[id] = level
+	}
+}
+
+// Text names the rules with their levels, or says how many there are when they are more
+// than a few. rule is the only one, or "".
+func (l LowerLevels) Text() (rule, text string) {
+	const few = 3
+	ids := slices.Sorted(maps.Keys(l))
+	if len(ids) > few {
+		var levels []config.Level
+		for _, level := range l {
+			levels = append(levels, level.To)
+		}
+		return "", numberOfRules(levels)
+	}
+	var said []string
+	for _, id := range ids {
+		said = append(said, fmt.Sprintf("%s went from %s to %s", id, l[id].From, l[id].To))
+	}
+	if len(ids) == 1 {
+		rule = ids[0]
+	}
+	return rule, strings.Join(said, ", ")
 }

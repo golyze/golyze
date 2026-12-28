@@ -272,7 +272,7 @@ func skipReason(dir string, l *config.Lookup, file string) (string, error) {
 	case c.Ignored(file):
 		g, _ := c.IgnoredBy(file)
 		return "ignores " + globPlace(dir, g), nil
-	case generatedFile(file):
+	case GeneratedFile(file):
 		return "it is a generated file", nil
 	case ruleFile(file):
 		return "it is part of a rule under .golyze/rules", nil
@@ -292,7 +292,8 @@ func noGoFiles(dir string) bool {
 	})
 }
 
-func generatedFile(file string) bool {
+// GeneratedFile reports whether a Go file has the header of generated code.
+func GeneratedFile(file string) bool {
 	if fi, err := os.Stat(file); err != nil || load.Endless(fi) {
 		return false
 	}

@@ -960,6 +960,7 @@ Weak points:
   - lowering a level in `overrides`
   - removing an `extends` entry
   - adding a configuration file
+  - moving a package or a module to where rules at `warning` or `error` are off or lower ([#1116](https://github.com/golyze/golyze/issues/1116)). Its levels are compared in the configurations both as they were and as they are, so what the change did to a configuration is not listed twice. git takes a small package that was also rewritten for a removed and a new one, so golyze then compares the names that they declare
 
 #### golangci-lint and old names
 
