@@ -150,7 +150,7 @@ func TestRunNewWithAGoLineThatBreaksAPackage(t *testing.T) {
 	})
 	raise := map[string]string{"go.mod": withGo(version)}
 	put(t, raise)
-	wantRaised(t, 1, "p/p.go:5:24: undefined: name (golyze/typecheck)\n1 new since HEAD (0 existing not shown)\n")
+	wantRaised(t, 1, "p/p.go:5:24: undefined: name (golyze/typecheck)\n\tp/old.go declares name, but //go:build !go1.26 leaves it out of this build\n1 new since HEAD (0 existing not shown)\n")
 
 	// The change also makes it type-check again.
 	put(t, map[string]string{"p/new.go": "//go:build go1.26\n\npackage p\n\nconst name = \"p\"\n"})
@@ -172,11 +172,11 @@ func TestRunNewWithAGoLineThatBreaksAPackageOrItsTest(t *testing.T) {
 	}{
 		"the package, next to a broken test": {
 			map[string]string{"m.go": "package m\n\nfunc F() string { return name }\n", "old.go": gated, "m_test.go": test("m_test", "missing")},
-			"m.go:3:26: undefined: name (golyze/typecheck)\nnot compared: . (does not type-check at HEAD)\n1 new since HEAD (1 existing not shown)\n",
+			"m.go:3:26: undefined: name (golyze/typecheck)\n\told.go declares name, but //go:build !go1.26 leaves it out of this build\nnot compared: . (does not type-check at HEAD)\n1 new since HEAD (1 existing not shown)\n",
 		},
 		"the test alone": {
 			map[string]string{"m.go": "package m\n\nfunc F(x interface{}) {}\n", "old_test.go": gated, "m_test.go": test("m", "name")},
-			"m_test.go:5:34: undefined: name (golyze/typecheck)\n1 new since HEAD (0 existing not shown)\n",
+			"m_test.go:5:34: undefined: name (golyze/typecheck)\n\told_test.go declares name, but //go:build !go1.26 leaves it out of this build\n1 new since HEAD (0 existing not shown)\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
