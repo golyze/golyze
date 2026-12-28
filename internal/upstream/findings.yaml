@@ -23,6 +23,7 @@ modules:
       govet/buildtag: "golyze shows findings in assembly files (#808), where it dropped them before."
       govet/directive: "golyze shows findings in assembly files (#808), where it dropped them before."
       govet/framepointer: "golyze shows findings in assembly files (#808), where it dropped them before. The rule reports nowhere else, and go vet reports the same lines of arrow-go."
+      govet/inline: "Without a fix, golyze no longer reports that a call cannot be inlined, or that a constant needs a later Go than the file (#1128). go fix says nothing of either."
   honnef.co/go/tools:
     # Changes of golyze itself, since 0f41143.
     v0.8.2:
