@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/baseline"
 )
 
 // What a change recorded itself goes when it removes the code again, although the
@@ -152,6 +154,13 @@ func TestBaselineUpdateAfterAConflictOfARuleOfAnotherVersion(t *testing.T) {
 	code, stdout, stderr := run("baseline", "update")
 	if want := "cannot resolve the conflict, since golyze " + version() + " has no such rule"; code != 2 || stdout != "" || !strings.Contains(stderr, want) {
 		t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+	}
+	// The others do not name the command that refuses.
+	for _, args := range [][]string{{"run"}, {"baseline"}, {"baseline", "update", "./app"}} {
+		code, stdout, stderr := run(args...)
+		if want := futureRule + ".yaml: the file has the conflict of a merge, and this golyze has no such rule: " + baseline.HowToResolveUnknown + "\n"; code != 2 || !strings.Contains(filepath.ToSlash(stderr), want) || strings.Contains(stdout+stderr, "golyze baseline update") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, want %q", args, code, stdout, stderr, want)
+		}
 	}
 	if !maps.Equal(before, tree(t)) {
 		t.Error("it changed files")

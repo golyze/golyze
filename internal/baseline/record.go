@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/linters"
 )
 
 const (
@@ -217,8 +218,11 @@ func (r *Record) parse() error {
 		if _, ok := errors.AsType[oldSection](err); ok {
 			return &OldError{r.root, escape.Text(f.Path)}
 		}
-		if err == nil {
+		if conflict := errors.Is(err, errConflict); conflict || err == nil {
 			f.Rule, err = r.RuleOf(f.Path)
+			if conflict && err == nil {
+				err = ConflictOf(f.Rule)
+			}
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", escape.Text(f.Path), err))
@@ -320,8 +324,24 @@ type oldSection string
 
 func (s oldSection) Error() string { return string(s) }
 
-// ErrConflict is what a file with conflict markers gives.
-var ErrConflict = errors.New("the file has the conflict of a merge: run golyze baseline update without paths, which resolves it")
+var errConflict = errors.New("the file has the conflict of a merge")
+
+// HowToResolveUnknown is what resolves the conflict in the file of a rule that this
+// golyze does not have.
+const HowToResolveUnknown = "use a version that has it, or, if golyze removed the rule, remove the file with git rm"
+
+// ConflictOf returns the error for a file of a rule that is in the conflict of a merge.
+func ConflictOf(rule string) error {
+	if _, err := linters.Lookup(rule); err != nil && !IsLocal(rule) {
+		return fmt.Errorf("%w, and this golyze has no such rule: %s", errConflict, HowToResolveUnknown)
+	}
+	return fmt.Errorf("%w: run golyze baseline update without paths, which resolves it", errConflict)
+}
+
+// IsLocal reports whether a rule that does not exist is gone for good. The rules of the
+// repository are in the same commit as the record. One of golyze itself can also be of
+// a newer version, whose record this one must not lose.
+func IsLocal(rule string) bool { return strings.HasPrefix(rule, "local/") }
 
 func hasConflict(data []byte) bool {
 	return bytes.HasPrefix(data, []byte("<<<<<<< ")) || bytes.Contains(data, []byte("\n<<<<<<< "))
@@ -330,7 +350,7 @@ func hasConflict(data []byte) bool {
 // parse reads the file of a rule. Its entries have no rule.
 func parse(data []byte) (Counts, error) {
 	if hasConflict(data) {
-		return nil, ErrConflict
+		return nil, errConflict
 	}
 	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(data))

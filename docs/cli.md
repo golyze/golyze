@@ -515,7 +515,7 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 - **With files or packages as targets**, only the issues in them are judged and counted in the last line.
 - **`json`** has the number in `InBaseline`, which is left out when it is 0.
 - **`--new`** reports what the change wrote also when it is in the baseline, as described [below](#only-what-a-change-added).
-- **A baseline that cannot be read** exits with code 2 and names the file. So does one with a symbolic link.
+- **A baseline that cannot be read** exits with code 2 and names the file. So does one with a symbolic link. When the file is in the conflict of a merge, the message says to run [`golyze baseline update`](#golyze-baseline-update) without paths, or, for a rule that this golyze does not have, to use a version that has it or to remove the file with `git rm`.
 
 ### Rules that are not needed
 

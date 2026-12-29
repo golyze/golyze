@@ -157,7 +157,8 @@ func loadToUpdate(module string, whole bool) (*baseline.Record, error) {
 	case whole:
 		return baseline.LoadInConflict(module, unmerged)
 	case len(unmerged) > 0:
-		return nil, fmt.Errorf("%s: %w", escape.Text(filepath.Join(baseline.Path(module), filepath.FromSlash(unmerged[0]))), baseline.ErrConflict)
+		rule := strings.TrimSuffix(unmerged[0], ".yaml")
+		return nil, fmt.Errorf("%s: %w", escape.Text(filepath.Join(baseline.Path(module), filepath.FromSlash(unmerged[0]))), baseline.ConflictOf(rule))
 	}
 	return baseline.Load(module)
 }
@@ -365,7 +366,7 @@ func (u *moduleUpdate) numbers() error {
 			}
 		}
 		switch {
-		case unknown[e.Rule] && isLocal(e.Rule):
+		case unknown[e.Rule] && baseline.IsLocal(e.Rule):
 			delete(u.want, e)
 		case unknown[e.Rule]:
 		case left >= n, missing(e), hidden(e):
@@ -418,11 +419,6 @@ func (u *moduleUpdate) numbers() error {
 	return nil
 }
 
-// isLocal reports whether a rule that does not exist is gone for good. The rules of the
-// repository are in the same commit as the record. One of golyze itself can also be of
-// a newer version, whose record this one must not lose.
-func isLocal(rule string) bool { return strings.HasPrefix(rule, "local/") }
-
 // resolvable returns an error when a file in the conflict of a merge is of a rule that
 // only another golyze can have. totals are the numbers in the code, by rule.
 func (u *moduleUpdate) resolvable(totals map[string]int) error {
@@ -431,8 +427,8 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", escape.Text(path), err)
 		}
-		if !isLocal(rule) && totals[rule] == 0 && !u.exists(rule) {
-			return fmt.Errorf("%s: cannot resolve the conflict, since golyze %s has no such rule: use a version that has it, or, if golyze removed the rule, remove the file with git rm", escape.Text(path), version())
+		if !baseline.IsLocal(rule) && totals[rule] == 0 && !u.exists(rule) {
+			return fmt.Errorf("%s: cannot resolve the conflict, since golyze %s has no such rule: %s", escape.Text(path), version(), baseline.HowToResolveUnknown)
 		}
 	}
 	return nil
@@ -781,7 +777,7 @@ func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) strin
 	for _, rule := range slices.Sorted(maps.Keys(rules)) {
 		var parts []string
 		switch n := u.unknown[rule]; {
-		case n > 0 && isLocal(rule):
+		case n > 0 && baseline.IsLocal(rule):
 			fmt.Fprintf(w, "%s: %d dropped, since no rule has this ID%s\n", escape.Text(rule), n, in)
 			continue
 		case n > 0:
@@ -860,7 +856,7 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 		for entry, less := range fewer[module] {
 			if e, err := baseline.ParseEntry(entry); err == nil {
 				// golyze baseline update keeps these.
-				if _, unknown := linters.Lookup(e.Rule); unknown != nil && !isLocal(e.Rule) {
+				if _, unknown := linters.Lookup(e.Rule); unknown != nil && !baseline.IsLocal(e.Rule) {
 					continue
 				}
 				recorded := record.Violations[e]
