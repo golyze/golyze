@@ -151,6 +151,8 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	if err := removeAll(warm.cache); err != nil {
 		return s, err
 	}
+	// Before both runs, since the environment is part of what a cached run depends on.
+	warm.log = true
 	// The state before the edit may not compile. Its issues, type errors
 	// included, are what the cache holds, so a failure here is not one.
 	beforeTypeErrors := 0
@@ -166,7 +168,6 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	if err := saveFile(path, e.after); err != nil {
 		return s, err
 	}
-	warm.log = true
 	cached, err := lint(c, w, golyze, r, warm)
 	if err != nil {
 		return s, err
