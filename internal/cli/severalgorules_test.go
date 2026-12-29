@@ -290,7 +290,7 @@ func TestBaselineUpdateWithGoRulesOfSeveralConfigurations(t *testing.T) {
 			t.Errorf("%s:\n%swant\n%s", what, got, record)
 		}
 	}
-	want("the first", "local/call: 8 more\n"+matches, ".:main:local/call 2\na/d:G:local/call 1\na/uses:H:local/call 1\na:F:local/call 3\ntop:I:local/call 1\n")
+	want("the first", "local/call: 8 more\n"+matches, ".:main@main.go:local/call 2\na/d:G@d.go:local/call 1\na/uses:H@u.go:local/call 1\na:F@a.go:local/call 3\ntop:I@t.go:local/call 1\n")
 	put(t, map[string]string{
 		"main.go": "package main\n\nfunc main() { println(1) }\n", "a/a.go": "package a\n\nfunc F() { print(1) }\n",
 		// G is gone from a package that does not type-check, and H and I are in
@@ -300,17 +300,17 @@ func TestBaselineUpdateWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() {}\n",
 	})
 	// What a type error hides is kept, also in the packages that import the one with it.
-	want("type errors", "local/call: 3 fewer\n"+hiding, ".:main:local/call 1\na/d:G:local/call 1\na/uses:H:local/call 1\na:F:local/call 1\ntop:I:local/call 1\n")
+	want("type errors", "local/call: 3 fewer\n"+hiding, ".:main@main.go:local/call 1\na/d:G@d.go:local/call 1\na/uses:H@u.go:local/call 1\na:F@a.go:local/call 1\ntop:I@t.go:local/call 1\n")
 
 	put(t, map[string]string{
 		"a/.golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n",
 		"a/a.go":         "package a\n\nfunc F() {}\n", "a/d/d.go": "package d\n",
 	})
 	// G and I are gone, and H and F are still declared where the rule does not apply.
-	want("a rule that is not needed", "local/call: 2 fewer\n"+matches, ".:main:local/call 1\na/uses:H:local/call 1\na:F:local/call 1\n")
+	want("a rule that is not needed", "local/call: 2 fewer\n"+matches, ".:main@main.go:local/call 1\na/uses:H@u.go:local/call 1\na:F@a.go:local/call 1\n")
 	put(t, map[string]string{"a/.golyze.yaml": on})
-	want("a rule that is needed again", "local/call: 2 fewer\n"+matches, ".:main:local/call 1\n")
-	want("again", matches, ".:main:local/call 1\n")
+	want("a rule that is needed again", "local/call: 2 fewer\n"+matches, ".:main@main.go:local/call 1\n")
+	want("again", matches, ".:main@main.go:local/call 1\n")
 }
 
 // To look up a rule runs the code of the configurations of the run, and of no

@@ -34,7 +34,7 @@ var sharedTree = map[string]string{
 	"m/b/experiment.go":                    "//go:build goexperiment.arenas\n\npackage b\n\nimport \"fmt\"\n\nfunc E() { fmt.Printf(\"%d\", \"experiment\") }\n",
 	"m/x/x.go":                             "//go:build never\n\npackage x\n",
 	"m/lib.go":                             "package m\n\nimport \"example.com/lib\"\n\nvar V int = lib.V\n",
-	"m/.golyze/baseline/govet/printf.yaml": "\"a:A\": 1\n\"a:Gone\": 2\n",
+	"m/.golyze/baseline/govet/printf.yaml": "\"a:A@a.go\": 1\n\"a:Gone@a.go\": 2\n",
 	"lib/go.mod":                           "module example.com/lib\n\ngo 1.27\n",
 	"lib/lib.go":                           "package lib\n\nvar V int\n",
 	"lib2/go.mod":                          "module example.com/lib\n\ngo 1.27\n",

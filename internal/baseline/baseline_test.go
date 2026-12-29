@@ -17,7 +17,10 @@ func TestEntry(t *testing.T) {
 	for want, e := range map[string]Entry{
 		"internal/db:(*Client).Close:errcheck/unchecked-error": {Dir: "internal/db", Decl: "(*Client).Close", Rule: "errcheck/unchecked-error"},
 		"internal/db [test]:TestOpen:local/no-time-now":        {Dir: "internal/db", Test: true, Decl: "TestOpen", Rule: "local/no-time-now"},
-		".:init@a:b.go:staticcheck/SA4006":                     {Dir: ".", Decl: "init@a:b.go", Rule: "staticcheck/SA4006"},
+		"internal/db:(*Client).Close@a:b@c.go:local/x":         {Dir: "internal/db", Decl: "(*Client).Close", File: "a:b@c.go", Rule: "local/x"},
+		".:@a.go:local/x":                  {Dir: ".", Decl: "@a.go", Rule: "local/x"},
+		".:(T)._@a.go:local/x":             {Dir: ".", Decl: "(T)._@a.go", Rule: "local/x"},
+		".:init@a:b.go:staticcheck/SA4006": {Dir: ".", Decl: "init@a:b.go", Rule: "staticcheck/SA4006"},
 	} {
 		if got := e.String(); got != want {
 			t.Errorf("%+v is written %q, want %q", e, got, want)

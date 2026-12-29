@@ -350,7 +350,7 @@ func TestRunNamesTheUpdateForItsBuild(t *testing.T) {
 		put(t, map[string]string{file: relHead + remove("New", "a")})
 		commitAll(t)
 		code, stdout, stderr := run("run")
-		if code != 1 || !strings.Contains(stdout, "\tOld is gone from lib. If you renamed or moved it, run: "+command+"\n1 recorded finding is gone; run: "+command+"\n") {
+		if code != 1 || !strings.Contains(stdout, "\tOld is gone from lib/s_windows.go. If you renamed or moved it, run: "+command+"\n1 recorded finding is gone; run: "+command+"\n") {
 			t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
 		}
 		follow(t)

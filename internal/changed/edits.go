@@ -26,12 +26,15 @@ type Edits struct {
 	diff *Diff
 	now  map[string][]*unit // by the file in the working tree
 	// touched are the declarations of which the change left something else than it
-	// found, by their place in the working tree.
-	touched map[place]bool
-	// was has, for a declaration that was renamed or moved, the one that it had been.
-	// The key is where it would be at the reference if only its file had moved, and
-	// that of movedFrom where it is.
-	was, movedFrom map[place]place
+	// found, by their entry with the directory in the repository.
+	touched map[baseline.Entry]bool
+	// was has, for a declaration that was renamed or moved to another package, the one
+	// that it had been. The key is where it would be at the reference if only its file
+	// had moved.
+	was map[place]place
+	// movedFrom has the entry of before for one that is another now, also as its file is
+	// another one. Both are as those of touched.
+	movedFrom map[baseline.Entry]baseline.Entry
 	// had has the declarations of each file that the change edited or removed, as
 	// it was at the reference.
 	had   map[string]map[place]bool
@@ -54,8 +57,15 @@ type place struct {
 	decl string
 }
 
+// entry is the entry of a declaration in a file, with the directory in the repository.
+func (p place) entry(file string) baseline.Entry {
+	return baseline.Entry{Dir: p.dir, Test: p.test, Decl: p.decl}.In(file)
+}
+
 // unit is a declaration or import in a file.
 type unit struct {
+	// file is its file, and oldFile the one that git takes for it at the reference.
+	file, oldFile string
 	// at is where it is, and old where it was unless it moved: git can have
 	// followed its file to another directory.
 	at, old  place
@@ -70,7 +80,7 @@ type unit struct {
 // Edits compares the declarations of the Go files that the change touched. text
 // returns a file of the reference as it is to be compared; see Match.
 func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []byte) []byte) (*Edits, error) {
-	e := &Edits{repo: r, ref: ref, diff: diff, comparable: text, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}, had: map[string]map[place]bool{}}
+	e := &Edits{repo: r, ref: ref, diff: diff, comparable: text, now: map[string][]*unit{}, touched: map[baseline.Entry]bool{}, was: map[place]place{}, movedFrom: map[baseline.Entry]baseline.Entry{}, had: map[string]map[place]bool{}}
 	isGo := func(name string) bool { return strings.HasSuffix(name, ".go") }
 	removed := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !isGo(n) })
 	contents, err := r.contents(ref, removed)
@@ -141,7 +151,7 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 			continue
 		}
 		for _, test := range []bool{false, true} {
-			at := func(name string) place { return place{path.Dir(name), test, baseline.FileMark + path.Base(name)} }
+			at := func(name string) baseline.Entry { return outside(name, test) }
 			e.movedFrom[at(name)] = at(f.old)
 		}
 	}
@@ -150,11 +160,16 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 	for _, name := range slices.Concat(gone, diff.Changed()) {
 		if f := diff.files[name]; f == nil || f.old != name || len(f.hunks) > 0 {
 			for _, test := range []bool{false, true} {
-				e.touched[place{path.Dir(name), test, baseline.FileMark + path.Base(name)}] = true
+				e.touched[outside(name, test)] = true
 			}
 		}
 	}
 	return e, nil
+}
+
+// outside is the entry of what is outside all declarations of a file.
+func outside(file string, test bool) baseline.Entry {
+	return place{path.Dir(file), test, baseline.FileMark + path.Base(file)}.entry(file)
 }
 
 // kept returns a function that reports whether a file that the run did not check
@@ -199,7 +214,7 @@ func unitsOf(name, old string, data []byte) []*unit {
 	decls, before := baseline.DeclsOf(fset, f, name), baseline.DeclsOf(fset, f, old)
 	var out []*unit
 	add := func(s baseline.Span, was string, imported bool) {
-		u := &unit{at: place{path.Dir(name), decls.Test, s.Name}, old: place{path.Dir(old), decls.Test, was}, span: s, imported: imported, pkg: f.Name.Name}
+		u := &unit{file: name, oldFile: old, at: place{path.Dir(name), decls.Test, s.Name}, old: place{path.Dir(old), decls.Test, was}, span: s, imported: imported, pkg: f.Name.Name}
 		from := min(max(s.From.Line-1, 0), len(text))
 		for _, line := range text[from:max(from, min(s.To.Line, len(text)))] { // a syntax error can leave no end
 			if line = strings.TrimSpace(line); line != "" {
@@ -225,11 +240,12 @@ func unitsOf(name, old string, data []byte) []*unit {
 func (e *Edits) pair(olds, news []*unit) {
 	take := func(u, was *unit, same bool) {
 		u.paired, was.paired, u.edited = true, true, !same
-		if u.at != was.at {
-			e.movedFrom[u.at] = was.at
+		now, before := u.at.entry(u.file), was.at.entry(was.file)
+		if now != before {
+			e.movedFrom[now] = before
 		}
-		if !same || u.at != was.at {
-			e.touched[was.at], e.touched[u.at] = true, true
+		if !same || now != before {
+			e.touched[before], e.touched[now] = true, true
 		}
 	}
 	type key struct {
@@ -252,6 +268,9 @@ func (e *Edits) pair(olds, news []*unit) {
 			}
 		}
 	}
+	// Of files for different builds that declare the same name, a new one can be a copy
+	// of another that stays as it is.
+	named(func(u, was *unit) bool { return u.oldFile == was.file && same(u, was) })
 	named(same)
 	there := map[place]bool{} // the names that the working tree still has
 	for _, u := range news {
@@ -286,7 +305,7 @@ func (e *Edits) pair(olds, news []*unit) {
 	for _, u := range slices.Concat(olds, news) {
 		if !u.paired {
 			u.edited = true
-			e.touched[u.at] = true
+			e.touched[u.at.entry(u.file)] = true
 		}
 	}
 }
@@ -590,6 +609,7 @@ func (e *Edits) unitAt(name string, at token.Position) (*unit, bool) {
 // Touched reports whether the change edited, removed or moved the declaration of an
 // entry of the baseline of a module.
 func (e *Edits) Touched(module string, entry baseline.Entry) bool {
+	entry.Rule = ""
 	dir, ok := e.repo.Rel(filepath.Join(module, filepath.FromSlash(entry.Dir)))
 	if !ok {
 		// Rel resolves the links above a name, which can be gone.
@@ -599,7 +619,8 @@ func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 		}
 		dir = path.Join(top, entry.Dir)
 	}
-	if e.touched[place{dir, entry.Test, entry.Decl}] {
+	at := entry
+	if at.Dir = dir; e.touched[at] {
 		return true
 	}
 	// A module that moved as a whole has the entries from where it was.
@@ -608,19 +629,20 @@ func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 		return false
 	}
 	top, _ := e.repo.Rel(from)
-	return e.touched[place{path.Join(top, entry.Dir), entry.Test, entry.Decl}]
+	at.Dir = path.Join(top, entry.Dir)
+	return e.touched[at]
 }
 
 // Left returns the number that an entry of the baseline of a module should have,
 // which has recorded violations of which the code has left. In a declaration that
 // the change did not touch it lowers only what the change itself recorded, such as
 // for a function that one commit renamed and the next one removed. What a nested
-// module has now is not in this one.
+// module has now is not in this one. An entry that names no file is that of no code.
 func (e *Edits) Left(module string, entry baseline.Entry, recorded, left int) int {
 	switch {
 	case left >= recorded:
 		return recorded
-	case e.Touched(module, entry), !baseline.InModule(module, entry.Dir):
+	case entry.Older(), e.Touched(module, entry), !baseline.InModule(module, entry.Dir):
 		return left
 	}
 	before := e.RecordBefore(module)
@@ -716,12 +738,15 @@ func (e *Edits) MovedFrom(module string, entry baseline.Entry) (baseline.Entry, 
 	if !ok {
 		return entry, false
 	}
-	was, ok := e.movedFrom[place{path.Join(top, entry.Dir), entry.Test, entry.Decl}]
+	at := entry
+	at.Dir, at.Rule = path.Join(top, entry.Dir), ""
+	was, ok := e.movedFrom[at]
 	if !ok {
 		return entry, false
 	}
-	dir, err := filepath.Rel(filepath.FromSlash(top), filepath.FromSlash(was.dir))
-	return baseline.Entry{Dir: filepath.ToSlash(dir), Test: was.test, Decl: was.decl, Rule: entry.Rule}, err == nil && filepath.IsLocal(dir)
+	dir, err := filepath.Rel(filepath.FromSlash(top), filepath.FromSlash(was.Dir))
+	was.Dir, was.Rule = filepath.ToSlash(dir), entry.Rule
+	return was, err == nil && filepath.IsLocal(dir)
 }
 
 // before returns the declaration at the reference that the one of a finding in a file

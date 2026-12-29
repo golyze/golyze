@@ -71,7 +71,7 @@ func (l *LeftOut) Has(module string, e baseline.Entry) bool {
 		l.read[dir] = files
 	}
 	for _, f := range files {
-		if f.Broken || f.Has(e) {
+		if f.CanHave(e) {
 			return true
 		}
 	}

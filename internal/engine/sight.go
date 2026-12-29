@@ -351,8 +351,8 @@ func (s *sight) unread(e baseline.Entry, src *baseline.Source, off func(file str
 		switch {
 		case linted && !analyzed && f.Decls.Test == e.Test:
 			return true // whatever it declares: its package has a type error
-		case !f.Has(e) && (linted || !f.Broken):
-			// It declares something else.
+		case !f.Has(e) && (linted || !f.CanHave(e)):
+			// It is not the file of the entry, or declares something else.
 		case !linted, f.Generated, off(f.Path):
 			return true
 		}

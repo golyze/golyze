@@ -460,7 +460,8 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 // committed returns a function that reports whether the commits of the change have
 // recorded a finding that the change wrote, as on a release branch: its entry got a
 // higher number in them, and its code is as it was in the last one that changed the
-// record of its rule. It takes one from the number for each finding.
+// record of its rule. When its declaration was renamed or moved since then, that is the
+// entry from before. It takes one from the number for each finding.
 func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
 	repo, ref := u.change.repo, u.change.reference
 	own := sync.OnceValue(func() baseline.Counts {
@@ -469,13 +470,15 @@ func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
 			return nil
 		}
 		for e := range head {
-			head[e] -= before[e]
+			if head[e] -= before[e]; head[e] <= 0 {
+				delete(head, e)
+			}
 		}
 		return head
 	})
 	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
 	return func(e baseline.Entry, is report.Issue) bool {
-		if own()[e] <= 0 {
+		if own().Totals()[e.Rule] == 0 {
 			return false
 		}
 		edits, ok := since[e.Rule]
@@ -484,6 +487,12 @@ func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {
+			return false
+		}
+		if was, ok := edits.MovedFrom(u.dir, e); ok && own()[e] == 0 {
+			e = was
+		}
+		if own()[e] == 0 {
 			return false
 		}
 		own()[e]--
@@ -776,6 +785,9 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		all = slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
 	}
 	loweredIn := map[string]bool{} // by directory
+	lower := func(m *moduleUpdate, e baseline.Entry) {
+		loweredIn[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
+	}
 	for _, m := range u.modules {
 		more, fewer, _ := m.changes()
 		all = all || more.Total() > 0
@@ -783,7 +795,13 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		for e, n := range fewer {
 			// No build reports a rule that is off or gone.
 			if n > 0 && m.unknown[e.Rule] == 0 && reach(e) != engine.RuleOff {
-				loweredIn[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
+				lower(m, e)
+			}
+		}
+		for e := range m.record.Violations {
+			// It was the number of the builds together.
+			if e.Older() && m.want[e] == 0 && m.unknown[e.Rule] == 0 && reach(e) != engine.RuleOff {
+				lower(m, e)
 			}
 		}
 	}
@@ -873,10 +891,15 @@ func (u *moduleUpdate) changes() (more, fewer, moved baseline.Counts) {
 		}
 	}
 	for e, n := range u.record.Above(u.want) {
+		was := []baseline.Entry{e.Anywhere()} // of an older golyze
 		if u.change != nil {
 			if old, ok := u.change.edits.MovedFrom(u.dir, e); ok {
-				same := min(n, fewer[old])
-				moved[e] = same
+				was = append(was, old, old.Anywhere())
+			}
+		}
+		for _, old := range was {
+			if same := min(n, fewer[old]); same > 0 {
+				moved[e] += same
 				fewer[old] -= same
 				n -= same
 			}
@@ -907,7 +930,7 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 		if err != nil {
 			continue // the run has said so
 		}
-		n := 0
+		n, older := 0, 0
 		for entry, less := range fewer[module] {
 			if e, err := baseline.ParseEntry(entry); err == nil {
 				// golyze baseline update keeps these.
@@ -915,6 +938,10 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 					continue
 				}
 				recorded := record.Violations[e]
+				if e.Older() {
+					older += recorded
+					continue
+				}
 				left := recorded - less
 				if edits != nil {
 					left = edits.Left(module, e, recorded, left)
@@ -922,15 +949,28 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 				n += recorded - left
 			}
 		}
-		if n == 0 {
-			continue
-		}
 		are := "are"
 		if n == 1 {
 			are = "is"
 		}
-		fmt.Fprintf(w, "%s %s gone; run: %s\n", count(n, "recorded finding"), are, baseline.CommandIn(dir, module, cmp.Or(updates[module], baseline.UpdateCommand)))
+		command := baseline.CommandIn(dir, module, cmp.Or(updates[module], baseline.UpdateCommand))
+		switch {
+		case older > 0:
+			writeOlder(w, older, command)
+		case n > 0:
+			fmt.Fprintf(w, "%s %s gone; run: %s\n", count(n, "recorded finding"), are, command)
+		}
 	}
+}
+
+// writeOlder says how many findings are in entries that allow nothing, and what command
+// records them.
+func writeOlder(w io.Writer, n int, command string) {
+	are := "are"
+	if n == 1 {
+		are = "is"
+	}
+	fmt.Fprintf(w, "%s %s recorded without a file, as an older golyze did; run: %s\n", count(n, "finding"), are, command)
 }
 
 // coversRecord reports whether a run with these targets lints a whole module that has

@@ -62,7 +62,7 @@ func TestRunChangedReportsWhatAFixLeftRoomFor(t *testing.T) {
 	wantRun(t, "within the allowance", 0, "0 findings (2 in the baseline not shown)\n")
 	const added = "lib/lib.go:9 govet/unusedresult\n"
 	wantSinceHead(t, 1, added+"1 new since HEAD (1 existing not shown)\n")
-	updates(t, 1, added+refusal+lowered+"1 fewer\n"+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
+	updates(t, 1, added+refusal+lowered+"1 fewer\n"+refusedFindings(1), "lib:Old@lib.go:govet/unusedresult 1\n")
 }
 
 func TestBaselineUpdateRefusesNewCode(t *testing.T) {
@@ -73,18 +73,18 @@ func TestBaselineUpdateRefusesNewCode(t *testing.T) {
 		printed  string
 		entries  string
 	}{
-		"one more in a function": {remove("Old", "a"), remove("Old", "a", "b"), 1, "9", "", "lib:Old:govet/unusedresult 1\n"},
-		"a new function":         {remove("Old", "a"), remove("Old", "a") + remove("New", "a"), 1, "12", "", "lib:Old:govet/unusedresult 1\n"},
+		"one more in a function": {remove("Old", "a"), remove("Old", "a", "b"), 1, "9", "", "lib:Old@lib.go:govet/unusedresult 1\n"},
+		"a new function":         {remove("Old", "a"), remove("Old", "a") + remove("New", "a"), 1, "12", "", "lib:Old@lib.go:govet/unusedresult 1\n"},
 		// The same rule and message, and the line is another one.
-		"one fixed and one added elsewhere": {remove("Old", "a") + remove("Two", "x", "b"), remove("Old") + remove("Two", "x", "b", "c"), 3, "13", lowered + "1 fewer\n", "lib:Two:govet/unusedresult 2\n"},
-		"one replaced in the function":      {remove("Old", "a"), remove("Old", "b"), 1, "", "", "lib:Old:govet/unusedresult 1\n"},
-		"a rename":                          {remove("Old", "a", "b"), remove("New", "a", "b"), 2, "", lowered + "2 moved\n", "lib:New:govet/unusedresult 2\n"},
-		"a rename with one more":            {remove("Old", "a", "b"), remove("New", "a", "b", "c"), 2, "10", lowered + "2 moved\n", "lib:New:govet/unusedresult 2\n"},
-		"a rename and a rewritten line":     {remove("Old", "a", "b", "c", "d"), remove("New", "a", "b", "c", "e"), 4, "11", lowered + "1 fewer\n", "lib:New:govet/unusedresult 3\n"},
-		"a rename and a fix":                {remove("Old", "a", "b", "c"), remove("New", "a", "b"), 3, "", lowered + "1 fewer\n", "lib:New:govet/unusedresult 2\n"},
+		"one fixed and one added elsewhere": {remove("Old", "a") + remove("Two", "x", "b"), remove("Old") + remove("Two", "x", "b", "c"), 3, "13", lowered + "1 fewer\n", "lib:Two@lib.go:govet/unusedresult 2\n"},
+		"one replaced in the function":      {remove("Old", "a"), remove("Old", "b"), 1, "", "", "lib:Old@lib.go:govet/unusedresult 1\n"},
+		"a rename":                          {remove("Old", "a", "b"), remove("New", "a", "b"), 2, "", lowered + "2 moved\n", "lib:New@lib.go:govet/unusedresult 2\n"},
+		"a rename with one more":            {remove("Old", "a", "b"), remove("New", "a", "b", "c"), 2, "10", lowered + "2 moved\n", "lib:New@lib.go:govet/unusedresult 2\n"},
+		"a rename and a rewritten line":     {remove("Old", "a", "b", "c", "d"), remove("New", "a", "b", "c", "e"), 4, "11", lowered + "1 fewer\n", "lib:New@lib.go:govet/unusedresult 3\n"},
+		"a rename and a fix":                {remove("Old", "a", "b", "c"), remove("New", "a", "b"), 3, "", lowered + "1 fewer\n", "lib:New@lib.go:govet/unusedresult 2\n"},
 		"two names that move on": {
 			remove("A", "a") + remove("B", "b", "c"), remove("B", "a") + remove("C", "b", "c"), 3, "", lowered + "2 more, 2 fewer\n",
-			"lib:B:govet/unusedresult 1\nlib:C:govet/unusedresult 2\n",
+			"lib:B@lib.go:govet/unusedresult 1\nlib:C@lib.go:govet/unusedresult 2\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -116,7 +116,7 @@ func TestBaselineUpdateRefusesNewCode(t *testing.T) {
 // An edit of the record by hand does not let new code pass.
 func TestRunChangedReportsWhatIsRecordedByHand(t *testing.T) {
 	recordedRepo(t, remove("Old", "a"), 1)
-	put(t, map[string]string{"lib/lib.go": libHead + remove("Old", "a", "b"), ".golyze/baseline/govet/unusedresult.yaml": "\"lib:Old\": 2\n"})
+	put(t, map[string]string{"lib/lib.go": libHead + remove("Old", "a", "b"), ".golyze/baseline/govet/unusedresult.yaml": "\"lib:Old@lib.go\": 2\n"})
 	const added, grown = "lib/lib.go:9 govet/unusedresult\n", "recorded: govet/unusedresult: 1 more existing finding\n"
 	wantRun(t, "by hand", 0, "0 findings (2 in the baseline not shown)\n")
 	wantSinceHead(t, 1, added+grown+"1 new since HEAD (1 existing not shown)\n")
@@ -124,7 +124,7 @@ func TestRunChangedReportsWhatIsRecordedByHand(t *testing.T) {
 	if code, stdout, stderr := run("run", "--new=HEAD", "--format", "json"); code != 1 || !strings.Contains(stdout, `"Recorded":[{"Rule":"govet/unusedresult","Count":1}]`) {
 		t.Errorf("json: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	updates(t, 1, added+refusal+lowered+"1 taken out that was not committed\n"+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
+	updates(t, 1, added+refusal+lowered+"1 taken out that was not committed\n"+refusedFindings(1), "lib:Old@lib.go:govet/unusedresult 1\n")
 	put(t, map[string]string{".golyze/baseline/govet/unusedresult.yaml": "x: 1\n"})
 	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "unusedresult.yaml: ") {
 		t.Errorf("unreadable: exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -144,7 +144,7 @@ func TestBaselineUpdateRecordsWhatTheChangeCausedElsewhere(t *testing.T) {
 	wantSinceHead(t, 1, found+"1 new since HEAD (0 existing not shown)\n")
 	put(t, map[string]string{"user/more.go": "package user\n\nimport \"example.com/m/dep\"\n\nfunc More() { dep.Old() }\n"})
 	const refused = "user/more.go:5:15" + deprecation
-	updates(t, 1, refused+refusal+"staticcheck/SA1019: 1 more\n"+refusedFindings(1), "user:Use:staticcheck/SA1019 1\n")
+	updates(t, 1, refused+refusal+"staticcheck/SA1019: 1 more\n"+refusedFindings(1), "user:Use@user.go:staticcheck/SA1019 1\n")
 	wantSinceHead(t, 1, refused+"recorded: staticcheck/SA1019: 1 more existing finding\n1 new since HEAD (1 existing not shown)\n")
 }
 
@@ -161,7 +161,7 @@ func TestBaselineUpdateOfMovedCode(t *testing.T) {
 		"lib/unused.go": "package lib\n\nfunc unused() {\n\tprintln(1)\n\tprintln(2)\n}\n",
 	})
 	record(t, 0, "recorded 5 findings in FILE\n")
-	if got, want := written(loadRecord(t).Violations), "lib [test]:helper:govet/unusedresult 1\nlib:@util.go:staticcheck/SA1019 1\nlib:Exported:govet/unusedresult 1\nlib:init@lib.go:govet/unusedresult 1\nlib:unused:unused/unused-object 1\n"; got != want {
+	if got, want := written(loadRecord(t).Violations), "lib [test]:helper@x_test.go:govet/unusedresult 1\nlib:@util.go:staticcheck/SA1019 1\nlib:Exported@lib.go:govet/unusedresult 1\nlib:init@lib.go:govet/unusedresult 1\nlib:unused@unused.go:unused/unused-object 1\n"; got != want {
 		t.Fatalf("record\n%swant\n%s", got, want)
 	}
 	commitAll(t)
@@ -175,7 +175,7 @@ func TestBaselineUpdateOfMovedCode(t *testing.T) {
 		"lib/keep.go":   "package lib\n\nimport \"errors\"\n" + ioutil + initA,
 		"lib/unused.go": "package lib\n\nfunc idle() {\n\tprintln(1)\n\tprintln(2)\n}\n",
 	})
-	const entries = "app:Exported:govet/unusedresult 1\nlib [test]:helper:govet/unusedresult 1\nlib:@keep.go:staticcheck/SA1019 1\nlib:idle:unused/unused-object 1\nlib:init@keep.go:govet/unusedresult 1\n"
+	const entries = "app:Exported@moved.go:govet/unusedresult 1\nlib [test]:helper@x_test.go:govet/unusedresult 1\nlib:@keep.go:staticcheck/SA1019 1\nlib:idle@unused.go:unused/unused-object 1\nlib:init@keep.go:govet/unusedresult 1\n"
 	updates(t, 0, "govet/unusedresult: 2 moved\nstaticcheck/SA1019: 1 more, 1 fewer\nunused/unused-object: 1 moved\n"+matches, entries)
 	wantRun(t, "moved", 0, "0 findings (5 in the baseline not shown)\n")
 	wantSinceHead(t, 0, "0 new since HEAD (5 existing not shown)\n")
@@ -191,7 +191,7 @@ func TestMethodWithAnotherReceiver(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "(t T) M(v int) {", "(t *T) M(w string) {", 1)})
 	const gone = "1 recorded finding is gone; run: golyze baseline update\n"
 	wantSinceHead(t, 0, gone+"0 new since HEAD (2 existing not shown)\n")
-	updates(t, 0, "govet/unusedresult: 1 moved\n"+matches, "lib:(*T).M:govet/unusedresult 1\nlib:(T).Other:govet/unusedresult 1\n")
+	updates(t, 0, "govet/unusedresult: 1 moved\n"+matches, "lib:(*T).M@lib.go:govet/unusedresult 1\nlib:(T).Other@lib.go:govet/unusedresult 1\n")
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "\"a\") }\n\n", "\"a\"); errors.New(\"a\") }\n\n", 1)})
 	wantSinceHead(t, 1, "lib/lib.go:9 govet/unusedresult\n"+gone+"1 new since HEAD (2 existing not shown)\n")
@@ -201,14 +201,14 @@ func TestMethodWithAnotherReceiver(t *testing.T) {
 func TestRunChangedWithTheBaselineOfAMovedModule(t *testing.T) {
 	changedRepo(t)
 	svc := strings.Replace(removeA, "package m", "package svc", 1)
-	put(t, map[string]string{"svc/go.mod": "module example.com/svc\n\ngo 1.25\n", "svc/a.go": svc, "svc/.golyze/baseline/govet/unusedresult.yaml": "\".:A\": 2\n"})
+	put(t, map[string]string{"svc/go.mod": "module example.com/svc\n\ngo 1.25\n", "svc/a.go": svc, "svc/.golyze/baseline/govet/unusedresult.yaml": "\".:A@a.go\": 2\n"})
 	commitAll(t)
 	if err := os.Rename("svc", "moved"); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir("moved")
 	wantSinceHead(t, 0, "0 new since HEAD (2 existing not shown)\n")
-	updates(t, 0, matches, ".:A:govet/unusedresult 2\n")
+	updates(t, 0, matches, ".:A@a.go:govet/unusedresult 2\n")
 	put(t, map[string]string{"a.go": strings.Replace(svc, "\"b\")\n", "\"b\")\n\terrors.New(\"c\")\n", 1)})
 	wantSinceHead(t, 1, "a.go:8 govet/unusedresult\n1 new since HEAD (2 existing not shown)\n")
 }
@@ -217,7 +217,7 @@ func TestRunChangedWithTheBaselineOfAMovedModule(t *testing.T) {
 func TestBaselineUpdateNextToAMovedFunction(t *testing.T) {
 	recordedRepo(t, remove("Old", "a"), 1)
 	put(t, map[string]string{"lib/lib.go": libHead + remove("New", "a"), "lib/old.go": "package lib\n\nimport \"errors\"\n" + remove("Old", "a")})
-	updates(t, 1, "lib/lib.go:8 govet/unusedresult\n"+refusal+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
+	updates(t, 1, "lib/lib.go:8 govet/unusedresult\n"+refusal+"govet/unusedresult: 1 moved\n"+refusedFindings(1), "lib:Old@old.go:govet/unusedresult 1\n")
 }
 
 // What golyze says of a comment of another tool follows the findings under it,
@@ -229,7 +229,7 @@ func TestBaselineUpdateWithACommentOfAnotherTool(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": libHead + with(remove("New", "a")+remove("Old", "a"))})
 	const found = "lib/lib.go:8 govet/unusedresult\nlib/lib.go:8 golyze/foreign-suppression\n"
 	wantSinceHead(t, 1, found+"2 new since HEAD (2 existing not shown)\n")
-	const old = "lib:Old:golyze/foreign-suppression 1\nlib:Old:govet/unusedresult 1\n"
+	const old = "lib:Old@lib.go:golyze/foreign-suppression 1\nlib:Old@lib.go:govet/unusedresult 1\n"
 	updates(t, 1, strings.ReplaceAll(found, "\n", "\n"+refusal)+refusedFindings(2), old)
 }
 
@@ -238,7 +238,7 @@ func TestBaselineOfACommentInAGroup(t *testing.T) {
 	const (
 		nolint = " //nolint:gosec\n"
 		group  = "package lib\n\nfunc Load() {}\n\nconst (\n\tUser     = \"u\"\n\tPassword = \"p\"" + nolint + "\tToken    = \"t\"\n)\n"
-		entry  = "lib:Password:golyze/foreign-suppression 1\n"
+		entry  = "lib:Password@lib.go:golyze/foreign-suppression 1\n"
 	)
 	changedRepo(t)
 	put(t, map[string]string{"lib/lib.go": group})
@@ -257,7 +257,7 @@ func TestBaselineOfACommentInAGroup(t *testing.T) {
 	wantSinceHead(t, 1, added+told+"1 new since HEAD (0 existing not shown)\n")
 
 	// A record of when it counted for the first name of the group.
-	put(t, map[string]string{"lib/lib.go": group, ".golyze/baseline/golyze/foreign-suppression.yaml": "\"lib:User\": 1\n"})
+	put(t, map[string]string{"lib/lib.go": group, ".golyze/baseline/golyze/foreign-suppression.yaml": "\"lib:User@lib.go\": 1\n"})
 	commitAll(t)
 	updates(t, 0, "golyze/foreign-suppression: 1 more, 1 fewer\n"+matches, entry)
 }
@@ -268,7 +268,7 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	recordedRepo(t, remove("Read", "a", "b")+remove("Other", "x"), 3)
 	put(t, map[string]string{"lib/lib.go": libHead + remove("Other", "x"), "app/moved.go": "package app\n\nimport \"errors\"\n" + remove("ReadAll", "a", "b")})
 	const found = "app/moved.go:6 govet/unusedresult\n"
-	hint := gone("Read", "lib")
+	hint := gone("Read", "lib/lib.go")
 	more := strings.Replace(found, ":6", ":7", 1)
 	const left = "2 findings (1 in the baseline not shown)\n"
 	const told = "2 recorded findings are gone; run: golyze baseline update\n"
@@ -276,13 +276,13 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 	wantRun(t, "recorded before", 1, found+hint+more+told+left)
 	wantRun(t, "a package", 1, found+hint+more, "./app")
-	if _, stdout, _ := run("run", "--format", "json"); !strings.Contains(stdout, `"Note":"Read is gone from lib. `) || strings.Contains(stdout, "are gone") {
+	if _, stdout, _ := run("run", "--format", "json"); !strings.Contains(stdout, `"Note":"Read is gone from lib/lib.go. `) || strings.Contains(stdout, "are gone") {
 		t.Errorf("json: %s", stdout)
 	}
 	if _, stdout, stderr := run("run", "--fix"); strings.Contains(stdout+stderr, "baseline update") {
 		t.Errorf("--fix: %s%s", stdout, stderr)
 	}
-	updates(t, 0, lowered+"2 moved\n"+matches, "app:ReadAll:govet/unusedresult 2\nlib:Other:govet/unusedresult 1\n")
+	updates(t, 0, lowered+"2 moved\n"+matches, "app:ReadAll@moved.go:govet/unusedresult 2\nlib:Other@lib.go:govet/unusedresult 1\n")
 	wantRun(t, "updated", 0, "0 findings (3 in the baseline not shown)\n")
 
 	put(t, map[string]string{"lib/lib.go": libHead + remove("Other")})
@@ -293,7 +293,7 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 	wantRun(t, "fixed before", 0, "1 recorded finding is gone; run: golyze baseline update\n0 findings (2 in the baseline not shown)\n")
 	put(t, map[string]string{"lib/more.go": "package lib\n"})
-	const kept = "app:ReadAll:govet/unusedresult 2\nlib:Other:govet/unusedresult 1\n"
+	const kept = "app:ReadAll@moved.go:govet/unusedresult 2\nlib:Other@lib.go:govet/unusedresult 1\n"
 	const other = "golyze: pass: recorded what the change did; 1 recorded finding is gone from other code\n"
 	wantRun(t, "fixed before, on a branch", 0, "0 findings (2 in the baseline not shown)\n")
 	updates(t, 0, other, kept)
@@ -308,7 +308,7 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	updates(t, 0, matches, kept)
 	git(t, "checkout", "-q", ".golyze.yaml")
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
-	updates(t, 0, lowered+"1 fewer\n"+matches, "app:ReadAll:govet/unusedresult 2\n")
+	updates(t, 0, lowered+"1 fewer\n"+matches, "app:ReadAll@moved.go:govet/unusedresult 2\n")
 	wantRun(t, "taken out", 0, "0 findings (2 in the baseline not shown)\n")
 }
 
@@ -326,7 +326,7 @@ func TestRunNamesBaselineUpdateInAWorkspace(t *testing.T) {
 	if code, _, stderr := run("baseline", "update"); code != 2 || !strings.Contains(stderr, "there is no go.mod in ") {
 		t.Errorf("above the modules: exit %d, stderr %q", code, stderr)
 	}
-	put(t, map[string]string{"y's/.golyze/baseline/govet/unusedresult.yaml": "\".:Z\": 2\n"})
+	put(t, map[string]string{"y's/.golyze/baseline/govet/unusedresult.yaml": "\".:Z@y.go\": 2\n"})
 	t.Chdir("x")
 	_, stdout, _ := run("run", "../y's")
 	if want := `run: (cd '../y'\''s' && golyze baseline update)` + "\n"; !strings.Contains(stdout, want) {
@@ -489,7 +489,7 @@ func TestBaselineUpdateAfterARebaseOfSeveralCommits(t *testing.T) {
 	git(t, "add", "-A")
 	git(t, "-c", "core.editor=true", "rebase", "--continue")
 	const file = ".golyze/baseline/govet/unusedresult.yaml"
-	if data, err := os.ReadFile(file); err != nil || string(data) != "\"lib:Zero\": 1\n" {
+	if data, err := os.ReadFile(file); err != nil || string(data) != "\"lib:Zero@lib.go\": 1\n" {
 		t.Errorf("%q, %v", data, err)
 	}
 	if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != matches {
@@ -532,7 +532,7 @@ func TestBaselineUpdateAfterAConflictOfARenamedRule(t *testing.T) {
 	put(t, map[string]string{"shop.go": shop("", "", found)})
 	succeed(t, "baseline", "update", "--base=theirs")
 	git(t, "add", "-A")
-	if data, err := os.ReadFile(".golyze/baseline/local/quiet.yaml"); err != nil || string(data) != "\".:C\": 1\n" {
+	if data, err := os.ReadFile(".golyze/baseline/local/quiet.yaml"); err != nil || string(data) != "\".:C@shop.go\": 1\n" {
 		t.Errorf("%q, %v", data, err)
 	}
 	if _, err := os.Stat(".golyze/baseline/local/noprintln.yaml"); err == nil {

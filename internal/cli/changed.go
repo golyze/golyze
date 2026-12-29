@@ -675,10 +675,19 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	unanalyzed := slices.DeleteFunc(slices.Clone(now.Issues), func(is report.Issue) bool { return !is.CgoFailed })
 	added = slices.DeleteFunc(added, func(is report.Issue) bool { return is.CgoFailed })
 	existing = slices.DeleteFunc(existing, func(is report.Issue) bool { return is.CgoFailed })
-	old := sync.OnceValue((&engine.Result{Kept: engine.Kept{Issues: before.Issues, ModuleDirs: before.ModuleDirs}}).Entries)
+	old := sync.OnceValue(func() map[string]map[baseline.Entry]bool {
+		out := map[string]map[baseline.Entry]bool{}
+		for module, entries := range (&engine.Result{Kept: engine.Kept{Issues: before.Issues, ModuleDirs: before.ModuleDirs}}).Entries() {
+			out[module] = map[baseline.Entry]bool{}
+			for e := range entries {
+				out[module][e.Anywhere()] = true
+			}
+		}
+		return out
+	})
 	c.had = func(module string, e baseline.Entry) (bool, error) {
 		from, err := was(module)
-		return old()[tree.Path(from)][e] > 0, err
+		return old()[tree.Path(from)][e], err
 	}
 	back := records.broughtBack(repo, c.reference, added, c.edits, warn)
 	for _, is := range added {

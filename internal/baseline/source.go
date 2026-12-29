@@ -82,11 +82,26 @@ func (s *Source) Has(e Entry) bool {
 		_, err := os.Stat(filepath.Join(s.Dir, name))
 		return err == nil
 	}
-	return slices.ContainsFunc(s.Files, func(f SourceFile) bool { return f.Broken || f.Has(e) })
+	return slices.ContainsFunc(s.Files, func(f SourceFile) bool { return f.CanHave(e) })
 }
 
-// Has reports whether the file has the declaration of an entry.
-func (f SourceFile) Has(e Entry) bool {
+// Declares is Has for the entry of a declaration in any file.
+func (s *Source) Declares(e Entry) bool {
+	if _, ok := otherFile(e); ok {
+		return s.Has(e)
+	}
+	return slices.ContainsFunc(s.Files, func(f SourceFile) bool { return f.Broken || f.declares(e) })
+}
+
+// Has reports whether the file is the one of an entry and has its declaration.
+func (f SourceFile) Has(e Entry) bool { return e.file() == f.Decls.file && f.declares(e) }
+
+// CanHave is Has, or whether the declaration can be in what of the file does not parse.
+func (f SourceFile) CanHave(e Entry) bool {
+	return f.Has(e) || f.Broken && e.file() == f.Decls.file
+}
+
+func (f SourceFile) declares(e Entry) bool {
 	d := f.Decls
 	return d.Test == e.Test && (e.Decl == FileMark+d.file || slices.ContainsFunc(d.spans, func(s Span) bool { return s.Name == e.Decl }))
 }

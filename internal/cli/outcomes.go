@@ -60,7 +60,7 @@ func noteOutcomes(o engine.Options, cfgPath string, cmp *comparison, shown []rep
 				continue
 			}
 			written := is.Written()
-			at := foundAt{e, written.Filename, written.Line}
+			at := foundAt{e.Anywhere(), written.Filename, written.Line}
 			if all[at] == nil {
 				all[at] = &foundNow{foundAt: at}
 				found[module] = append(found[module], all[at])
@@ -82,7 +82,7 @@ func noteOutcomes(o engine.Options, cfgPath string, cmp *comparison, shown []rep
 
 // foundAt is where a run found something of a rule, in a file as written.
 type foundAt struct {
-	entry baseline.Entry
+	entry baseline.Entry // of a declaration that can move to another file
 	file  string
 	line  int
 }

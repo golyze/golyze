@@ -197,7 +197,7 @@ func TestInitInASecondModule(t *testing.T) {
 func TestInitRecordsNothingBesideARecord(t *testing.T) {
 	initRepo(t, map[string]string{
 		"go.mod": goMod, "a.go": "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n",
-		".golyze/baseline/staticcheck/SA4017.yaml": "\".:B\": 1\n",
+		".golyze/baseline/staticcheck/SA4017.yaml": "\".:B@a.go\": 1\n",
 	})
 	wantInit(t, 0, "Wrote .golyze.yaml.", "Recorded nothing, because there is a record in .golyze already")
 	if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "staticcheck/SA4017") {
@@ -374,7 +374,7 @@ func TestInitAboveTheModulesOfAWorkspace(t *testing.T) {
 	t.Run("a record and a configuration", func(t *testing.T) {
 		initRepo(t, two(map[string]string{
 			"go.work": workspaceOf("./a", "./b", "./c"),
-			"a/.golyze/baseline/govet/unusedresult.yaml": "\".:B\": 1\n",
+			"a/.golyze/baseline/govet/unusedresult.yaml": "\".:B@a.go\": 1\n",
 			"c/go.mod": mod("c"), "c/c.go": code, "c/.golyze.yaml": "extends: [golyze:recommended]\n",
 		}))
 		out := wantInit(t, 0, "Recorded nothing of a, because there is a record in a/.golyze already.", both[1])
