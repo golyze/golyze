@@ -686,7 +686,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	if code == 0 { // or the errors come first
 		if first, rest, lowered := u.toCheck(done.others); len(first)+len(rest) > 0 {
 			files, builds := describeOtherBuilds(first, rest, shownFrom(dir))
-			until := "unless it already ran for that build on this code: once for each build is enough"
+			until := "unless it already ran for that build on this code: once for each build is enough, but after a run that takes findings out of the record, run it once more for the other builds"
 			if lowered {
 				until = "also if it ran for that build before: this run took out findings that another build may still have"
 			}

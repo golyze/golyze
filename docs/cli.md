@@ -1051,13 +1051,13 @@ A violation is in new code when the code before the change did not have it, and 
 
   ```text
   not checked: internal/cpu/cpu_linux.go (excluded by its build constraints)
-  next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS=linux, unless it already ran for that build on this code: once for each build is enough
+  next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS=linux, unless it already ran for that build on this code: once for each build is enough, but after a run that takes findings out of the record, run it once more for the other builds
   golyze: pass: the record matches the code of this build, which leaves out 14 Go files
   ```
 
   The `not checked:` line names such files that the change added or edited, and those of a package of which the command lowered the record. When the change edited a `.golyze.yaml`, or the command recorded more than before, as after a rule was turned on, it is about all of them, and has their number and the first three. Not counted are generated files and those in `ignores`, files with nothing but imports, such as a `tools.go`, and files that no build of this Go release has, such as those with `//go:build ignore`.
 
-  golyze does not know which builds the command ran for, so a later run can print the lines again. Once for each build is enough, unless a run took findings out of the record. Then the line ends with `also if it ran for that build before: this run took out findings that another build may still have`, and the other builds need another run.
+  golyze does not know which builds the command ran for, so a later run can print the lines again. Once for each build is enough, unless a run takes findings out of the record. Another build may still have them, so run the command once more for the other builds after it. The `next:` line of such a run ends with `also if it ran for that build before: this run took out findings that another build may still have`. The run may also print no `next:` line, as when its build leaves out no Go file, and the other builds need another run all the same.
 - **A finding outside the module** cannot be recorded: a record has only the findings in the files of its module. That is one in a dependency that a target names, such as `example.com/dep`, or one that a [Go rule](custom-rules.md#analyzers) reports in the standard library or another module. With targets, it lists those that `golyze run` of the same packages reports. The command writes the rest, lists these with why, and exits with 1.
 - **Syntax and type errors** are not recorded. golyze prints them, writes the rest and exits with 1. Fix them and run it again, because they hide other issues of their packages.
 - **Without the code before the change**, as outside git or in a shallow clone, it still lowers the numbers of the whole module. When there is something to record, it writes nothing and exits with 2.

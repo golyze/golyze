@@ -11,7 +11,7 @@ const (
 
 	onOther = "next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS="
 	// Without the first, whoever follows the lines runs one build after the other for good.
-	once  = ", unless it already ran for that build on this code: once for each build is enough\n"
+	once  = ", unless it already ran for that build on this code: once for each build is enough, but after a run that takes findings out of the record, run it once more for the other builds\n"
 	again = ", also if it ran for that build before: this run took out findings that another build may still have\n"
 )
 
@@ -98,6 +98,8 @@ func TestBaselineUpdateSaysWhatOtherBuildsHaveOfALoweredPackage(t *testing.T) {
 // build finds.
 func TestBaselineUpdateSaysWhenEachBuildHasRun(t *testing.T) {
 	const ofLinux, ofWindows = "not checked: lib/s_linux.go (excluded by its build constraints)\n", "not checked: lib/s_windows.go (excluded by its build constraints)\n"
+	// Only a file of Linux uses the function, and Linux leaves no file out.
+	const helper, user = "package lib\n\nfunc onLinux() int { return 1 }\n", "package lib\n\n// L is one.\nfunc L() int { return onLinux() }\n"
 	const old, current = "package lib\n\n// Deprecated: gone.\nfunc Load() {}\n", "package lib\n\nfunc Load() {}\n"
 	type step struct{ goos, want string }
 	tests := map[string]struct {
@@ -120,6 +122,15 @@ func TestBaselineUpdateSaysWhenEachBuildHasRun(t *testing.T) {
 				{"linux", "staticcheck/SA1019: 1 more\n" + ofWindows + onOther + "windows" + once + oneOther},
 				{"windows", "staticcheck/SA1019: no recorded violations left\n" + ofLinux + onOther + "linux" + again + oneOther},
 				{"linux", "staticcheck/SA1019: 1 more\n" + ofWindows + onOther + "windows" + once + oneOther},
+			},
+		},
+		"the one that takes findings out has no other files to name": {
+			rule:  "unused/unused-object",
+			files: map[string]string{"lib/h.go": helper, "lib/s_linux.go": user},
+			steps: []step{
+				{"windows", "unused/unused-object: 1 more\n" + ofLinux + onOther + "linux" + once + oneOther},
+				{"linux", "unused/unused-object: no recorded violations left\n" + matches},
+				{"windows", "unused/unused-object: 1 more\n" + ofLinux + onOther + "linux" + once + oneOther},
 			},
 		},
 	}
