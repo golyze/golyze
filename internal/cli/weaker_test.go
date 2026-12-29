@@ -324,6 +324,7 @@ func TestWeakerForANewConfiguration(t *testing.T) {
 	const extends = "extends: [../.golyze.yaml]\n"
 	const globs = above + "overrides:\n  - files: [gen/**, pay/x/**]\n    rules: { govet/assign: off }\nignores: [old/**]\n"
 	const withLocal = above + "  local/noexit: error\n"
+	const withShadow = above + "  local/noexit: shadow\n"
 	for _, tc := range []struct {
 		name  string
 		above string
@@ -349,6 +350,10 @@ func TestWeakerForANewConfiguration(t *testing.T) {
 		{"with a Go rule", withLocal, map[string]string{"pay/.golyze.yaml": extends}, ""},
 		{"with a Go rule beside it", withLocal, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noenv: error }\n", "pay/" + rulesFile: strings.Replace(noExit, `"noexit"`, `"noenv"`, 1)}, ""},
 		{"a premise", withLocal, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: { level: error, premise: { go: \"<1.99\" } } }\n"}, line},
+		{"a Go rule raised from shadow", withShadow, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: error }\n"}, ""},
+		{"a Go rule raised from shadow in some files", withShadow, map[string]string{"pay/.golyze.yaml": extends + "overrides: [{ files: [x/**], rules: { local/noexit: error } }]\n"}, ""},
+		{"a Go rule raised from shadow and off in some files", withShadow, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: error }\noverrides: [{ files: [x/**], rules: { local/noexit: off } }]\n"}, line},
+		{"a Go rule raised from shadow with a premise", withShadow, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: { level: error, premise: { go: \"<1.99\" } } }\n"}, line},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repository(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "pay/a.go": "package pay\n", ".golyze.yaml": tc.above, rulesFile: noExit})
@@ -413,6 +418,14 @@ func TestWeakerForANewConfigurationOfMovedCode(t *testing.T) {
 		{
 			"another Go rule of the name", map[string]string{"svc/.golyze.yaml": withLocal, "svc/" + rulesFile: noExit},
 			map[string]string{"api/.golyze.yaml": withLocal, "api/" + rulesFile: weakerExit}, line,
+		},
+		{
+			"another Go rule of the name, raised from shadow", map[string]string{"svc/.golyze.yaml": strict + "  local/noexit: shadow\n", "svc/" + rulesFile: noExit},
+			map[string]string{"api/.golyze.yaml": withLocal, "api/" + rulesFile: weakerExit}, line,
+		},
+		{
+			"options that the one above has differently", map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: { level: error, options: { funcs: [fmt.Sprintf] } }\n"},
+			map[string]string{"api/.golyze.yaml": strict}, line,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

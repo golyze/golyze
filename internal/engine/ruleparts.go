@@ -110,10 +110,10 @@ func (p rulePart) key(id string) string {
 	return p.Premise + ":" + id
 }
 
-// partsOf lists what the rules of the repository detect that a configuration has
-// at warning or error, for some files at least. from is the directory that relative
-// paths in it start at. Each Go rule repeats the part that they all share.
-func (rr *RuleReader) partsOf(from string, c *config.Config) []rulePart {
+// partsOf lists what these of the repository's own rules detect under a configuration.
+// from is the directory that relative paths in it start at. Each Go rule repeats the
+// part that they all share.
+func (rr *RuleReader) partsOf(from string, c *config.Config, ids []string) []rulePart {
 	abs := func(path string) string {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(from, path)
@@ -126,7 +126,7 @@ func (rr *RuleReader) partsOf(from string, c *config.Config) []rulePart {
 	}
 	mods := GoModules(dirs)
 	var out []rulePart
-	for _, id := range requiredRules(c) {
+	for _, id := range ids {
 		homes := slices.DeleteFunc(slices.Clone(mods), func(m string) bool { return !slices.Contains(rr.homes[id], m) })
 		guess := len(homes) == 0
 		if guess {

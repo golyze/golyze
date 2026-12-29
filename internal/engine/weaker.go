@@ -64,12 +64,12 @@ func WeakerConfig(o Options, p ConfigPair, was, now *RuleReader) (out []report.W
 		required[to(id)] = true
 	}
 	hashes := map[string][]string{}
-	for _, part := range was.partsOf(p.Was.Dir, p.Was) {
+	for _, part := range was.partsOf(p.Was.Dir, p.Was, requiredRules(p.Was)) {
 		key := part.key(to(part.Rule))
 		hashes[key] = append(hashes[key], part.Hash)
 	}
 	told := map[string]bool{}
-	for _, part := range now.partsOf(o.Dir, p.Now) {
+	for _, part := range now.partsOf(o.Dir, p.Now, requiredRules(p.Now)) {
 		key := part.key(part.Rule)
 		if told[key] || !required[part.Rule] || slices.Contains(hashes[key], part.Hash) || part.Guess && len(hashes[key]) == 0 {
 			continue

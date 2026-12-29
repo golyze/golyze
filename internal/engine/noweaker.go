@@ -81,17 +81,22 @@ func (a Applied) NoWeakerFor(files []MovedFile, before Applied) bool {
 }
 
 // detectsAs reports whether those of the rules that are the repository's own are the same
-// code with the same premises.
+// code with the same premises. One that neither configuration has at warning or error does
+// not count.
 func (a Applied) detectsAs(b Applied, ids []string) bool {
+	own := slices.Concat(requiredRules(a.Config), requiredRules(b.Config))
+	slices.Sort(own)
+	own = slices.Compact(own)
+	own = slices.DeleteFunc(own, func(id string) bool { return !slices.Contains(ids, id) })
 	hashes := func(a Applied) map[string][]string {
 		out := map[string][]string{}
-		for _, part := range a.Rules.partsOf(a.Config.Dir, a.Config) {
+		for _, part := range a.Rules.partsOf(a.Config.Dir, a.Config, own) {
 			out[part.Rule] = append(out[part.Rule], part.Hash)
 		}
 		return out
 	}
 	now, was := hashes(a), hashes(b)
-	return !slices.ContainsFunc(ids, func(id string) bool { return !slices.Equal(now[id], was[id]) })
+	return !slices.ContainsFunc(own, func(id string) bool { return !slices.Equal(now[id], was[id]) })
 }
 
 // sharing returns the rules and, of all, those whose options can change what one of
