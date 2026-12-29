@@ -496,8 +496,9 @@ func run(o Options) (*Result, error) {
 			// The bundle is fixed per toolchain, so its key stands for
 			// both the API and the facts.
 			st.decided, st.bundled = true, true
-			st.api = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
-			st.digest = st.api
+			st.surface.API = cache.NewHasher("stdapi").String(bundle.Key).String(p.ID).Sum()
+			st.facts.Digest = st.surface.API
+			st.outcome.Standing = presumed
 			continue
 		}
 		cfgKey := factsKey
@@ -509,7 +510,7 @@ func run(o Options) (*Result, error) {
 			defer func() { <-sem }()
 			src, ok := sourceHash(p, g, ft, goModInKey)
 			k := pkgKey(p, cfgKey, buildKey, src, roots[p], shipped)
-			var e *pkgEntry
+			var e *cachedPackage
 			if ok {
 				e = readEntry(store, k)
 			}
@@ -517,7 +518,7 @@ func run(o Options) (*Result, error) {
 				e = nil
 			}
 			// It does not have the errors, which say what a fix broke.
-			if e != nil && e.Untyped && roots[p] && !ed.none() {
+			if e != nil && e.outcome.Standing == incomplete && roots[p] && !ed.none() {
 				e = nil
 			}
 			mu.Lock()
@@ -601,20 +602,14 @@ func run(o Options) (*Result, error) {
 			switch {
 			case ready && (valid(st.entry, depRefs(p, state)) || cut.validThroughRefs(p)) && cut.stillShown(st.entry):
 				st.decided = true
-				st.api, st.digest, st.facts = st.entry.API, st.entry.FactsDigest, st.entry.Facts
-				st.setBeyond(st.entry.Beyond)
-				st.issues, st.uses, st.foreign, st.untyped = st.entry.Issues, st.entry.Uses, st.entry.Foreign, st.entry.Untyped
-				st.testMain = st.entry.TestMain
-				st.atShadow = st.entry.Unshown
-				configs.relevel(st.issues, p)
+				st.surface, st.facts, st.outcome = st.entry.Surface, st.entry.Facts, st.entry.outcome
+				configs.relevel(st.outcome.Issues, p)
 				if st.rewrite && store != nil {
-					e := *st.entry
-					e.Deps = depRefs(p, state)
-					e.Refs = st.refs
-					key := st.key
+					e, o, key := st.entry.pkgEntry, st.outcome, st.key
+					e.Deps, e.Refs = depRefs(p, state), st.refs
 					writes.Go(func() {
 						writeSem <- struct{}{}
-						writeEntry(store, key, &e)
+						writeEntry(store, key, e, o)
 						<-writeSem
 					})
 				}
@@ -721,52 +716,60 @@ func run(o Options) (*Result, error) {
 				compute = append(compute, p)
 			}
 		}
-		w := newWave(misses, wroots)
-		w.finish = func(p *load.Package, f driver.Finished) {
+		w := newWave(misses)
+		w.finish = func(p *load.Package, f driver.Finished) finished {
 			cannot.add(f.Unit, g.Toolchain, fset)
 			st := state[p]
-			st.skipped = f.Skipped
 			st.pruned, st.deps = f.Pruned, f.Kept
-			cut.finish(p, f)
-			st.untyped = f.Unit.Untyped()
 			st.brokenInFull = f.Unit.Mode == check.ModeFull && (len(f.Unit.ParseErrors) > 0 || f.Unit.DepErrors)
-			st.facts, st.digest = f.Facts, f.FactsDigest
+			st.facts = factSet{f.Facts, f.FactsDigest}
 			if placed[p] {
 				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
 			} else if roots[p] && !ed.none() {
 				st.errors = ed.typeErrors(fset, f.Unit.TypeErrors)
 			}
+			own := finished{Finished: f, unsettled: cut.finish(p, f)}
 			if roots[p] {
-				st.suppressions = configs.readSuppressions(o, f.Unit, fset)
+				own.suppressions = configs.readSuppressions(o, f.Unit, fset)
 			}
+			return own
 		}
-		w.filter = func(p *load.Package, f driver.Finished) {
-			st := state[p]
+		w.report = func(p *load.Package, f finished) outcome {
+			out := outcome{Standing: analyzed}
+			if f.Skipped {
+				out.Standing = unreferenced
+			} else if f.Unit.Untyped() {
+				out.Standing = incomplete
+			}
+			if !roots[p] {
+				return out
+			}
+			sup := f.suppressions
 			fileMap := map[string]*ast.File{}
 			for _, file := range f.Unit.Files {
 				fileMap[fset.PositionFor(file.Package, false).Filename] = file
 			}
 			decls := newDeclFinder(f.Unit, fset)
-			proc.Files, proc.Ignore, proc.Place = fileMap, st.suppressions.covers, decls.at
+			proc.Files, proc.Ignore, proc.Place = fileMap, sup.covers, decls.at
 			if o.Held {
 				proc.Ignore = nil
 			}
-			var issues []report.Issue
-			issues, st.unshown, st.atShadow = configs.unitIssues(f.Unit, fset, f.Diagnostics, st.suppressions, again, proc.IsGenerated)
-			st.issues = proc.Filter(issues)
+			issues, unshown, atShadow := configs.unitIssues(f.Unit, fset, f.Diagnostics, sup, again, proc.IsGenerated)
+			state[p].unshown = unshown
+			out.Issues, out.Unshown = proc.Filter(issues), atShadow
 			// Past the filters, so that no package that does not compile, or is
 			// skipped, passes without a word. They also drop the errors in a
 			// generated or ignored file.
-			told := slices.ContainsFunc(st.issues, func(is report.Issue) bool {
+			told := slices.ContainsFunc(out.Issues, func(is report.Issue) bool {
 				// One that a run leaves out says nothing.
 				return (is.Rule == typecheckRule || is.Rule == syntaxRule) && is.ReportedIn == ""
 			})
-			reasons := missingTypeIssues(f.Unit, st.suppressions.placer)
+			reasons := missingTypeIssues(f.Unit, sup.placer)
 			var syntax []report.Issue
 			if !told || len(f.Unit.ParseErrors) > 0 {
 				// cgo's output is no file to report, and a golyze cache inside the
 				// module makes packages of it.
-				errs := slices.DeleteFunc(compileIssues(f.Unit, st.suppressions.placer), func(is report.Issue) bool {
+				errs := slices.DeleteFunc(compileIssues(f.Unit, sup.placer), func(is report.Issue) bool {
 					return is.ReportedIn != "" || !report.ShowsIn(is.Pos.Filename) || cgoWrote(f.Unit, fset, is.Pos.Filename)
 				})
 				syntax = slices.DeleteFunc(slices.Clone(errs), func(is report.Issue) bool { return is.Rule != syntaxRule })
@@ -777,25 +780,24 @@ func run(o Options) (*Result, error) {
 					reasons = errs
 				}
 			}
-			for _, is := range configs.skippedIssues(f.Unit, syntax, reasons, st.issues, proc) {
+			for _, is := range configs.skippedIssues(f.Unit, syntax, reasons, out.Issues, proc) {
 				is.Place = decls.at(is.Written())
-				st.issues = append(st.issues, is)
+				out.Issues = append(out.Issues, is)
 			}
-			st.foreign = st.suppressions.reportedForeign(decls)
-			st.uses = st.suppressions.uses(decls)
+			out.Foreign = sup.reportedForeign(decls)
+			out.Uses = sup.uses(decls)
 			if f.Unit.TestMain.IsValid() {
-				st.testMain = st.suppressions.reported(f.Unit.TestMain)
+				out.TestMain = sup.reported(f.Unit.TestMain)
 			}
+			return out
 		}
-		w.settle = func(p *load.Package, f driver.Finished) {
+		w.settle = func(p *load.Package, f finished, out outcome) {
 			st := state[p]
-			sup := st.suppressions
-			st.suppressions = nil // holds the package's syntax
-			cut.settle(p, f)
+			st.surface, st.outcome = cut.settle(p, f.Finished, f.unsettled), out
 			if e := st.entry; e != nil && os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
 				// bench replay reads this line.
 				logf("computed again %s: api %s, facts %s, issues %s", p.ID,
-					sameOrNew(e.API == st.api), sameOrNew(e.FactsDigest == st.digest), sameOrNew(sameIssues(e.Issues, st.issues)))
+					sameOrNew(e.Surface.API == st.surface.API), sameOrNew(e.Facts.Digest == st.facts.Digest), sameOrNew(sameIssues(e.outcome.Issues, out.Issues)))
 			}
 			// An entry of a package that does not parse, or that imports one, would
 			// not hold for other targets, which decide who reports the errors, nor
@@ -813,30 +815,30 @@ func run(o Options) (*Result, error) {
 				return
 			}
 			if roots[p] {
-				if sup.elsewhere {
+				if f.suppressions.elsewhere {
 					return
 				}
-				for _, is := range st.issues {
+				for _, is := range out.Issues {
 					// Its key has the text of go.mod too, for the rules that read it.
 					if !slices.Contains(p.Sources, is.Pos.Filename) && !assemblyOf(p, is.Pos.Filename) && (configs.goMods[p] == nil || is.Pos.Filename != filepath.Join(p.Module.Dir, "go.mod")) {
 						return
 					}
 				}
 			}
-			e := &pkgEntry{Deps: depRefs(p, state), API: st.api, FactsDigest: st.digest, Beyond: st.beyond, Facts: st.facts, Issues: st.issues, Uses: st.uses, Foreign: st.foreign, Unshown: st.atShadow, Untyped: st.untyped, TestMain: st.testMain, Headers: p.Built().Headers}
-			e.Shown = cut.shown(p, f.Unit, st.issues, st.atShadow)
+			e := pkgEntry{Deps: depRefs(p, state), Surface: st.surface, Facts: st.facts, Headers: p.Built().Headers}
+			e.Shown = cut.shown(p, f.Unit, out.Issues, out.Unshown)
 			// A finding that golyze cannot show is an error at another level.
-			if _, outside := configs.outside.Load(p); outside || len(st.atShadow) > 0 {
+			if _, outside := configs.outside.Load(p); outside || len(out.Unshown) > 0 {
 				e.Config = configs.wholeKey(p)
 			}
-			pr := cut.refsOf(p)
+			pr := cut.refsOf(p, f.unsettled)
 			key := st.key
 			writes.Go(func() {
 				writeSem <- struct{}{}
 				if pr != nil {
 					e.Refs = cut.fillRefs(pr)
 				}
-				writeEntry(store, key, e)
+				writeEntry(store, key, e, out)
 				<-writeSem
 			})
 		}
@@ -869,8 +871,8 @@ func run(o Options) (*Result, error) {
 			},
 			StdFacts: shippedFacts, Shipped: bundled,
 			Facts: func(p *load.Package) ([]byte, bool) {
-				if st := state[p]; st != nil && st.decided && !st.skipped {
-					return st.facts, true
+				if st := state[p]; st != nil && st.decided && st.outcome.Standing != unreferenced {
+					return st.facts.Encoded, true
 				}
 				return nil, false
 			},
@@ -889,7 +891,7 @@ func run(o Options) (*Result, error) {
 		}
 		skipped := 0
 		for _, p := range misses {
-			if state[p].skipped {
+			if state[p].outcome.Standing == unreferenced {
 				skipped++
 			}
 		}
@@ -918,13 +920,16 @@ func run(o Options) (*Result, error) {
 	if err := <-leftOut; err != nil {
 		return nil, err
 	}
-	configs.addSecondTestMains(own.roots, state)
+	d, err := configs.decideAll(order, own.roots, state)
+	if err != nil {
+		return nil, err
+	}
 	manifests = manifests && !full.aside.unread
 	// whole has what the packages report, also when only files are reported.
 	var whole []report.Issue
 	var uses, wholeUses []ruleUse
 	var foreign, wholeForeign []foreignComment
-	add := func(p *load.Package, found partPackage) {
+	add := func(p *load.Package, found outcome) {
 		here := t.report(p, found)
 		all, uses, foreign = append(all, here.Issues...), append(uses, here.Uses...), append(foreign, here.Foreign...)
 		whole, wholeUses, wholeForeign = append(whole, found.Issues...), append(wholeUses, found.Uses...), append(wholeForeign, found.Foreign...)
@@ -933,21 +938,21 @@ func run(o Options) (*Result, error) {
 		}
 	}
 	if o.Listed {
-		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
+		res.Listed, res.TypeErrors = packagesOf(g, roots, d)
 	}
 	res.Errors = foldPanics(res.Errors, configs.checks)
-	untyped := ed.originals(untypedFiles(own.roots, state))
-	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
+	untyped := ed.originals(untypedFiles(own.roots, d))
+	cgoFailed := g.CgoFailed()
 	if o.Part {
-		res.Part = partOf(ed, configs, own.roots, state, lacks, untyped, res)
+		res.Part = partOf(ed, own.roots, d, untyped, res)
 		res.Part.CgoFailed = cgoFailed
 		if o.Fresh || o.Fewer {
-			res.Part.Seen = newSeen(configs, g, own.roots, state)
+			res.Part.Seen = newSeen(configs, own.roots, g.ModCache(), d)
 		}
 	} else {
 		for _, p := range order {
 			if roots[p] {
-				add(p, ed.report(foundIn(p, state, lacks)))
+				add(p, ed.report(d.outcomes[p]))
 			}
 		}
 	}
@@ -1015,7 +1020,7 @@ func run(o Options) (*Result, error) {
 		res.Hidden = hidden
 	}
 	see := func() *sight {
-		all := newSeen(configs, g, own.roots, state)
+		all := newSeen(configs, own.roots, g.ModCache(), d)
 		for _, s := range saw {
 			all.add(s)
 		}
@@ -1142,28 +1147,31 @@ func run(o Options) (*Result, error) {
 	return res, nil
 }
 
-// untypedFiles lists the files that only roots with missing types hold (see
-// pkgState.untyped):
-// a package and its test variants share files.
-func untypedFiles(roots []*load.Package, state map[*load.Package]*pkgState) []string {
-	if !slices.ContainsFunc(roots, func(p *load.Package) bool { return state[p].untyped }) {
+// untypedFiles lists the files that only incomplete roots hold: a package and
+// its test variants share files.
+func untypedFiles(roots []*load.Package, d *decided) []string {
+	typed := map[string]bool{}
+	var untyped []*load.Package
+	for _, p := range roots {
+		if d.outcomes[p].Standing == incomplete {
+			untyped = append(untyped, p)
+		}
+	}
+	if len(untyped) == 0 {
 		return nil
 	}
-	typed := map[string]bool{}
 	for _, p := range roots {
-		if !state[p].untyped {
+		if d.outcomes[p].Standing != incomplete {
 			for _, f := range p.Sources {
 				typed[f] = true
 			}
 		}
 	}
 	var files []string
-	for _, p := range roots {
-		if state[p].untyped {
-			for _, f := range p.Sources {
-				if !typed[f] {
-					files = append(files, f)
-				}
+	for _, p := range untyped {
+		for _, f := range p.Sources {
+			if !typed[f] {
+				files = append(files, f)
 			}
 		}
 	}
@@ -1209,31 +1217,6 @@ func missingTypeIssues(u *check.Unit, pl *placer) []report.Issue {
 		out = append(out, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: m.Msg, Pos: pl.reported(m.Pos), CgoFailed: u.LostToCgo})
 	}
 	return out
-}
-
-// addSecondTestMains reports a TestMain of an external test package whose package
-// has one too. It is added after the packages, since no cache entry of one of
-// the two knows of the other.
-func (s *scope) addSecondTestMains(linted []*load.Package, state map[*load.Package]*pkgState) {
-	first := map[string]*load.Package{}
-	for _, p := range linted {
-		if st := state[p]; st != nil && st.testMain.IsValid() && !p.IsExternalTest() {
-			first[p.ForTest] = p
-		}
-	}
-	for _, p := range linted {
-		st := state[p]
-		if st == nil || !st.testMain.IsValid() || !p.IsExternalTest() || first[p.ForTest] == nil {
-			continue
-		}
-		if s.files[p].Ignored(st.testMain.Filename) {
-			p = first[p.ForTest]
-			if st = state[p]; s.files[p].Ignored(st.testMain.Filename) {
-				continue
-			}
-		}
-		st.issues = append(slices.Clip(st.issues), report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: "multiple definitions of TestMain", Pos: st.testMain})
-	}
 }
 
 // skippedIssues returns the reasons why u does not compile, or was not
@@ -1563,15 +1546,15 @@ func assemblyOf(p *load.Package, name string) bool {
 // lintedFiles gives the files of the roots that their .golyze.yaml does not
 // ignore. A file is true when analyzers ran on every package of it, which they
 // do not on one that does not compile or imports one that does not.
-func lintedFiles(configs *scope, roots []*load.Package, state map[*load.Package]*pkgState) map[string]bool {
+func lintedFiles(configs *scope, roots []*load.Package, d *decided) map[string]bool {
 	out := map[string]bool{}
 	for _, p := range roots {
-		analyzed := state[p] != nil && !state[p].untyped
+		complete := d.outcomes[p].Standing == analyzed
 		for _, name := range analyzedFiles(p) {
 			if before, ok := out[name]; ok {
-				out[name] = before && analyzed
+				out[name] = before && complete
 			} else if !configs.files[p].Ignored(name) {
-				out[name] = analyzed
+				out[name] = complete
 			}
 		}
 	}

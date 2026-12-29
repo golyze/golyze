@@ -201,12 +201,12 @@ func link(target, at string) error {
 	return os.Symlink(target, at)
 }
 
-// report names the originals in what a package reports. It leaves the lists
-// it is given alone, which go to the cache.
-func (e *edited) report(found partPackage) partPackage {
+// report names the originals in what a package reports.
+func (e *edited) report(found outcome) outcome {
 	if e.none() {
 		return found
 	}
+	found.TestMain.Filename = e.original(found.TestMain.Filename)
 	found.Issues, found.Uses, found.Foreign = slices.Clone(found.Issues), slices.Clone(found.Uses), slices.Clone(found.Foreign)
 	for i := range found.Issues {
 		is := &found.Issues[i]

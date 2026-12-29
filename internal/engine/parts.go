@@ -11,7 +11,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/memory"
-	"github.com/golyze/golyze/internal/report"
 )
 
 // Golyzes finds and runs golyzes with the Go rules of other rule modules.
@@ -32,7 +31,7 @@ type Golyzes interface {
 // Part is what a run with Options.Part found, before anything that depends on
 // the targets or on the findings of the whole run.
 type Part struct {
-	Packages        []partPackage
+	Packages        map[string]storedOutcome // by ID
 	Errors, Untyped []string
 	Failed          []string // the rules that could not run on some package
 	Rules           []string // the names of its Go rules
@@ -46,36 +45,10 @@ type Part struct {
 	TypeErrors []TypeError
 }
 
-// partPackage is what a run found in a package, before the same.
-type partPackage struct {
-	ID      string
-	Issues  []report.Issue
-	Fixes   []byte // see encodeFixes; only in a Part
-	Uses    []ruleUse
-	Foreign []foreignComment
-	Unshown []Unshown
-}
-
-// foundIn returns what a run found in a package. A comment that suppressed
-// nothing can still be needed when findings of the package can be missing.
-func foundIn(p *load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool) partPackage {
-	st := state[p]
-	uses := st.uses
-	if slices.ContainsFunc(uses, func(u ruleUse) bool { return u.Unused }) && lacks(p) {
-		uses = slices.Clone(uses) // the cache entry says what is so without the errors
-		for i := range uses {
-			uses[i].Unused = false
-		}
-	}
-	return partPackage{ID: p.ID, Issues: st.issues, Uses: uses, Foreign: st.foreign, Unshown: st.atShadow}
-}
-
-func partOf(ed *edited, configs *scope, linted []*load.Package, state map[*load.Package]*pkgState, lacks func(*load.Package) bool, untyped []string, res *Result) *Part {
-	part := &Part{Untyped: untyped, Rules: GoRuleNames(), Counts: GoRuleCounts, Listed: res.Listed, TypeErrors: res.TypeErrors}
+func partOf(ed *edited, linted []*load.Package, d *decided, untyped []string, res *Result) *Part {
+	part := &Part{Packages: map[string]storedOutcome{}, Untyped: untyped, Rules: GoRuleNames(), Counts: GoRuleCounts, Listed: res.Listed, TypeErrors: res.TypeErrors}
 	for _, p := range linted {
-		found := ed.report(foundIn(p, state, lacks))
-		found.Fixes = encodeFixes(found.Issues)
-		part.Packages = append(part.Packages, found)
+		part.Packages[p.ID] = ed.report(d.outcomes[p]).stored()
 	}
 	for _, err := range res.Errors {
 		part.Errors = append(part.Errors, err.Error())
@@ -264,7 +237,7 @@ type collected struct {
 }
 
 // collect waits for the parts and gives add what they found in each package.
-func collect(others []*part, add func(*load.Package, partPackage)) (*collected, error) {
+func collect(others []*part, add func(*load.Package, outcome)) (*collected, error) {
 	all := &collected{}
 	var errs []error
 	mistakes := true
@@ -277,20 +250,15 @@ func collect(others []*part, add func(*load.Package, partPackage)) (*collected, 
 			continue
 		}
 		p.Rules, p.Counts = p.found.Rules, p.found.Counts
-		linted := map[string]*partPackage{}
-		for i := range p.found.Packages {
-			linted[p.found.Packages[i].ID] = &p.found.Packages[i]
-		}
 		for _, want := range p.wanted {
-			l := linted[want.ID]
-			if l == nil {
-				// It must not look clean.
+			o, ok := p.found.Packages[want.ID].restore()
+			if !o.checked() {
 				return nil, fmt.Errorf("the golyze with the Go rules of %s did not lint %s: if files changed during the run, run golyze again", strings.Join(p.Dirs, ", "), want.ID)
 			}
-			if !attachFixes(l.Issues, l.Fixes) {
+			if !ok {
 				return nil, fmt.Errorf("cannot read the fixes that %s found", p.Bin)
 			}
-			add(want, *l)
+			add(want, o)
 		}
 		all.packages += len(p.wanted)
 		for _, e := range p.found.Errors {

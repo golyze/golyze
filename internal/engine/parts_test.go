@@ -22,7 +22,7 @@ func (*editingGolyze) Find([]string) (string, error) { return "golyze", nil }
 func (e *editingGolyze) Run(context.Context, string, Options) (*Part, error) {
 	e.runs++
 	e.edit()
-	return &Part{Packages: []partPackage{{ID: "example.com/m/a"}}}, nil
+	return &Part{Packages: map[string]storedOutcome{"example.com/m/a": {Outcome: outcome{Standing: analyzed}}}}, nil
 }
 
 // The next run must see an edit made while another golyze lints the file.
