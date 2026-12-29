@@ -498,6 +498,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	weaker := &weakerChange{o: o, repo: repo, ref: c.reference, diff: diff, b: records, renamed: renamed, moduleBefore: moduleBefore(repo, c.reference, findDiff), lowered: map[string]map[string]string{}, modBefore: map[string]bool{}}
+	defer weaker.close()
 	if c.weaker, err = weaker.find(); err != nil {
 		fmt.Fprintf(warn, "golyze: cannot tell what makes golyze check less than at %s: %s\n", c.reference.Name, escape.Text(err.Error()))
 	}
@@ -581,7 +582,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	places.OldIDs = renamed.byConfig
 	was := moduleBefore(repo, c.reference, findDiff)
 	raised := &raisedGo{repo: repo, diff: diff, now: now, moduleBefore: was}
-	into := &intoBuild{diff: diff, now: now, read: now.Files}
+	into := &intoBuild{diff: diff, now: now, read: now.Files, weaker: weaker}
 	run := changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Headers: now.Headers, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}
 	lint := func(without []string) (*findings, *changed.Tree, error) {
 		run.Without = without
@@ -614,18 +615,22 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, c.unchecked, text)
-	if before.OldGo != nil {
+	if old, fewer := into.shownBefore(before, tree); fewer {
 		// Of the old findings alone, so that a new one cannot take the place of one.
-		only, _ := changed.Match(diff, c.edits, tree, existing, slices.DeleteFunc(before.OldGo.Issues, typesOnly), c.unchecked, text)
+		only, _ := changed.Match(diff, c.edits, tree, existing, slices.DeleteFunc(old, typesOnly), c.unchecked, text)
 		only = slices.DeleteFunc(only, func(is report.Issue) bool { return !covered[is] })
 		only = records.unrecorded(only, existing)
-		c.intoBuild, only = into.shows(repo, only, raised, before.OldGo.Failed)
+		var failed []string
+		if before.OldGo != nil {
+			failed = before.OldGo.Failed
+		}
+		c.intoBuild, only = into.shows(repo, only, raised, failed)
 		for _, b := range c.intoBuild {
 			for i, f := range b.Files {
 				b.Files[i] = spell(f)
 			}
 		}
-		c.raisedGo = raised.shows(only, before.OldGo.Failed)
+		c.raisedGo = raised.shows(only, failed)
 		for i := range c.raisedGo {
 			c.raisedGo[i].Pos.Filename = spell(c.raisedGo[i].Pos.Filename)
 		}

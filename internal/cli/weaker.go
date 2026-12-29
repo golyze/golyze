@@ -65,7 +65,6 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 		return w.lines(), nil
 	}
 	defer func() {
-		w.then.Close()
 		if err != nil {
 			out, err = nil, errors.New(w.then.Original(err.Error()))
 		}
@@ -91,6 +90,45 @@ func (w *weakerChange) find() (out []report.Weaker, err error) {
 		return nil, err
 	}
 	return w.lines(), nil
+}
+
+// close removes the copy of the configurations, which tagsBefore reads after find.
+func (w *weakerChange) close() {
+	if w.then != nil {
+		w.then.Close()
+	}
+}
+
+// tagsBefore returns the build tags that the configuration of the files in a directory set
+// at the reference, given by the name that it had there. It reports false when they are
+// those of now, and when golyze cannot tell.
+func (w *weakerChange) tagsBefore(dir string, now []string) ([]string, bool) {
+	if w.was == nil {
+		return nil, false
+	}
+	path := ""
+	if w.o.Config == nil {
+		path = w.was.Path(w.then.Path(dir))
+	} else if path = w.givenBefore(); path == "" {
+		return nil, false
+	}
+	c, err := w.was.File(path)
+	if err != nil || engine.SameTags(c.BuildTags(), now) {
+		return nil, false
+	}
+	return c.BuildTags(), true
+}
+
+// givenBefore returns where the copy has the file of --config, or "" without one.
+func (w *weakerChange) givenBefore() string {
+	path := w.o.Config.Path
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(w.o.Dir, path)
+	}
+	if before := w.then.Path(path); before != path && config.Exists(before) {
+		return before
+	}
+	return ""
 }
 
 // lines returns out in order, each once.
@@ -186,11 +224,7 @@ func (w *weakerChange) module(module, was string) error {
 		return err
 	}
 	if w.o.Config != nil {
-		path := w.o.Config.Path
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(w.o.Dir, path)
-		}
-		if before := w.then.Path(path); before != path && config.Exists(before) {
+		if before := w.givenBefore(); before != "" {
 			return w.compare(module, was, before, w.o.Config.Path)
 		}
 		return nil

@@ -28,7 +28,7 @@ func (a Applied) NoWeaker(above Applied) bool {
 	now, was := a.Config, above.Config
 	// A link can lead out of the directory that the globs above are about.
 	rel, err := filepath.Rel(config.RealDir(was.Dir), config.RealDir(now.Dir))
-	if err != nil || !filepath.IsLocal(rel) || !sameTags(now.BuildTags(), was.BuildTags()) {
+	if err != nil || !filepath.IsLocal(rel) || !SameTags(now.BuildTags(), was.BuildTags()) {
 		return false
 	}
 	from := was.SummaryFrom(now.Dir)
@@ -46,7 +46,7 @@ func (a Applied) NoWeaker(above Applied) bool {
 // were.
 func (a Applied) NoWeakerFor(files []MovedFile, before Applied) bool {
 	now, was := a.Config, before.Config
-	if !sameTags(now.BuildTags(), was.BuildTags()) {
+	if !SameTags(now.BuildTags(), was.BuildTags()) {
 		return false
 	}
 	all := slices.Concat(was.Enabled(), now.Enabled())

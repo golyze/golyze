@@ -646,7 +646,7 @@ An issue is not new when the code before the change had:
 | An old `//nolint` or other comment of another tool was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
 | The change raised the `go` line of `go.mod` | The old issues that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](#lines-before-the-outcome) has their number |
-| The change brought a file into the build, by its build constraint or its name | The old issues of the file are not new: the code before the change is linted with the file in the build too. [A line](#lines-before-the-outcome) has their number |
+| The change brought a file into the build, by its build constraint, its name or [`builds`](configuration.md#files) | The old issues of the file are not new: the code before the change is linted with the file in the build too. [A line](#lines-before-the-outcome) has their number |
 | The change turned a rule on | Its old violations are not new, in a nested `.golyze.yaml` too |
 | A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it |
 | The change caused an issue elsewhere, such as in a caller of a function that is deprecated now | The issue, until it is fixed or [recorded](#golyze-baseline-update) |
@@ -666,7 +666,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `weaker:` | The change makes golyze check less |
 | `recorded:` | The change recorded more old findings of a rule than there were |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
-| `x.go came into the build, which shows` | The change edited a build constraint or renamed a file, so that the build has the file now, with its old issues |
+| `x.go came into the build, which shows` | The change edited a build constraint or [`builds`](configuration.md#files), or renamed a file, so that the build has the file now, with its old issues |
 | `2 findings are in code that this change did not edit` | The change caused issues elsewhere, and `golyze baseline update` can record them |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
 | `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
@@ -716,7 +716,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 - **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
 - **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its issues the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 
-**`x.go came into the build, which shows`** is about a file that this build left out before the change, such as one that lost its `//go:build integration`, that was `x_windows.go`, or whose tag is now one that the run sets. golyze never checked it, so its old issues are neither new nor recorded:
+**`x.go came into the build, which shows`** is about a file that this build left out before the change, such as one that lost its `//go:build integration`, that was `x_windows.go`, or whose tag is now one that the run sets, also since the change added it to [`builds`](configuration.md#files) in `.golyze.yaml`. golyze never checked it, so its old issues are neither new nor recorded:
 
 ```text
 x.go came into the build, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too
@@ -725,7 +725,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 
 - **What to do:** the same as for a raised `go` line. Run the command as the line has it.
 - **Still new:** what the change wrote in the file, and an issue that another part of the change causes there, such as a call of a function that it also deprecated.
-- **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated.
+- **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated. After a change of `builds`, such an issue is an old one and has no line, since golyze lints the code before the change with the tags of now.
 - **A stub that the change took out of the build,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
 - **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, or when git does not take the file for a renamed one, since the change rewrote most of it.
 

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,11 +27,17 @@ type conditions struct {
 // intoBuild finds the files that a change brought into the build, for lintBefore and
 // for the lines about the findings that only show since then.
 type intoBuild struct {
-	diff *changed.Diff
-	now  *engine.Result
-	read []string // by the run on the working tree
+	diff   *changed.Diff
+	now    *engine.Result
+	read   []string // by the run on the working tree
+	weaker *weakerChange
 
 	*changed.IntoBuild
+	// brought are the names in the repository of the files that the change brought into
+	// the build, by their constraints, their names or `builds`. With byTags, some are due
+	// to `builds`, also when none of these is left. shownBefore sets both.
+	brought []string
+	byTags  bool
 }
 
 func (b *intoBuild) find(tree *changed.Tree) (err error) {
@@ -103,6 +111,87 @@ func (b *intoBuild) asItWas(found, old *findings) *findings {
 	return &out
 }
 
+// shownBefore returns the old findings that a run on the code before the change showed,
+// and false when nothing sets them apart from those in before. Since lintBefore judges the
+// old code by the `builds` of now, before also has those in files that the tags from before
+// the change leave out.
+func (b *intoBuild) shownBefore(before *findings, tree *changed.Tree) ([]report.Issue, bool) {
+	old, fewer := before.Issues, before.OldGo != nil
+	if !fewer && b.weaker.was == nil {
+		return old, false // no configuration changed
+	}
+	had := b.builtBefore(tree)
+	if fewer {
+		old = before.OldGo.Issues
+	}
+	var out []report.Issue
+	var byTags []string
+	for _, is := range old {
+		file := is.Written().Filename
+		if in, other := had(file); !other || in {
+			out = append(out, is)
+		} else if !slices.Contains(byTags, file) {
+			byTags = append(byTags, file)
+		}
+	}
+	b.brought, b.byTags = nil, len(byTags) > 0
+	edited := map[string]bool{} // files whose edited constraint only follows the tags
+	for _, f := range b.Files {
+		if in, _ := had(f.Was); in {
+			edited[f.Was] = true
+		} else {
+			b.brought = append(b.brought, f.Now)
+		}
+	}
+	for _, is := range before.Issues {
+		if edited[is.Written().Filename] {
+			out = append(out, is)
+		}
+	}
+	if !b.byTags {
+		return out, fewer
+	}
+	builds := load.Builds(b.now.Tags)
+	for _, m := range tree.Now(b.diff, byTags) {
+		text, err := os.ReadFile(filepath.Join(b.weaker.repo.Root, filepath.FromSlash(m.File)))
+		if err == nil && builds(path.Base(m.File), text) {
+			b.brought = append(b.brought, m.File)
+		}
+	}
+	return out, true
+}
+
+// builtBefore returns a function that reports whether the build before the change had an
+// old file of the tree, and false as other when the change left the tags for it alone.
+func (b *intoBuild) builtBefore(tree *changed.Tree) func(file string) (in, other bool) {
+	type answer struct{ in, other bool }
+	builds := map[string]func(string, []byte) bool{}
+	answers := map[string]answer{}
+	ask := func(file string) (a answer) {
+		tags, other := b.weaker.tagsBefore(filepath.Dir(tree.Original(file)), b.now.Tags)
+		if !other {
+			return a
+		}
+		text, err := os.ReadFile(file)
+		if err != nil {
+			return a
+		}
+		key := strings.Join(tags, ",")
+		if builds[key] == nil {
+			builds[key] = load.Builds(tags)
+		}
+		return answer{builds[key](filepath.Base(file), text), true}
+	}
+	return func(file string) (in, other bool) {
+		a, ok := answers[file]
+		if !ok {
+			a = ask(file)
+			answers[file] = a
+		}
+		return a.in, a.other
+	}
+}
+
 // broughtIn has the old findings of a module that only show since files came into the
 // build.
 type broughtIn struct {
@@ -116,12 +205,12 @@ type broughtIn struct {
 // the files, by module, and the others, which a raised `go` line shows. It leaves out
 // those of the rules that failed on that code.
 func (b *intoBuild) shows(repo *changed.Repo, found []report.Issue, raised *raisedGo, failed []string) (out []*broughtIn, others []report.Issue) {
-	if len(b.Files) == 0 {
+	if len(b.brought) == 0 && !b.byTags {
 		return nil, found
 	}
 	files := map[string]string{} // by the name in the repository
-	for _, f := range b.Files {
-		files[f.Now] = filepath.Join(repo.Root, filepath.FromSlash(f.Now))
+	for _, name := range b.brought {
+		files[name] = filepath.Join(repo.Root, filepath.FromSlash(name))
 	}
 	byModule := map[string]*broughtIn{}
 	for _, is := range found {
@@ -151,8 +240,15 @@ func (b *intoBuild) shows(repo *changed.Repo, found []report.Issue, raised *rais
 	for _, module := range slices.Sorted(maps.Keys(byModule)) {
 		in := byModule[module]
 		if len(in.Files) == 0 {
-			// In code that the change moved out of one of them.
-			in.Files = slices.Collect(maps.Values(files))
+			// In code that the change moved out of one of them, which can be gone.
+			for _, file := range files {
+				if isBelow(real(module), file) {
+					in.Files = append(in.Files, file)
+				}
+			}
+		}
+		if len(in.Files) == 0 {
+			in.Files = filesOf(in.found)
 		}
 		slices.Sort(in.Files)
 		out = append(out, in)
