@@ -233,6 +233,35 @@ func TestBaselineUpdateWithACommentOfAnotherTool(t *testing.T) {
 	updates(t, 1, strings.ReplaceAll(found, "\n", "\n"+refusal)+refusedFindings(2), old)
 }
 
+// A comment at the end of a line in a group counts for the name on that line.
+func TestBaselineOfACommentInAGroup(t *testing.T) {
+	const (
+		nolint = " //nolint:gosec\n"
+		group  = "package lib\n\nfunc Load() {}\n\nconst (\n\tUser     = \"u\"\n\tPassword = \"p\"" + nolint + "\tToken    = \"t\"\n)\n"
+		entry  = "lib:Password:golyze/foreign-suppression 1\n"
+	)
+	changedRepo(t)
+	put(t, map[string]string{"lib/lib.go": group})
+	record(t, 0, "recorded 1 finding in FILE\n")
+	commitAll(t)
+
+	put(t, map[string]string{"lib/lib.go": strings.Replace(group, "\tUser ", "\tHost     = \"h\"\n\tUser ", 1)})
+	wantRun(t, "a name above", 0, "0 findings (1 in the baseline not shown)\n")
+	updates(t, 0, matches, entry)
+
+	// The comment that is gone makes no room for one on another line.
+	put(t, map[string]string{"lib/lib.go": strings.Replace(strings.Replace(group, nolint, "\n", 1), "\"t\"\n", "\"t\""+nolint, 1)})
+	const added = "lib/lib.go:8 golyze/foreign-suppression\n"
+	const told = "1 recorded finding is gone; run: golyze baseline update\n"
+	wantRun(t, "on another line", 1, added+told)
+	wantSinceHead(t, 1, added+told+"1 new since HEAD (0 existing not shown)\n")
+
+	// A record of when it counted for the first name of the group.
+	put(t, map[string]string{"lib/lib.go": group, ".golyze/baseline/golyze/foreign-suppression.yaml": "\"lib:User\": 1\n"})
+	commitAll(t)
+	updates(t, 0, "golyze/foreign-suppression: 1 more, 1 fewer\n"+matches, entry)
+}
+
 // golyze run names the command for a declaration that is gone, and what is gone from
 // the ones that the change touched.
 func TestRunNamesBaselineUpdate(t *testing.T) {

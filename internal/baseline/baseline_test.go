@@ -64,18 +64,21 @@ const ( // A
 	// A
 	A = iota // A
 	// B
-	B
-	_ = /* _@a.go */ 1
+	B // B
+	C, D = 1, 2 // C
+	_ = /* _@a.go */ 1 // _@a.go
 	// @a.go is wrong here: B's group goes by A
-)
+) // A
 
 type (
 	// T
 	T struct{ /* T */ }
 	G[K, V any] struct {
 		k K // G
-	}
+	} // G
 )
+
+var x = 1; var ( /* y */ y = 1 )
 `
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "dir/a.go", src, parser.ParseComments)

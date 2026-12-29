@@ -573,18 +573,8 @@ func (e *Edits) Wrote(is report.Issue) bool {
 	if f == nil && len(units) == 0 {
 		return false
 	}
-	var beside *unit
-	for _, u := range units {
-		switch from, to := u.span.From, u.span.To; {
-		case at.Line < from.Line || at.Line == from.Line && at.Column < from.Column:
-		case at.Line < to.Line || at.Line == to.Line && at.Column < to.Column:
-			return u.edited
-		case beside == nil && at.Line == to.Line:
-			beside = u // a comment at the end of the line
-		}
-	}
-	if beside != nil {
-		return beside.edited
+	if u, ok := baseline.Find(units, func(u *unit) baseline.Span { return u.span }, at.Line, at.Column); ok {
+		return u.edited
 	}
 	return f == nil || f.old == "" || len(f.hunks) > 0
 }
