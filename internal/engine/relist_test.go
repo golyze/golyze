@@ -112,6 +112,7 @@ func TestListingReuse(t *testing.T) {
 		{"build constraint", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n"}, false, false},
 		{"edit of a file that its constraint leaves out", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n\nimport \"os\"\n\nvar X = os.Args\n"}, true, false},
 		{"syntax error in it", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n\nfunc {\n"}, true, false},
+		{"its constraint edited, which still leaves it out", map[string]string{"a/b.go": "//go:build ignore && go1.999\n\npackage a\n"}, false, false},
 		{"its constraint edited", map[string]string{"a/b.go": "//go:build ignore || !never\n\npackage a\n"}, false, false},
 		{"file that its name leaves out", map[string]string{"a/d_plan9.go": "package a\n"}, false, false},
 		{"edit of it", map[string]string{"a/d_plan9.go": "package a\n\nfunc D() {}\n"}, true, true},

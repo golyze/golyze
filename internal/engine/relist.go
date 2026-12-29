@@ -192,7 +192,8 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 // its package name and the //go:embed lines the previous run recorded in
 // headers, has no build constraint line or the text before its package
 // clause recorded there, and the imports of each such package are the
-// listed ones. Or go left the file out, and still does with these tags. A
+// listed ones. Or go left the file out, its text before the package
+// clause is the recorded one, and its imports do not matter with these tags. A
 // package that go has an error for at a position is listed again: the edit can
 // move it. The files a package embeds are stamped like its sources. texts maps
 // files to those that hold their text (see edited).
@@ -235,19 +236,20 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 		if untested := byDir[filepath.Dir(path)]; len(pkgs) == 0 && untested != nil && strings.HasSuffix(path, "_test.go") && untested.AcceptsTest(cmp.Or(texts[path], path)) {
 			continue
 		}
-		if len(pkgs) == 0 {
-			// go left it out, or has no package in its directory because it left out
-			// every file there. While it does so again, it reads no more of it.
-			if texts[path] == "" && (leftOut[path] || !hasPackage[filepath.Dir(path)]) && load.LeavesOut(g.GoEnv, tags, path) {
-				continue
-			}
-			return false
-		}
 		src, err := os.ReadFile(cmp.Or(texts[path], path))
 		if err != nil {
 			return false
 		}
 		now, was := readListingText(path, src), headers[path]
+		if len(pkgs) == 0 {
+			// go left it out, or has no package in its directory because it left out
+			// every file there. LeavesOut alone does not tell that it does so again: a
+			// newer go meets constraints that the one golyze was built with does not.
+			if texts[path] == "" && (leftOut[path] || !hasPackage[filepath.Dir(path)]) && now.Constraint == was.Constraint && load.LeavesOut(g.GoEnv, tags, path) {
+				continue
+			}
+			return false
+		}
 		// The file was listed, so it stays in when it has no constraint now.
 		if now.Embed != was.Embed || now.Constraint != (cache.Key{}) && now.Constraint != was.Constraint {
 			return false
