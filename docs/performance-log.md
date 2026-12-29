@@ -631,6 +631,20 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-29: an edit of a file that go leaves out keeps the package listing
+
+go lists a file that its constraint or its name leaves out of the build, and reads
+nothing of it below the package clause. golyze listed all packages again after an
+edit of one. It now does so only when the text before the package clause changed, or
+the file would be in the build.
+
+`util/linuxfw/nftables_runner_test.go` of tailscale, which is for Linux only, edited
+on macOS with `GOMAXPROCS=4` and `CGO_ENABLED=0`, medians of 6: 487ms before, 107ms
+after, with the same findings. Of the 234 edits of `bench replay`, at least 13 are in files
+that macOS leaves out and none in one that Linux does, so the replay on Linux shows
+no difference
+([run](https://github.com/golyze/golyze/actions/runs/52518682601)).
+
 ### 2026-12-29: cache entries without gob
 
 A run after an edit reads the entry of every package. On tailscale these are

@@ -235,7 +235,7 @@ func run(o Options) (*Result, error) {
 				break
 			}
 			defer rg.StopCgo()
-			if sameListing(rg, edited, prevHeaders, ed.files) {
+			if sameListing(rg, edited, prevHeaders, ed.files, lopts.Tags) {
 				g, listing = rg, prev.Listing
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
