@@ -96,14 +96,7 @@ func (b *changedBaseline) broughtBack(repo *changed.Repo, ref changed.Reference,
 			sought = append(sought, changed.Sought{Issue: is, Module: module, Entry: e, Count: all[module][e]})
 		}
 	}
-	if len(sought) == 0 {
-		return nil
-	}
-	found, whole := repo.BroughtBack(ref, edits, sought)
-	if !whole && len(found) < len(sought) {
-		fmt.Fprintf(warn, "golyze: cannot tell whether the change only brings back code that the baseline had findings for: this clone lacks a part of the history before %s; fetch all of it, without a depth or a filter\n", ref.Name)
-	}
-	return found
+	return lookBack(repo, ref, edits, sought, warn)
 }
 
 // unrecorded returns those of the old findings in some for which the baseline has no

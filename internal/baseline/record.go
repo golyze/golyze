@@ -425,11 +425,15 @@ func (r *Record) Above(found Counts) Counts {
 func format(violations Counts) []byte {
 	var b bytes.Buffer
 	for _, e := range slices.SortedFunc(maps.Keys(violations), compare) {
-		n := violations[e]
-		e.Rule = ""
-		fmt.Fprintf(&b, "%s: %d\n", strconv.Quote(e.String()), n)
+		b.WriteString(Line(e, violations[e]) + "\n")
 	}
 	return b.Bytes()
+}
+
+// Line returns the line of an entry in the file of its rule.
+func Line(e Entry, n int) string {
+	e.Rule = ""
+	return fmt.Sprintf("%s: %d", strconv.Quote(e.String()), n)
 }
 
 // createIn writes a new file with a random name under a directory of the .golyze of root.

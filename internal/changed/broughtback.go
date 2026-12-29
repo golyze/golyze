@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,7 +46,9 @@ func (r *Repo) BroughtBack(ref Reference, edits *Edits, sought []Sought) (found 
 		s.Entry.Rule = edits.Renames[s.Module].Old(s.Entry.Dir, s.Entry.Rule)
 		sought[i] = s
 		source, ok := r.Rel(s.Issue.Written().Filename)
-		record, in := r.Rel(filepath.Join(baseline.Path(s.Module), filepath.FromSlash(s.Entry.Rule)+".yaml"))
+		// By the module, since the directory of the record can be gone.
+		module, in := r.Rel(s.Module)
+		record := r.spelled(path.Join(module, filepath.ToSlash(baseline.Path("")), s.Entry.Rule+".yaml"))
 		if ok && in && !strings.Contains(source+record, "\n") {
 			of[i] = files{source, record}
 			paths = append(paths, source, record)

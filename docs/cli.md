@@ -685,11 +685,24 @@ golyze looks for such a commit in the history of what the change is compared wit
 
 - the revert does not bring back the entry, or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
 - the file, the package or the rule got another name between the fix and the revert;
+- the package was split out into a module of its own between the fix and the revert, since its record is another file then;
 - the clone lacks the history, as a shallow or a partial one can. A line on stderr says so.
 
-When the record is in conflict in the revert, write the entries that come back into the file by hand: `golyze baseline update` takes the numbers from before the change, and refuses the violations.
-
 To merge such code, turn the rule off for the file with an [override](configuration.md#files) in the same pull request, which shows a `weaker:` line to the reviewer. Remove the override in the next pull request, and run `golyze baseline update` there: the code is old then.
+
+When the revert conflicts in the record, resolve the conflicts in the code first, then run `golyze baseline update`. It takes the numbers from before the change, so it refuses the violations that come back, and says what to write for each into which file:
+
+```console
+$ golyze baseline update
+core/c.go:3:12: error: do not panic (local/no_panic)
+	not recorded, since the code is new or edited since origin/main, but the record had it for the same code until a082f5f92c68
+	next: if this change reverts a082f5f92c68, write the line "core:A": 1 into .golyze/baseline/local/no_panic.yaml, run git add '.golyze/baseline/local/no_panic.yaml', and run this command again; if not, fix the code, or add a //golyze:ignore comment with a reason
+resolved the conflict in the record: took the numbers of 708da94d8768 (origin/main), and applied what the change did
+next: git add '.golyze/baseline/local/no_panic.yaml'
+golyze: fail: 1 finding was not recorded
+```
+
+Without the `git add`, the file is still in conflict for git, and the next `golyze baseline update` takes the line out again.
 
 ### Lines before the outcome
 
@@ -1091,6 +1104,8 @@ A violation is in new code when the code before the change did not have it, and 
   ```
 
   During a `git cherry-pick`, the numbers are those of `HEAD`, since the branch that takes the commit can have a record of its own.
+
+  When the change is the revert of a fix, the entries that it brings back have to be [written by hand](#reverts-of-a-fix), as the output says.
 
   Resolve conflicts in the code first. With targets, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
