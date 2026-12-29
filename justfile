@@ -134,6 +134,17 @@ test-cli *args:
 crash-check:
     go run ./internal/crashcheck
 
+# Looks for files that decide what golyze reports and that its cache does not
+# know of, see internal/cachetest/trace. It needs Linux and strace. CI runs it when
+# what golyze reads or caches changes.
+cache-trace *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin=$(mktemp -d)
+    trap 'rm -r "$bin"' EXIT
+    go build -o "$bin/golyze" ./cmd/golyze
+    go run ./internal/cachetest/trace -golyze "$bin/golyze" -source "$PWD" {{ args }}
+
 # The packages that work concurrently, with the race detector: a data race passes
 # every other check. SHARD=1/2 runs half of the tests of internal/engine, which
 # take longest, and PART=others the other packages. CI runs it when one of the
