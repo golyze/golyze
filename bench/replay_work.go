@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -21,9 +22,20 @@ type replayWork struct {
 	// dependencies: "api", "facts", "api+facts", or "in a wave" for a package
 	// that golyze computed only because one of its importers needed its types.
 	NeedlessWhy map[string]int `json:"needlessWhy,omitempty"`
+	// Relisted is why golyze listed the packages again. Empty when it did not.
+	Relisted string `json:"relisted,omitempty"`
+	// The milliseconds until the packages were listed, their entries looked up, the
+	// misses computed, and the issues reported, each from the end of the one before.
+	// They follow one another, so none can save more than its own.
+	ListMS    float64 `json:"listMs"`
+	LookupMS  float64 `json:"lookupMs"`
+	ComputeMS float64 `json:"computeMs"`
+	ReportMS  float64 `json:"reportMs"`
 }
 
 var (
+	phaseLine = regexp.MustCompile(`^golyze: +(\d+)ms (reused the package listing|listed \d+ packages|looked up|wave \d+:|reported)`)
+	listLine  = regexp.MustCompile(`ms listing: (.*)$`)
 	waveLine  = regexp.MustCompile(`ms wave \d+: computed (\d+) packages`)
 	missLine  = regexp.MustCompile(`ms miss (.+): (no entry|deps changed:.*)$`)
 	againLine = regexp.MustCompile(`ms computed again (.+): api (same|new), facts (same|new), issues (same|new)$`)
@@ -32,8 +44,27 @@ var (
 func readWork(log string) replayWork {
 	var w replayWork
 	why := map[string]string{}
+	last := 0.0
 	for line := range strings.Lines(log) {
 		line = strings.TrimRight(line, "\n")
+		if m := phaseLine.FindStringSubmatch(line); m != nil {
+			at, _ := strconv.ParseFloat(m[1], 64)
+			took := at - last
+			last = at
+			switch m[2][:4] {
+			case "reus", "list":
+				w.ListMS += took
+			case "look":
+				w.LookupMS += took
+			case "wave":
+				w.ComputeMS += took
+			case "repo":
+				w.ReportMS += took
+			}
+		}
+		if m := listLine.FindStringSubmatch(line); m != nil {
+			w.Relisted = m[1]
+		}
 		if m := waveLine.FindStringSubmatch(line); m != nil {
 			n, _ := strconv.Atoi(m[1])
 			w.Computed += n
@@ -95,6 +126,34 @@ func writeWork(out io.Writer, samples []ReplaySample) {
 			why[i] = fmt.Sprintf("%s %d", w, sum.NeedlessWhy[w])
 		}
 		fmt.Fprintf(out, "| %s | %d | %d | %d | %d | %s |\n", k, n, sum.Computed, sum.Again, sum.Needless, strings.Join(why, ", "))
+	}
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "### Where the time goes after an edit")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "The phases follow one another, so making one faster saves at most its share. Other: the start and the end of the process.")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "| Edits | Count | Mean | List packages | Look up | Compute | Report | Other |")
+	fmt.Fprintln(out, "|---|---|---|---|---|---|---|---|")
+	row := func(name string, match func(ReplaySample) bool) {
+		var n, wall, list, lookup, compute, report float64
+		for _, s := range samples {
+			if match(s) {
+				n++
+				wall += s.WallSec * 1000
+				list, lookup, compute, report = list+s.ListMS, lookup+s.LookupMS, compute+s.ComputeMS, report+s.ReportMS
+			}
+		}
+		if n > 0 {
+			fmt.Fprintf(out, "| %s | %.0f | %.0fms | %.0fms | %.0fms | %.0fms | %.0fms | %.0fms |\n", name, n, wall/n, list/n, lookup/n, compute/n, report/n, (wall-list-lookup-compute-report)/n)
+		}
+	}
+	row("all", func(ReplaySample) bool { return true })
+	reasons := map[string]bool{}
+	for _, s := range samples {
+		reasons[s.Relisted] = true
+	}
+	for _, why := range slices.Sorted(maps.Keys(reasons)) {
+		row(cmp.Or(why, "listing reused"), func(s ReplaySample) bool { return s.Relisted == why })
 	}
 	fmt.Fprintln(out)
 }
