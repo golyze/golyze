@@ -188,6 +188,40 @@ func TestRunNewWithACommentThatComesBackInAGroup(t *testing.T) {
 	wantBack(t, 1, "i.go:6 golyze/foreign-suppression\n"+recorded+oneNew)
 }
 
+// A rename of the rule in the same change makes no difference, also for a comment with its
+// ID in the declaration, nor does a fix that never lowered the baseline.
+func TestRunNewWithCodeThatComesBackWithARename(t *testing.T) {
+	const (
+		code   = "package m\n\nimport \"os\"\n\nfunc A() {\n\t//golyze:ignore local/noexit the end\n\tos.Exit(1)\n\tos.Exit(2)\n}\n"
+		record = ".golyze/baseline/local/noexit.yaml"
+		entry  = "\".:A\": 1\n"
+	)
+	for name, lowered := range map[string]bool{"the entry was left": false, "the entry was taken out": true} {
+		t.Run(name, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": guarded + "rules:\n  local/noexit: error\n", rulesFile: noExit, "a.go": code, record: entry})
+			put(t, map[string]string{"a.go": "package m\n\nfunc A() {}\n"})
+			if lowered {
+				removed(t, record)
+			}
+			commitAll(t)
+			put(t, map[string]string{"a.go": code, record: entry})
+			want := firstLines(t, "run", "--new=HEAD")
+			if !strings.Contains(want, "1 finding is not new (a.go:8)") || strings.Contains(want, "a.go:8 local/noexit") {
+				t.Fatalf("without a rename: %s", want)
+			}
+			renames(t)
+			if got := firstLines(t, "run", "--new=HEAD"); got != strings.ReplaceAll(want, "noexit", "noquit") {
+				t.Errorf("with a rename:\n%swithout\n%s", got, want)
+			}
+			// Another violation in the room of the entry is new, whatever the rule is called.
+			put(t, map[string]string{"a.go": strings.Replace(read(t, "a.go"), "Exit(2)", "Exit(3)", 1)})
+			if got := firstLines(t, "run", "--new=HEAD"); !strings.Contains(got, "a.go:8 local/noquit\n") {
+				t.Errorf("another violation: %s", got)
+			}
+		})
+	}
+}
+
 func TestBaselineUpdateAgreesOnCodeThatTheChangeBringsBack(t *testing.T) {
 	fixedRepo(t)
 	revert(t, "HEAD")

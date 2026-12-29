@@ -671,10 +671,10 @@ recorded: staticcheck/ST1005: 1 more existing finding
 golyze: pass: 0 findings in 1 package; new since origin/main (1 existing not shown)
 ```
 
-golyze looks for such a commit in the history of what the change is compared with, and follows only the first parent of a merge. The commit had the declaration with the same text, and an entry for as many violations. Without one, an entry in the change does not help, and the violation is reported. So it is also when:
+golyze looks for such a commit in the history of what the change is compared with, and follows only the first parent of a merge. The commit had the declaration with the same text, and an entry for as many violations. It does not matter whether the fix took the entry out. Without one, an entry in the change does not help, and the violation is reported. So it is also when:
 
 - the revert does not bring back the entry, or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
-- the file, the package or the rule has another name since the fix;
+- the file, the package or the rule got another name between the fix and the revert;
 - the clone lacks the history, as a shallow or a partial one can. A line on stderr says so.
 
 When the record is in conflict in the revert, write the entries that come back into the file by hand: `golyze baseline update` takes the numbers from before the change, and refuses the violations.

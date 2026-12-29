@@ -467,6 +467,6 @@ Each rule with recorded violations has one file. It counts by package directory 
 | You upgrade from a golyze that had `.golyze/approvals`, and `golyze run` exits with 2 and names the old files | Delete `.golyze/approvals`, `.golyze/baseline` and `.golyze/config`, and run `golyze baseline update` |
 
 - **An agent can run `golyze baseline update` without asking**, since it refuses a violation in code that the change wrote: that one has to be fixed, or [suppressed](#suppressions) with a reason.
-- **Forgetting it after a fix** fails nothing. The entry then leaves room for another violation of the same rule in the same declaration, until the next update. `golyze run --new` reports that one all the same.
+- **Forgetting it after a fix** fails nothing. The entry then leaves room for another violation of the same rule in the same declaration, until the next update. `golyze run --new` reports that one all the same, unless it is [the code that was fixed](cli.md#reverts-of-a-fix).
 
 See [Baseline in the design doc](design.md#baseline).

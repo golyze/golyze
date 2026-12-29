@@ -1198,10 +1198,11 @@ The revert of a fix has to be possible in a hurry, and the violations in it were
 
 - **Only states of the branch count**: the reference of the comparison and its first parents. Otherwise a pull request could add a violation with an entry in one commit and take both out in the next, and a later one could bring them back.
   - With rebase merges, the commits of a pull request are themselves on that line, so there this way is open. It is accepted: it takes two pull requests, the first one shows the entry in its commits, and git does not tell which commits came together.
+- **It does not matter whether the fix lowered the record.** Where it did not, the same text is the old violation all the same. Another violation in the room that the fix left is reported.
 - **The output names the commit** that had the code, and the one that changed it. Old code that is typed again passes too, and a reviewer can tell from the commits whether it was meant as a revert.
 - **The history is read only for a finding that would fail and has an entry.** One `git log` for the file and the record lists the commits, and the text of the file is read only where the record had the number. When no commit has it, that took 0.13 seconds in golang/go (65,740 commits) and 0.6 to 1.3 seconds in kubernetes (60,333 first parents).
 - **What is missing in the clone is not fetched**, since git would fetch one object at a time. The finding is reported, and stderr says why.
-- A declaration that was edited since, and a file, package or rule with another name, are not followed. The way for them is an override in one pull request that the next one removes.
+- A declaration that was edited since, and a file, package or rule that got another name since, are not followed. A rename of the rule in the change itself is. The way for them is an override in one pull request that the next one removes.
 - Rejected: accepting any entry that the change writes, with which a new violation passes; an option or a comment that names the commit, which has to be found out while the revert is urgent, and which an agent can write too; and only documenting the way with two pull requests.
 
 #### What an update leaves alone

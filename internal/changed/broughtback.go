@@ -40,7 +40,10 @@ func (r *Repo) BroughtBack(ref Reference, edits *Edits, sought []Sought) (found 
 	type files struct{ source, record string }
 	of := make([]files, len(sought))
 	var paths []string
+	sought = slices.Clone(sought)
 	for i, s := range sought {
+		s.Entry.Rule = edits.Renames[s.Module].Old(s.Entry.Dir, s.Entry.Rule)
+		sought[i] = s
 		source, ok := r.Rel(s.Issue.Written().Filename)
 		record, in := r.Rel(filepath.Join(baseline.Path(s.Module), filepath.FromSlash(s.Entry.Rule)+".yaml"))
 		if ok && in && !strings.Contains(source+record, "\n") {
@@ -113,7 +116,7 @@ func recordIn(module, rule string, text []byte) baseline.Counts {
 // asIn reports whether an older text of a file has the declaration or import at a place in
 // the present one as it is now. Outside of both, all of the file counts.
 func (e *Edits) asIn(name string, at token.Position, older []byte) bool {
-	older = lines(older)
+	older = lines(e.comparable(name, older))
 	u, ok := e.unitAt(name, at)
 	if !ok {
 		now, err := os.ReadFile(e.repo.path(name))
