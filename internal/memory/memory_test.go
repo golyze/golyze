@@ -85,14 +85,24 @@ func TestLimitIsRaised(t *testing.T) {
 }
 
 func TestAfterEach(t *testing.T) {
-	calls := make(chan bool, 100)
-	afterEach(func() { calls <- true })
-	for range 3 {
+	calls := make(chan bool, 1)
+	afterEach(func() {
+		select {
+		case calls <- true:
+		default: // waiting would hold up every finalizer of the process
+		}
+	})
+	timeout := time.After(10 * time.Second)
+	for called := 0; called < 3; {
+		// One collection is not enough: afterEach misses one that runs before
+		// it is set up again.
 		runtime.GC()
 		select {
 		case <-calls:
-		case <-time.After(10 * time.Second):
-			t.Fatal("not called after a collection")
+			called++
+		case <-time.After(10 * time.Millisecond):
+		case <-timeout:
+			t.Fatalf("called %d times, want 3", called)
 		}
 	}
 }
