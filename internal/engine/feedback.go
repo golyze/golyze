@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -313,6 +314,29 @@ func (c judgedCode) sameAs(d judgedCode) bool {
 	return without(c.code) == without(d.code)
 }
 
+// declaredIn reports whether a package of the module in root still has the
+// declaration of an entry.
+func declaredIn(root string) func(baseline.Entry) bool {
+	sources := map[string]*baseline.Source{}
+	return func(e baseline.Entry) bool {
+		if sources[e.Dir] == nil {
+			sources[e.Dir] = baseline.ReadSource(root, e.Dir)
+		}
+		return sources[e.Dir].Has(e)
+	}
+}
+
+// keyOf is the same for the judgments of one finding. A judgment that lost its
+// finding, as after its line moved among equal ones, can be of a finding that
+// another judgment still has.
+func keyOf(j baseline.Judgment) string {
+	e, err := baseline.ParseEntry(j.Entry)
+	if err != nil {
+		return j.Path
+	}
+	return fmt.Sprintf("%q %t %q %q %d %d", e.Dir, e.Test, e.Decl, j.Code, j.Nth, j.Of)
+}
+
 // Measure counts the judgments of one rule in the module in root, all of which
 // still count. current has, for each finding that the rule has now, those that
 // are of it, as JudgmentsOf returns them, and gone has the others. A judgment of a
@@ -332,22 +356,7 @@ func Measure(root string, current [][]baseline.Judgment, gone []baseline.Judgmen
 		code  judgedCode
 		taken bool
 	}
-	sources := map[string]*baseline.Source{}
-	declared := func(e baseline.Entry) bool {
-		if sources[e.Dir] == nil {
-			sources[e.Dir] = baseline.ReadSource(root, e.Dir)
-		}
-		return sources[e.Dir].Has(e)
-	}
-	// A judgment that lost its finding, as after its line moved among equal
-	// ones, can be of a finding that another judgment still has.
-	key := func(j baseline.Judgment) string {
-		e, err := baseline.ParseEntry(j.Entry)
-		if err != nil {
-			return j.Path
-		}
-		return fmt.Sprintf("%q %t %q %q %d %d", e.Dir, e.Test, e.Decl, j.Code, j.Nth, j.Of)
-	}
+	declared := declaredIn(root)
 	add := func(f *finding, j baseline.Judgment) {
 		f.sampled = f.sampled || j.Sampled
 		f.notUseful = f.notUseful || j.Sampled && !j.Useful
@@ -365,12 +374,12 @@ func Measure(root string, current [][]baseline.Judgment, gone []baseline.Judgmen
 		all = append(all, now[i])
 		for _, j := range judgments {
 			add(now[i], j)
-			byKey[key(j)] = now[i]
+			byKey[keyOf(j)] = now[i]
 			byPlace[j.At] = append(byPlace[j.At], now[i])
 		}
 	}
 	for _, j := range gone {
-		f := byKey[key(j)]
+		f := byKey[keyOf(j)]
 		e, err := baseline.ParseEntry(j.Entry)
 		renamed := err == nil && !declared(e)
 		// The same code at the same line under another name is one finding,
@@ -391,7 +400,7 @@ func Measure(root string, current [][]baseline.Judgment, gone []baseline.Judgmen
 				declaredStill = append(declaredStill, f)
 			}
 		}
-		byKey[key(j)] = f
+		byKey[keyOf(j)] = f
 		if renamed {
 			byPlace[j.At] = append(byPlace[j.At], f)
 		}
@@ -440,4 +449,92 @@ func Measure(root string, current [][]baseline.Judgment, gone []baseline.Judgmen
 		}
 	}
 	return out
+}
+
+// Judged is a rule's findings with the judgments of them.
+type Judged struct {
+	Findings []Finding
+	// Current has the judgments that count for each finding, and Others those of
+	// none of them.
+	Current [][]baseline.Judgment
+	Others  []baseline.Judgment
+	// Ended and EndedOthers are the same for those that a change ended.
+	Ended       [][]baseline.Judgment
+	EndedOthers []baseline.Judgment
+}
+
+// NotAgain returns the ended judgments whose finding has none that counts: open
+// has those of a finding that the rule still has, again these findings, and lost
+// those of a finding that is gone.
+//
+// An ended judgment that lost its place, as after a rename, goes one for one with
+// a finding that has its code and no ended judgment of its own, first with one
+// that was judged since. One that nobody judged has to be in the sample: whether
+// the old one was renamed or removed is unknown, and the sample is to be read
+// anyway.
+func (r Judged) NotAgain(root string) (open []baseline.Judgment, again []Finding, lost []baseline.Judgment) {
+	taken := make([]bool, len(r.Findings))
+	for i, ended := range r.Ended {
+		if len(ended) == 0 {
+			continue
+		}
+		taken[i] = true
+		if len(r.Current[i]) == 0 {
+			open, again = append(open, ended...), append(again, r.Findings[i])
+		}
+	}
+	since := map[string]baseline.Judgment{}
+	for _, j := range r.Others {
+		since[keyOf(j)] = j
+	}
+	var keys []string
+	byKey := map[string][]baseline.Judgment{}
+	for _, j := range r.EndedOthers {
+		key := keyOf(j)
+		if byKey[key] == nil {
+			keys = append(keys, key)
+		}
+		byKey[key] = append(byKey[key], j)
+	}
+	keys = slices.DeleteFunc(keys, func(key string) bool {
+		_, ok := since[key]
+		delete(since, key)
+		return ok
+	})
+	declared := declaredIn(root)
+	for _, key := range keys {
+		ended := byKey[key]
+		// A record that is read has an entry that parses.
+		e, _ := baseline.ParseEntry(ended[0].Entry)
+		code, renamed := codeOf(ended[0]), !declared(e)
+		alike := func(j baseline.Judgment) bool {
+			at, _ := baseline.ParseEntry(j.Entry)
+			same := at.Dir == e.Dir && at.Test == e.Test && at.Decl == e.Decl && j.Code == ended[0].Code
+			return same || renamed && code.sameAs(codeOf(j))
+		}
+		find := func(judged bool) int {
+			for i, f := range r.Findings {
+				if !taken[i] && (len(r.Current[i]) > 0) == judged && (judged || f.Sampled) &&
+					alike(baseline.Judgment{Entry: f.Entry.String(), Code: f.Code}) {
+					taken[i] = true
+					return i
+				}
+			}
+			return -1
+		}
+		if find(true) >= 0 {
+			continue
+		}
+		if i := find(false); i >= 0 {
+			open, again = append(open, ended...), append(again, r.Findings[i])
+			continue
+		}
+		fixed := slices.Sorted(maps.Keys(since))
+		if i := slices.IndexFunc(fixed, func(k string) bool { return alike(since[k]) }); i >= 0 {
+			delete(since, fixed[i])
+			continue
+		}
+		lost = append(lost, ended...)
+	}
+	return open, again, lost
 }

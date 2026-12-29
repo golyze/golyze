@@ -266,6 +266,8 @@ It lints the module and lists the rules that have a finding, a suppression or a 
   local/no_time_now: 30 judgments in .golyze/feedback no longer count, since the source of the rules in .golyze/rules has changed. To judge the findings again, run golyze rule sample local/no_time_now
   ```
 
+  A file leaves the number when its finding is judged again, also under a new name, and the line is gone after the last one. Nothing has to be deleted. Files whose finding is gone are in the number only while no judgment of the rule counts. The line names a finding to judge that `golyze rule sample` does not list, and says so when the rule finds nothing now.
+
 - **Judgments of a rule that is gone or was renamed** do not count, and golyze names their files on stderr. After a rename, [`golyze rule rename`](#golyze-rule-rename) gives them the new ID.
 - **`golyze rule stats <rule>`** also prints the reasons given for `not useful`. They say how to narrow the rule.
 - **The second table** has [what `golyze run --new` noted](#outcomes-of-findings) on this machine about all checkouts of the module, with the findings still `open` in any of them. It is left out where nothing was noted, as in CI.

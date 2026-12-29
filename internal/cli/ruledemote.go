@@ -78,7 +78,7 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 				return fail(err)
 			}
 			for _, of := range rules {
-				u := engine.Measure(j.root, of.current, of.others)
+				u := engine.Measure(j.root, of.Current, of.Others)
 				// Known also takes a rule of which every finding is judged.
 				if u.Judged < engine.SampleSize || !u.AboveBar() {
 					continue

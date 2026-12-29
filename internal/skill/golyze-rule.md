@@ -95,7 +95,7 @@ The sample and the judgments count one finding of the rule for each line of code
 
 ## 5. Report and ask
 
-Leave the rule at `shadow`. `golyze rule stats local/no_time_now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. It also says how many judgments a change of the rules ended, whichever rule was edited. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
+Leave the rule at `shadow`. `golyze rule stats local/no_time_now` counts the judgments, prints why findings are not useful, and names the rule when more than 10% of the judged ones are not. It also says how many judgments a change of the rules ended, whichever rule was edited, until their findings are judged again. Tell the user how many findings it has, how many are worth fixing and why the others are not, and ask about:
 
 - **The level.** Propose `error` or `warning` only when most findings are worth fixing. Otherwise propose to narrow or drop the rule.
 - **Whether it is only about style.** If so, propose `style: true` next to its level. `golyze rule demote` can then lower the rule when people keep judging it as not useful. Never propose it for a rule about correctness or security.

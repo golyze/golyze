@@ -148,13 +148,13 @@ func TestRuleStatsOutdatedJudgments(t *testing.T) {
 	again := "local/noprintln: 1 judgment" + inRules + " To judge the findings again, run golyze rule sample local/noprintln\n"
 	wantStats(t, rows("0", "     too few", "1      0 (0%)")+"govet/unusedresult: meets the 10% bar.\n"+again)
 
-	// The judgment is of the options too, and the files stay after another try.
+	// The judgment is of the options too. The line goes once the finding was judged
+	// again, though the file is still there.
 	change(t, ".golyze.yaml", "unusedresult: error\n", "unusedresult: {level: error, options: {funcs: [errors.New]}}\n")
 	judgeSample(t, 2, 0)
 	succeed(t, "feedback", "local/noprintln", "c/c.go:4", "--useful")
 	wantStats(t, rows("3", "      0 (0%)", "0     too few")+"local/noprintln: meets the 10% bar.\n"+
-		"govet/unusedresult: 1 judgment in .golyze/feedback no longer counts, since the options of the rule have changed. To judge the findings again, run golyze rule sample govet/unusedresult\n"+
-		"local/noprintln: 1 judgment"+inRules+"\n")
+		"govet/unusedresult: 1 judgment in .golyze/feedback no longer counts, since the options of the rule have changed. To judge the findings again, run golyze rule sample govet/unusedresult\n")
 
 	// With the --config that the row is about, and also for a rule that finds nothing now.
 	put(t, map[string]string{"ci/ci.yaml": "extends: [../.golyze.yaml]\n"})
@@ -166,7 +166,7 @@ func TestRuleStatsOutdatedJudgments(t *testing.T) {
 	if got := stats(t).Rules; len(got) != 2 || got[1].Findings != 0 || got[1].Outdated != 4 {
 		t.Errorf("without findings: %+v", got)
 	}
-	if out := succeed(t, "rule", "stats", "local/noprintln"); !strings.HasSuffix(out, "\nlocal/noprintln: 4 judgments in .golyze/feedback no longer count, since the source of the rules in .golyze/rules has changed.\n") {
+	if out := succeed(t, "rule", "stats", "local/noprintln"); !strings.HasSuffix(out, "\nlocal/noprintln: 4 judgments in .golyze/feedback no longer count, since the source of the rules in .golyze/rules has changed. The rule finds nothing now, so there is nothing to judge.\n") {
 		t.Errorf("without findings:\n%s", out)
 	}
 
@@ -175,6 +175,47 @@ func TestRuleStatsOutdatedJudgments(t *testing.T) {
 	if got := stats(t, "local/noprintln").Rules; len(got) != 1 || got[0].Outdated != 0 {
 		t.Errorf("off: %+v", got)
 	}
+}
+
+func TestRuleStatsWhileFindingsAreJudgedAgain(t *testing.T) {
+	outdated := func(want int, line string) {
+		t.Helper()
+		if got := stats(t).Rules[0].Outdated; got != want {
+			t.Errorf("Outdated = %d, want %d", got, want)
+		}
+		if out := succeed(t, "rule", "stats"); strings.Contains(out, "no longer count") != (want > 0) || !strings.Contains(out, line) {
+			t.Errorf("golyze rule stats:\n%s\nwant: %s", out, line)
+		}
+	}
+	const sample = "To judge the findings again, run golyze rule sample local/noprintln\n"
+	printlns(t, 3)
+	judgeSample(t, 3, 0)
+	change(t, rulesFile, "is for debugging", "is for tests")
+	outdated(3, sample)
+	// The first is fixed, and the others move.
+	change(t, "a.go", "\tprintln(0)\n", "\n\n\n")
+	succeed(t, "feedback", "local/noprintln", "a.go:7", "--useful")
+	outdated(1, sample)
+	succeed(t, "feedback", "local/noprintln", "a.go:8", "--useful")
+	outdated(0, "")
+	// A finding that nobody judged brings none of them back.
+	change(t, "a.go", "\tprintln(2)\n", "\tprintln(2)\n\tprintln(3)\n")
+	outdated(0, "")
+
+	// golyze rule sample does not list each finding that was judged.
+	printlns(t, 31)
+	listed := succeed(t, "rule", "sample", "local/noprintln")
+	var other string
+	for i := range 31 {
+		if place := fmt.Sprintf("a.go:%d", 4+i); !strings.Contains(listed, place+":") {
+			other = place
+		}
+	}
+	succeed(t, "feedback", "local/noprintln", other, "--useful")
+	change(t, rulesFile, "is for debugging", "is for tests")
+	outdated(1, "golyze rule sample does not list the findings: "+other+". To judge them again, run golyze feedback local/noprintln <file>:<line> --useful, or --not-useful --reason \"...\"\n")
+	succeed(t, "feedback", "local/noprintln", other, "--useful")
+	outdated(0, "")
 }
 
 func TestRuleStatsSuppressedAndLevel(t *testing.T) {

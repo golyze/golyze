@@ -265,39 +265,31 @@ func (j *judging) unmatched(all []baseline.Judgment) ([]baseline.Judgment, error
 	return out, nil
 }
 
-// outdated counts the judgments of a rule that a change of the source of the rules or
-// of the options ended. A judgment can be in both numbers.
-type outdated struct{ all, source, options int }
+// endedBy says what ended a judgment: the source of the rules, the options, or both.
+type endedBy struct{ source, options bool }
 
-// outdatedOf returns, by homeOf, what is outdated of the judgments of the rule.
-func (j *judging) outdatedOf(all []baseline.Judgment) (map[string]outdated, error) {
-	out, seen := map[string]outdated{}, map[string]bool{}
-	add := func(g baseline.Judgment, state engine.RuleState, home string) {
+// ended returns the judgments of the rule that a change ended, for each finding
+// and, by homeOf, those of none of them. why has the change by Path.
+func (j *judging) ended(all []baseline.Judgment) (of [][]baseline.Judgment, others map[string][]baseline.Judgment, why map[string]endedBy, err error) {
+	of, others, why = engine.JudgmentsOf(j.findings, all), map[string][]baseline.Judgment{}, map[string]endedBy{}
+	seen := map[string]bool{}
+	has := func(g baseline.Judgment, state engine.RuleState) bool {
 		source, options := state.Changed(g)
 		if seen[g.Path] = true; !source && !options {
-			return
+			return false
 		}
-		n := out[home]
-		n.all++
-		if source {
-			n.source++
-		}
-		if options {
-			n.options++
-		}
-		out[home] = n
+		why[g.Path] = endedBy{source, options}
+		return true
 	}
-	for i, judgments := range engine.JudgmentsOf(j.findings, all) {
-		f := j.findings[i]
-		for _, g := range judgments {
-			state, err := j.state(f)
-			if err != nil {
-				return nil, err
-			}
-			if !seen[g.Path] {
-				add(g, state, f.Home)
-			}
+	for i, judgments := range of {
+		if len(judgments) == 0 {
+			continue
 		}
+		state, err := j.state(j.findings[i])
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		of[i] = slices.DeleteFunc(judgments, func(g baseline.Judgment) bool { return !has(g, state) })
 	}
 	for _, g := range all {
 		name, _ := g.Place()
@@ -308,15 +300,18 @@ func (j *judging) outdatedOf(all []baseline.Judgment) (map[string]outdated, erro
 		file := filepath.Join(j.root, filepath.FromSlash(name))
 		state, err := j.stateOf(file, file)
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
+		}
+		if !has(g, state) {
+			continue
 		}
 		home, err := j.homeOf(file, j.rule)
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
-		add(g, state, home)
+		others[home] = append(others[home], g)
 	}
-	return out, nil
+	return of, others, why, nil
 }
 
 // setupRuleSample is `golyze rule sample`: it prints the findings of a rule that

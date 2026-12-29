@@ -3,6 +3,7 @@ package engine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -108,6 +109,92 @@ func TestMeasureCountsARenamedFindingOnce(t *testing.T) {
 			}
 			if got := Measure(root, current, c.gone); got != c.want {
 				t.Errorf("Measure = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestNotAgain(t *testing.T) {
+	root := declaring(t, map[string]string{"b.go": "func Kept() {}\nfunc H1() {}\nfunc H2() {}\n"})
+	judgment := func(path, decl string, nth, of int) baseline.Judgment {
+		return baseline.Judgment{Path: path, Entry: ".:" + decl + ":local/x", At: "b.go:1", Code: "a()", Nth: nth, Of: of}
+	}
+	finding := func(decl string, sampled bool) Finding {
+		return Finding{Entry: baseline.Entry{Dir: ".", Decl: decl, Rule: "local/x"}, Code: "a()", Sampled: sampled}
+	}
+	type judgments = []baseline.Judgment
+	for name, c := range map[string]struct {
+		judged     Judged
+		open, lost int
+		again      []string
+	}{
+		"one of two judged again": {
+			judged: Judged{
+				Findings: []Finding{finding("H1", true), finding("H2", false)},
+				Current:  []judgments{{judgment("3", "H1", 0, 0)}, nil},
+				Ended:    []judgments{{judgment("1", "H1", 0, 0)}, {judgment("2", "H2", 0, 0)}},
+			},
+			open: 1, again: []string{"H2"},
+		},
+		"two renamed, and one of them judged again": {
+			judged: Judged{
+				Findings:    []Finding{finding("H1", true), finding("H2", true)},
+				Current:     []judgments{nil, {judgment("3", "H2", 0, 0)}},
+				Ended:       []judgments{nil, nil},
+				EndedOthers: judgments{judgment("1", "F1", 0, 0), judgment("2", "F2", 0, 0)},
+			},
+			open: 1, again: []string{"H1"},
+		},
+		"judged twice before it was renamed": {
+			judged: Judged{
+				Findings:    []Finding{finding("H1", true)},
+				Current:     []judgments{{judgment("3", "H1", 0, 0)}},
+				Ended:       []judgments{nil},
+				EndedOthers: judgments{judgment("1", "F1", 0, 0), judgment("2", "F1", 0, 0)},
+			},
+		},
+		"removed, next to one with its own ended judgment": {
+			judged: Judged{
+				Findings:    []Finding{finding("H1", true)},
+				Current:     []judgments{{judgment("3", "H1", 0, 0)}},
+				Ended:       []judgments{{judgment("2", "H1", 0, 0)}},
+				EndedOthers: judgments{judgment("1", "F1", 0, 0)},
+			},
+			lost: 1,
+		},
+		"removed, and one like it outside the sample": {
+			judged: Judged{
+				Findings:    []Finding{finding("H1", false)},
+				Current:     []judgments{nil},
+				Ended:       []judgments{nil},
+				EndedOthers: judgments{judgment("1", "F1", 0, 0)},
+			},
+			lost: 1,
+		},
+		"a third equal line": {
+			judged: Judged{
+				Findings:    []Finding{finding("Kept", true), finding("Kept", true), finding("Kept", true)},
+				Current:     []judgments{nil, {judgment("3", "Kept", 1, 3)}, nil},
+				Ended:       []judgments{nil, nil, nil},
+				EndedOthers: judgments{judgment("1", "Kept", 0, 2), judgment("2", "Kept", 1, 2)},
+			},
+			open: 1, again: []string{"Kept"},
+		},
+		"judged again and then fixed, also after a rename": {
+			judged: Judged{
+				Others:      judgments{judgment("3", "Kept", 0, 0), judgment("4", "H1", 0, 0)},
+				EndedOthers: judgments{judgment("1", "Kept", 0, 0), judgment("2", "F1", 0, 0)},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			open, again, lost := c.judged.NotAgain(root)
+			var decls []string
+			for _, f := range again {
+				decls = append(decls, f.Entry.Decl)
+			}
+			if len(open) != c.open || len(lost) != c.lost || !slices.Equal(decls, c.again) {
+				t.Errorf("NotAgain = %v, %v, %v; want %d open of %v, and %d lost", open, decls, lost, c.open, c.again, c.lost)
 			}
 		})
 	}

@@ -51,7 +51,8 @@ type ruleNumbers struct {
 	Level                       string
 	Findings, Judged, NotUseful int
 	Suppressed, OtherReports    int
-	// Outdated are the judgments that a change of the rules or of the options ended.
+	// Outdated are the judgments that a change of the rules or of the options ended
+	// and whose findings were not judged again.
 	Outdated int
 	// outdated says so in the text, and is empty without any.
 	outdated string
@@ -230,14 +231,21 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 			return nil, err
 		}
 		for _, of := range rules {
-			u := engine.Measure(j.root, of.current, of.others)
+			u := engine.Measure(j.root, of.Current, of.Others)
 			// Findings can be missing where a package does not compile, and those that
 			// golyze cannot show are.
 			unshown := slices.ContainsFunc(j.res.Unshown, func(f engine.Unshown) bool { return f.Rule == id })
 			if len(j.res.Untyped) > 0 || unshown {
 				u.All = false
 			}
-			n := ruleNumbers{Rule: id, Findings: len(of.current), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id][of.home], OtherReports: u.Others, Outdated: of.outdated.all, TooFew: !u.Known()}
+			n := ruleNumbers{Rule: id, Findings: len(of.Findings), Judged: u.Judged, NotUseful: u.NotUseful, Suppressed: suppressed[id][of.home], OtherReports: u.Others, TooFew: !u.Known()}
+			open, again, lost := of.NotAgain(j.root)
+			// Once a judgment counts, nobody takes the rule for one that was never judged,
+			// and a finding that is gone cannot be judged again.
+			if u.Judged+u.Others > 0 {
+				lost = nil
+			}
+			n.Outdated = len(open) + len(lost)
 			if j.rule == "" && n.Findings == 0 && n.Suppressed == 0 && n.Judged == 0 && n.OtherReports == 0 && n.Outdated == 0 {
 				continue
 			}
@@ -246,7 +254,8 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 				n.Dir = rel(of.home)
 			}
 			if n.Outdated > 0 {
-				n.outdated = r.sayOutdated(n, of, cfgPath)
+				n.outdated = r.sayOutdated(n, of, append(open, lost...))
+				n.outdated += r.sayAgain(n, again, len(lost) > 0, cfgPath)
 			}
 			level, err := r.level(of.home)
 			if err != nil {
@@ -254,7 +263,7 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 			}
 			n.Level = level.String()
 			if j.rule != "" {
-				n.Reasons = reasons(append(slices.Concat(of.current...), of.others...))
+				n.Reasons = reasons(append(slices.Concat(of.Current...), of.Others...))
 			}
 			out = append(out, n)
 		}
@@ -262,35 +271,51 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 	return out, nil
 }
 
-// sayOutdated says how many judgments of a rule no longer count and why, and how to
-// judge again while there are too few.
-func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, cfgPath string) string {
+// sayOutdated says how many judgments of a rule no longer count and why.
+func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, outdated []baseline.Judgment) string {
 	// From the module root, as the rest of what stats prints.
 	top := real(j.root)
 	rel := shownFrom(top)
+	source := slices.ContainsFunc(outdated, func(g baseline.Judgment) bool { return of.why[g.Path].source })
+	options := slices.ContainsFunc(outdated, func(g baseline.Judgment) bool { return of.why[g.Path].options })
 	var why []string
-	if of.outdated.source > 0 {
+	if source {
 		why = append(why, "the source of the rules in "+rel(of.home))
 	}
-	if of.outdated.options > 0 {
+	if options {
 		why = append(why, "the options of the rule")
 	}
 	do, has := "count", "has"
 	if n.Outdated == 1 {
 		do = "counts"
 	}
-	if len(why) > 1 || of.outdated.source == 0 {
+	if options {
 		has = "have"
 	}
-	out := fmt.Sprintf("%s: %s in %s no longer %s, since %s %s changed.", n.name(), count(n.Outdated, "judgment"), rel(baseline.FeedbackDir(top)), do, strings.Join(why, " and "), has)
-	if n.TooFew && n.Findings > 0 {
-		command := "golyze rule sample " + shellWord(n.Rule)
-		if cfgPath != "" {
-			command += " --config " + shellWord(cfgPath)
-		}
-		out += fmt.Sprintf(" To judge the findings again, run %s", command)
+	return fmt.Sprintf("%s: %s in %s no longer %s, since %s %s changed.", n.name(), count(n.Outdated, "judgment"), rel(baseline.FeedbackDir(top)), do, strings.Join(why, " and "), has)
+}
+
+// sayAgain says how to end the line of sayOutdated. again has the findings to judge,
+// and lost is set when there are judgments of others.
+func (j *judging) sayAgain(n ruleNumbers, again []engine.Finding, lost bool, cfgPath string) string {
+	if n.Findings == 0 {
+		return " The rule finds nothing now, so there is nothing to judge."
 	}
-	return out
+	config := ""
+	if cfgPath != "" {
+		config = " --config " + shellWord(cfgPath)
+	}
+	if lost || slices.ContainsFunc(again, func(f engine.Finding) bool { return f.Sampled }) {
+		return fmt.Sprintf(" To judge the findings again, run golyze rule sample %s%s", shellWord(n.Rule), config)
+	}
+	// From the working directory, as golyze feedback takes them.
+	rel := relativeTo(j.dir)
+	var places []string
+	for _, f := range again {
+		places = append(places, fmt.Sprintf("%s:%d", rel(f.Issue.Pos.Filename), f.Issue.Pos.Line))
+	}
+	at := escape.Text(some(places, "finding", "findings", func(p string) string { return p }))
+	return fmt.Sprintf(" golyze rule sample does not list the findings: %s. To judge them again, run golyze feedback %s <file>:<line>%s --useful, or --not-useful --reason \"...\"", at, shellWord(n.Rule), config)
 }
 
 // shares reports whether two rules of the repository have the ID. It goes by the
@@ -313,12 +338,9 @@ func judgedRules(judgments []baseline.Judgment) []string {
 type ofRule struct {
 	// home is that of judging.homeOf.
 	home string
-	// current has the judgments that still count for each finding, and others the
-	// rest of those.
-	current [][]baseline.Judgment
-	others  []baseline.Judgment
-	// outdated has the judgments that do not count any more.
-	outdated outdated
+	engine.Judged
+	// why has what ended the judgments that do not count any more, by Path.
+	why map[string]endedBy
 }
 
 // judgedFor returns j for one ID with its findings, and for each rule that has
@@ -339,19 +361,21 @@ func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []str
 	if err != nil {
 		return r, nil, err
 	}
-	ended, err := r.outdatedOf(about)
+	ended, endedOthers, why, err := r.ended(about)
 	if err != nil {
 		return r, nil, err
 	}
 	byHome := map[string]*ofRule{}
 	of := func(home string) *ofRule {
 		if byHome[home] == nil {
-			byHome[home] = &ofRule{home: home}
+			byHome[home] = &ofRule{home: home, why: why}
 		}
 		return byHome[home]
 	}
 	for i, f := range r.findings {
-		of(f.Home).current = append(of(f.Home).current, current[i])
+		rule := of(f.Home)
+		rule.Findings = append(rule.Findings, f)
+		rule.Current, rule.Ended = append(rule.Current, current[i]), append(rule.Ended, ended[i])
 	}
 	for _, g := range others {
 		// As unmatched, which found the file in the repository.
@@ -360,10 +384,10 @@ func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []str
 		if err != nil {
 			return r, nil, err
 		}
-		of(home).others = append(of(home).others, g)
+		of(home).Others = append(of(home).Others, g)
 	}
-	for home, n := range ended {
-		of(home).outdated = n
+	for home, judgments := range endedOthers {
+		of(home).EndedOthers = judgments
 	}
 	for _, home := range more {
 		of(home)
