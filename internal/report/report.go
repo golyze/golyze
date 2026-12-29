@@ -315,7 +315,10 @@ type Changes struct {
 	RaisedGo []RaisedGo `json:",omitempty"`
 	// IntoBuild has the old issues that only show since the change brought files into the
 	// build, by module.
-	IntoBuild       []IntoBuild `json:",omitempty"`
+	IntoBuild []IntoBuild `json:",omitempty"`
+	// BroughtBack has the old issues that are not new since the change brings back their
+	// code together with their entries in the baseline.
+	BroughtBack     []BroughtBack `json:",omitempty"`
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
@@ -326,6 +329,13 @@ type Changes struct {
 type Unedited struct {
 	Command  string
 	Findings []Position
+}
+
+// BroughtBack are the places of issues whose code and entries in the baseline Commit had,
+// the last one before Until changed either.
+type BroughtBack struct {
+	Commit, Until string
+	Findings      []Position
 }
 
 // RuleCount is a number of findings of a rule.

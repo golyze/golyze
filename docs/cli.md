@@ -651,13 +651,35 @@ An issue is not new when the code before the change had:
 | The change raised the `go` line of `go.mod` | The old issues that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](#lines-before-the-outcome) has their number |
 | The change brought a file into the build, by its build constraint, its name or [`builds`](configuration.md#files) | The old issues of the file are not new: the code before the change is linted with the file in the build too. [A line](#lines-before-the-outcome) has their number |
 | The change turned a rule on | Its old violations are not new, in a nested `.golyze.yaml` too |
-| A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it |
+| A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it, unless the change [brings back](#reverts-of-a-fix) code that had it |
 | The change caused an issue elsewhere, such as in a caller of a function that is deprecated now | The issue, until it is fixed or [recorded](#golyze-baseline-update) |
 | [cgo fails](#packages-that-use-cgo) on a package in the current code | That failure, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing |
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
 - **Files that git ignores** are not compared either, since git does not have them as they were. [A line](#lines-before-the-outcome) names those with issues, unless they are generated.
+
+### Reverts of a fix
+
+A revert of a commit that fixed [recorded](configuration.md#old-violations) violations brings back their code and their entries in `.golyze/baseline/`. These violations are not new, and [`golyze baseline update`](#golyze-baseline-update) keeps the entries:
+
+```console
+$ git revert de5956bee704
+$ golyze run --new
+1 finding is not new (m.go:6): the change brings back code that 4d6b789e1af0 had with this finding in the baseline, until de5956bee704 changed it
+recorded: staticcheck/ST1005: 1 more existing finding
+golyze: pass: 0 findings in 1 package; new since origin/main (1 existing not shown)
+```
+
+golyze looks for such a commit in the history of what the change is compared with, and follows only the first parent of a merge. The commit had the declaration with the same text, and an entry for as many violations. Without one, an entry in the change does not help, and the violation is reported. So it is also when:
+
+- the revert does not bring back the entry, or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
+- the file, the package or the rule has another name since the fix;
+- the clone lacks the history, as a shallow or a partial one can. A line on stderr says so.
+
+When the record is in conflict in the revert, write the entries that come back into the file by hand: `golyze baseline update` takes the numbers from before the change, and refuses the violations.
+
+To merge such code, turn the rule off for the file with an [override](configuration.md#files) in the same pull request, which shows a `weaker:` line to the reviewer. Remove the override in the next pull request, and run `golyze baseline update` there: the code is old then.
 
 ### Lines before the outcome
 
@@ -670,6 +692,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `recorded:` | The change recorded more old findings of a rule than there were |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `x.go came into the build, which shows` | The change edited a build constraint or [`builds`](configuration.md#files), or renamed a file, so that the build has the file now, with its old issues |
+| `1 finding is not new (m.go:6): the change brings back code` | The change brings back code together with its entries in the baseline, [as a revert does](#reverts-of-a-fix). The line names the last commit that had both, and the one that changed them |
 | `2 findings are in code that this change did not edit` | The change caused issues elsewhere, and `golyze baseline update` can record them |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
 | `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
@@ -781,6 +804,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `IntoBuild` | For each module with old issues that show since files came into the build: the `Files`, `Text` (what follows them) and `Rules` (a `Rule` and `Count` each) |
+| `BroughtBack` | For each commit whose code and entries in the baseline [the change brings back](#reverts-of-a-fix): the `Commit`, the one that changed them as `Until`, and the places of the issues as `Findings` |
 | `Unedited` | For each module with issues in code that the change did not edit: their places as `Findings`, and the `Command` that records them |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
 
@@ -1035,7 +1059,7 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 
 - **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
 - **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without violations goes, and so does one of a `local/` rule that does not exist.
-- **It refuses** a violation in new code, also when it would fit in the recorded number. It writes the rest, lists what it refused, with the revision that it compared with, and exits with 1. When that is the merge base with the default branch and your change started from another commit, as on a release branch, pass that commit with `--base`: what the release branch added before is old code then.
+- **It refuses** a violation in new code, also when it would fit in the recorded number. Code that [a revert](#reverts-of-a-fix) brings back with its entries is not new. It writes the rest, lists what it refused, with the revision that it compared with, and exits with 1. When that is the merge base with the default branch and your change started from another commit, as on a release branch, pass that commit with `--base`: what the release branch added before is old code then.
 - **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule. Commit what `--base` recorded before the next update without it: the record alone does not show who wrote an entry, so the update takes out one that no commit has, and says so: `1 taken out that was not committed`.
 - **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
 

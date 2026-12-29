@@ -140,20 +140,25 @@ func (c *comparison) baseToRecord(module, rev string, found []report.Issue) (str
 	return "", slices.DeleteFunc(found, edits.Wrote)
 }
 
+// placesOf lists the lines of findings, the first ones when there are many.
+func placesOf(found []report.Position, rel func(string) string) string {
+	const most = 3
+	var places []string
+	for _, p := range found {
+		if at := fmt.Sprintf("%s:%d", escape.Text(rel(p.Filename)), p.Line); !slices.Contains(places, at) {
+			places = append(places, at)
+		}
+	}
+	if n := len(places); n > most+1 {
+		places = append(places[:most], fmt.Sprintf("%d more places", n-most))
+	}
+	return strings.Join(places, ", ")
+}
+
 // writeUnedited says which findings are in code that the change did not edit, and how
 // to record them.
 func writeUnedited(w io.Writer, unedited []uneditedCode, rel func(string) string) {
-	const most = 3
 	for _, u := range unedited {
-		var places []string
-		for _, p := range u.Findings {
-			if at := fmt.Sprintf("%s:%d", escape.Text(rel(p.Filename)), p.Line); !slices.Contains(places, at) {
-				places = append(places, at)
-			}
-		}
-		if n := len(places); n > most+1 {
-			places = append(places[:most], fmt.Sprintf("%d more places", n-most))
-		}
 		n, are, them, findings := len(u.Findings), "are", "them", "existing findings"
 		if n == 1 {
 			are, them, findings = "is", "it", "an existing finding"
@@ -162,6 +167,6 @@ func writeUnedited(w io.Writer, unedited []uneditedCode, rel func(string) string
 		if u.named {
 			how = "the same command records " + them + " too"
 		}
-		fmt.Fprintf(w, "%s %s in code that this change did not edit (%s): fix %s if you can; %s\n", count(n, "finding"), are, strings.Join(places, ", "), them, how)
+		fmt.Fprintf(w, "%s %s in code that this change did not edit (%s): fix %s if you can; %s\n", count(n, "finding"), are, placesOf(u.Findings, rel), them, how)
 	}
 }

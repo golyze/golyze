@@ -131,6 +131,8 @@ type comparison struct {
 	untold []report.Issue
 	// unedited are those of added in code that the change did not edit. See findUnedited.
 	unedited []uneditedCode
+	// broughtBack are those of existing that the change brings back with their entries.
+	broughtBack []report.BroughtBack
 	// recorded are the rules of which the baseline has more findings than before.
 	recorded []report.RuleCount
 	diff     *changed.Diff
@@ -197,6 +199,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 		fmt.Fprintf(w, "%s:%d: %s\n", name(r.Pos.Filename), r.Pos.Line, escape.Text(r.Text))
 	}
 	writeIntoBuild(w, c.intoBuild, rel)
+	writeBroughtBack(w, c.broughtBack, rel)
 	writeUnedited(w, c.unedited, rel)
 	for _, s := range c.suppressions {
 		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(strings.Join(strings.Fields(s.Text), " ")))
@@ -232,6 +235,7 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		Weaker:          c.weaker,
 		RaisedGo:        c.raisedGo,
 		Recorded:        c.recorded,
+		BroughtBack:     c.broughtBack,
 		NewSuppressions: []report.Suppression{},
 		NotChecked:      []report.NotChecked{},
 		NotCompared:     []report.NotCompared{},
@@ -676,8 +680,9 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		from, err := was(module)
 		return old()[tree.Path(from)][e] > 0, err
 	}
+	back := records.broughtBack(repo, c.reference, added, c.edits, warn)
 	for _, is := range added {
-		if c.edits.Wrote(is) {
+		if back[is] == nil && c.edits.Wrote(is) {
 			c.wrote = append(c.wrote, is)
 		}
 	}
@@ -697,7 +702,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			c.ignored[i].Path = spell(f.Path)
 		}
 	}
-	added, recorded := records.divide(added, c.edits)
+	c.broughtBack = describeBroughtBack(report.OnlyRules(toShow(slices.Clone(added)), o.Rules), back)
+	added, recorded := records.divide(added, c.edits, back)
 	existing = append(existing, recorded...)
 	added = append(added, unanalyzed...)
 	c.added, c.existing = append(c.added, toShow(added)...), toShow(existing)

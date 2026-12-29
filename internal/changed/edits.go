@@ -569,14 +569,20 @@ func (e *Edits) Wrote(is report.Issue) bool {
 	if !ok {
 		return false
 	}
-	f, units := e.diff.files[name], e.now[name]
-	if f == nil && len(units) == 0 {
+	f := e.diff.files[name]
+	if f == nil && len(e.now[name]) == 0 {
 		return false
 	}
-	if u, ok := baseline.Find(units, func(u *unit) baseline.Span { return u.span }, at.Line, at.Column); ok {
+	if u, ok := e.unitAt(name, at); ok {
 		return u.edited
 	}
 	return f == nil || f.old == "" || len(f.hunks) > 0
+}
+
+// unitAt returns the declaration or import that a place belongs to, in a file that the
+// change touched.
+func (e *Edits) unitAt(name string, at token.Position) (*unit, bool) {
+	return baseline.Find(e.now[name], func(u *unit) baseline.Span { return u.span }, at.Line, at.Column)
 }
 
 // Touched reports whether the change edited, removed or moved the declaration of an

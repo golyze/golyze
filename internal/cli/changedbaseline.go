@@ -3,6 +3,7 @@ package cli
 import (
 	"cmp"
 	"fmt"
+	"io"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -55,22 +56,54 @@ func (b *changedBaseline) resolve(ref changed.Reference, edits *changed.Edits) e
 
 // divide takes, from the findings that the change added, those that the baseline
 // allows. In code that the change wrote it allows none: that it has them there is an
-// edit by hand, or the room that a fix left. A finding that the change caused in
-// other code is recorded when its entry has no more than the baseline allows.
-func (b *changedBaseline) divide(added []report.Issue, edits *changed.Edits) (left, recorded []report.Issue) {
+// edit by hand, or the room that a fix left. back has the findings that are an exception,
+// with their code. A finding that the change caused in other code is recorded when its
+// entry has no more than the baseline allows.
+func (b *changedBaseline) divide(added []report.Issue, edits *changed.Edits, back map[report.Issue]*changed.Origin) (left, recorded []report.Issue) {
 	if len(b.records) == 0 || len(added) == 0 {
 		return added, nil
 	}
 	all := b.now.Entries()
 	for _, is := range added {
-		module, e, ok := b.now.EntryOf(is)
-		if record := b.records[module]; ok && record != nil && all[module][e] <= record.Violations[e] && !edits.Wrote(is) {
+		if _, _, ok := b.allows(is, all); ok && (back[is] != nil || !edits.Wrote(is)) {
 			recorded = append(recorded, is)
 		} else {
 			left = append(left, is)
 		}
 	}
 	return left, recorded
+}
+
+// allows returns the entry of a finding, and whether the baseline has room for all that
+// the code has of it.
+func (b *changedBaseline) allows(is report.Issue, all map[string]baseline.Counts) (string, baseline.Entry, bool) {
+	module, e, ok := b.now.EntryOf(is)
+	record := b.records[module]
+	return module, e, ok && record != nil && all[module][e] <= record.Violations[e]
+}
+
+// broughtBack returns, of the findings that the change added in code that it wrote, those
+// that it brings back with their entries, as a revert does, and which commit had them.
+// Without an entry in the baseline of now, it does not look into the history.
+func (b *changedBaseline) broughtBack(repo *changed.Repo, ref changed.Reference, added []report.Issue, edits *changed.Edits, warn io.Writer) map[report.Issue]*changed.Origin {
+	if len(b.records) == 0 || len(added) == 0 {
+		return nil
+	}
+	var sought []changed.Sought
+	all := b.now.Entries()
+	for _, is := range added {
+		if module, e, ok := b.allows(is, all); ok && edits.Wrote(is) {
+			sought = append(sought, changed.Sought{Issue: is, Module: module, Entry: e, Count: all[module][e]})
+		}
+	}
+	if len(sought) == 0 {
+		return nil
+	}
+	found, whole := repo.BroughtBack(ref, edits, sought)
+	if !whole && len(found) < len(sought) {
+		fmt.Fprintf(warn, "golyze: cannot tell whether the change only brings back code that the baseline had findings for: this clone lacks a part of the history before %s; fetch all of it, without a depth or a filter\n", ref.Name)
+	}
+	return found
 }
 
 // unrecorded returns those of the old findings in some for which the baseline has no
