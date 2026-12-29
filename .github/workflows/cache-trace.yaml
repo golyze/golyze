@@ -1,0 +1,52 @@
+name: Cache inputs
+
+# Follows with strace what golyze and the processes it starts read, changes what
+# is at each path, and compares a cached run with one on an empty cache (see
+# CONTRIBUTING.md, "The cache"). It takes some minutes, so a pull request runs it
+# only when it changes what golyze reads or what it keeps in the cache.
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: What the sequences of changes are drawn from.
+        type: string
+        default: "1"
+      sequences:
+        description: How many sequences to make.
+        type: string
+        default: "3000"
+  pull_request:
+    paths:
+      - .github/workflows/cache-trace.yaml
+      - go.mod
+      - internal/cache/**
+      - internal/cachetest/**
+      - internal/check/**
+      - internal/config/**
+      - internal/engine/**
+      - internal/load/**
+      - internal/worker/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SEED: ${{ inputs.seed || '1' }}
+      SEQUENCES: ${{ inputs.sequences || '1000' }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config
+      - run: just cache-trace
+      - run: just cache-trace -sequences "$SEQUENCES" -seed "$SEED"
+        if: always()

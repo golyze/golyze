@@ -112,6 +112,16 @@ go run ./internal/cachetest/generate
 go run ./internal/cachetest/generate -run 'm/embed/'  # only the edits whose names match
 ```
 
+Both start from edits that someone thought of. `just cache-trace` starts from what the system saw: it lints some small modules below `strace`, takes every path that golyze, go, the C compiler and pkg-config read, looked for or listed, and changes what is there. So it also finds a file that golyze does not know to be an input. The modules use a workspace, a vendor directory, embedded files, links, cgo, pkg-config and a Go rule; when golyze or go comes to read a new kind of file, add one that has it to [`trees.go`](internal/cachetest/trace/trees.go).
+
+```sh
+just cache-trace                              # each change alone
+just cache-trace -tree '^embed$' -v           # one module, with the paths and who read them
+just cache-trace -sequences 1000 -seed 2      # random sequences of changes, shortened when one fails
+```
+
+It needs Linux, `strace` and a user other than root. [A workflow](.github/workflows/cache-trace.yaml) runs it on a pull request that changes what golyze reads or caches. It fails on a difference that is not in [`known.go`](internal/cachetest/trace/known.go), and on one in there that is gone. `-golyze` takes a build of any version, so it also tells which one brought a difference.
+
 ## Both builds of Go rules
 
 golyze has to report the same with Go rules whichever way [`GOLYZE_RULE_BUILD`](docs/custom-rules.md#build-from-compiled-packages) builds them. Two checks compare `full` and `prebuilt`, and fail when golyze fell back to the full build. Both also run the default, `auto`, with an empty build cache and with a full one, and fail when it picks the slower build:
