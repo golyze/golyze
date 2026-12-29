@@ -1,6 +1,7 @@
 package scheduled
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -295,8 +296,13 @@ func TestCodeBlock(t *testing.T) {
 func TestLastRun(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	const active = `{"state": "active", "created_at": "2026-12-01T00:00:00Z"}`
-	for _, tt := range []struct{ name, workflow, runs, want string }{
+	for _, tt := range []struct {
+		name, workflow, runs, want string
+		maxAge                     time.Duration
+	}{
 		{name: "recent", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-22T01:00:00Z"}]}`},
+		{name: "weekly", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-17T01:00:00Z"}]}`, maxAge: 10 * day},
+		{name: "weekly and old", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-10T01:00:00Z"}]}`, maxAge: 10 * day, want: "more than 10 days ago"},
 		{name: "old", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-20T01:00:00Z"}]}`, want: "last successful scheduled run was on 2026-12-20"},
 		{name: "never", workflow: active, runs: `{"workflow_runs": []}`, want: "no successful scheduled run since it was added on 2026-12-01"},
 		{name: "new", workflow: `{"state": "active", "created_at": "2026-12-23T00:00:00Z"}`, runs: `{"workflow_runs": []}`},
@@ -305,14 +311,14 @@ func TestLastRun(t *testing.T) {
 	} {
 		f, g := start(t)
 		f.workflow, f.runs = tt.workflow, tt.runs
-		got, err := g.LastRun("w.yaml", now)
+		got, err := g.LastRun(Check{"w.yaml", cmp.Or(tt.maxAge, 3*day)}, now)
 		if err != nil || (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: got %q, %v; want %q", tt.name, got, err, tt.want)
 		}
 	}
 	f, g := start(t)
 	f.workflow, f.runs = active, "x"
-	if _, err := g.LastRun("w.yaml", now); err == nil {
+	if _, err := g.LastRun(Check{"w.yaml", 3 * day}, now); err == nil {
 		t.Error("an answer that is not JSON: no error")
 	}
 }
@@ -320,12 +326,16 @@ func TestLastRun(t *testing.T) {
 // Every workflow with the check's issues has a schedule, and is watched.
 func TestChecks(t *testing.T) {
 	const dir = "../../.github/workflows"
-	files, err := Checks(dir)
+	checks, err := Checks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(files, "upstream-copies.yaml") || slices.Contains(files, IssuesWorkflow) {
-		t.Errorf("found the checks %q", files)
+	var files []string
+	for _, c := range checks {
+		files = append(files, c.File)
+	}
+	if !slices.Contains(checks, Check{"upstream-copies.yaml", 3 * day}) || !slices.Contains(checks, Check{"benchmarks-page.yaml", 10 * day}) || slices.Contains(files, IssuesWorkflow) {
+		t.Errorf("found the checks %v", checks)
 	}
 	for _, f := range append(files, IssuesWorkflow) {
 		data, err := os.ReadFile(filepath.Join(dir, f))

@@ -1,7 +1,7 @@
 name: Bench tools
 
 # Times golyze with the default rules of go vet and staticcheck, and each of the
-# two with its own, for the numbers in docs/benchmarks.md. Each repository is
+# two with its own, for docs/benchmarks.md (see bench/README.md). Each repository is
 # measured in its own job with the tools interleaved on that one runner, since
 # runners differ in CPU model. It holds up no pull request: Bench compares golyze
 # with itself there.
@@ -195,8 +195,10 @@ jobs:
             "${pin[@]}" go run ./bench measure -repo "$REPO" -tools "$1" \
               -scenario "$2" -procs 0 -samples "$3" -run "$RUN_DIR" | tee -a "$RUNNER_TEMP/report.md"
           }
-          # Last, the edits of go vet and staticcheck can fill the disk: they compile
-          # every importer again after an API edit, and did so on tailscale.
+          # Last, the edits of go vet and staticcheck fill the disk: they compile
+          # every importer again after an API edit. On tailscale the 15th edit
+          # had no space left.
+          if [ "$REPO" = tailscale ] && [ "${EDIT_SAMPLES:-20}" -gt 10 ]; then EDIT_SAMPLES=10; fi
           run golyze published-warm,published-edit-append,published-edit-shift,published-edit-api "${EDIT_SAMPLES:-20}"
           run golyze,go-vet,staticcheck dev-cold "${DEV_COLD_SAMPLES:-5}"
           run golyze,go-vet,staticcheck warm,edit-append,edit-shift,edit-api "${EDIT_SAMPLES:-20}"
@@ -280,6 +282,8 @@ jobs:
           mkdir -p "$all"
           echo "ALL=$all" >> "$GITHUB_ENV"
           set -o pipefail
+          # That of an earlier attempt, which has the same samples.
+          rm -rf "$RUNNER_TEMP/runs/tools-summary"
           # With one artifact, download-artifact unpacks it without its
           # directory, so the files are found wherever they landed.
           find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"

@@ -295,7 +295,7 @@ go run ./bench diff -repo cobra
 
 ### Add a scheduled check
 
-A workflow that writes issues on a schedule hands a report, which the package [`internal/scheduled`](internal/scheduled) describes, to [`scheduled-issues.yaml`](.github/workflows/scheduled-issues.yaml). That workflow has the only job with `issues: write`: do not give the permission to a job that builds or runs code from other projects. CI of pull requests then warns by itself when the last successful scheduled run is more than 3 days old.
+A workflow that writes issues on a schedule hands a report, which the package [`internal/scheduled`](internal/scheduled) describes, to [`scheduled-issues.yaml`](.github/workflows/scheduled-issues.yaml). That workflow has the only job with `issues: write`: do not give the permission to a job that builds or runs code from other projects. CI of pull requests then warns by itself when the last successful scheduled run is more than 3 days old, or 10 for a weekly check.
 
 ### Update the standard library bundles
 

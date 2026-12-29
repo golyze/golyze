@@ -16,19 +16,19 @@ func main() {
 		warn("", err.Error())
 		return
 	}
-	files, err := scheduled.Checks(".github/workflows")
+	checks, err := scheduled.Checks(".github/workflows")
 	if err != nil {
 		warn("", err.Error())
 		return
 	}
-	for _, file := range files {
-		switch problem, err := g.LastRun(file, time.Now()); {
+	for _, c := range checks {
+		switch problem, err := g.LastRun(c, time.Now()); {
 		case err != nil:
-			warn(file, "Could not tell when it last ran: "+err.Error())
+			warn(c.File, "Could not tell when it last ran: "+err.Error())
 		case problem != "":
-			warn(file, problem)
+			warn(c.File, problem)
 		default:
-			fmt.Println(file + ": nothing to warn about")
+			fmt.Println(c.File + ": nothing to warn about")
 		}
 	}
 }

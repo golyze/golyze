@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golyze/golyze/internal/benchpage"
 )
 
 func main() {
@@ -35,6 +37,8 @@ commands:
   benchfmt  write a measure run's samples for benchstat, one file per tool
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
   times     print how long each tool took in each repository, for each scenario (needs -run)
+  page      put the times of a Bench tools run in -run, whose URL is -url, into -out, the data of docs/benchmarks.md
+  stale     check that data against a run of golyze and golyze-base in -run, and write the report for the issue to -out
   cold      print how many times as long golyze takes on dev-cold with the published analyzers, and its peak memory (needs -run)
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
   slower    read benchstat.csv in a run and print the scenarios in which -repo got slower in wall time, comma-separated
@@ -76,7 +80,8 @@ func run(args []string) error {
 	module := fs.String("module", "", "versions: "+xtoolsModule+" or "+staticcheckModule)
 	from := fs.String("from", "", "versions: the version of the module to compare with")
 	to := fs.String("to", "", "versions: the version of the module that may find something else")
-	out := fs.String("out", "", "versions, differences: the JSON file to write; published: the directory to write")
+	out := fs.String("out", "", "versions, differences, page, stale: the JSON file to write; published: the directory to write")
+	runURL := fs.String("url", "", "page: the URL of the workflow run")
 	withPublished := fs.Bool("published", false, "cachecheck, replay: run golyze with the analyzers of bench/published as Go rules")
 	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
 	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
@@ -95,7 +100,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "times" && cmd != "cold" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
+	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "times" && cmd != "cold" && cmd != "page" && cmd != "stale" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -390,6 +395,28 @@ func run(args []string) error {
 			return fmt.Errorf("times needs -run")
 		}
 		return timesCmd(*runDir, os.Stdout)
+	case "page":
+		if *runDir == "" || *runURL == "" || *out == "" {
+			return fmt.Errorf("page needs -run, -url and -out")
+		}
+		return updatePage(*runDir, *runURL, *out)
+	case "stale":
+		if *runDir == "" || *out == "" {
+			return fmt.Errorf("stale needs -run and -out")
+		}
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		page, err := benchpage.Read(benchpage.File)
+		if err != nil {
+			return err
+		}
+		staticcheck, err := requiredVersion("go.mod", staticcheckModule)
+		if err != nil {
+			return err
+		}
+		return stale(page, staleOpts{repos: repos, goVersion: c.Go, staticcheck: staticcheck, dir: *runDir, out: *out}, os.Stdout)
 	case "cold":
 		if *runDir == "" {
 			return fmt.Errorf("cold needs -run")

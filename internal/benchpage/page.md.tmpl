@@ -1,0 +1,67 @@
+# Benchmarks
+
+How long golyze {{.Golyze}} takes on {{len .Repos}} open source Go repositories, from 9 to about 2,800 packages with dependencies and tests. Measured on {{runs}}.
+
+- **After an edit to one file:** {{between "edit-append" "edit-api"}} seconds.
+- **After the same edits, with 11 published analyzers added:** {{median "published-edit-append"}} seconds in the median repository after a comment, and {{median "published-edit-api"}} after a new exported function. The slowest took {{slowest "published-edit-api"}}.
+- **With nothing changed:** {{between "warm" "published-warm"}} seconds, with or without them.
+
+## What the columns run
+
+| Column | Rules |
+|---|---|
+| golyze | The 35 rules that go vet runs by default and the 141 that staticcheck runs by default |
+| golyze with published analyzers | The same, and [11 published analyzers](../bench/README.md#published-analyzers) such as errcheck, bodyclose and exhaustive, added as Go rules |
+| go vet | The 35 of go vet |
+| staticcheck | The 141 of staticcheck |
+
+A run of golyze does the work of go vet and staticcheck together, so compare it with both of them, one after the other. No other tool ran the published analyzers.
+
+The number in parentheses is how many times as long as golyze the tool took, computed before rounding. It is the better one to go by: on another CPU all tools get faster or slower together, so the seconds change much more than it does.
+
+## After an edit
+
+Each edit changes one file in the package that the most other packages import. Every tool has checked the repository before the edit and then checks all of it again. Seconds, median of {{samples "" "edit-append"}} runs.
+
+A comment at the end of the file:
+
+{{table "edit-append" true}}
+
+A new exported function at the end of the file, which changes what other packages can use:
+
+{{table "edit-api" true}}
+
+- On tailscale, the times after an edit and with nothing changed are the median of {{samples "tailscale" "edit-append"}} runs. After 14 new exported functions, what go vet and staticcheck have the compiler write fills the disk of the runner.
+- go vet and staticcheck read what the compiler writes about each package, so their time includes compiling the edited package and those that depend on it. golyze reads the source.
+- The file edited in go-sqlite3 is in a package with SQLite's C code. The go command compiles that again after each edit, and go vet and staticcheck wait for it.
+- A line inserted in the middle of the file takes golyze about as long as a comment at its end{{with shifted}}, except on {{.}}{{end}}.
+- The target of golyze is [0.3 seconds](design.md#goals).
+  - With the rules of go vet and staticcheck, {{with above 0.3 "edit-api"}}these miss it after a new exported function: {{.}}{{else}}every repository here meets it{{end}}.
+  - With the published analyzers, {{with above 0.3 "published-edit-api"}}these do: {{.}}. The edited package of tailscale imports `context`, so contextcheck tells the packages that import it about each of its functions, and a new one has all of them checked again{{else}}every repository here meets it too{{end}}.
+
+golyze's own time also depends on the edit. [The performance log](performance-log.md#where-users-wait) has the times for 234 commits, replayed as edits.
+
+## With nothing changed
+
+Seconds, median of {{samples "" "warm"}} runs:
+
+{{table "warm" true}}
+
+## The first run
+
+Nothing is cached except the compiled dependencies, as on a machine that has built the repository but not checked it yet. Seconds, median of {{samples "" "dev-cold"}} runs:
+
+{{table "dev-cold" false}}
+
+The first run after an analyzer is added or changed takes longer, because golyze then builds itself again with it. These tables do not include that. The time is [recorded every night](../bench/README.md#published-analyzers).
+
+## Conditions
+
+- **Machine:** GitHub's hosted `ubuntu-24.04` runners with 4 CPUs. Each repository ran on one runner with the tools taking turns. CPU models differ between runners, so compare tools within a row, not times between rows.
+- **Code:** All packages of each repository, tests included.
+- **Findings:** For the rules they share, golyze reports what go vet and staticcheck report. [A nightly comparison](../bench/README.md#comparison-with-go-vet-and-staticcheck) checks that, and [the known differences](../bench/differences.yaml) have their reasons.
+- **Versions:** golyze [{{.Golyze}}](https://github.com/golyze/golyze/releases/tag/{{.Golyze}}), the go vet of Go {{.Go}}, staticcheck {{.Staticcheck}}. `CGO_ENABLED=0` except where a repository needs cgo.
+- **Every time that was measured:** [benchmarks.json](../internal/benchpage/benchmarks.json), with the CPU model of each repository's runner.
+- **Up to date:** Once a week, that release and the code on `main` are timed on the same machine. When a time has moved by 10% or more, [this page is due for a new measurement](../bench/README.md#update-the-benchmarks-page).
+
+To run it yourself, see the [benchmark corpus and harness](../bench/README.md). The history of measurements is in the [performance log](performance-log.md).

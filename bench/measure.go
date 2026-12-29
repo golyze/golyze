@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -118,6 +119,10 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 				if err != nil || plain == scenarioCICold || slices.ContainsFunc(samples, func(s Sample) bool { return s.Error != "" }) {
 					filled = ""
 				}
+				if err != nil {
+					// The samples before it look like a complete scenario.
+					samples = append(samples, Sample{Repo: r.Name, Procs: procs, Index: len(samples), Error: cmp.Or(firstLine(err.Error()), "stopped")})
+				}
 				for _, s := range samples {
 					s.Scenario = sc
 					if err := enc.Encode(s); err != nil {
@@ -129,7 +134,6 @@ func measure(c *Corpus, w Workdir, repos []Repo, tools []linter, o measureOpts) 
 				}
 				if err != nil {
 					logf("measure %s %s: %v", r.Name, sc, err)
-					failed = append(failed, fmt.Sprintf("%s %s: %v", r.Name, sc, err))
 				}
 			}
 		}
@@ -312,7 +316,11 @@ func runMeta(c *Corpus, w Workdir, tools []linter, o measureOpts) meta {
 		host["goVersion"] = strings.TrimSpace(string(b))
 	}
 	for _, t := range tools {
-		if b, err := output("", nil, t.bin, "version"); err == nil {
+		arg := "version"
+		if t.name == staticcheckTool {
+			arg = "-version"
+		}
+		if b, err := output("", nil, t.bin, arg); err == nil {
 			host[t.name] = firstLine(string(b))
 		}
 	}

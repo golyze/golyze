@@ -1,0 +1,96 @@
+name: Benchmarks page
+
+# Once a week, times the release that docs/benchmarks.md shows against main, and
+# keeps an issue open while the page needs a new measurement (see
+# bench/README.md, "Update the benchmarks page"). Both builds run on the same
+# machine: the seconds on the page depend on the CPU of the runner they came
+# from. A pull request that changes the check runs it on two small repositories,
+# without the issue.
+on:
+  schedule:
+    - cron: "23 3 * * 6"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/benchmarks-page.yaml
+      - bench/page.go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      repos: ${{ steps.plan.outputs.repos }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          REPOS: ${{ github.event_name == 'pull_request' && 'cobra,sys' || '' }}
+        run: |
+          {
+            echo "release=$(jq -er .golyze internal/benchpage/benchmarks.json)"
+            echo "repos=$REPOS"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  bench:
+    needs: plan
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/bench.yaml
+    with:
+      base: ${{ needs.plan.outputs.release }}
+      group: speed
+      repos: ${{ needs.plan.outputs.repos }}
+      # Those that the page has times of golyze for.
+      scenarios: dev-cold,warm,edit-append,edit-shift,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api
+      compare_only: true
+
+  report:
+    needs: [plan, bench]
+    # Also when a job did not finish, which the report then says.
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # There is none when nothing could be measured.
+      - uses: actions/download-artifact@v8.0.2
+        continue-on-error: true
+        with:
+          name: compare
+          path: ${{ runner.temp }}/run
+      - env:
+          REPOS: ${{ needs.plan.outputs.repos }}
+        run: go run ./bench stale -group speed -repo "$REPOS" -run "$RUNNER_TEMP/run" -out "$RUNNER_TEMP/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: report
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+
+  issues:
+    needs: report
+    if: always() && needs.report.result == 'success'
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/scheduled-issues.yaml
+    with:
+      report: report

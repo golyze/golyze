@@ -139,6 +139,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 |---|---|---|
 | Pull request | `speed-short` | the merge commit against the base branch |
 | Nightly | `speed`, and `stretch` cold with `golyze:recommended`, 6 samples | main against main a day earlier (an A/A run when nothing merged) |
+| Weekly, by [`benchmarks-page.yaml`](../.github/workflows/benchmarks-page.yaml) | `speed` | main against the release on [the benchmarks page](#update-the-benchmarks-page), without a verdict |
 | Manual | any, or chosen repositories | any two commits |
 
 - The first job builds both golyze binaries, `bench` and `benchstat`, and the other jobs download them. `JOBS` in `bench.yaml` says which repositories share a job. The jobs take about as long as each other, and there are no more of them than that needs, because all pull requests share the 20 jobs that GitHub runs at once. A repository that `JOBS` does not name runs in its own job. All samples of a row come from one runner, with both builds interleaved; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.
@@ -198,13 +199,44 @@ Hardware counters (`perf stat -e instructions:u`) are not available on the Linux
 
 The Bench tools workflow ([`.github/workflows/bench-tools.yaml`](../.github/workflows/bench-tools.yaml)) times golyze, go vet and staticcheck for the numbers in [docs/benchmarks.md](../docs/benchmarks.md). go vet and staticcheck each run their own part of the fixed rule set, and golyze runs both parts at once. It runs on manual dispatch and on pull requests that change it. No other pull request waits for it.
 
-- Each repository runs in its own job with the tools interleaved: `dev-cold` with 5 samples, and `warm`, `edit-append`, `edit-shift` and `edit-api` with 20. golyze alone runs the same with the [published analyzers](#published-analyzers), 20 samples.
+- Each repository runs in its own job with the tools interleaved: `dev-cold` with 5 samples, and `warm`, `edit-append`, `edit-shift` and `edit-api` with 20. golyze alone runs the same with the [published analyzers](#published-analyzers), 20 samples. tailscale gets 10 instead of 20, because its edits fill the disk of the runner.
 - The dependencies are compiled before every measurement, as they are where someone works on the code. `ci-cold` would measure mostly the compiler for go vet and staticcheck.
 - The summary prints `bench times`, the median of each tool in seconds, and `bench latency`, golyze's p50, p95 and maximum with the p95 judged against [the Goals](../docs/design.md#goals), and per CPU model the worst p95 over its bound. Each job also keeps the runner's `lscpu` and `lscpu -e`.
 - Jobs get runners with different CPU models, so compare the tools within a row and not the rows with each other.
 - The `cpus` input runs every measured process under `taskset -c`, as a smaller machine would. The runners have four logical CPUs on two cores, so `0,1` is one core with both of its threads if `lscpu -e` lists them on one core.
 
 Until 2026-12-26 the workflow timed golyze against guff and golangci-lint. [The performance log](../docs/performance-log.md) and [baseline](baseline) keep those results.
+
+#### Update the benchmarks page
+
+[docs/benchmarks.md](../docs/benchmarks.md) shows a release of golyze. It is written from [`internal/benchpage`](../internal/benchpage), which holds every time that was measured and the text around them. The times are updated by hand, because seconds differ with the CPU of the runner: between two of seven runs of the same commit, three quarters of the cold times differed by over 10%.
+
+[A weekly workflow](../.github/workflows/benchmarks-page.yaml) says when it is time. It runs the release on the page and `main` on the same machine, and keeps an issue open while one of these holds:
+
+- A time of golyze on the page has moved by 10% or more, in both measurements when it got slower.
+- The page has another version of Go than `corpus.json`, or of staticcheck than `go.mod`.
+
+It does not notice when go vet or staticcheck got faster or slower with the same version, or when `corpus.json` pins another commit of a repository. A repository that could not be measured is listed in an issue of its own.
+
+To measure again:
+
+1. Run the workflow on a release. It takes about 3 hours, nearly all of it for tailscale, and 9 hours of runner time:
+
+   ```sh
+   gh workflow run bench-tools.yaml -f head=v0.1.0
+   ```
+
+2. Take the times from the run, and write the page:
+
+   ```sh
+   gh run download <run> -n tools-summary -D /tmp/tools
+   go run ./bench page -run /tmp/tools -url https://github.com/golyze/golyze/actions/runs/<run> -out internal/benchpage/benchmarks.json
+   go test ./internal/doctest -run TestBenchmarksPage -update
+   ```
+
+3. Read the page. The times and the lists of repositories come from the data. The reasons next to them are in `page.md.tmpl`, and may no longer hold.
+
+`page` keeps the repositories that the run did not measure if their versions are the same, so `-f repos=tailscale` measures one of them again.
 
 ### Profiles and PGO
 
