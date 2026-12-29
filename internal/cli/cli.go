@@ -41,6 +41,8 @@ type runFunc func(inv invocation) int
 type invocation struct {
 	// args are the arguments that are not flags.
 	args []string
+	// flags are the others, with their values.
+	flags []string
 	// line is everything after the command's name, flags included, for
 	// handing the command on to another golyze.
 	line           []string
@@ -175,7 +177,7 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 	// The flag package prints the usage by itself, before it says that it was asked to.
 	usage := fs.Usage
 	fs.Usage = func() {}
-	targets, err := parse(fs, args)
+	flags, targets, err := parse(fs, args)
 	fs.Usage = usage
 	if errors.Is(err, flag.ErrHelp) {
 		fs.SetOutput(stdout)
@@ -197,18 +199,17 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	code := run(invocation{args: targets, line: args, stdout: stdout, stderr: stderr})
+	code := run(invocation{args: targets, flags: flags, line: args, stdout: stdout, stderr: stderr})
 	if !c.hidden && !c.server {
 		memory.Say(stderr)
 	}
 	return code
 }
 
-// parse parses the flags wherever they are among args and returns the other
-// arguments, which FlagSet.Parse alone stops at. After "--" everything is an
-// argument, and so are "-" and "-:6".
-func parse(fs *flag.FlagSet, args []string) ([]string, error) {
-	var flags, rest []string
+// parse parses the flags wherever they are among args and returns them, with their
+// values, and the other arguments, which FlagSet.Parse alone stops at. After "--"
+// everything is an argument, and so are "-" and "-:6".
+func parse(fs *flag.FlagSet, args []string) (flags, rest []string, err error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -233,7 +234,7 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 			v.followedBy(args[i+1])
 		}
 	}
-	return rest, fs.Parse(flags)
+	return flags, rest, fs.Parse(flags)
 }
 
 // optionalValue is a flag that takes a value only after "=", and learns the

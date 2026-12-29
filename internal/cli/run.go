@@ -178,6 +178,9 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			res, err = engine.Run(o)
 		}
 		if err != nil {
+			if matchesNoneHere(err, dir) {
+				err = noModuleHere(err, dir, "run", inv.flags)
+			}
 			printError(stderr, err)
 			return 2
 		}

@@ -40,7 +40,7 @@ func setupRuleHeld(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleRootOf(dir)
+		root, err := moduleFor(dir, "rule held")
 		if err != nil {
 			return fail(err)
 		}

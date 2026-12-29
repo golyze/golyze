@@ -90,7 +90,7 @@ func record(t *testing.T, code int, want string, args ...string) string {
 	config := fs.String("config", "", "")
 	var only []string
 	rulesFlag(fs, &only, "")
-	paths, err := parse(fs, args)
+	_, paths, err := parse(fs, args)
 	if err != nil {
 		t.Fatal(err)
 	}

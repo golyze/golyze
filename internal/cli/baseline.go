@@ -61,7 +61,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			workspace = workspaceModules(dir)
 		}
 		if noModule != nil && len(workspace) == 0 {
-			return fail(noModule)
+			return fail(noModuleHere(noModule, dir, "baseline", inv.flags))
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {

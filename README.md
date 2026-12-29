@@ -92,6 +92,8 @@ golyze run --new          # only what your change added
 golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
+At the root of a workspace without a `go.mod`, add the target [`work`](https://golyze.dev/configuration#several-modules), as in `golyze run work`.
+
 It prints a line per issue, and last how the run ended:
 
 ```console

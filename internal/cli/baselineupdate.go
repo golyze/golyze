@@ -59,7 +59,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		start := dir
 		if len(inv.args) == 0 {
 			if start, err = baseline.ModuleRoot(dir); err != nil {
-				return fail(err)
+				return fail(noModuleHere(err, dir, "baseline update", inv.flags))
 			}
 		}
 		lookup, err := configs(*cfgPath)

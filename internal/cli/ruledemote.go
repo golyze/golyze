@@ -43,7 +43,7 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleRootOf(dir)
+		root, err := moduleFor(dir, "rule demote")
 		if err != nil {
 			return fail(err)
 		}

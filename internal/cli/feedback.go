@@ -327,7 +327,7 @@ func setupRuleSample(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleRootOf(dir)
+		root, err := moduleFor(dir, "rule sample")
 		if err != nil {
 			return fail(err)
 		}

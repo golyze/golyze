@@ -184,9 +184,7 @@ func runInit(inv invocation, own bool) int {
 		files, builds := describeOtherBuilds(nil, unchecked, rel)
 		command := baseline.UpdateCommand
 		if place.workspace {
-			for _, m := range recorded {
-				command += " " + baseline.ShellQuote(below(real, m))
-			}
+			command += " " + targetsOfRecorded(real, recorded, unchecked)
 		}
 		fmt.Fprintf(stdout, "Not checked: %s.\nWhere golyze checks another build too, as CI may do, run %s there, or here with %s.\n", files, command, builds)
 	}

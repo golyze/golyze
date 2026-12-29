@@ -362,7 +362,7 @@ func TestBaselineUpdateAfterAConflict(t *testing.T) {
 				t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 			}
 		}
-		const hint = "run golyze baseline update without paths, which resolves it"
+		const hint = "run golyze baseline update in its module without paths, which resolves it"
 		fails(hint, "run")
 		fails(hint, "baseline", "update", "./...")
 		git(t, "update-ref", "-d", "refs/remotes/origin/main")

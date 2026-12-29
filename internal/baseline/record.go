@@ -335,7 +335,7 @@ func ConflictOf(rule string) error {
 	if _, err := linters.Lookup(rule); err != nil && !IsLocal(rule) {
 		return fmt.Errorf("%w, and this golyze has no such rule: %s", errConflict, HowToResolveUnknown)
 	}
-	return fmt.Errorf("%w: run golyze baseline update without paths, which resolves it", errConflict)
+	return fmt.Errorf("%w: run golyze baseline update in its module without paths, which resolves it", errConflict)
 }
 
 // IsLocal reports whether a rule that does not exist is gone for good. The rules of the

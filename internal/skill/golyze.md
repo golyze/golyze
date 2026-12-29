@@ -15,6 +15,8 @@ golyze run --new
 
 It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. `nothing to compare:` means that no file differs from the revision, as on the default branch after a push, so the run checked nothing new: compare with an earlier commit instead. Add files or directories to see less, as in `golyze run --new internal/db` or `internal/...` for all below it, but finish with a run of the whole module.
 
+At the root of a `go.work` workspace without a `go.mod`, run `golyze run work --new`, which covers all of its modules, and `golyze baseline update work` for the record. Without `work`, both exit with 2 there and print the command to run.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | Nothing at the level `error`. Findings at `warning` can still be listed: fix them too |
@@ -95,7 +97,7 @@ Run it after you fixed, renamed or moved code with recorded findings, when golyz
 - It cannot record a finding in a file outside the module: `not recorded`, with why. Fix the code that causes it. When you cannot, ask the user before you turn the rule off or down.
 - When it writes nothing because a package `does not type-check` at the base, fix the findings in the declarations that you wrote or edited there, which `golyze run ./pkg` lists, then run `golyze baseline update` again. If some are left, ask the user before you run `golyze baseline update --base <commit> ./pkg`, with a commit where the package type-checks: that also records what the branch wrote in the package. Do not edit the record by hand.
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
-- When a merge or rebase conflicts in `.golyze/baseline/`, resolve the conflicts in the code first, then run the command without paths. It resolves those of the record, whichever side is in the files: do not take a side or edit them. Then run the `git add` that it prints.
+- When a merge or rebase conflicts in `.golyze/baseline/`, resolve the conflicts in the code first, then run the command in the module of the record, without paths. It resolves those of the record, whichever side is in the files: do not take a side or edit them. Then run the `git add` that it prints.
 - `kept 1 recorded finding`, since this version `has no such rule`: another version of golyze recorded it. Leave the file, and tell the user. Delete it only when they say that golyze removed the rule. When its file is in the conflict of a merge, the message has `no such rule` too, and names the two ways out. Ask the user which one is right.
 - `recorded what the change did; 1 recorded finding is gone from other code` needs nothing from you. Do not edit the record by hand.
 

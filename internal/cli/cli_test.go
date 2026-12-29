@@ -34,7 +34,7 @@ func TestParse(t *testing.T) {
 		fs.SetOutput(io.Discard)
 		format := fs.String("format", "", "")
 		all := fs.Bool("all", false, "")
-		targets, err := parse(fs, tc.line)
+		_, targets, err := parse(fs, tc.line)
 		if err != nil {
 			t.Errorf("%q: %v", tc.line, err)
 			continue
