@@ -16,9 +16,8 @@ type Sources struct {
 
 type source struct {
 	b []byte
-	// info, for a file that can change (outside the module cache), is its
-	// stat taken before b was read: a stamp from after the read could
-	// pair an edit's time with the contents from before it.
+	// info is the stat taken before b was read: a stamp from after the
+	// read could pair an edit's time with the contents from before it.
 	info fs.FileInfo
 }
 
@@ -44,8 +43,7 @@ func (s *Sources) ReadFile(name string) ([]byte, error) {
 }
 
 // Stamped returns the contents of name as the lister read them, and the
-// stat taken before; ok is false when the lister did not read the file
-// with a stat.
+// stat taken before; ok is false when the lister did not read the file.
 func (s *Sources) Stamped(name string) (b []byte, info fs.FileInfo, ok bool) {
 	if s == nil {
 		return nil, nil, false

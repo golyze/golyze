@@ -267,7 +267,7 @@ func newWritable(g *load.Graph, ed *edited) *writable {
 	modcache, own := g.GoEnv["GOMODCACHE"], map[string]bool{}
 	var names []string
 	for _, p := range g.Packages {
-		if p.Module == nil || immutable(p, modcache) {
+		if p.Module == nil || g.ModCache().Immutable(p) {
 			continue
 		}
 		dir := p.Module.Dir

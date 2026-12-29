@@ -370,7 +370,7 @@ func (f *files) hash(path string) (cache.Key, bool) {
 	f.mu.Unlock()
 	e.once.Do(func() {
 		read, fi, listed := f.sources.Stamped(path)
-		if !listed || fi == nil {
+		if !listed {
 			var err error
 			if fi, err = os.Stat(path); err != nil {
 				return
@@ -448,16 +448,6 @@ func (f *files) headers() []headerStamp {
 	return out
 }
 
-// immutable reports a package whose files cannot change without its
-// identity changing: the standard library of one toolchain, and modules in
-// the module cache.
-func immutable(p *load.Package, modcache string) bool {
-	if p.Standard {
-		return true
-	}
-	return p.Module != nil && modcache != "" && strings.HasPrefix(p.Dir, modcache+string(filepath.Separator))
-}
-
 // frozenAPIs gives the API hash of each package no edit can change: an
 // immutable one whose dependencies are all frozen too. The hash is its
 // key's with its dependencies' frozen hashes: its types change only with
@@ -466,7 +456,7 @@ func immutable(p *load.Package, modcache string) bool {
 // asks for few, and hashing every package's took tailscale's 2ms.
 type frozenAPIs struct {
 	state    map[*load.Package]*pkgState
-	modcache string
+	modcache load.ModCache
 	// modules finds a module cache package by path; only those, of the
 	// packages outside the standard library, can be frozen.
 	modules func() map[string]*load.Package
@@ -479,7 +469,7 @@ type frozenKey struct {
 	ok  bool
 }
 
-func newFrozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache string) *frozenAPIs {
+func newFrozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, modcache load.ModCache) *frozenAPIs {
 	f := &frozenAPIs{state: state, modcache: modcache}
 	f.modules = sync.OnceValue(func() map[string]*load.Package {
 		// Hashes look a package up by path: a path with two variants (a
@@ -496,7 +486,7 @@ func newFrozenAPIs(order []*load.Package, state map[*load.Package]*pkgState, mod
 				twice[p.PkgPath] = true
 				continue
 			}
-			if immutable(p, modcache) {
+			if modcache.Immutable(p) {
 				m[p.PkgPath] = p
 			}
 		}
@@ -543,7 +533,7 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 		return frozenKey{}
 	case st.bundled: // keyed by toolchain
 		base = st.api
-	case st.key != cache.Key{} && immutable(p, f.modcache):
+	case st.key != cache.Key{} && f.modcache.Immutable(p):
 		base = st.key
 	default:
 		return frozenKey{}
@@ -586,7 +576,7 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 	switch {
 	case p.Standard:
 		h.String("std").String(g.Toolchain).Int(boolInt(p.RunsCgo))
-	case immutable(p, g.GoEnv["GOMODCACHE"]):
+	case g.ModCache().Immutable(p):
 		h.String("mod").String(p.Module.Path).String(p.Module.Version)
 	default:
 		keys, ok := f.hashAll(slices.Concat(lists...))

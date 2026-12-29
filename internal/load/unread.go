@@ -97,9 +97,9 @@ func Endless(fi fs.FileInfo) bool { return fi.Mode()&(fs.ModeNamedPipe|fs.ModeDe
 // dropEndless takes the Endless files that the build leaves out from a listing.
 // go never opens them, but golyze hashes such files and analyzers read them.
 // The module cache holds regular files only.
-func dropEndless(all []*listed, modcache string) {
+func dropEndless(all []*listed, modcache ModCache) {
 	for _, l := range all {
-		if l.Standard || modcache != "" && strings.HasPrefix(l.Dir, modcache+string(filepath.Separator)) {
+		if l.Standard || modcache.Holds(l.Dir) {
 			continue
 		}
 		is := func(name string) bool {

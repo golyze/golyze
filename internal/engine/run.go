@@ -569,7 +569,7 @@ func run(o Options) (*Result, error) {
 	if o.Held {
 		proc.Generated = report.GeneratedOff
 	}
-	cut := newRefCutoff(order, state, g.GoEnv["GOMODCACHE"], slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
+	cut := newRefCutoff(order, state, g.ModCache(), slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
 	}
@@ -1844,9 +1844,9 @@ func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
 // workspace files and configuration, of which some may not exist.
 func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 	g := in.g
-	modcache := g.GoEnv["GOMODCACHE"]
+	modcache := g.ModCache()
 	for _, p := range g.Packages {
-		if immutable(p, modcache) {
+		if modcache.Immutable(p) {
 			continue
 		}
 		// go lists none or part of the files of a package that it cannot read.

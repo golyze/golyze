@@ -20,7 +20,7 @@ func TestLacking(t *testing.T) {
 		near := &load.Package{ID: "near", Imports: []*load.Package{tc.on}}
 		far := &load.Package{ID: "far", Imports: []*load.Package{near}}
 		state[near], state[far] = &pkgState{}, &pkgState{}
-		if here, all := lacking(state, modcache)(far), lacking(state, "")(far); here != tc.here || all != tc.all {
+		if here, all := lacking(state, load.ModCache(modcache))(far), lacking(state, "")(far); here != tc.here || all != tc.all {
 			t.Errorf("%s: got %v and %v, want %v and %v", tc.on.ID, here, all, tc.here, tc.all)
 		}
 	}

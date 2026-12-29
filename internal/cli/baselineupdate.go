@@ -616,7 +616,7 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 		}
 		targets[p] = dirs
 	}
-	modcache := load.ReadGoEnv(load.Options{Dir: o.Dir})["GOMODCACHE"]
+	modcache := load.ModCacheOf(load.ReadGoEnv(load.Options{Dir: o.Dir}))
 	for i, is := range found {
 		at := slices.IndexFunc(u.targets.Patterns(), func(p string) bool {
 			return slices.ContainsFunc(targets[p], func(d string) bool { return sameFile(d, is.Place.Dir) })
@@ -631,7 +631,7 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 			why = "since no record that this command can update has " + p
 			next = "fix the code, or leave " + p + " out of the targets"
 			// Nobody edits a dependency there.
-			if rel, err := filepath.Rel(modcache, is.Place.Dir); err == nil && filepath.IsLocal(rel) {
+			if modcache.Holds(is.Place.Dir) {
 				next = "leave " + p + " out of the targets"
 			}
 		}

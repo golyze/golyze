@@ -318,7 +318,7 @@ golyze lists packages in process, and runs `go list -deps -test -json` (without 
 
 It falls back to `go list` for everything else, and the run logs the reason: go lines before 1.17 (an unpruned graph), `exclude` in a workspace module, a main package with a `default.pgo` (go lists copies built for the profile), import paths go rejects, and any package go would report with an error (a missing import, an `internal` violation, an import cycle, two packages in a directory, a case collision). Matching errors byte for byte would mean reproducing the go command's diagnostics; falling back keeps them exact. `GOLYZE_LISTER=go` lists with `go list` alone.
 
-The files the lister reads whole (the Go files of non-standard packages) go to the parser and the hasher instead of being read again. For a file that can change (outside the module cache), the stat is taken before the read, so a hash never pairs new contents with an old stamp. Each file's bytes are released on their first read.
+The files the lister reads whole (the Go files of non-standard packages) go to the parser and the hasher instead of being read again. The stat is taken before the read, so a hash never pairs new contents with an old stamp. Each file's bytes are released on their first read.
 
 A process reads each package of the standard library once per build context, however often it lists packages. This keeps the tests fast, which run golyze many times in a process. Packages of modules are read again for every listing, since they can change between two runs.
 
