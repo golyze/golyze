@@ -20,23 +20,9 @@ import (
 	"github.com/golyze/golyze/internal/rulescan"
 )
 
-// TestListingReuse checks that a content-only edit reuses the previous go
-// list output, that edits which change the listing do not, and that both
-// give the issues of a run on an empty cache.
-func TestListingReuse(t *testing.T) {
-	dir := t.TempDir()
-	writeTree(t, dir, map[string]string{
-		"go.mod":       "module example.com/m\n\ngo 1.27\n",
-		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
-		"a/a.go":       "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n",
-		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
-		"e/e.go":       "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar D string\n",
-		"e/f.go":       "package e\n\nfunc F() int { return 1 }\n",
-		"e/data.txt":   "data\n",
-		"e/other.txt":  "other\n",
-	})
-	cache := t.TempDir()
-	run := func(cacheDir string) (issues []string, log string) {
+// loggedRun returns a function that lints the module in dir.
+func loggedRun(t *testing.T, dir string) cachetest.Runner {
+	return func(cacheDir string) (issues []string, log string) {
 		t.Helper()
 		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
@@ -53,6 +39,57 @@ func TestListingReuse(t *testing.T) {
 		slices.Sort(issues)
 		return issues, buf.String()
 	}
+}
+
+// Without cgo, go leaves out a file that imports "C" and has no constraint, so its
+// imports decide whether it stays out.
+func TestListingAfterEditOfCgoFile(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "0")
+	dir := t.TempDir()
+	const finding = "\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n"
+	writeTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/SA4017: error\n",
+		"a/a.go":       "package a\n",
+		"a/c.go":       "package a\n\nimport \"C\"" + finding,
+		"only/c.go":    "package only\n\nimport \"C\"" + finding,
+	})
+	cache, run := t.TempDir(), loggedRun(t, dir)
+	run(cache)
+	for _, tc := range []struct {
+		name, file, text string
+		reuse            bool
+		issues           int
+	}{
+		{"body edit", "a/c.go", "package a\n\nimport \"C\"" + finding + "// More.\n", true, 0},
+		{"no cgo any more", "a/c.go", "package a" + finding, false, 1},
+		{"body edit of the only file", "only/c.go", "package only\n\nimport \"C\"" + finding + "// More.\n", true, 1},
+		{"no cgo in the only file any more", "only/c.go", "package only" + finding, false, 2},
+	} {
+		writeTree(t, dir, map[string]string{tc.file: tc.text})
+		issues, log := cachetest.Check(t, tc.name, cache, run)
+		if reused := strings.Contains(log, "reused the package listing"); reused != tc.reuse || len(issues) != tc.issues {
+			t.Errorf("%s: reused = %v, want %v; issues %q, want %d\n%s", tc.name, reused, tc.reuse, issues, tc.issues, log)
+		}
+	}
+}
+
+// TestListingReuse checks that a content-only edit reuses the previous go
+// list output, that edits which change the listing do not, and that both
+// give the issues of a run on an empty cache.
+func TestListingReuse(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  staticcheck/SA4017: error\n",
+		"a/a.go":       "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\") }\n",
+		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\nfunc G() { a.F() }\n",
+		"e/e.go":       "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar D string\n",
+		"e/f.go":       "package e\n\nfunc F() int { return 1 }\n",
+		"e/data.txt":   "data\n",
+		"e/other.txt":  "other\n",
+	})
+	cache, run := t.TempDir(), loggedRun(t, dir)
 	run(cache)
 	for _, tc := range []struct {
 		name  string
@@ -73,6 +110,11 @@ func TestListingReuse(t *testing.T) {
 		{"constraint edit", map[string]string{"a/c.go": "// Header, edited.\n\n//go:build !other\n\npackage a\n\nfunc H() { _ = 1 }\n"}, false, false},
 		{"constraint dropped", map[string]string{"a/c.go": "package a\n\nfunc H() { _ = 1 }\n"}, true, false},
 		{"build constraint", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n"}, false, false},
+		{"edit of a file that its constraint leaves out", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n\nimport \"os\"\n\nvar X = os.Args\n"}, true, false},
+		{"syntax error in it", map[string]string{"a/b.go": "//go:build ignore\n\npackage a\n\nfunc {\n"}, true, false},
+		{"its constraint edited", map[string]string{"a/b.go": "//go:build ignore || !never\n\npackage a\n"}, false, false},
+		{"file that its name leaves out", map[string]string{"a/d_plan9.go": "package a\n"}, false, false},
+		{"edit of it", map[string]string{"a/d_plan9.go": "package a\n\nfunc D() {}\n"}, true, true},
 		{"package rename", map[string]string{"a/b.go": "package c\n"}, false, false},
 		{"body edit beside an embed", map[string]string{"e/f.go": "package e\n\nfunc F() int { return 2 }\n"}, true, true},
 		{"embed pattern edited", map[string]string{"e/e.go": "package e\n\nimport _ \"embed\"\n\n//go:embed other.txt\nvar D string\n"}, false, false},

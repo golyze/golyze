@@ -192,13 +192,19 @@ func readHeaders(store *cache.Store, k cache.Key) map[string]listingText {
 // its package name and the //go:embed lines the previous run recorded in
 // headers, has no build constraint line or the text before its package
 // clause recorded there, and the imports of each such package are the
-// listed ones. A package that go has an error for at a position is listed again:
-// the edit can move it. The files a package embeds are stamped like its sources. texts
-// maps files to those that hold their text (see edited).
-func sameListing(g *load.Graph, edited []string, headers map[string]listingText, texts map[string]string) bool {
+// listed ones. Or go left the file out, and still does with these tags. A
+// package that go has an error for at a position is listed again: the edit can
+// move it. The files a package embeds are stamped like its sources. texts maps
+// files to those that hold their text (see edited).
+func sameListing(g *load.Graph, edited []string, headers map[string]listingText, texts map[string]string, tags []string) bool {
 	byFile := map[string][]*load.Package{}
 	byDir := map[string]*load.Package{} // those whose tests are not read
+	hasPackage, leftOut := map[string]bool{}, map[string]bool{}
 	for _, p := range g.Packages {
+		hasPackage[p.Dir] = true
+		for _, f := range p.Ignored {
+			leftOut[f] = true
+		}
 		if p.Untested {
 			byDir[p.Dir] = p
 		}
@@ -230,6 +236,11 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 			continue
 		}
 		if len(pkgs) == 0 {
+			// go left it out, or has no package in its directory because it left out
+			// every file there. While it does so again, it reads no more of it.
+			if texts[path] == "" && (leftOut[path] || !hasPackage[filepath.Dir(path)]) && load.LeavesOut(g.GoEnv, tags, path) {
+				continue
+			}
 			return false
 		}
 		src, err := os.ReadFile(cmp.Or(texts[path], path))
