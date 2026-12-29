@@ -55,6 +55,7 @@ var filled = map[string][]string{
 	"golyze rule new <name>":                                          {"rule", "new", "no_sleep"},
 	"golyze rule rename <old> <new>":                                  {"rule", "rename", "local/no_time_now", "local/use_clock"},
 	"golyze rule sample <rule>":                                       {"rule", "sample", "local/no_time_now"},
+	"golyze run --new=<commit>":                                       {"run", "--new=HEAD"},
 	"golyze run --new --rules <rule>":                                 {"run", "--new", "--rules", "local/no_time_now"},
 	`golyze feedback local/no_time_now internal/db/db.go:42 --useful`: {"feedback", "local/no_time_now", "clock.go:5", "--useful"},
 	`golyze feedback local/no_time_now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"`: {"feedback", "local/no_time_now", "clock.go:5", "--not-useful", "--reason", "r"},
@@ -141,6 +142,43 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// What a skill has an agent run for another build shows what the change added,
+// also when it is committed, and no old finding.
+func TestSkillsRunOtherBuildsWithNew(t *testing.T) {
+	skills, err := skill.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	for _, s := range skills {
+		for _, line := range skillCommandsIn(s.Text) {
+			args, ok := strings.CutPrefix(line, "GOOS=windows golyze run ")
+			if !ok {
+				continue
+			}
+			ran = true
+			t.Run(s.Name+"/"+line, func(t *testing.T) {
+				changedRepo(t)
+				const old = "package m\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"x\")\n}\n"
+				put(t, map[string]string{"x_windows.go": old})
+				git(t, "add", "-A")
+				git(t, "commit", "-q", "-m", "old")
+				git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+				put(t, map[string]string{"x_windows.go": old + "\nfunc New() {\n\terrors.New(\"y\")\n}\n"})
+				git(t, "commit", "-q", "-a", "-m", "new")
+				t.Setenv("GOOS", "windows")
+				code, stdout, stderr := run(append([]string{"run"}, strings.Fields(args)...)...)
+				if code != 1 || !strings.Contains(stdout, "x_windows.go:10:") || strings.Contains(stdout, "x_windows.go:6:") {
+					t.Errorf("exit %d, stdout %q, stderr %q, want the finding of line 10 without the old one of line 6", code, stdout, stderr)
+				}
+			})
+		}
+	}
+	if !ran {
+		t.Error("no skill names a run with GOOS=windows")
 	}
 }
 
