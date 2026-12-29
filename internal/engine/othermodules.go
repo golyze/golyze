@@ -105,6 +105,36 @@ func OtherModules(dir string) []string {
 	return unlintedDirs(dir, modcache, nil, []string{dir}, func(string) bool { return false }).OtherModules
 }
 
+// ModulesOutsidePatterns returns those of the modules below the one in dir that
+// OtherModules leaves out only because a name on the way starts with "_" or ".".
+func ModulesOutsidePatterns(dir string, modules []string) []string {
+	if len(modules) == 0 {
+		return nil
+	}
+	left := caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
+	return slices.DeleteFunc(slices.Clone(modules), func(m string) bool {
+		rel, err := filepath.Rel(dir, m)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) {
+			return true
+		}
+		outside, at, ignored := false, dir, load.Ignores(dir)
+		for name := range strings.SplitSeq(rel, string(filepath.Separator)) {
+			at = filepath.Join(at, name)
+			switch {
+			// The module of golyze's Go rules is in .golyze.
+			case name == "vendor" || name == "testdata" || name == ".golyze" || ignored(at) || left[at]:
+				return true
+			case load.SkippedDir(name):
+				outside = true
+			}
+			if load.IsModuleRoot(at) {
+				ignored = load.Ignores(at)
+			}
+		}
+		return !outside || !load.IsModuleRoot(m)
+	})
+}
+
 // real returns p without symbolic links, or p when it cannot be read.
 func real(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {

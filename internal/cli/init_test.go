@@ -303,6 +303,38 @@ func TestInitNamesOtherModules(t *testing.T) {
 	wantInit(t, 0, "  tools: 1 finding\nTo record what is there, run:\n  (cd 'tools' && golyze baseline update)\n")
 }
 
+// golyze run does not name these modules, but CI can lint them on their own.
+func TestInitNamesModulesOutsidePatterns(t *testing.T) {
+	const code = "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	files := map[string]string{
+		"go.work": workspaceOf(".", "./_examples"), "go.mod": goMod + "\nignore ./left\n", "a.go": "package m\n",
+		".gitignore": ".cache/\n",
+	}
+	for _, dir := range []string{
+		"_examples", "_examples/in", ".ci/tool", "api",
+		"testdata/_a", "_b/testdata/c", "vendor/_d", ".golyze/rules", "left/_e", ".cache/f",
+	} {
+		files[dir+"/go.mod"], files[dir+"/a.go"] = "module example.com/"+strings.NewReplacer("/", "", "_", "", ".", "").Replace(dir)+"\n\ngo 1.27\n", code
+	}
+	initGit(t, files)
+	wantInit(t, 0, `of which golyze recorded nothing:
+  .ci/tool: 1 finding
+  _examples: 1 finding
+  _examples/in: 1 finding
+  api: 1 finding
+To record what is there, run:
+  golyze baseline update './_examples/...'
+  (cd '.ci/tool' && GOWORK=off golyze baseline update)
+  (cd '_examples/in' && GOWORK=off golyze baseline update)
+  (cd 'api' && GOWORK=off golyze baseline update)
+`)
+	commitAll(t)
+	if code, stdout, stderr := run("baseline", "update", "./_examples/..."); code != 0 {
+		t.Errorf("exit %d, %s%s", code, stdout, stderr)
+	}
+	wantRun(t, "after the command", 0, "0 findings (1 in the baseline not shown)\n", "./_examples/...")
+}
+
 // workspaceOf is a go.work that uses these directories.
 func workspaceOf(dirs ...string) string {
 	return "go 1.27\n\nuse (\n\t" + strings.Join(dirs, "\n\t") + "\n)\n"

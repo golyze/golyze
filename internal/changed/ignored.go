@@ -51,6 +51,22 @@ func (r *Repo) Ignored(paths []string) ([]Ignored, error) {
 	return found, nil
 }
 
+// ModuleDirs returns the directories of the go.mod files that git tracks or would add.
+func (r *Repo) ModuleDirs() ([]string, error) {
+	out, err := r.git(call{}, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/go.mod")
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	for name := range strings.SplitSeq(string(out), "\x00") {
+		if name != "" {
+			dirs = append(dirs, filepath.Dir(r.path(name)))
+		}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs), nil
+}
+
 // Ignored returns those of the files of the working tree that git ignores and that
 // the tree therefore has as they are now, with the paths as they were given.
 func (t *Tree) Ignored(files []string) ([]Ignored, error) {
