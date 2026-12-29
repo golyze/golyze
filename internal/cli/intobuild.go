@@ -37,10 +37,11 @@ func (b *intoBuild) find(tree *changed.Tree) (err error) {
 	return err
 }
 
-// asItWas returns what was found while the files were in the build, by the names that
-// they had, with what old has for the files that were left out for them. Of findings that
-// both have in one declaration it takes the greater number: with the sum, a new one there
-// would pass as an old one.
+// asItWas returns old, the findings without the files in the build, with what was found in
+// the files while they were in it, by the names that they had. In other files, a finding
+// that shows or goes with the files is one that the change causes or fixes there. Of
+// findings that a file and one left out for it have in one declaration it takes the
+// greater number: with the sum, a new one there would pass as an old one.
 func (b *intoBuild) asItWas(found, old *findings) *findings {
 	was := map[string]string{}
 	for _, f := range b.Files {
@@ -51,20 +52,35 @@ func (b *intoBuild) asItWas(found, old *findings) *findings {
 			*name = to
 		}
 	}
-	out := *found
-	for i := range out.Issues {
-		is := &out.Issues[i]
-		if to, ok := was[is.Written().Filename]; ok {
-			if decl, ok := strings.CutSuffix(is.Place.Decl, baseline.FileMark+filepath.Base(is.Written().Filename)); ok {
-				is.Place.Decl = decl + baseline.FileMark + filepath.Base(to)
-			}
+	out := *old
+	out.Issues = nil
+	for _, is := range found.Issues {
+		name := is.Written().Filename
+		to, ok := was[name]
+		if !ok {
+			continue
+		}
+		if decl, ok := strings.CutSuffix(is.Place.Decl, baseline.FileMark+filepath.Base(name)); ok {
+			is.Place.Decl = decl + baseline.FileMark + filepath.Base(to)
 		}
 		rename(&is.Pos.Filename)
 		rename(&is.Source.Filename)
+		out.Issues = append(out.Issues, is)
 	}
-	for _, names := range [][]string{out.Untyped, out.ImportsUntyped} {
-		for i := range names {
-			rename(&names[i])
+	with := func(old, found []string) []string {
+		old = slices.Clone(old)
+		for _, name := range found {
+			if to, ok := was[name]; ok {
+				old = append(old, to)
+			}
+		}
+		return old
+	}
+	out.Untyped, out.ImportsUntyped = with(old.Untyped, found.Untyped), with(old.ImportsUntyped, found.ImportsUntyped)
+	out.Errors = slices.Clone(found.Errors)
+	for _, e := range old.Errors {
+		if !slices.Contains(out.Errors, e) {
+			out.Errors = append(out.Errors, e)
 		}
 	}
 	type key struct {
@@ -77,10 +93,7 @@ func (b *intoBuild) asItWas(found, old *findings) *findings {
 		have[of(is)]++
 	}
 	for _, is := range old.Issues {
-		if !slices.Contains(b.LeftOut, is.Pos.Filename) {
-			continue
-		}
-		if k := of(is); have[k] > 0 {
+		if k := of(is); have[k] > 0 && slices.Contains(b.LeftOut, is.Written().Filename) {
 			have[k]--
 		} else {
 			out.Issues = append(out.Issues, is)
@@ -138,7 +151,7 @@ func (b *intoBuild) shows(repo *changed.Repo, found []report.Issue, raised *rais
 	for _, module := range slices.Sorted(maps.Keys(byModule)) {
 		in := byModule[module]
 		if len(in.Files) == 0 {
-			// Elsewhere, such as in a caller of what one of them deprecates.
+			// In code that the change moved out of one of them.
 			in.Files = slices.Collect(maps.Values(files))
 		}
 		slices.Sort(in.Files)

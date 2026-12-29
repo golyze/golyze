@@ -74,7 +74,7 @@ func (t *Tree) IntoBuild(diff *Diff, read []string, builds func() func(name stri
 	out := &IntoBuild{}
 	// Most changes edit no constraint and no name, and need neither of these.
 	has := sync.OnceValue(builds)
-	in := sync.OnceValue(func() map[string]bool {
+	loaded := sync.OnceValue(func() map[string]bool {
 		out := map[string]bool{}
 		for _, f := range read {
 			if name, ok := t.repo.Rel(f); ok {
@@ -83,6 +83,8 @@ func (t *Tree) IntoBuild(diff *Diff, read []string, builds func() func(name stri
 		}
 		return out
 	})
+	// The run also reads files that the build leaves out, so having read one is not enough.
+	in := func(now string, text []byte) bool { return loaded()[now] && has()(path.Base(now), text) }
 	dirs := map[string]string{} // where the packages of the files are now, by where they were
 	names := map[string][]string{}
 	for _, now := range slices.Sorted(maps.Keys(diff.files)) {
@@ -102,7 +104,7 @@ func (t *Tree) IntoBuild(diff *Diff, read []string, builds func() func(name stri
 		if path.Base(was) == path.Base(now) && slices.EqualFunc(had, have, func(a, b constraintLine) bool { return a.text == b.text }) {
 			continue
 		}
-		if !in()[now] || has()(path.Base(was), text) {
+		if !in(now, current) || has()(path.Base(was), text) {
 			continue
 		}
 		as := path.Join(path.Dir(was), path.Base(now))
@@ -122,8 +124,13 @@ func (t *Tree) IntoBuild(diff *Diff, read []string, builds func() func(name stri
 	}
 	for _, name := range slices.Sorted(maps.Keys(namesOf(diff.gone, became))) {
 		dir, ok := dirs[path.Dir(name)]
-		if now := became[name]; !ok || path.Ext(name) != ".go" || in()[now] && path.Dir(now) == dir {
+		if !ok || path.Ext(name) != ".go" {
 			continue
+		}
+		if now := became[name]; now != "" && path.Dir(now) == dir {
+			if current, err := os.ReadFile(t.repo.path(now)); err == nil && in(now, current) {
+				continue
+			}
 		}
 		text, ok := t.regular(name)
 		if ok && has()(path.Base(name), text) && slices.ContainsFunc(declaredIn(name, text), func(d string) bool { return slices.Contains(names[path.Dir(name)], d) }) {

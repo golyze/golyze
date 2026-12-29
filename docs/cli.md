@@ -723,7 +723,8 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 
 - **What to do:** the same as for a raised `go` line. Run the command as the line has it.
 - **Still new:** what the change wrote in the file, and an issue that another part of the change causes there, such as a call of a function that it also deprecated.
-- **A stub that the change removed,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
+- **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated.
+- **A stub that the change took out of the build,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
 - **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, or when git does not take the file for a renamed one, since the change rewrote most of it.
 
 **`... in code that this change did not edit`** is about issues that the change caused elsewhere, such as in the callers of a function that it deprecated:

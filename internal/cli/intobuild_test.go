@@ -2,8 +2,10 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -123,4 +125,100 @@ func TestRunNewWithAFileThatDoesNotFitTheOldCode(t *testing.T) {
 	if _, err := os.Stat("a.go"); err != nil {
 		t.Error(err)
 	}
+}
+
+// The change keeps the stub that the build had in place of the file, for other builds.
+func TestRunNewWithAFileThatCameIntoTheBuildForAStub(t *testing.T) {
+	const (
+		real  = "package m\n\nimport \"fmt\"\n\nfunc G() {\n\tfmt.Printf(\"%d\", \"x\")\n}\n"
+		twice = "package m\n\nimport \"fmt\"\n\nfunc G() {\n\tfmt.Printf(\"%d\", \"x\")\n\tfmt.Printf(\"%d\", \"x\")\n}\n"
+		stub  = "package m\n\nfunc G() {}\n"
+	)
+	when := func(constraint, code string) string { return "//go:build " + constraint + "\n\n" + code }
+	here := "s_" + runtime.GOOS + ".go"
+	for _, test := range []struct {
+		name          string
+		before, after map[string]string
+		file, stub    string // after the change
+		existing      int
+	}{
+		{"constraints swapped", map[string]string{"a.go": when("e2e", real), "s.go": when("!e2e", stub)}, map[string]string{"a.go": when("!e2e", real), "s.go": when("e2e", stub)}, "a.go", "s.go", 1},
+		{"constraints extended", map[string]string{"a.go": when("e2e", real), "s.go": when("!e2e", stub)}, map[string]string{"a.go": when("e2e || !slow", real), "s.go": when("!e2e && slow", stub)}, "a.go", "s.go", 1},
+		{"stub ignored", map[string]string{"a.go": when("e2e", real), "s.go": when("!e2e", stub)}, map[string]string{"a.go": real, "s.go": when("ignore", stub)}, "a.go", "s.go", 1},
+		{"file renamed", map[string]string{"a_plan9.go": real, "s.go": when("!plan9", stub)}, map[string]string{"a_unix.go": real, "s.go": when("!unix", stub)}, "a_unix.go", "s.go", 1},
+		{"stub renamed", map[string]string{"a.go": when("e2e", real), here: stub}, map[string]string{"a.go": real, "s_plan9.go": stub}, "a.go", "s_plan9.go", 1},
+		{"a finding in both", map[string]string{"a.go": when("e2e", twice), "s.go": when("!e2e", real)}, map[string]string{"a.go": twice, "s.go": when("e2e", real)}, "a.go", "s.go", 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  govet/printf: error\n", "m.go": "package m\n"})
+			put(t, test.before)
+			commitAll(t)
+			for name := range test.before {
+				if _, kept := test.after[name]; !kept {
+					removed(t, name)
+				}
+			}
+			put(t, test.after)
+			wantRaised(t, 0, fmt.Sprintf("%s came into the build, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too\n"+
+				"not checked: %s (excluded by its build constraints)\n0 new since HEAD (%d existing not shown)\n", test.file, test.stub, test.existing))
+		})
+	}
+}
+
+// Of a finding in another file, what the old code had as it was built decides.
+func TestRunNewWithAFindingElsewhereAndAFileThatCameIntoTheBuild(t *testing.T) {
+	const (
+		tag     = "//go:build e2e\n\n"
+		other   = "//go:build !e2e\n\n"
+		helper  = "package m\n\nfunc helper() int { return 1 }\n"
+		calls   = "package m\n\nfunc G() int { return helper() }\n"
+		callsNo = "package m\n\nfunc G() int { return 2 }\n"
+		logf    = "package m\n\nimport \"fmt\"\n\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\n"
+		old     = "package m\n\n// F is old.\n//\n// Deprecated: use nothing.\nfunc F() {}\n"
+		unused  = "h.go:3:6: func helper is unused (unused/unused-object)\n"
+		record  = "1 finding is in code that this change did not edit (%s): fix it if you can; to accept it as an existing finding instead, run this and commit the files that it changes: golyze baseline update\n"
+		one     = "1 new since HEAD (0 existing not shown)\n"
+	)
+	for _, test := range []struct {
+		name          string
+		before, after map[string]string
+		removed       []string
+		code          int
+		want          string
+	}{
+		{name: "still out of the build", before: map[string]string{"a.go": tag + callsNo, "s.go": other + calls, "h.go": helper}, after: map[string]string{"a.go": "//go:build e2e && !slow\n\n" + callsNo}, removed: []string{"s.go"}, code: 1,
+			want: unused + fmt.Sprintf(record, "h.go:3") + "not checked: a.go (excluded by its build constraints)\n" + one},
+		{name: "only the stub called it", before: map[string]string{"a.go": tag + callsNo, "s.go": other + calls, "h.go": helper}, after: map[string]string{"a.go": callsNo}, removed: []string{"s.go"}, code: 1,
+			want: unused + fmt.Sprintf(record, "h.go:3") + one},
+		{name: "unused before, too", before: map[string]string{"a.go": tag + calls, "h.go": helper}, after: map[string]string{"a.go": callsNo},
+			want: "0 new since HEAD (1 existing not shown)\n"},
+		{name: "a caller with a wrong format", before: map[string]string{"a.go": tag + logf, "s.go": other + "package m\n\nfunc Logf(f string, a ...any) {}\n", "c.go": "package m\n\nfunc C() { Logf(\"%d\", \"x\") }\n"}, after: map[string]string{"a.go": logf}, removed: []string{"s.go"}, code: 1,
+			want: "c.go:3:18: printf: example.com/m.Logf format %d has arg \"x\" of wrong type string (govet/printf)\n" + fmt.Sprintf(record, "c.go:3") + one},
+		{name: "a caller of what the file deprecates", before: map[string]string{"a.go": tag + old, "s.go": other + "package m\n\nfunc F() {}\n", "c/c.go": "package c\n\nimport \"example.com/m\"\n\nfunc C() { m.F() }\n"}, after: map[string]string{"a.go": old}, removed: []string{"s.go"}, code: 1,
+			want: "c/c.go:5:12: SA1019: example.com/m.F is deprecated: use nothing. (staticcheck/SA1019)\n" + fmt.Sprintf(record, "c/c.go:5") + one},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  govet/printf: error\n  staticcheck/SA1019: error\n  unused/unused-object: error\n", "m.go": "package m\n"})
+			put(t, test.before)
+			commitAll(t)
+			put(t, test.after)
+			removed(t, test.removed...)
+			wantRaised(t, test.code, test.want)
+		})
+	}
+}
+
+func TestRunNewWithARaisedGoLineAndAFileThatCameIntoTheBuild(t *testing.T) {
+	const real = "package m\n\nfunc G(xs []int) {\n\tfor _, x := range xs {\n\t\tx := x\n\t\tuse(func() int { return x })\n\t}\n}\n"
+	repository(t, map[string]string{
+		"go.mod": withGo("1.21"), ".golyze.yaml": "rules:\n  modernize/forvar: error\n  unused/unused-object: error\n", "m.go": copies,
+		"a.go": "//go:build e2e\n\n" + real, "s.go": "//go:build !e2e\n\npackage m\n\nfunc G(xs []int) { helper() }\n", "h.go": "package m\n\nfunc helper() {}\n",
+	})
+	put(t, map[string]string{"go.mod": withGo("1.24"), "a.go": real})
+	removed(t, "s.go")
+	const shows = "which shows 1 finding in code from before this change (modernize/forvar 1); golyze run fails on it until golyze baseline update records it\n"
+	wantRaised(t, 1, "h.go:3:6: func helper is unused (unused/unused-object)\n"+
+		"go.mod:3: go went from 1.21 to 1.24, "+shows+"a.go came into the build, "+shows+
+		"1 finding is in code that this change did not edit (h.go:3): fix it if you can; the same command records it too\n"+
+		"1 new since HEAD (2 existing not shown)\n")
 }

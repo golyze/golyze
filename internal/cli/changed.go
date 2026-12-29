@@ -1008,7 +1008,7 @@ type findings struct {
 	Toolchain string
 	// OldGo is the result with the `go` lines, build constraints and file names from
 	// before the change, when it raised a line or brought a file into the build. This
-	// one is then with those of now.
+	// one is then with the lines of now, and for such a file with it in the build.
 	OldGo *findings
 	// Unmatched are the patterns that matched nothing, and Err is why the
 	// run failed; with either there is no result.
@@ -1024,10 +1024,11 @@ type findings struct {
 
 // lintBefore lints the state before the change in a golyze of its own,
 // because linters, and the go command that they run, look at the working
-// directory, and some keep what they found for the whole process. After a raised
-// `go` line, or when the change brought files into the build, it does so twice: with the
-// conditions of now, as the code is judged, and with its own, for the number of the
-// findings that only the new ones show and for the packages that they break.
+// directory, and some keep what they found for the whole process. After a raised `go`
+// line, it does so once more: with the later lines, as the code is judged now, and with
+// its own, for the number of the findings that only the raise shows and for the packages
+// that it breaks. When the change brought files into the build, it lints the code another
+// time with them, for the findings in these files.
 func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, now conditions, warn func(string)) (*findings, *changed.Tree, error) {
 	run.Was = moved.before(run.Dir)
 	if o.CacheDir != "" {
@@ -1105,21 +1106,21 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 		if len(later) > 0 && old.Toolchain != "" && old.Toolchain != now.raised.now.Toolchain {
 			toolchain = now.raised.now.Toolchain
 		}
-		var res *findings
-		lint := func() (err error) {
-			res, err = once(toolchain, args...)
-			return err
+		res := old
+		if len(later) > 0 {
+			if res, err = once(toolchain, args...); err != nil {
+				return nil, err
+			}
 		}
-		if len(now.into.Files) == 0 {
-			if err := lint(); err != nil {
+		if len(now.into.Files) > 0 {
+			var found *findings
+			if err := tree.With(now.into.IntoBuild, func() (err error) {
+				found, err = once(toolchain, append(args, "-files", now.into.Key())...)
+				return err
+			}); err != nil {
 				return nil, err
 			}
-		} else {
-			args = append(args, "-files", now.into.Key())
-			if err := tree.With(now.into.IntoBuild, lint); err != nil {
-				return nil, err
-			}
-			res = now.into.asItWas(res, old)
+			res = now.into.asItWas(found, res)
 		}
 		res.OldGo = old
 		return res, nil
