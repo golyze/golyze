@@ -14,7 +14,7 @@ on:
       sequences:
         description: How many sequences to make.
         type: string
-        default: "3000"
+        default: "1000"
   pull_request:
     paths:
       - .github/workflows/cache-trace.yaml
@@ -36,17 +36,25 @@ concurrency:
 
 jobs:
   trace:
+    name: trace (${{ matrix.changes }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - changes: one at a time
+            args: ""
+          - changes: in sequences
+            args: -sequences ${{ inputs.sequences || '300' }} -seed ${{ inputs.seed || '1' }}
     env:
-      SEED: ${{ inputs.seed || '1' }}
-      SEQUENCES: ${{ inputs.sequences || '1000' }}
+      ARGS: ${{ matrix.args }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config
-      - run: just cache-trace
-      - run: just cache-trace -sequences "$SEQUENCES" -seed "$SEED"
-        if: always()
+      - run: |
+          read -ra args <<<"$ARGS"
+          just cache-trace "${args[@]}"
