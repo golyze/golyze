@@ -210,6 +210,15 @@ A rule that looks past what the package refers to, for example by listing what a
 
 The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. Compiling all of golyze takes from half a minute to two minutes on a GitHub runner, so a release [starts from packages that are compiled already](#build-from-compiled-packages) where that is faster. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
+Another checkout of the repository on the same machine, such as one `git worktree` for each task, takes the binary that golyze built for the first one, so its first run skips the build and needs no more disk space. `golyze run -v` says so with `taken from …, which has the same rules`. A checkout gets a build of its own when:
+
+- its rules differ, in a file that is compiled or embedded, or a package that they import from the repository through `replace` does;
+- it uses another Go, or other settings of the `go` command, such as `GOEXPERIMENT`;
+- the rules, or a module that they use, ask where their source is, for example with `runtime.Caller` to read a file next to it, have a `go:linkname` directive, or use cgo or assembly. The binary knows only the directory that it was compiled in, so a rule would read the files of the other checkout. `golyze run -v` names the line after `not for other directories with the same rules`. `//go:embed` does without it;
+- the first build is still running, or a file or directory that it depends on was changed meanwhile, also when the change was undone.
+
+Cached findings are not shared, since a rule may read other files of its checkout.
+
 > [!WARNING]
 > With analyzers enabled, `golyze run`, `golyze baseline`, `golyze baseline update` and `golyze config show` build and run Go code from the repository without asking, as `go test` does. `golyze explain` of a Go rule, or of the linter `local`, does so even when no analyzer is enabled, and so do `golyze run --rules`, `golyze baseline --rules`, `golyze rule sample`, `golyze rule held`, `golyze rule stats` and `golyze feedback` with a `local/` ID of an analyzer that is not enabled for the linted files. `golyze rule rename` does so with all analyzers that a baseline of the repository has, and with those next to the rule or that any configuration in the repository uses, where it has to tell them apart from the rule. `golyze rule sample`, `golyze rule held`, `golyze rule stats`, `golyze rule demote` and `golyze feedback` lint the module, so they build and run analyzers as `golyze run` does. `golyze rule new` and `golyze rule add` run none of it.
 

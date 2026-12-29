@@ -68,17 +68,32 @@ type Info struct {
 	// is nil for a full build, and InFull says why it was one.
 	Compiled []string
 	InFull   string
+	// Dirs are the directories of the modules that the binary has from outside the
+	// module cache, by path. Origin is nil when it was built for them.
+	Dirs   map[string]string
+	Origin *Origin
+	// Same is equal for builds that differ in nothing but Dirs. It is empty when only
+	// RuleDirs can use the binary, and Alone says why.
+	Same, Alone string
 }
 
 // Build says how the binary was built, for the log.
 func (i Info) Build() string {
+	how := "built in full"
 	switch {
 	case i.Compiled != nil:
-		return fmt.Sprintf("built from the compiled packages of %s, with %s; packages compiled: %d", i.Published.Version, i.Release.Go, len(i.Compiled))
+		how = fmt.Sprintf("built from the compiled packages of %s, with %s; packages compiled: %d", i.Published.Version, i.Release.Go, len(i.Compiled))
 	case i.InFull != "":
-		return "built in full: " + i.InFull
+		how += ": " + i.InFull
 	}
-	return "built in full"
+	switch {
+	case i.Origin != nil:
+		// First, since nothing was built for this directory.
+		how = fmt.Sprintf("taken from %s, which has the same rules, and %s", strings.Join(i.Origin.RuleDirs, ", "), how)
+	case i.Alone != "":
+		how += "; not for other directories with the same rules: " + i.Alone
+	}
+	return how
 }
 
 // Options for a build.
@@ -98,7 +113,8 @@ type Options struct {
 
 // Build returns the path of the golyze binary with the rules in o.RuleDirs,
 // building it when the cache has none. Another run can remove the binary at any
-// time, when it stores one more than Kept; see Hold.
+// time, when it stores one more than Kept; see Hold. The binary of other directories
+// with the same rules is taken from there where that makes no difference to them.
 func Build(o Options) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", o.BuildID, o.SourceDir, o.Published)
@@ -114,15 +130,7 @@ func Build(o Options) (string, error) {
 		files = append(files, mf)
 		mods = append(mods, mf.Module.Mod.Path)
 		rules = append(rules, ruleModule{path: mf.Module.Mod.Path, dir: dir})
-		for _, r := range mf.Replace {
-			if r.New.Version == "" { // a directory
-				to := filepath.FromSlash(r.New.Path)
-				if !filepath.IsAbs(to) {
-					to = filepath.Join(realDir(dir), to)
-				}
-				replaced[r.Old.Path] = to
-			}
-		}
+		maps.Copy(replaced, replacedDirs(mf, dir))
 	}
 	// The binary numbers the modules in this order, which hashInputs does
 	// not tell apart.
@@ -226,7 +234,35 @@ func main() {
 	flags := "-mod=readonly"
 	env = append(env, "GOWORK="+filepath.Join(real, "go.work"), "GOFLAGS="+flags)
 	info := Info{RuleDirs: o.RuleDirs, Modules: mods, SourceDir: o.SourceDir, BuildID: o.BuildID, Version: o.Version, Published: o.Published, Release: o.Release}
+	store := func(info Info, key string) (string, error) {
+		encoded, err := json.Marshal(info)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(filepath.Join(real, infoFile), encoded, 0o644); err != nil {
+			return "", err
+		}
+		dir := filepath.Join(root, key)
+		if err := os.Rename(tmp, dir); err != nil && !cache.UseDir(dir, binFile) {
+			// What is there has lost its binary.
+			if err := errors.Join(os.RemoveAll(dir), os.Rename(tmp, dir)); err != nil {
+				return "", err
+			}
+		}
+		cache.Worker.KeepLast(o.CacheDir, key, Kept)
+		return filepath.Join(dir, binFile), nil
+	}
 	fullEnv := env
+	contentNow := func() (content, error) { return contentOf(o, real, src, mods, goLine, golyze, fullEnv) }
+	before, incomparable := contentNow()
+	if incomparable == nil {
+		for _, key := range keys {
+			if from, ok := takeSame(root, before.same(key == preKey, o.Release), real); ok {
+				from.Version = o.Version
+				return store(from.at(o.RuleDirs, before.dirs), key)
+			}
+		}
+	}
 	fullFlags := []string{"-buildvcs=false", "-pgo=" + filepath.Join(src.dir, "cmd", "golyze", "default.pgo")}
 	var pre *prebuilt
 	var inFull error // why
@@ -252,8 +288,12 @@ func main() {
 		if err != nil {
 			why := fmt.Sprintf("the source could not be checked: %v", err)
 			res = rulescan.Result{Held: []string{why}, Stateful: rulescan.AllStateful(mods, why)}
+			info.Alone = why
 		}
 		info.Follows, info.Held, info.Stateful, info.Opening = res.Follows, res.Held, res.Stateful, res.Opening
+		if len(res.Located) > 0 {
+			info.Alone = res.Located[0]
+		}
 	}()
 	// The main package has no profile of its own, which golyze's command is
 	// optimized with. A cache inside the user's repository would otherwise have
@@ -304,22 +344,24 @@ func main() {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(o.RuleDirs, ", "), strings.TrimSpace(said), ownCopy(golyze, files, said))
 	}
 	<-scanned
-	encoded, err := json.Marshal(info)
-	if err != nil {
-		return "", err
+	info.Dirs = before.dirs
+	if incomparable != nil {
+		info.Alone = incomparable.Error()
 	}
-	if err := os.WriteFile(filepath.Join(real, infoFile), encoded, 0o644); err != nil {
-		return "", err
-	}
-	dir := filepath.Join(root, key)
-	if err := os.Rename(tmp, dir); err != nil && !cache.UseDir(dir, binFile) {
-		// What is there has lost its binary.
-		if err := errors.Join(os.RemoveAll(dir), os.Rename(tmp, dir)); err != nil {
-			return "", err
+	if info.Alone == "" {
+		// The go command read the files some time after contentOf did.
+		if after, err := contentNow(); err != nil || after.sum != before.sum {
+			info.Alone = "the rules changed during the build"
+		} else {
+			info.Alone = after.stamps.touched(before.stamps)
 		}
 	}
-	cache.Worker.KeepLast(o.CacheDir, key, Kept)
-	return filepath.Join(dir, binFile), nil
+	if info.Alone == "" {
+		if info.Same = before.same(key == preKey, o.Release); info.Same == "" {
+			info.Alone = "its Go is another one than that of the release"
+		}
+	}
+	return store(info, key)
 }
 
 // wrongPackage says what is wrong with the package of a rule module that did not
@@ -393,6 +435,22 @@ func readMod(dir string) (*modfile.File, error) {
 		return nil, fmt.Errorf("%s: no module line", path)
 	}
 	return mf, nil
+}
+
+// replacedDirs has the directories that the go.mod of the module in dir takes modules
+// from, by the path of the module.
+func replacedDirs(mf *modfile.File, dir string) map[string]string {
+	dirs := map[string]string{}
+	for _, r := range mf.Replace {
+		if r.New.Version == "" { // a directory
+			to := filepath.FromSlash(r.New.Path)
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(realDir(dir), to)
+			}
+			dirs[r.Old.Path] = to
+		}
+	}
+	return dirs
 }
 
 // goVersion returns the highest go line of the modules. The go command

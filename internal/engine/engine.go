@@ -483,6 +483,10 @@ var GoRulesHeld []string
 // GoRulesBuild says how this golyze was built with GoRules, for the log.
 var GoRulesBuild string
 
+// GoRulesHere gives the files of GoRules in a text the paths that they have in
+// GoRuleModules: the compiler can have seen them in another checkout.
+var GoRulesHere = func(text string) string { return text }
+
 // goRuleHeld reports whether a Go rule is among checks and GoRulesHeld
 // applies to it.
 func goRuleHeld(checks []*linters.Check) bool {
