@@ -761,7 +761,7 @@ go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before t
 golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 ```
 
-- **What to do:** leave that code as it is, and run [the command](#golyze-baseline-update) as the line has it. For issues in files that only some builds have, it starts with a setting such as `GOOS=linux`. Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
+- **What to do:** leave that code as it is, and run [the command](#golyze-baseline-update) as the line has it. When golyze does not run in the module of the `go.mod`, the command changes to the directory of the module first, as in `(cd 'api' && golyze baseline update)`. For issues in files that only some builds have, it has a setting such as `GOOS=linux`, and after a run with `--config`, that flag. Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
 - **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
 - **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its issues the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 

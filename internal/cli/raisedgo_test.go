@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -123,9 +126,89 @@ func TestRunNewWithRaisedGoLinesOfModulesThatMoved(t *testing.T) {
 	})
 	git(t, "mv", "a", "c")
 	put(t, map[string]string{"go.work": "go 1.27\n\nuse ./c\nuse ./b\n", "c/go.mod": module("a/v2", "1.24"), "b/go.mod": module("b", "1.23")})
-	const shows = ", which shows 1 finding in code from before this change (modernize/forvar 1); golyze run fails on it until golyze baseline update records it\n"
-	wantRaised(t, 0, "c/go.mod:3: go went from 1.21 to 1.24"+shows+"0 new since HEAD (1 existing not shown)\n", "./c/...")
-	wantRaised(t, 0, "b/go.mod:3: go went from 1.21 to 1.23"+shows+"c/go.mod:3: go went from 1.21 to 1.24"+shows+"0 new since HEAD (2 existing not shown)\n", "./b/...", "./c/...")
+	line := func(module, to string) string {
+		return module + "/go.mod:3: go went from 1.21 to " + to + ", which shows 1 finding in code from before this change (modernize/forvar 1); golyze run fails on it until (cd '" + module + "' && golyze baseline update) records it\n"
+	}
+	wantRaised(t, 0, line("c", "1.24")+"0 new since HEAD (1 existing not shown)\n", "./c/...")
+	wantRaised(t, 0, line("b", "1.23")+line("c", "1.24")+"0 new since HEAD (2 existing not shown)\n", "./b/...", "./c/...")
+}
+
+// Elsewhere, golyze baseline update is about another module or none, and says pass or
+// names other commands.
+func TestRunNewNamesAnUpdateThatRecordsWhatARaisedGoLineShows(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const update = "golyze baseline update"
+	mod := func(name, version string) string { return "module example.com/" + name + "\n\ngo " + version + "\n" }
+	for _, tc := range []struct {
+		name     string
+		files    map[string]string // beside the module a
+		raised   []string          // the modules
+		dir      string
+		args     []string // of golyze run
+		commands []string
+	}{
+		{
+			name:   "from the module above",
+			files:  map[string]string{"go.work": workspaceOf(".", "./a"), "go.mod": mod("m", "1.27"), "m.go": "package m\n"},
+			raised: []string{"a"}, args: []string{"./a/..."}, commands: []string{"(cd 'a' && " + update + ")"},
+		},
+		{
+			name:   "from a root without a module",
+			files:  map[string]string{"go.work": workspaceOf("./a")},
+			raised: []string{"a"}, args: []string{"./a/..."}, commands: []string{"(cd 'a' && " + update + ")"},
+		},
+		{
+			name:   "in the module",
+			files:  map[string]string{"go.work": workspaceOf("./a")},
+			raised: []string{"a"}, dir: "a", commands: []string{update},
+		},
+		{
+			name:   "two modules",
+			files:  map[string]string{"go.work": workspaceOf("./a", "./b"), "b/go.mod": mod("b", "1.21"), "b/m.go": copies},
+			raised: []string{"a", "b"}, args: []string{"work"}, commands: []string{"(cd 'a' && " + update + ")", "(cd 'b' && " + update + ")"},
+		},
+		{
+			name:   "with a configuration",
+			files:  map[string]string{"go.work": workspaceOf("./a"), "ci.yaml": forVar, ".golyze.yaml": "rules:\n  govet/printf: error\n"},
+			raised: []string{"a"}, args: []string{"--config", "ci.yaml", "./a/..."}, commands: []string{"(cd 'a' && " + update + " --config ../ci.yaml)"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{".golyze.yaml": forVar, "a/go.mod": mod("a", "1.21"), "a/m.go": copies}
+			maps.Copy(files, tc.files)
+			repository(t, files)
+			for _, name := range tc.raised {
+				put(t, map[string]string{name + "/go.mod": mod(name, "1.24")})
+			}
+			if tc.dir != "" {
+				t.Chdir(tc.dir)
+			}
+			code, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, tc.args...)...)
+			var commands []string
+			for line := range strings.Lines(stdout) {
+				if _, rest, ok := strings.Cut(line, " until "); ok {
+					command, _, _ := strings.Cut(rest, " records ")
+					commands = append(commands, command)
+				}
+			}
+			if code != 0 || !slices.Equal(commands, tc.commands) {
+				t.Fatalf("exit %d, names %q, want %q\n%s%s", code, commands, tc.commands, stdout, stderr)
+			}
+			for _, command := range commands {
+				cmd := exec.Command("sh", "-c", "golyze() { "+baseline.ShellQuote(exe)+` "$@"; }; `+command)
+				cmd.Env = append(os.Environ(), asGolyze+"=1")
+				if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "modernize/forvar: 1 more") {
+					t.Errorf("%s: %v\n%s", command, err, out)
+				}
+			}
+			if code, stdout, stderr := run(append([]string{"run"}, tc.args...)...); code != 0 {
+				t.Errorf("golyze run after the commands: exit %d\n%s%s", code, stdout, stderr)
+			}
+		})
+	}
 }
 
 // laterToolchain makes go one of Go 1.25 that takes that of the test for the go line

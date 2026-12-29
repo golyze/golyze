@@ -105,7 +105,7 @@ type comparison struct {
 	// weaker is what the change did to make golyze check less.
 	weaker []report.Weaker
 	// raisedGo has the old findings that only a raised `go` line shows.
-	raisedGo []report.RaisedGo
+	raisedGo []*raisedLine
 	// intoBuild has the old findings that only show since the change brought files into
 	// the build.
 	intoBuild               []*broughtIn
@@ -233,7 +233,6 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 	out := &report.Changes{
 		Existing:        counted(c.existing),
 		Weaker:          c.weaker,
-		RaisedGo:        c.raisedGo,
 		Recorded:        c.recorded,
 		BroughtBack:     c.broughtBack,
 		NewSuppressions: []report.Suppression{},
@@ -241,6 +240,9 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		NotCompared:     []report.NotCompared{},
 	}
 	out.Reference.Commit, out.Reference.Name = c.reference.Commit, c.reference.Name
+	for _, r := range c.raisedGo {
+		out.RaisedGo = append(out.RaisedGo, r.RaisedGo)
+	}
 	for _, b := range c.intoBuild {
 		out.IntoBuild = append(out.IntoBuild, b.IntoBuild)
 	}
@@ -635,8 +637,8 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			}
 		}
 		c.raisedGo = raised.shows(only, failed)
-		for i := range c.raisedGo {
-			c.raisedGo[i].Pos.Filename = spell(c.raisedGo[i].Pos.Filename)
+		for _, r := range c.raisedGo {
+			r.Pos.Filename = spell(r.Pos.Filename)
 		}
 	}
 	c.compared, c.everyAdded = true, slices.Clone(added)
