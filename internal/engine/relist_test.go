@@ -439,3 +439,200 @@ func TestConstraintCorrectedInDependency(t *testing.T) {
 		t.Errorf("got %q, want the finding in m.go", got)
 	}
 }
+
+// TestCachedEmbeddedGoMod checks that a go.mod added to or removed from an
+// embedded directory — including testdata, _ and . directories, subdirectories,
+// test embeds, globs, and replaced modules — invalidates cached runs in both
+// directions, also after a content-only edit that reuses the listing.
+func TestCachedEmbeddedGoMod(t *testing.T) {
+	const nestedMod = "module example.com/other\n\ngo 1.27\n"
+	for _, tc := range []struct {
+		name    string
+		files   map[string]string
+		pattern string // default: ./...
+		goMod   string // relative to root
+	}{
+		{
+			name: "testdata",
+			files: map[string]string{
+				"m/e/e.go":           "package e\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n",
+				"m/e/testdata/d.txt": "x\n",
+			},
+			goMod: "m/e/testdata/go.mod",
+		},
+		{
+			name: "underscore directory",
+			files: map[string]string{
+				"m/e/e.go":          "package e\n\nimport \"embed\"\n\n//go:embed _assets\nvar D embed.FS\n",
+				"m/e/_assets/d.txt": "x\n",
+			},
+			goMod: "m/e/_assets/go.mod",
+		},
+		{
+			name: "dot directory",
+			files: map[string]string{
+				"m/e/e.go":          "package e\n\nimport \"embed\"\n\n//go:embed .assets\nvar D embed.FS\n",
+				"m/e/.assets/d.txt": "x\n",
+			},
+			goMod: "m/e/.assets/go.mod",
+		},
+		{
+			name: "subdirectory of testdata",
+			files: map[string]string{
+				"m/e/e.go":               "package e\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n",
+				"m/e/testdata/sub/d.txt": "x\n",
+			},
+			goMod: "m/e/testdata/sub/go.mod",
+		},
+		{
+			name: "all hidden subdirectory",
+			files: map[string]string{
+				"m/e/e.go":              "package e\n\nimport \"embed\"\n\n//go:embed all:sub\nvar D embed.FS\n",
+				"m/e/sub/.hidden/d.txt": "x\n",
+			},
+			goMod: "m/e/sub/.hidden/go.mod",
+		},
+		{
+			name: "ancestor of embedded file in testdata",
+			files: map[string]string{
+				"m/e/e.go":               "package e\n\nimport \"embed\"\n\n//go:embed testdata/sub/d.txt\nvar D embed.FS\n",
+				"m/e/testdata/sub/d.txt": "x\n",
+			},
+			goMod: "m/e/testdata/go.mod",
+		},
+		{
+			name: "glob matching underscore directory",
+			files: map[string]string{
+				"m/e/e.go":          "package e\n\nimport \"embed\"\n\n//go:embed *\nvar D embed.FS\n",
+				"m/e/_assets/d.txt": "x\n",
+			},
+			goMod: "m/e/_assets/go.mod",
+		},
+		{
+			name: "internal test",
+			files: map[string]string{
+				"m/e/e.go":           "package e\n",
+				"m/e/e_test.go":      "package e\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n",
+				"m/e/testdata/d.txt": "x\n",
+			},
+			goMod: "m/e/testdata/go.mod",
+		},
+		{
+			name: "external test",
+			files: map[string]string{
+				"m/e/e_test.go":      "package e_test\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n",
+				"m/e/testdata/d.txt": "x\n",
+			},
+			goMod: "m/e/testdata/go.mod",
+		},
+		{
+			name: "replaced module",
+			files: map[string]string{
+				"m/go.mod":           "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+				"lib/go.mod":         "module example.com/lib\n\ngo 1.27\n",
+				"lib/lib.go":         "package lib\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n",
+				"lib/testdata/d.txt": "x\n",
+			},
+			pattern: "example.com/lib",
+			goMod:   "lib/testdata/go.mod",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, startWithMod := range []bool{false, true} {
+				label := "add then remove"
+				if startWithMod {
+					label = "remove then add"
+				}
+				t.Run(label, func(t *testing.T) {
+					root, cacheDir := t.TempDir(), t.TempDir()
+					writeTree(t, root, map[string]string{
+						"m/go.mod":       "module example.com/m\n\ngo 1.27\n",
+						"m/.golyze.yaml": "extends: [golyze:recommended]\n",
+					})
+					writeTree(t, root, tc.files)
+					if startWithMod {
+						writeTree(t, root, map[string]string{tc.goMod: nestedMod})
+					}
+					// Backdate so the first run keeps its manifest instead of seeing
+					// files written during the same tick as its start time.
+					old := time.Now().Add(-time.Second)
+					_ = filepath.WalkDir(root, func(p string, _ os.DirEntry, err error) error {
+						if err == nil {
+							_ = os.Chtimes(p, old, old)
+						}
+						return nil
+					})
+					pattern := tc.pattern
+					if pattern == "" {
+						pattern = "./..."
+					}
+					run := func(cacheDir string) ([]string, string) {
+						got, log, err := tryTree(t, filepath.Join(root, "m"), cacheDir, pattern)
+						if err != nil {
+							t.Fatal(err)
+						}
+						return got, log
+					}
+					before, _ := run(cacheDir)
+					if _, log := run(cacheDir); !startWithMod && !strings.Contains(log, "no change since the last run") {
+						t.Fatalf("second run did not hit manifest cache:\n%s", log)
+					}
+					modPath := filepath.Join(root, filepath.FromSlash(tc.goMod))
+					if startWithMod {
+						if err := os.Remove(modPath); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						writeTree(t, root, map[string]string{tc.goMod: nestedMod})
+					}
+					after, _ := cachetest.Check(t, "after first change", cacheDir, run)
+					if slices.Equal(before, after) {
+						t.Fatalf("change had no effect on fresh run: %q", before)
+					}
+					if startWithMod {
+						writeTree(t, root, map[string]string{tc.goMod: nestedMod})
+					} else {
+						if err := os.Remove(modPath); err != nil {
+							t.Fatal(err)
+						}
+					}
+					back, _ := cachetest.Check(t, "after undoing change", cacheDir, run)
+					if !slices.Equal(before, back) {
+						t.Errorf("after undo: got %q, want %q", back, before)
+					}
+				})
+			}
+		})
+	}
+
+	t.Run("after listing reuse", func(t *testing.T) {
+		root, cacheDir := t.TempDir(), t.TempDir()
+		writeTree(t, root, map[string]string{
+			"go.mod":           "module example.com/m\n\ngo 1.27\n",
+			".golyze.yaml":     "extends: [golyze:recommended]\n",
+			"e/e.go":           "package e\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n\nfunc F() int { return 1 }\n",
+			"e/testdata/d.txt": "x\n",
+		})
+		run := func(cacheDir string) ([]string, string) {
+			got, log, err := tryTree(t, root, cacheDir, "./...")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got, log
+		}
+		before, _ := run(cacheDir)
+		// Body edit reuses the cached listing via load.Reload and writes a new manifest.
+		writeTree(t, root, map[string]string{
+			"e/e.go": "package e\n\nimport \"embed\"\n\n//go:embed testdata\nvar D embed.FS\n\nfunc F() int { return 2 }\n",
+		})
+		_, log := cachetest.Check(t, "body edit", cacheDir, run)
+		if !strings.Contains(log, "reused the package listing") {
+			t.Fatalf("body edit did not reuse listing:\n%s", log)
+		}
+		writeTree(t, root, map[string]string{"e/testdata/go.mod": nestedMod})
+		after, _ := cachetest.Check(t, "go.mod added after reload", cacheDir, run)
+		if slices.Equal(before, after) {
+			t.Fatalf("adding go.mod had no effect: %q", after)
+		}
+	})
+}

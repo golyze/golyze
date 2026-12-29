@@ -154,13 +154,17 @@ func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
 			w.walk(s.dir, true)
 		}
 	}
-	// Packages that only an import reaches, there or in a replaced module.
+	// Packages that only an import reaches, there or in a replaced module, and
+	// the directories that //go:embed patterns of local packages inspect.
 	for _, p := range local {
 		root := p.Dir
 		if p.Module != nil && p.Module.Dir != "" {
 			root = p.Module.Dir
 		}
 		w.up(p.Dir, root)
+		for _, pattern := range p.EmbedPatterns {
+			w.embed(p.Dir, pattern)
+		}
 	}
 	// An import that go found nowhere, or in another module than one whose path
 	// it starts with, changes when a package is added in that one.
@@ -188,6 +192,8 @@ type dirStamper struct {
 	// walked are the directories whose subdirectories are stamped, too. One
 	// that is only in seen still has to be walked when a pattern reaches it.
 	walked map[string]bool
+	// embedWalked tracks directories walked for //go:embed: 1 without all:, 2 with all:.
+	embedWalked map[string]uint8
 }
 
 // stamp records dir, unless it is recorded, and returns what it holds.
@@ -282,4 +288,110 @@ func (d stampedDirs) shows(path string) bool {
 			return false
 		}
 	}
+}
+
+// embed stamps the directories that a //go:embed pattern inspects in dir, so
+// that a go.mod or file added to or removed from an embedded directory — also
+// one that walk skips, such as testdata or a directory with "_" or "." —
+// invalidates the listing.
+func (w *dirStamper) embed(dir, pattern string) {
+	glob, all := strings.CutPrefix(pattern, "all:")
+	if glob == "." || !fs.ValidPath(glob) {
+		return
+	}
+	if _, err := path.Match(glob, ""); err != nil {
+		return
+	}
+	elems := strings.Split(glob, "/")
+	cur := []string{dir}
+	for i, elem := range elems {
+		last := i == len(elems)-1
+		meta := strings.ContainsAny(elem, `*?[\`)
+		var next []string
+		for _, d := range cur {
+			if !meta {
+				if !w.seen[d] {
+					w.stamp(d)
+				}
+				child := filepath.Join(d, elem)
+				fi, err := os.Lstat(child)
+				if err != nil {
+					continue
+				}
+				if !last {
+					if fi.IsDir() || fi.Mode()&fs.ModeSymlink != 0 && isDir(child) {
+						next = append(next, child)
+					}
+				} else if fi.IsDir() && !isEmbedVCS(elem) {
+					w.walkEmbed(child, all)
+				}
+				continue
+			}
+			for _, e := range w.stamp(d) {
+				if ok, _ := path.Match(elem, e.Name()); !ok {
+					continue
+				}
+				child := filepath.Join(d, e.Name())
+				if !last {
+					if e.IsDir() || e.Type()&fs.ModeSymlink != 0 && isDir(child) {
+						next = append(next, child)
+					}
+				} else if e.IsDir() && !isEmbedVCS(e.Name()) {
+					w.walkEmbed(child, all)
+				}
+			}
+		}
+		cur = next
+		if len(cur) == 0 {
+			return
+		}
+	}
+}
+
+// walkEmbed stamps dir and the subdirectories below it that //go:embed reads.
+// A subdirectory with a go.mod is stamped before stopping, so removing its
+// go.mod invalidates the listing too.
+func (w *dirStamper) walkEmbed(dir string, all bool) {
+	need := uint8(1)
+	if all {
+		need = 2
+	}
+	if w.embedWalked[dir] >= need {
+		return
+	}
+	if w.embedWalked == nil {
+		w.embedWalked = map[string]uint8{}
+	}
+	w.embedWalked[dir] = need
+	entries := w.stamp(dir)
+	if hasEmbedGoMod(dir, entries) {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if isEmbedVCS(name) || !all && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+			continue
+		}
+		w.walkEmbed(filepath.Join(dir, name), all)
+	}
+}
+
+func hasEmbedGoMod(dir string, entries []fs.DirEntry) bool {
+	for _, e := range entries {
+		if e.Name() == "go.mod" {
+			if e.Type()&fs.ModeSymlink == 0 {
+				return true
+			}
+			_, err := os.Stat(filepath.Join(dir, "go.mod")) //golyze:ignore local/moduleroot -- go leaves out a directory with any go.mod when it embeds files
+			return err == nil
+		}
+	}
+	return false
+}
+
+func isEmbedVCS(name string) bool {
+	return name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr"
 }

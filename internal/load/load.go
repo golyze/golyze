@@ -39,19 +39,20 @@ type Module struct {
 // variant-qualified import path ("p [p.test]"), which is the only unique key
 // once -test is given.
 type Package struct {
-	ID         string
-	PkgPath    string
-	Name       string
-	Dir        string
-	Sources    []string // the absolute paths of the Go files as written (see Built)
-	OtherFiles []string // non-Go sources (assembly, C), for asmdecl and friends
-	Ignored    []string // files excluded by build constraints, for buildtag
-	Invalid    []string // Go files that go cannot open or parse, some of them in Sources too
-	Embed      []string
-	Module     *Module
-	Standard   bool
-	ForTest    string
-	Errors     []string
+	ID            string
+	PkgPath       string
+	Name          string
+	Dir           string
+	Sources       []string // the absolute paths of the Go files as written (see Built)
+	OtherFiles    []string // non-Go sources (assembly, C), for asmdecl and friends
+	Ignored       []string // files excluded by build constraints, for buildtag
+	Invalid       []string // Go files that go cannot open or parse, some of them in Sources too
+	Embed         []string
+	EmbedPatterns []string
+	Module        *Module
+	Standard      bool
+	ForTest       string
+	Errors        []string
 	// ErrorAt is where go puts Errors[0] when that is in Sources; without
 	// one, its Filename is empty.
 	ErrorAt token.Position
@@ -270,40 +271,44 @@ func Reload(b []byte, o Options) (*Graph, error) {
 }
 
 type listed struct {
-	ImportPath        string
-	Name              string
-	Dir               string
-	GoFiles           []string
-	CgoFiles          []string
-	CompiledGoFiles   []string
-	CFiles            []string
-	CXXFiles          []string
-	MFiles            []string
-	HFiles            []string
-	FFiles            []string
-	SFiles            []string
-	SwigFiles         []string
-	SwigCXXFiles      []string
-	SysoFiles         []string
-	IgnoredGoFiles    []string
-	IgnoredOtherFiles []string
-	InvalidGoFiles    []string
-	EmbedFiles        []string
-	Imports           []string
-	ImportMap         map[string]string
-	Module            *Module
-	Standard          bool
-	DepOnly           bool
-	CgoCFLAGS         []string
-	CgoCPPFLAGS       []string
-	CgoPkgConfig      []string
-	ForTest           string
-	Error             *struct{ Pos, Err string }
-	DepsErrors        []*struct{ Err string }
+	ImportPath         string
+	Name               string
+	Dir                string
+	GoFiles            []string
+	CgoFiles           []string
+	CompiledGoFiles    []string
+	CFiles             []string
+	CXXFiles           []string
+	MFiles             []string
+	HFiles             []string
+	FFiles             []string
+	SFiles             []string
+	SwigFiles          []string
+	SwigCXXFiles       []string
+	SysoFiles          []string
+	IgnoredGoFiles     []string
+	IgnoredOtherFiles  []string
+	InvalidGoFiles     []string
+	EmbedFiles         []string
+	EmbedPatterns      []string
+	TestEmbedPatterns  []string
+	XTestEmbedPatterns []string
+	Imports            []string
+	ImportMap          map[string]string
+	Module             *Module
+	Standard           bool
+	DepOnly            bool
+	CgoCFLAGS          []string
+	CgoCPPFLAGS        []string
+	CgoPkgConfig       []string
+	ForTest            string
+	Error              *struct{ Pos, Err string }
+	DepsErrors         []*struct{ Err string }
 }
 
 const listFields = "ImportPath,Name,Dir,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles," +
-	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,InvalidGoFiles,EmbedFiles,Imports,ImportMap," +
+	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,InvalidGoFiles,EmbedFiles," +
+	"EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,Imports,ImportMap," +
 	"Module,Standard,DepOnly,ForTest,Error,CgoCFLAGS,CgoCPPFLAGS,CgoPkgConfig"
 
 // Options control one load.
@@ -740,6 +745,10 @@ func build(all []*listed, tests bool, edited map[string]string) *Graph {
 		p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)
 		p.Invalid = abs(l.InvalidGoFiles)
 		p.Embed = abs(l.EmbedFiles)
+		p.EmbedPatterns = l.EmbedPatterns
+		if tests && !l.DepOnly {
+			p.EmbedPatterns = slices.Concat(l.EmbedPatterns, l.TestEmbedPatterns, l.XTestEmbedPatterns)
+		}
 		if l.Error != nil {
 			p.Errors = append(p.Errors, l.Error.Err)
 		}

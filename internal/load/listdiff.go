@@ -190,6 +190,7 @@ func comparable(l *listed) *listed {
 	}
 	if c.DepOnly {
 		c.IgnoredGoFiles = slices.DeleteFunc(slices.Clone(c.IgnoredGoFiles), func(f string) bool { return strings.HasSuffix(f, "_test.go") })
+		c.TestEmbedPatterns, c.XTestEmbedPatterns = nil, nil
 	}
 	return &c
 }
