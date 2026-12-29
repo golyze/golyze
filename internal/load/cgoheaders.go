@@ -114,8 +114,7 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 	if len(cc) == 0 {
 		return headerScan{}
 	}
-	// The cgo tool adds -I for the package directory, which <...> needs.
-	args := slices.Concat(cc[1:], []string{"-E", "-w", "-xc"}, flags, gccMachine(g), []string{"-I", ".", "-"})
+	args := slices.Concat(cc[1:], []string{"-E", "-w", "-xc"}, flags, gccMachine(g), []string{"-I", "."})
 	// Files of a package often include the same headers, and one preprocessor
 	// run is enough for them.
 	preambles := map[string]string{}
@@ -138,21 +137,34 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 	if scan, ok := headersFromText(g, o, p, flags, all, since); ok {
 		return scan
 	}
+	// Like the cgo tool, compile a file outside the package directory, and name
+	// that directory last. From standard input, the compiler would look for "..."
+	// there first, and name another header than the one that cgo reads.
+	dir, err := os.MkdirTemp(o.TempDir, "golyze-headers-")
+	if err != nil {
+		return headerScan{}
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
 	system := map[string]bool{}
 	var mu sync.Mutex
 	var failed error
+	n := 0
 	var wg sync.WaitGroup
 	for _, preamble := range preambles {
+		file := filepath.Join(dir, strconv.Itoa(n)+".c")
+		n++
 		wg.Go(func() {
 			preprocessors <- struct{}{}
 			defer func() { <-preprocessors }()
-			cmd := exec.CommandContext(ctx, cc[0], args...)
+			cmd := exec.CommandContext(ctx, cc[0], append(slices.Clone(args), file)...)
 			cmd.Dir = p.Dir
 			cmd.Env = append(slices.Clone(envOrCurrent(o.Env)), "PWD="+p.Dir)
-			cmd.Stdin = strings.NewReader(preamble)
 			var stdout bytes.Buffer
 			cmd.Stdout = &stdout
-			err := runGroup(cmd)
+			err := os.WriteFile(file, []byte(preamble), 0o600)
+			if err == nil {
+				err = runGroup(cmd)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err == nil {

@@ -89,6 +89,37 @@ func testCgoOutputOfAHeaderOutside(t *testing.T, preamble string) {
 	}
 }
 
+// The compiler looks for a "..." in the directory of the file that has it, which
+// for a preamble is one of the cgo tool, and in the package directory last.
+func TestHeaderOfTheNameOfOneInThePackage(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"go.mod":  "module example.com/m\n\ngo 1.27\n",
+		"inc/h.h": "typedef int result;\n",
+		"p/h.h":   "typedef char result;\n",
+		"p/p.go":  "package p\n\n/*\n#cgo CFLAGS: -I${SRCDIR}/../inc\n#include \"h.h\"\n*/\nimport \"C\"\n\nvar R C.result\n",
+	})
+	for _, f := range []string{"inc/h.h", "p/h.h"} {
+		at := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(filepath.Join(root, f), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := Load(Options{Dir: root, Patterns: []string{"./..."}, CgoDir: t.TempDir(), Env: append(os.Environ(), "CGO_ENABLED=1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(g.StopCgo)
+	b := g.ByID["example.com/m/p"].Built()
+	out, err := os.ReadFile(b.GoFiles[0])
+	if err != nil || !strings.Contains(string(out), "type _Ctype_result = _Ctype_int") {
+		t.Fatalf("cgo did not read inc/h.h: %v\n%s", err, out)
+	}
+	if b.HeadersUnknown || !slices.ContainsFunc(b.Headers, func(h Header) bool { return strings.HasSuffix(h.Path, "inc/h.h") }) {
+		t.Errorf("headers %v, unknown %v", b.Headers, b.HeadersUnknown)
+	}
+}
+
 // writeAged writes a file as one that was last changed age ago.
 func writeAged(t *testing.T, path, content string, age time.Duration) {
 	t.Helper()
