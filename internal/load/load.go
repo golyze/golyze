@@ -48,10 +48,13 @@ type Package struct {
 	Ignored    []string // files excluded by build constraints, for buildtag
 	Invalid    []string // Go files that go cannot open or parse, some of them in Sources too
 	Embed      []string
-	Module     *Module
-	Standard   bool
-	ForTest    string
-	Errors     []string
+	// EmbedPatterns are those of the go:embed lines, also in the tests of the
+	// package when it is listed with them.
+	EmbedPatterns []string
+	Module        *Module
+	Standard      bool
+	ForTest       string
+	Errors        []string
 	// ErrorAt is where go puts Errors[0] when that is in Sources; without
 	// one, its Filename is empty.
 	ErrorAt token.Position
@@ -270,40 +273,43 @@ func Reload(b []byte, o Options) (*Graph, error) {
 }
 
 type listed struct {
-	ImportPath        string
-	Name              string
-	Dir               string
-	GoFiles           []string
-	CgoFiles          []string
-	CompiledGoFiles   []string
-	CFiles            []string
-	CXXFiles          []string
-	MFiles            []string
-	HFiles            []string
-	FFiles            []string
-	SFiles            []string
-	SwigFiles         []string
-	SwigCXXFiles      []string
-	SysoFiles         []string
-	IgnoredGoFiles    []string
-	IgnoredOtherFiles []string
-	InvalidGoFiles    []string
-	EmbedFiles        []string
-	Imports           []string
-	ImportMap         map[string]string
-	Module            *Module
-	Standard          bool
-	DepOnly           bool
-	CgoCFLAGS         []string
-	CgoCPPFLAGS       []string
-	CgoPkgConfig      []string
-	ForTest           string
-	Error             *struct{ Pos, Err string }
-	DepsErrors        []*struct{ Err string }
+	ImportPath         string
+	Name               string
+	Dir                string
+	GoFiles            []string
+	CgoFiles           []string
+	CompiledGoFiles    []string
+	CFiles             []string
+	CXXFiles           []string
+	MFiles             []string
+	HFiles             []string
+	FFiles             []string
+	SFiles             []string
+	SwigFiles          []string
+	SwigCXXFiles       []string
+	SysoFiles          []string
+	IgnoredGoFiles     []string
+	IgnoredOtherFiles  []string
+	InvalidGoFiles     []string
+	EmbedPatterns      []string
+	TestEmbedPatterns  []string
+	XTestEmbedPatterns []string
+	EmbedFiles         []string
+	Imports            []string
+	ImportMap          map[string]string
+	Module             *Module
+	Standard           bool
+	DepOnly            bool
+	CgoCFLAGS          []string
+	CgoCPPFLAGS        []string
+	CgoPkgConfig       []string
+	ForTest            string
+	Error              *struct{ Pos, Err string }
+	DepsErrors         []*struct{ Err string }
 }
 
 const listFields = "ImportPath,Name,Dir,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles," +
-	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,InvalidGoFiles,EmbedFiles,Imports,ImportMap," +
+	"SwigFiles,SwigCXXFiles,SysoFiles,IgnoredGoFiles,IgnoredOtherFiles,InvalidGoFiles,EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,EmbedFiles,Imports,ImportMap," +
 	"Module,Standard,DepOnly,ForTest,Error,CgoCFLAGS,CgoCPPFLAGS,CgoPkgConfig"
 
 // Options control one load.
@@ -700,6 +706,11 @@ func decodeListing(r io.Reader) ([]*listed, error) {
 		} else if err != nil {
 			return nil, fmt.Errorf("go list output: %w", err)
 		}
+		if l.DepOnly {
+			// The own lister does not read the tests of a dependency, and no
+			// result needs them.
+			l.TestEmbedPatterns, l.XTestEmbedPatterns = nil, nil
+		}
 		all = append(all, &l)
 	}
 	return all, nil
@@ -740,6 +751,7 @@ func build(all []*listed, tests bool, edited map[string]string) *Graph {
 		p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)
 		p.Invalid = abs(l.InvalidGoFiles)
 		p.Embed = abs(l.EmbedFiles)
+		p.EmbedPatterns = slices.Concat(l.EmbedPatterns, l.TestEmbedPatterns, l.XTestEmbedPatterns)
 		if l.Error != nil {
 			p.Errors = append(p.Errors, l.Error.Err)
 		}

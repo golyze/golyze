@@ -106,6 +106,55 @@ func ResolveEmbed(dir string, patterns []string) ([]string, error) {
 	return out, nil
 }
 
+// EmbedDirs returns the directories whose names decide what ResolveEmbed finds
+// for the patterns, or why it fails: those that a pattern leads through, and
+// those below a directory that it names. A go.mod or a file that comes or goes
+// in one of them changes the answer, also when the pattern has no file now.
+func EmbedDirs(dir string, patterns []string) []string {
+	var dirs []string
+	for _, pattern := range patterns {
+		glob, all := strings.CutPrefix(pattern, "all:")
+		if !validEmbedPattern(glob) {
+			continue
+		}
+		reached := []string{dir}
+		for elem := range strings.SplitSeq(glob, "/") {
+			dirs = append(dirs, reached...)
+			var next []string
+			for _, d := range reached {
+				entries, _ := os.ReadDir(d)
+				for _, e := range entries {
+					if ok, _ := path.Match(elem, e.Name()); !ok {
+						continue
+					}
+					// filepath.Glob follows a link on the way to a file.
+					if fi, err := os.Stat(filepath.Join(d, e.Name())); err == nil && fi.IsDir() {
+						next = append(next, filepath.Join(d, e.Name()))
+					}
+				}
+			}
+			reached = next
+		}
+		for _, top := range reached {
+			_ = filepath.WalkDir(top, func(p string, d fs.DirEntry, err error) error {
+				if d == nil || !d.IsDir() {
+					return nil
+				}
+				if name := d.Name(); p != top && (name == ".git" || !all && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_"))) {
+					return filepath.SkipDir
+				}
+				if err != nil {
+					return nil // called a second time, for a directory that cannot be read
+				}
+				dirs = append(dirs, p)
+				return nil
+			})
+		}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
+}
+
 func validEmbedPattern(p string) bool {
 	return p != "." && fs.ValidPath(p)
 }

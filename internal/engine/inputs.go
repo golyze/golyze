@@ -161,6 +161,13 @@ func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
 			root = p.Module.Dir
 		}
 		w.up(p.Dir, root)
+		// The walks above leave out testdata and names with "_" or ".", which a
+		// pattern of go:embed can name.
+		for _, dir := range load.EmbedDirs(p.Dir, p.EmbedPatterns) {
+			if !w.seen[dir] {
+				w.stamp(dir)
+			}
+		}
 	}
 	// An import that go found nowhere, or in another module than one whose path
 	// it starts with, changes when a package is added in that one.

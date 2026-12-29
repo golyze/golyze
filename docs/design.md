@@ -447,6 +447,7 @@ Beside the listed files and the environment, these decide which packages and fil
 - **The directories of the main modules, and those where a pattern starts,** such as `./testdata/...`.
 - **The directories of all other packages that can change,** with those above them in their module: an import reaches packages in `testdata`, in a directory with `_`, and in a replaced module. golyze does not walk a whole replaced module, since each directory costs a run without changes one more look at the disk.
 - **The directories where an import would be in another module that can change,** when no module has it or a module with a longer path does.
+- **The directories that a `//go:embed` pattern leads through or embeds,** also in `testdata` and below names with `_` or `.`: a `go.mod` in one takes its files out of the package, and a pattern without a file is an error until one is added ([#1171](https://github.com/golyze/golyze/issues/1171)). That costs a run without changes one look at the disk for each directory, beside the one for each embedded file.
 - **Go files that a pattern matches in a directory without a listed package.** A build constraint leaves each of them out, and an edit of one can bring the package back.
 - **Files that go names but cannot use:** a Go file with a malformed `//go:build` line, or a symbolic link that leads nowhere, such as one to code that is not generated yet. The directory of a link does not change when its target appears.
 
