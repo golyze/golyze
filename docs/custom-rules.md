@@ -503,6 +503,14 @@ rules:
 
 **To update**, run `go get github.com/acme/golyze@v1.1.0` and `go mod tidy` in `.golyze/rules`, copy the file again with the commands above, and run `golyze run --new` before the commit (`--new=HEAD` in a repository without a remote). It lists what the new version turns off, but not what its analyzers detect less. A bot such as Renovate raises the version, but does not copy the file.
 
+**When the new version renamed a rule**, `golyze run --new` says after the copy that the old ID went to `off`, or that it is an unknown rule. The diff of `.golyze.base.yaml` shows the new ID. Give it to what the repository has under the old one, its own configuration, comments, baseline and judgments:
+
+```sh
+golyze rule rename local/noprint local/nofmt
+```
+
+Do this before any `golyze baseline update`, which would record the old findings anew and leave the comments and judgments behind. For this change, `golyze run --new` goes on listing the old ID as `off`, and the renamed comments and baseline entries as new, because the name changed in another repository. That does not fail the run.
+
 **In CI**, the same commands and a comparison find a forgotten copy. Without `set -e`, a copy that failed would pass:
 
 ```sh

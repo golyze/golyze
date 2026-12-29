@@ -268,7 +268,7 @@ func (r *renamer) findRule(c *config.Config) error {
 			if possible := engine.AnalyzerName(id); possible != id {
 				return fmt.Errorf("%s cannot be the Name of an analyzer, which has to be a Go identifier, such as %s", id, cmp.Or(possible, "noexit"))
 			}
-			return fmt.Errorf("an analyzer in %s still has the name %s: change its Name to %s first, and golyze does the rest", r.rel(dir), old, id)
+			return fmt.Errorf("an analyzer in %s still has the name %s: change its Name to %s first, or update the module that has the analyzer, and golyze does the rest", r.rel(dir), old, id)
 		}
 		if at := slices.Index(names, id); at >= 0 && slices.Contains(names[at+1:], id) {
 			return fmt.Errorf("two analyzers in %s have the name %s", r.rel(dir), id)
@@ -278,7 +278,7 @@ func (r *renamer) findRule(c *config.Config) error {
 		}
 	}
 	if r.home == "" {
-		return fmt.Errorf("no analyzer in the directories of rules here has the name %s: change the Name of the analyzer first", id)
+		return fmt.Errorf("no analyzer in the directories of rules here has the name %s: change the Name of the analyzer first, or update the module that has it", id)
 	}
 	if !rename.Within(r.top, r.home) {
 		return fmt.Errorf("the rule is in %s, outside this repository or in a copy of another one", r.home)

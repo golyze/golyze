@@ -314,6 +314,38 @@ func TestRenameAfterAMerge(t *testing.T) {
 	}
 }
 
+// The configuration that a repository copies from a shared module has the new ID
+// before the rename, and its own configuration can have the old one.
+func TestRenameAfterACopy(t *testing.T) {
+	const shared = "rules:\n  local/noexit: error\n"
+	for name, own := range map[string]string{
+		"without an entry of its own": "extends: [./.golyze.base.yaml]\n",
+		"with an entry of its own":    "extends: [./.golyze.base.yaml]\nrules:\n  local/noexit: warning\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repository(t, map[string]string{
+				".golyze.base.yaml": shared, ".golyze.yaml": own, "a.go": exits, rulesFile: noExit, "go.mod": "module example.com/m\n\ngo 1.27\n",
+				".golyze/baseline/local/noexit.yaml": "\".:A\": 1\n",
+			})
+			const found = "0 findings (1 in the baseline not shown)\n"
+			wantFindings(t, "recorded", 0, found)
+			copied := strings.Replace(shared, "noexit", "noquit", 1)
+			put(t, map[string]string{".golyze.base.yaml": copied})
+			if files := renames(t); slices.Contains(files, ".golyze.base.yaml") {
+				t.Errorf("listed %q, which has the copy", files)
+			}
+			noMore(t)
+			if got := read(t, ".golyze.base.yaml"); got != copied {
+				t.Errorf("the copy changed:\n%s", got)
+			}
+			if got, want := written(loadRecord(t).Violations), ".:A:local/noquit 1\n"; got != want {
+				t.Errorf("record\n%swant\n%s", got, want)
+			}
+			wantFindings(t, "renamed", 0, found)
+		})
+	}
+}
+
 func TestRenameWithConfig(t *testing.T) {
 	repository(t, map[string]string{"go.mod": goMod, "lint/.golyze.yaml": ownRule, "lint/" + rulesFile: noExit, "a.go": exits})
 	const with, found = "lint/.golyze.yaml", "0 findings (1 in the baseline not shown)\n"
@@ -694,7 +726,7 @@ func TestRenameGoRule(t *testing.T) {
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
 	commitAll(t)
 
-	golyze(2, "an analyzer in .golyze/rules still has the name noexit: change its Name to noquit first", "rule", "rename", "local/noexit", "local/noquit")
+	golyze(2, "an analyzer in .golyze/rules still has the name noexit: change its Name to noquit first, or update the module that has the analyzer", "rule", "rename", "local/noexit", "local/noquit")
 	golyze(2, "no-quit cannot be the Name of an analyzer, which has to be a Go identifier, such as noquit", "rule", "rename", "local/noexit", "local/no-quit")
 	put(t, map[string]string{".golyze/rules/rules.go": strings.Replace(source, `Name: "noexit"`, `Name: "other"`, 1)})
 	golyze(2, "no analyzer in the directories of rules here has the name noquit", "rule", "rename", "local/noexit", "local/noquit")

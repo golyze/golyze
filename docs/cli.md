@@ -101,6 +101,8 @@ It gives a [rule of your own](custom-rules.md) another ID and changes nothing el
 
 **After a merge with a branch from before the rename**, run the same command again. It gives the new ID to what that branch brought under the old one: comments, configurations, recorded violations and judgments. `golyze run` reports the comments and violations until then, and [`golyze rule stats`](#golyze-rule-stats) names the judgments that do not count.
 
+**When a shared module renamed the rule**, take its new version instead of changing the `Name`, and run the command before or after you copy its configuration. [Share rules and levels between repositories](custom-rules.md#share-rules-and-levels-between-repositories) has the steps.
+
 Another rule with the same ID, in a module that does not see this one, is left alone. When you lint with `--config FILE`, pass it here too: golyze then finds the rule with that configuration, and rewrites the comments of all files that no `.golyze.yaml` with another such rule applies to. What the baseline has for the other files counts for that other rule, so `golyze run --config FILE` reports it again.
 
 It writes all files or none, and nothing outside the repository or through a symbolic link. It exits with code 2 and changes nothing when:
