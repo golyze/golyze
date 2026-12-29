@@ -163,9 +163,10 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	if c.err != nil {
 		return nil, c.err
 	}
-	ctx := gobuild.Default
-	ctx.GOPATH, ctx.Dir = "", o.Dir
-	ctx.CgoEnabled, ctx.ToolTags, ctx.ReleaseTags = c.read.CgoEnabled, c.read.ToolTags, c.read.ReleaseTags
+	if o.Known != nil && o.Known.goVersion != env["GOVERSION"] {
+		o.Known = nil // an update of Go can keep the path of its files
+	}
+	ctx := c.ctxt
 	ctx.GOROOT = env["GOROOT"]
 	ctx.GOOS = env["GOOS"]
 	ctx.GOARCH = env["GOARCH"]
@@ -258,14 +259,8 @@ func sameMinor(a, b string) bool {
 type ownContextCall struct {
 	done   chan struct{}
 	cancel context.CancelFunc
-	read   goContext
+	ctxt   gobuild.Context
 	err    error
-}
-
-// goContext is what golyze needs of the go command's build context besides go env.
-type goContext struct {
-	CgoEnabled            bool
-	ToolTags, ReleaseTags []string
 }
 
 func startOwnContext(o Options) *ownContextCall {
@@ -273,11 +268,7 @@ func startOwnContext(o Options) *ownContextCall {
 	c := &ownContextCall{done: make(chan struct{}), cancel: cancel}
 	go func() {
 		defer close(c.done)
-		if k := o.Known; k != nil && len(k.context.ReleaseTags) > 0 {
-			c.read = k.context
-			return
-		}
-		c.read, c.err = ownContext(ctx, o)
+		c.ctxt, c.err = ownContext(ctx, o)
 	}()
 	return c
 }
@@ -292,19 +283,25 @@ func (c *ownContextCall) stop() {
 // ownContext asks the go command for the parts of its build context that
 // go env does not show: the tool tags (experiments on by default, the
 // architecture level) and the release tags.
-func ownContext(ctx context.Context, o Options) (goContext, error) {
+func ownContext(ctx context.Context, o Options) (gobuild.Context, error) {
 	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-f", "{{context.CgoEnabled}}|{{join context.ToolTags \",\"}}|{{join context.ReleaseTags \",\"}}", "unsafe")
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
 	out, err := cmd.Output()
 	if err != nil {
-		return goContext{}, decline("reading the build context: %v", err)
+		return gobuild.Context{}, decline("reading the build context: %v", err)
 	}
 	parts := strings.Split(strings.TrimSpace(string(out)), "|")
 	if len(parts) != 3 {
-		return goContext{}, decline("build context %q", out)
+		return gobuild.Context{}, decline("build context %q", out)
 	}
-	return goContext{parts[0] == "true", splitNonEmpty(parts[1]), splitNonEmpty(parts[2])}, nil
+	c := gobuild.Default
+	c.GOPATH = ""
+	c.CgoEnabled = parts[0] == "true"
+	c.ToolTags = splitNonEmpty(parts[1])
+	c.ReleaseTags = splitNonEmpty(parts[2])
+	c.Dir = o.Dir
+	return c, nil
 }
 
 func splitNonEmpty(s string) []string {

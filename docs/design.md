@@ -322,7 +322,7 @@ The files the lister reads whole (the Go files of non-standard packages) go to t
 
 A process reads each package of the standard library once per build context, however often it lists packages. This keeps the tests fast, which run golyze many times in a process. Packages of modules are not kept that way, since they can change between two runs of one process.
 
-After an edit that needs a new listing, such as an added import, golyze's own lister takes from the listing before what the edit cannot change (`load.Known`): the settings of the go command, and the dependencies outside the directories of the edited files. Reading those again was most of its time. It does so only when the previous run finds nothing but Go files changed. Imports, test copies and errors are worked out anew, so the new listing cannot keep an answer that the edit changed.
+After an edit that needs a new listing, such as an added import, golyze's own lister takes the dependencies outside the directories of the edited files from the listing before (`load.Known`). Reading those again was most of its time. It does so only when nothing but Go files changed since the previous run, and asks the go command for its settings each time: an update of Go can keep every path, and the packages of another version are not taken. Imports, test copies and errors are worked out anew, so the new listing cannot keep an answer that the edit changed.
 
 `bench listdiff` compares the two listings field by field per repository and configuration, and `internal/load/testdata/listown` holds fixtures ported from cmd/go's script tests. Both must stay identical; a difference is a bug in the lister, or a case to add to the fallback.
 

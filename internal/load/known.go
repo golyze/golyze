@@ -6,23 +6,22 @@ import (
 	"slices"
 )
 
-// Known holds what an earlier listing read that is the same since: the settings
-// of the go command, and the packages that it did not match, by import path.
+// Known holds what an earlier listing read of the packages that it did not
+// match, by import path. The directories of these packages are the same since.
 type Known struct {
-	goEnv    map[string]string
-	context  goContext
-	packages map[string]*listed
+	goVersion string // of the standard library in packages
+	packages  map[string]*listed
 }
 
-// Known returns what a listing need not read again when only the edited files
-// changed since that of g: all but these files' directories and the packages of
-// the patterns. Such a listing still resolves every import.
+// Known returns the dependencies in g that none of the edited files is in, for a
+// listing after a run that found nothing else changed. A listing that takes them
+// from here reads only what can be another: it still resolves every import.
 func (g *Graph) Known(edited []string) *Known {
 	dirs := map[string]bool{}
 	for _, f := range edited {
 		dirs[filepath.Dir(f)] = true
 	}
-	k := &Known{goEnv: g.GoEnv, context: g.context, packages: map[string]*listed{}}
+	k := &Known{goVersion: g.GoEnv["GOVERSION"], packages: map[string]*listed{}}
 	for _, r := range g.listed {
 		if r.DepOnly && r.ForTest == "" && r.Error == nil && len(r.InvalidGoFiles) == 0 && !dirs[r.Dir] {
 			k.packages[r.ImportPath] = r

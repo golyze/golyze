@@ -142,7 +142,6 @@ type Graph struct {
 	Sources *Sources
 
 	listed     []*listed
-	context    goContext         // zero after go list
 	edited     map[string]string // Options.Edited
 	pkgConfigs *pkgConfigs
 	cgo        chan struct{} // closed when the cgo packages have their files
@@ -247,14 +246,13 @@ func (g *Graph) startCgo(o Options, spec *speculation) error {
 type listing struct {
 	Packages []*listed
 	GoEnv    map[string]string
-	Context  goContext
 	Tests    bool
 }
 
 // Listing encodes the go list output behind the graph.
 func (g *Graph) Listing(tests bool) ([]byte, error) {
 	var buf bytes.Buffer
-	err := gob.NewEncoder(&buf).Encode(listing{Packages: g.listed, GoEnv: g.GoEnv, Context: g.context, Tests: tests})
+	err := gob.NewEncoder(&buf).Encode(listing{Packages: g.listed, GoEnv: g.GoEnv, Tests: tests})
 	return buf.Bytes(), err
 }
 
@@ -270,7 +268,7 @@ func Reload(b []byte, o Options) (*Graph, error) {
 	}
 	g := build(l.Packages, l.Tests, o.Edited)
 	g.placeErrors(o)
-	g.GoEnv, g.context = l.GoEnv, l.Context
+	g.GoEnv = l.GoEnv
 	return g, g.startCgo(o, nil)
 }
 
@@ -341,7 +339,8 @@ type Options struct {
 	// TempDir is where Load puts what it writes for Edited, or empty for the
 	// system's directory.
 	TempDir string
-	// Known is what golyze's own lister need not read again; go list does.
+	// Known are dependencies that need not be read again; golyze's own lister
+	// takes them, go list does not.
 	Known *Known
 	// Dependencies is set when the packages that the patterns name are not
 	// linted, only used by others (see chooseCgo).
@@ -397,7 +396,7 @@ func Load(o Options) (*Graph, error) {
 			dropEndless(all, ModCacheOf(env))
 			g := build(all, o.Tests, o.Edited)
 			g.Sources = src
-			g.GoEnv, g.context = <-goEnv, ctxc.read
+			g.GoEnv = <-goEnv
 			g.EnvCPU = envCPU
 			g.OwnWall = time.Since(start)
 			return g, g.startCgo(o, <-specs)
@@ -684,9 +683,6 @@ func ReadGoEnv(o Options) map[string]string {
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {
-	if o.Known != nil && len(o.Known.goEnv) > 0 {
-		return o.Known.goEnv, 0
-	}
 	cmd := exec.Command("go", append([]string{"env", "-json"}, GoEnvNames...)...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env

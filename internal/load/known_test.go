@@ -4,7 +4,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 )
@@ -64,8 +63,16 @@ func TestKnownAfterEdit(t *testing.T) {
 	if p := k.packages; p["sort"] == nil || p["example.com/dep"] == nil || p["example.com/m/a"] != nil {
 		t.Errorf("known: %v", slices.Sorted(maps.Keys(p)))
 	}
-	if read, err := ownContext(t.Context(), o); err != nil || !reflect.DeepEqual(k.context, read) || !maps.Equal(k.goEnv, env) {
-		t.Errorf("known: %+v and %v, want %+v and %v, %v", k.context, k.goEnv, read, env, err)
+	c := startOwnContext(o)
+	defer c.stop()
+	of := o
+	of.Known = k
+	if l, err := newOwnLister(of, env, c); err != nil || l.o.Known == nil {
+		t.Errorf("the known packages are not used: %v", err)
+	}
+	of.Known = &Known{goVersion: "go1.26.9", packages: k.packages}
+	if l, err := newOwnLister(of, env, c); err != nil || l.o.Known != nil {
+		t.Errorf("packages of another Go are used: %v", err)
 	}
 	for name, text := range map[string]string{
 		// Its test makes copies of the packages between it and its import.
