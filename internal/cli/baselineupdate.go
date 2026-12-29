@@ -656,12 +656,18 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	for _, m := range u.modules {
 		refused = append(refused, m.refused...)
 	}
-	for i := range refused {
+	lost := u.lostEntries(rel)
+	for i, is := range refused {
+		why := "since the code is new or edited since " + escape.Text(u.change.reference.Name)
 		next := "fix the code, or add a //golyze:ignore comment with a reason"
-		if report.AboutGolyze(refused[i].Linter, refused[i].Rule) && refused[i].Rule != linters.ForeignSuppression {
+		if report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression {
 			next = "fix the code"
 		}
-		refused[i].AddNote("not recorded, since the code is new or edited since " + escape.Text(u.change.reference.Name) + "\nnext: " + next)
+		if l, ok := lost[is]; ok {
+			why += ", but the record had it for the same code until " + l.until
+			next = "if this change reverts " + l.until + ", " + l.edit + ", and run this command again; if not, " + next
+		}
+		refused[i].AddNote("not recorded, " + why + "\nnext: " + next)
 	}
 	refused = append(refused, done.outside...)
 	report.WriteText(w, refused, rel)
