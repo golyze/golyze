@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -850,7 +851,9 @@ func sameFile(a, b string) bool {
 // writeFewer says how many recorded violations are gone and golyze baseline update would
 // take out: all when no Go file is changed, which nil edits stand for, and else those of
 // the declarations that the change edited, removed or moved. dir is where golyze runs.
-func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits *changed.Edits) {
+// updates has the commands that updatesOfRenamed gave: without the settings of one, a
+// second command would take a renamed declaration out of the record and not put it back.
+func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits *changed.Edits, updates map[string]string) {
 	for _, module := range slices.Sorted(maps.Keys(fewer)) {
 		record, err := baseline.Load(module)
 		if err != nil {
@@ -878,7 +881,7 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 		if n == 1 {
 			are = "is"
 		}
-		fmt.Fprintf(w, "%s %s gone; run: %s\n", count(n, "recorded finding"), are, baseline.CommandIn(dir, module, baseline.UpdateCommand))
+		fmt.Fprintf(w, "%s %s gone; run: %s\n", count(n, "recorded finding"), are, baseline.CommandIn(dir, module, cmp.Or(updates[module], baseline.UpdateCommand)))
 	}
 }
 

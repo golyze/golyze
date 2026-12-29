@@ -511,7 +511,9 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
   	Close is gone from internal/db. If you renamed or moved it, run: golyze baseline update
   ```
 
-- **Fixing an issue never fails a run.** When recorded issues are gone from declarations that the change edited, removed or moved, a run of the whole module says so before the last line, in the `text` format: `3 recorded findings are gone; run: golyze baseline update`. When no Go file differs from the default branch, it counts those of the whole module, since the command then takes out all of them. Until then, another issue of the same rule in the same declaration passes too, except with `--new`.
+  When the issue is in a file that only some builds have, the command starts with the settings of that build, such as `GOOS=linux golyze baseline update` for `client_linux.go`. Run it as it is, also on another system.
+
+- **Fixing an issue never fails a run.** When recorded issues are gone from declarations that the change edited, removed or moved, a run of the whole module says so before the last line, in the `text` format: `3 recorded findings are gone; run: golyze baseline update`. Beside the line about a rename, both name the same command. When no Go file differs from the default branch, it counts those of the whole module, since the command then takes out all of them. Until then, another issue of the same rule in the same declaration passes too, except with `--new`.
 - **With files or packages as targets**, only the issues in them are judged and counted in the last line.
 - **`json`** has the number in `InBaseline`, which is left out when it is 0.
 - **`--new`** reports what the change wrote also when it is in the baseline, as described [below](#only-what-a-change-added).
@@ -703,7 +705,7 @@ go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before t
 golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 ```
 
-- **What to do:** leave that code as it is, and run [`golyze baseline update`](#golyze-baseline-update). Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
+- **What to do:** leave that code as it is, and run [the command](#golyze-baseline-update) as the line has it. For issues in files that only some builds have, it starts with a setting such as `GOOS=linux`. Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
 - **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
 - **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its issues the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 

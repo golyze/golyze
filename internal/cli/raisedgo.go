@@ -130,7 +130,8 @@ func (f *findings) withOldWhereImportsBreak() *findings {
 func (r *raisedGo) shows(found []report.Issue, failed []string) []report.RaisedGo {
 	var out []report.RaisedGo
 	for _, l := range r.lines {
-		n, does, byRule := 0, "lists", map[string]int{}
+		does, byRule := "lists", map[string]int{}
+		var shown []report.Issue
 		for _, is := range found {
 			module, e, ok := r.now.EntryOf(is)
 			if !ok || module != filepath.Dir(l.Pos.Filename) || slices.Contains(failed, e.Rule) {
@@ -139,9 +140,10 @@ func (r *raisedGo) shows(found []report.Issue, failed []string) []report.RaisedG
 			if is.Level == "error" {
 				does = "fails on"
 			}
-			n++
+			shown = append(shown, is)
 			byRule[e.Rule]++
 		}
+		n := len(shown)
 		if n == 0 {
 			continue
 		}
@@ -149,15 +151,15 @@ func (r *raisedGo) shows(found []report.Issue, failed []string) []report.RaisedG
 		if n == 1 {
 			them = "it"
 		}
-		raised := report.RaisedGo{Pos: l.Pos}
+		raised := report.RaisedGo{Pos: l.Pos, Command: updateFor(r.now.Tags, shown)}
 		var rules []string
 		for _, rule := range slices.Sorted(maps.Keys(byRule)) {
 			raised.Rules = append(raised.Rules, report.RuleCount{Rule: rule, Count: byRule[rule]})
 			rules = append(rules, fmt.Sprintf("%s %d", rule, byRule[rule]))
 			vet = vet || strings.HasPrefix(rule, "govet/")
 		}
-		raised.Text = fmt.Sprintf("go went from %s to %s, which shows %s in code from before this change (%s); golyze run %s %s until golyze baseline update records %s",
-			l.From, l.To, count(n, "finding"), strings.Join(rules, ", "), does, them, them)
+		raised.Text = fmt.Sprintf("go went from %s to %s, which shows %s in code from before this change (%s); golyze run %s %s until %s records %s",
+			l.From, l.To, count(n, "finding"), strings.Join(rules, ", "), does, them, raised.Command, them)
 		if vet {
 			// It runs some of these checks itself, whatever golyze has recorded.
 			raised.Text += ", and go test can fail on " + them + " too"
