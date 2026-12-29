@@ -45,6 +45,72 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	}
 }
 
+// What --base recorded is gone after an update without it, unless it was committed, and
+// the output says so (#1149).
+func TestBaselineUpdateNamesWhatWasNotCommitted(t *testing.T) {
+	const (
+		old   = "lib:Old:govet/unusedresult 1\n"
+		again = "if golyze baseline update --base REV recorded what was taken out, run that again, and commit the record before the next update\n"
+	)
+	update := func(t *testing.T, code int, want, entries string, args ...string) {
+		t.Helper()
+		got, stdout, stderr := run(append([]string{"baseline", "update"}, args...)...)
+		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
+			t.Errorf("exit %d, want %d\n%swant\n%sstderr: %s", got, code, out, want, stderr)
+		}
+		if got := written(loadRecord(t).Violations); got != entries {
+			t.Errorf("record\n%swant\n%s", got, entries)
+		}
+	}
+	found := func(lines ...string) (out string) {
+		for _, line := range lines {
+			out += "lib/release.go:" + line + " govet/unusedresult\n" + refusedSince("origin/main")
+		}
+		return out
+	}
+	for _, tc := range []struct{ name, code, record, line string }{
+		{"one of two", remove("Old", "a"), old, "1 taken out that was not committed\n"},
+		{"all", "", "", "1 taken out that was not committed\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{"lib/lib.go": libHead + tc.code})
+			succeed(t, "baseline", "update")
+			commitAll(t)
+			git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+			put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x")})
+			commitAll(t)
+			const both = "lib:Release:govet/unusedresult 1\n"
+			update(t, 0, lowered+"1 more\n"+matches, tc.record+both, "--base=HEAD")
+			update(t, 1, found("6")+lowered+tc.line+comparedWith(t, "origin/main")+again+refusedFindings(1), tc.record)
+			// A second run records nothing, and has nothing to take out.
+			update(t, 1, found("6")+comparedWith(t, "origin/main")+refusedFindings(1), tc.record)
+			update(t, 0, lowered+"1 more\n"+matches, tc.record+both, "--base=HEAD")
+			commitAll(t)
+			update(t, 0, matches, tc.record+both)
+		})
+	}
+	t.Run("beside a committed one", func(t *testing.T) {
+		releaseRepo(t)
+		put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x", "y")})
+		commitAll(t)
+		update(t, 0, lowered+"1 more\n"+matches, old+"lib:Release:govet/unusedresult 2\n", "--base=HEAD")
+		// The commit after the record edited the function, so that both are refused.
+		update(t, 1, found("6", "7")+lowered+"1 fewer, 1 taken out that was not committed\n"+comparedWith(t, "origin/main")+again+refusedFindings(2), old)
+	})
+	t.Run("in code that is not committed", func(t *testing.T) {
+		recordedRepo(t, remove("Old", "a"), 1)
+		git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+		put(t, map[string]string{"lib/lib.go": libHead + remove("Old", "a", "b")})
+		path := ".golyze/baseline/govet/unusedresult.yaml"
+		put(t, map[string]string{path: strings.Replace(read(t, path), "1", "2", 1)})
+		code, stdout, stderr := run("baseline", "update")
+		if code != 1 || !strings.Contains(stdout, lowered+"1 taken out that was not committed\n") || strings.Contains(stdout, "--base") {
+			t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
+}
+
 // refusedSince is refusal with another revision than HEAD.
 func refusedSince(rev string) string { return strings.Replace(refusal, "HEAD", rev, 1) }
 

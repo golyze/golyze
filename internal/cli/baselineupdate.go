@@ -226,6 +226,9 @@ type moduleUpdate struct {
 	// dropped are the numbers that dropOff took out, by rule, and unknown those of
 	// rules that this golyze does not have.
 	dropped, unknown map[string]int
+	// uncommitted are the numbers of refused violations that only the working tree had
+	// recorded, by rule.
+	uncommitted map[string]int
 	// gone is how many violations the record keeps that the run saw are gone, since
 	// the change did not touch their code.
 	gone int
@@ -415,7 +418,26 @@ func (u *moduleUpdate) numbers() error {
 		}
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
+	u.uncommitted = u.takenOut(refused)
 	return nil
+}
+
+// takenOut returns, by rule, how many of the refused violations the record had and the
+// one in the last commit does not, as after golyze baseline update --base on a release
+// branch. Once committed, they would have been kept.
+func (u *moduleUpdate) takenOut(refused baseline.Counts) map[string]int {
+	out := baseline.Counts{}
+	head := sync.OnceValue(func() baseline.Counts { return u.change.edits.RecordIn("HEAD", u.dir) })
+	for e, n := range refused {
+		had := u.record.Violations[e]
+		if had <= u.want[e] || head() == nil {
+			continue
+		}
+		if n = min(n, had-max(u.want[e], head()[e])); n > 0 {
+			out[e] = n
+		}
+	}
+	return out.Totals()
 }
 
 // isLocal reports whether a rule that does not exist is gone for good. The rules of the
@@ -661,6 +683,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	writeIgnoredRecord(w, dir, written)
 	u.writeResolved(w, rel)
 	u.writeCompared(w)
+	u.writeUncommitted(w)
 	noteLeftOut(u.now.Issues, u.now.Tags, shownFrom(dir), tagsForRun(u.now, shownFrom(dir)))
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	if code == 0 { // or the errors come first
@@ -712,6 +735,19 @@ func (u *recordUpdate) writeCompared(w io.Writer) {
 		return
 	}
 	fmt.Fprintf(w, "compared with %s, the merge base with %s; if this change started from another commit, as on a release branch, pass that one with --base REV\n", ref.Commit[:min(len(ref.Commit), 12)], escape.Text(ref.Name))
+}
+
+// writeUncommitted says how to keep refused violations that were in the record and not
+// in a commit. With HEAD as the base, the code is not committed either, and no base
+// records it.
+func (u *recordUpdate) writeUncommitted(w io.Writer) {
+	if !slices.ContainsFunc(u.modules, func(m *moduleUpdate) bool { return len(m.uncommitted) > 0 }) {
+		return
+	}
+	if head, err := u.change.repo.Reference("HEAD"); err != nil || head.Commit == u.change.reference.Commit {
+		return
+	}
+	fmt.Fprintln(w, "if golyze baseline update --base REV recorded what was taken out, run that again, and commit the record before the next update")
 }
 
 // toCheck returns those of the files of other builds that can have something to record
@@ -792,9 +828,12 @@ func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) strin
 		if n := more[rule]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d more", n))
 		}
-		dropped := u.dropped[rule]
-		if n := fewer[rule] - dropped; n > 0 {
+		dropped, uncommitted := u.dropped[rule], u.uncommitted[rule]
+		if n := fewer[rule] - dropped - uncommitted; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d fewer", n))
+		}
+		if uncommitted > 0 {
+			parts = append(parts, fmt.Sprintf("%d taken out that %s not committed", uncommitted, map[bool]string{true: "was", false: "were"}[uncommitted == 1]))
 		}
 		if n := moved[rule]; n > 0 && len(parts) == 0 {
 			parts = append(parts, fmt.Sprintf("%d moved", n))
@@ -802,7 +841,7 @@ func (u *moduleUpdate) writeRules(w io.Writer, in string, rel func(string) strin
 		if dropped > 0 {
 			parts = append(parts, fmt.Sprintf("%d dropped where the rule is off", dropped))
 		}
-		if after[rule] == 0 {
+		if after[rule] == 0 && uncommitted == 0 {
 			if dropped == 0 {
 				parts = nil
 			}

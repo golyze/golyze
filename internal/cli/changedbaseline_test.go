@@ -124,7 +124,7 @@ func TestRunChangedReportsWhatIsRecordedByHand(t *testing.T) {
 	if code, stdout, stderr := run("run", "--new=HEAD", "--format", "json"); code != 1 || !strings.Contains(stdout, `"Recorded":[{"Rule":"govet/unusedresult","Count":1}]`) {
 		t.Errorf("json: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	updates(t, 1, added+refusal+lowered+"1 fewer\n"+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
+	updates(t, 1, added+refusal+lowered+"1 taken out that was not committed\n"+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
 	put(t, map[string]string{".golyze/baseline/govet/unusedresult.yaml": "x: 1\n"})
 	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" || !strings.Contains(stderr, "unusedresult.yaml: ") {
 		t.Errorf("unreadable: exit %d, stdout %q, stderr %q", code, stdout, stderr)
