@@ -426,7 +426,7 @@ func countSafe(issues []report.Issue) int {
 
 // packagesOf lists the packages of the main modules and the others that import
 // one of them, and the type errors in those with an edited file.
-func packagesOf(g *load.Graph, roots map[*load.Package]bool, state map[*load.Package]*pkgState) ([]Package, []TypeError) {
+func packagesOf(g *load.Graph, roots map[*load.Package]bool, d *decided) ([]Package, []TypeError) {
 	known := map[*load.Package]bool{}
 	var listed func(p *load.Package) bool
 	listed = func(p *load.Package) bool {
@@ -444,10 +444,8 @@ func packagesOf(g *load.Graph, roots map[*load.Package]bool, state map[*load.Pac
 			continue
 		}
 		pkg := Package{ID: p.ID, Path: strings.TrimSuffix(p.PkgPath, "_test"), Dir: p.Dir, Root: roots[p]}
-		if st := state[p]; st != nil {
-			pkg.Untyped = st.untyped
-			errors = append(errors, st.errors...)
-		}
+		pkg.Untyped = d.outcomes[p].Standing == incomplete
+		errors = append(errors, d.typeErrors[p]...)
 		for _, d := range deps(p) {
 			if listed(d) {
 				pkg.Imports = append(pkg.Imports, d.ID)

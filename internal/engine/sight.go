@@ -27,30 +27,29 @@ type seen struct {
 // that it depends on, does not type-check: types and facts of a package that
 // was left out are missing in those that import it. The errors of the standard
 // library, and of the modules in modcache unless it is "", do not count.
-func lacking(state map[*load.Package]*pkgState, modcache load.ModCache) func(*load.Package) bool {
+func lacking(d *decided, modcache load.ModCache) func(*load.Package) bool {
 	lacking := map[*load.Package]bool{}
 	var lacks func(p *load.Package) bool
 	lacks = func(p *load.Package) bool {
-		st := state[p]
-		// Nothing uses the facts of a skipped package, which was not checked.
-		if st == nil || st.skipped || modcache.Immutable(p) {
+		// Nothing uses the facts of an unreferenced package.
+		if !d.outcomes[p].checked() || modcache.Immutable(p) {
 			return false
 		}
 		if known, ok := lacking[p]; ok {
 			return known
 		}
-		lacking[p] = st.untyped || slices.ContainsFunc(st.depList(p), lacks)
+		lacking[p] = d.outcomes[p].Standing == incomplete || slices.ContainsFunc(d.imports(p), lacks)
 		return lacking[p]
 	}
 	return lacks
 }
 
-// newSeen takes the linted files of a golyze, and its packages.
-func newSeen(s *scope, g *load.Graph, roots []*load.Package, state map[*load.Package]*pkgState) *seen {
-	out := &seen{Files: lintedFiles(s, roots, state), Retired: map[string][]string{}}
+// newSeen takes the linted files of a golyze, and the packages it linted.
+func newSeen(s *scope, roots []*load.Package, modcache load.ModCache, d *decided) *seen {
+	out := &seen{Files: lintedFiles(s, roots, d), Retired: map[string][]string{}}
 	// The errors of a module in the module cache do not come and go with this
 	// code.
-	lacks := lacking(state, g.ModCache())
+	lacks := lacking(d, modcache)
 	for _, p := range roots {
 		if lacks(p) {
 			out.Lacking = append(out.Lacking, p.PkgPath)

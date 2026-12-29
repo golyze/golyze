@@ -6,7 +6,6 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"go/token"
 	"go/types"
 	"io/fs"
 	"os"
@@ -20,7 +19,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
-	"github.com/golyze/golyze/internal/report"
 )
 
 // pkgEntry is what the cache keeps per package: what dependents need (the
@@ -36,27 +34,15 @@ import (
 // Refs, when set, holds what the package refers to in its dependencies:
 // with it, a dependency's API may change as long as those objects do not.
 type pkgEntry struct {
-	Deps        []depRef
-	API         cache.Key
-	FactsDigest cache.Key
-	Beyond      []byte // see pkgState.beyond
+	Deps    []depRef
+	Surface surface
+	Facts   factSet
+	Outcome storedOutcome
 	// Shown are the declarations of dependencies that are on a line whose
 	// number is in a finding. The entry holds while their files are the same up
 	// to those lines.
-	Shown   []shownDeclaration
-	Facts   []byte
-	Issues  []report.Issue
-	Uses    []ruleUse
-	Foreign []foreignComment
-	Unshown []Unshown
-	// Fixes holds the fixes of Issues (see encodeFixes), which writeEntry and
-	// readEntry fill and attach.
-	Fixes []byte
-	// Untyped: see pkgState.untyped.
-	Untyped bool
-	// TestMain: see pkgState.testMain.
-	TestMain token.Position
-	Refs     []byte // an encoded refSet
+	Shown []shownDeclaration
+	Refs  []byte // an encoded refSet
 	// Config is scope.wholeKey, when the entry depends on more of the
 	// configurations than its key covers.
 	Config cache.Key
@@ -64,70 +50,47 @@ type pkgEntry struct {
 	Headers []load.Header
 }
 
+// cachedPackage is an entry that was read, with its outcome restored.
+type cachedPackage struct {
+	pkgEntry
+	outcome outcome
+}
+
 type depRef struct {
 	ID  string
 	API cache.Key
-	// FactsDigest covers pkgState.beyond too when there is one.
+	// FactsDigest covers surface.Beyond too when there is one.
 	FactsDigest cache.Key
 }
 
-// pkgState is a package's standing during one run.
+// pkgState is where a package stands while decide goes through the packages.
 type pkgState struct {
-	testMain token.Position // of check.Unit.TestMain
-	key      cache.Key
-	entry    *pkgEntry // the entry found by key, valid or not
-	decided  bool      // api, digest and facts are final
-	miss     bool      // computed in this run
-	api      cache.Key
-	digest   cache.Key
-	// beyond stands for what a Go rule can find in the package and in all it
-	// imports without a reference to it (see refCutoff.look).
-	// Nil when none does. withBeyond is the digest together with it.
-	beyond     []byte
-	withBeyond cache.Key
-	// For a package computed in this run: whether it was type-checked, its
-	// types when an importer may compare against them, and what its
-	// checked source refers to in its dependencies.
-	checked bool
-	refs    []byte // the entry's Refs, updated when they validated it
-	bundled bool   // a standard library package decided from the bundle
+	key   cache.Key
+	entry *cachedPackage // found by key, valid or not
+	miss  bool           // computed in this run
+	// decided: surface and outcome are final.
+	decided bool
+	surface surface
+	facts   factSet
+	outcome outcome
+	bundled bool // a standard library package decided from the bundle
 	// broken: computed, and failed to parse or check, or imports such a
-	// package. typeErrors: computed, with type errors or missing types.
-	broken, typeErrors bool
+	// package.
+	broken bool
 	// brokenInFull: computed with its function bodies, and did not parse or
 	// imports, directly or not, a package that did not. A later wave reads them
 	// too, or the error in one, or the import only they use, would be gone for
 	// the importers there.
 	brokenInFull bool
-	// untyped: it did not parse or type-check, uses types that do not
-	// exist, or imports a package whose failure skips analyzers, so
-	// findings can be missing.
-	untyped      bool
-	errors       []TypeError // of a package with an edited file
-	types        *types.Package
-	used         []types.Object
-	dot          []string
-	reused       bool // see driver.Finished.Reused
-	imports      []*types.Package
-	foreignTypes []*types.TypeName // the types of other packages its API names, until settled
-	findable     []types.Object    // what a Go rule looks up by name, until settled
-	withFacts    []types.Object    // see driver.Finished.FactObjects, until settled
+	// types are those of a computed package when an importer may compare
+	// against them.
+	types  *types.Package
+	errors []TypeError // of a package with an edited file
 	// rewrite: the entry was found valid through its refSet, so it is
-	// written again with the dependencies' new API hashes.
-	rewrite  bool
-	facts    []byte
-	issues   []report.Issue
-	unshown  []error   // see unitIssues
-	atShadow []Unshown // see unitIssues
-	// suppressions holds the comments of a linted package computed in this
-	// run, uses what they were found to cover, and foreign the comments of
-	// other tools to report.
-	suppressions *suppressions
-	uses         []ruleUse
-	foreign      []foreignComment
-	// skipped: no package of the run refers to it in the source it checks,
-	// so it was neither taken from the cache nor computed.
-	skipped bool
+	// written again with refs, which has the dependencies' new API hashes.
+	rewrite bool
+	refs    []byte
+	unshown []error // see unitIssues
 	// pruned: deps lists the imports the package was checked against, as
 	// its entry records them; otherwise it is checked against all.
 	pruned bool
@@ -141,7 +104,7 @@ func (st *pkgState) depList(p *load.Package) []*load.Package {
 	return deps(p)
 }
 
-func readEntry(store *cache.Store, k cache.Key) *pkgEntry {
+func readEntry(store *cache.Store, k cache.Key) *cachedPackage {
 	if store == nil {
 		return nil
 	}
@@ -150,16 +113,20 @@ func readEntry(store *cache.Store, k cache.Key) *pkgEntry {
 		return nil
 	}
 	var e pkgEntry
-	if gob.NewDecoder(bytes.NewReader(b)).Decode(&e) != nil || !attachFixes(e.Issues, e.Fixes) {
+	if gob.NewDecoder(bytes.NewReader(b)).Decode(&e) != nil {
 		return nil
 	}
-	return &e
+	o, ok := e.Outcome.restore()
+	if !ok || !o.checked() {
+		return nil
+	}
+	return &cachedPackage{e, o}
 }
 
-func writeEntry(store *cache.Store, k cache.Key, e *pkgEntry) {
-	e.Fixes = encodeFixes(e.Issues)
+func writeEntry(store *cache.Store, k cache.Key, e pkgEntry, o outcome) {
+	e.Outcome = o.stored()
 	var buf bytes.Buffer
-	if gob.NewEncoder(&buf).Encode(e) == nil {
+	if gob.NewEncoder(&buf).Encode(&e) == nil {
 		_ = store.Put(cache.Package, k, buf.Bytes())
 	}
 }
@@ -532,7 +499,7 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 	case st == nil:
 		return frozenKey{}
 	case st.bundled: // keyed by toolchain
-		base = st.api
+		base = st.surface.API
 	case st.key != cache.Key{} && f.modcache.Immutable(p):
 		base = st.key
 	default:
@@ -641,8 +608,8 @@ func needed(roots []*load.Package) []*load.Package {
 }
 
 // skipUnreferenced takes each package's imports from its entry, which
-// records those its checked source refers to, and marks skipped the
-// packages that no root reaches through them. A package without an entry
+// records those its checked source refers to, and decides that the packages
+// that no root reaches through them are unreferenced. A package without an entry
 // reaches all its imports until it is computed.
 func skipUnreferenced(g *load.Graph, roots []*load.Package, order []*load.Package, state map[*load.Package]*pkgState) {
 	for _, p := range order {
@@ -681,7 +648,7 @@ func skipUnreferenced(g *load.Graph, roots []*load.Package, order []*load.Packag
 	}
 	for _, p := range order {
 		if st := state[p]; !seen[p] && !st.decided {
-			st.decided, st.skipped = true, true
+			st.decided, st.outcome.Standing = true, unreferenced
 		}
 	}
 }
@@ -699,15 +666,15 @@ func depRefs(p *load.Package, state map[*load.Package]*pkgState) []depRef {
 	out := make([]depRef, len(ds))
 	for i, d := range ds {
 		st := state[d]
-		out[i] = depRef{d.ID, st.api, st.digest}
-		if st.beyond != nil {
-			out[i].FactsDigest = st.withBeyond
+		out[i] = depRef{d.ID, st.surface.API, st.facts.Digest}
+		if st.surface.Beyond != nil {
+			out[i].FactsDigest = st.surface.FactsBeyond
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 
-func valid(e *pkgEntry, refs []depRef) bool {
+func valid(e *cachedPackage, refs []depRef) bool {
 	return e != nil && slices.Equal(e.Deps, refs)
 }

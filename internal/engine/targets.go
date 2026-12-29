@@ -613,11 +613,12 @@ func (t *targets) isNamed(name string) bool {
 // must not change a file whose findings are not reported afterwards.
 // Type errors elsewhere in a named file's package stay: they are why the
 // file was not fully checked.
-func (t *targets) report(p *load.Package, found partPackage) partPackage {
+func (t *targets) report(p *load.Package, found outcome) outcome {
 	if !t.partial[p] {
 		return found
 	}
-	named := partPackage{ID: found.ID}
+	named := found
+	named.Issues, named.Uses, named.Foreign = nil, nil, nil
 	for _, i := range found.Issues {
 		if i.Linter == "typecheck" || t.isNamed(i.Pos.Filename) {
 			if fix := i.Fix(); fix != nil && slices.ContainsFunc(fix.Edits, func(e report.Edit) bool { return !t.isNamed(e.File) }) {

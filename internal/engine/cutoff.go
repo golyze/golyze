@@ -108,7 +108,7 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 	}
 	c.objects.facts = func(p *types.Package) cache.Key {
 		if d, ok := c.placed.Load(p); ok {
-			return c.state[d.(*load.Package)].digest
+			return c.state[d.(*load.Package)].facts.Digest
 		}
 		// Not reached through the imports of a settled package. No case is
 		// known; a hash that never repeats has the importer checked again.
@@ -126,26 +126,44 @@ func (c *refCutoff) records(p *load.Package) bool {
 	return !ok
 }
 
-// finish takes what a computed package's check gives the cutoff, as soon as
-// the package is done: the parts of its API hash that need nothing from
-// other packages, and its references. settle does the rest.
-func (c *refCutoff) finish(p *load.Package, f driver.Finished) {
-	st, u := c.state[p], f.Unit
-	if k, ok := c.frozen.key(p); ok {
-		st.api = k
-		return
+// unsettled is what the check of a package gives the cutoff. The surface and
+// the references of the package follow from it once the packages that it
+// imports have theirs.
+type unsettled struct {
+	// typed: it has types that can change, and all that follows.
+	typed bool
+	// typeErrors: it has type errors or missing types.
+	typeErrors bool
+	// ownAPI is the hash of the package alone, and foreignTypes the types of
+	// other packages that its API names.
+	ownAPI       cache.Key
+	foreignTypes []*types.TypeName
+	findable     []types.Object // what a Go rule looks up by name
+	withFacts    []types.Object // see driver.Finished.FactObjects
+	// What its checked source refers to in its dependencies.
+	used    []types.Object
+	dot     []string
+	reused  bool // see driver.Finished.Reused
+	imports []*types.Package
+}
+
+// finish takes what it needs of a computed package as soon as the package is
+// done, and nothing from other packages. settle does the rest.
+func (c *refCutoff) finish(p *load.Package, f driver.Finished) unsettled {
+	u := f.Unit
+	if !c.records(p) {
+		return unsettled{}
 	}
 	// An importer of a package that failed to parse or check, or that
 	// imports one that did, skips the analyzers that need sound
 	// dependencies: that counts as API.
-	st.broken = u.Types == nil || len(u.ParseErrors) > 0 || u.DepErrors
+	c.state[p].broken = u.Types == nil || len(u.ParseErrors) > 0 || u.DepErrors
 	if u.Types == nil {
-		return
+		return unsettled{}
 	}
-	st.checked = true
-	st.typeErrors = len(u.TypeErrors)+len(u.MissingTypes) > 0
-	st.api, st.foreignTypes = apiHash(u.Types, c.objects, c.wide)
-	for _, tn := range st.foreignTypes {
+	out := unsettled{typed: true, typeErrors: len(u.TypeErrors)+len(u.MissingTypes) > 0, used: f.Refers, dot: f.DotImports, reused: f.Reused, imports: u.Types.Imports()}
+	out.ownAPI, out.foreignTypes = apiHash(u.Types, c.objects, c.wide)
+	for _, tn := range out.foreignTypes {
 		c.objects.prepare(tn)
 	}
 	if c.names != "" {
@@ -154,7 +172,7 @@ func (c *refCutoff) finish(p *load.Package, f driver.Finished) {
 			if strings.Contains(c.names, name) {
 				obj := scope.Lookup(name)
 				c.objects.prepare(obj)
-				st.findable = append(st.findable, obj)
+				out.findable = append(out.findable, obj)
 			}
 		}
 	}
@@ -162,37 +180,42 @@ func (c *refCutoff) finish(p *load.Package, f driver.Finished) {
 		for _, obj := range f.FactObjects {
 			c.objects.prepare(obj)
 		}
-		st.withFacts = f.FactObjects
+		out.withFacts = f.FactObjects
 	}
-	st.used, st.dot, st.imports, st.reused = f.Refers, f.DotImports, u.Types.Imports(), f.Reused
+	return out
 }
 
-// settle completes the API hash of a computed package once its
-// dependencies are settled, since the types it names of theirs are hashed
-// with their facts, and keeps its types when an importer may ask for them.
-func (c *refCutoff) settle(p *load.Package, f driver.Finished) {
-	st, u := c.state[p], f.Unit
-	if !st.checked || !c.records(p) {
-		return
+// settle returns the surface of a computed package once its dependencies have
+// theirs, since the types it names of theirs are hashed with their facts. It
+// keeps the types of the package when an importer may ask for them.
+func (c *refCutoff) settle(p *load.Package, f driver.Finished, own unsettled) surface {
+	if k, ok := c.frozen.key(p); ok {
+		return surface{API: k}
 	}
+	if !own.typed {
+		return surface{}
+	}
+	st, u := c.state[p], f.Unit
 	c.place(u.Types, p)
 	if f.Bodies != nil {
 		c.place(f.Bodies, p)
 	}
-	st.api = deepAPI(st.api, st.foreignTypes, c.objects)
-	st.foreignTypes = nil
+	out := surface{API: deepAPI(own.ownAPI, own.foreignTypes, c.objects)}
 	if st.broken {
-		st.api = cache.NewHasher("broken").Key(st.api).Sum()
+		out.API = cache.NewHasher("broken").Key(out.API).Sum()
 	}
 	if c.wide {
-		c.widen(p)
+		out.API = c.widen(p, out.API)
 	}
-	c.look(p)
+	if out.Beyond = c.look(p, own); out.Beyond != nil {
+		out.FactsBeyond = cache.NewHasher("facts").Key(st.facts.Digest).String(string(out.Beyond)).Sum()
+	}
 	// An importer with an entry asks for the types of a dependency whose
 	// API changed.
-	if (st.entry == nil || st.entry.API != st.api) && c.hasCachedImporter()[p] {
+	if (st.entry == nil || st.entry.Surface.API != out.API) && c.hasCachedImporter()[p] {
 		st.types = u.Types
 	}
+	return out
 }
 
 // place records which package of the graph t, the types of p, and all it
@@ -211,20 +234,19 @@ func (c *refCutoff) place(t *types.Package, p *load.Package) {
 	}
 }
 
-// look sets what stands for all that a Go rule can find in p, and in the
+// look returns what stands for all that a Go rule can find in p, and in the
 // packages it imports, beyond the references of an importer: the objects with a
 // name that the rules look up, the imports and the facts. Nothing about a
 // frozen package can change without its API hash.
-func (c *refCutoff) look(p *load.Package) {
+func (c *refCutoff) look(p *load.Package, own unsettled) []byte {
 	st := c.state[p]
 	if c.wide || !c.far() {
-		return
+		return nil
 	}
 	h := cache.NewHasher("beyond")
-	for _, obj := range st.findable {
+	for _, obj := range own.findable {
 		h.String(obj.Name()).Key(c.objects.hash(obj))
 	}
-	st.findable = nil
 	if c.follows.Imports {
 		h.String(p.PkgPath).String(p.Name)
 		if p.Module != nil {
@@ -235,48 +257,39 @@ func (c *refCutoff) look(p *load.Package) {
 		}
 	}
 	if c.follows.Facts {
-		h.Key(st.digest)
+		h.Key(st.facts.Digest)
 		// Listing the facts gives their objects too. Two of them can have the
 		// same name, so the hashes give the order.
-		keys := make([]cache.Key, len(st.withFacts))
-		for i, obj := range st.withFacts {
+		keys := make([]cache.Key, len(own.withFacts))
+		for i, obj := range own.withFacts {
 			keys[i] = c.objects.hash(obj)
 		}
 		slices.SortFunc(keys, func(a, b cache.Key) int { return bytes.Compare(a[:], b[:]) })
 		for _, k := range keys {
 			h.Key(k)
 		}
-		st.withFacts = nil
 	}
 	for _, d := range slices.SortedFunc(slices.Values(st.depList(p)), func(a, b *load.Package) int { return strings.Compare(a.ID, b.ID) }) {
-		h.String(d.ID).String(string(c.state[d].beyond))
+		h.String(d.ID).String(string(c.state[d].surface.Beyond))
 		if k, ok := c.frozen.key(d); ok {
 			h.Key(k)
 		}
 	}
 	k := h.Sum()
-	st.setBeyond(k[:])
-}
-
-// setBeyond sets beyond, once the digest is final.
-func (st *pkgState) setBeyond(b []byte) {
-	st.beyond = b
-	if b != nil {
-		st.withBeyond = cache.NewHasher("facts").Key(st.digest).String(string(b)).Sum()
-	}
+	return k[:]
 }
 
 // widen adds to the API of a computed package what it imports, and the APIs
 // and facts of its dependencies, when a Go rule may follow them.
-func (c *refCutoff) widen(p *load.Package) {
-	h := cache.NewHasher("wideapi").Key(c.state[p].api)
+func (c *refCutoff) widen(p *load.Package, api cache.Key) cache.Key {
+	h := cache.NewHasher("wideapi").Key(api)
 	for _, path := range slices.Sorted(slices.Values(p.SrcImports)) {
 		h.String(path)
 	}
 	for _, d := range depRefs(p, c.state) {
 		h.String(d.ID).Key(d.API).Key(d.FactsDigest)
 	}
-	c.state[p].api = h.Sum()
+	return h.Sum()
 }
 
 // importersOf marks and returns the packages that a wave of misses leaves no
@@ -365,7 +378,7 @@ func (c *refCutoff) shown(p *load.Package, u *check.Unit, issues []report.Issue,
 
 // stillShown reports whether the files of the declarations that e shows the
 // lines of are the same up to those lines.
-func (c *refCutoff) stillShown(e *pkgEntry) bool {
+func (c *refCutoff) stillShown(e *cachedPackage) bool {
 	for _, s := range e.Shown {
 		if d := c.byID()[s.Pkg]; d == nil || !c.declared.still(d.Dir, s) {
 			return false
@@ -376,19 +389,18 @@ func (c *refCutoff) stillShown(e *pkgEntry) bool {
 
 // refsOf groups what a package computed in this run refers to by
 // dependency, or returns nil when it refers to a package it cannot place.
-func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
-	st := c.state[p]
+func (c *refCutoff) refsOf(p *load.Package, own unsettled) *pendingRefs {
 	// A name the source fails to resolve is in no record, so a package
 	// with errors keeps its entry only while every API it sees holds.
-	if c.off || !st.checked || st.broken || st.typeErrors {
+	if c.off || !own.typed || c.state[p].broken || own.typeErrors {
 		return nil
 	}
 	idx := c.pathsOf(p)
 	pr := &pendingRefs{rs: &refSet{}}
-	for _, path := range st.dot {
+	for _, path := range own.dot {
 		d := idx[path]
 		if d == nil {
-			if st.reused {
+			if own.reused {
 				continue
 			}
 			return nil
@@ -397,7 +409,7 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 	}
 	byDep := map[string][]types.Object{}
 	depAPI := map[string]cache.Key{}
-	for _, obj := range st.used {
+	for _, obj := range own.used {
 		if obj == nil {
 			return nil
 		}
@@ -407,20 +419,20 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 		}
 		d := idx[path]
 		if d == nil {
-			if st.reused {
+			if own.reused {
 				continue
 			}
 			return nil
 		}
 		if !d.Standard {
 			byDep[d.ID] = append(byDep[d.ID], obj)
-			depAPI[d.ID] = c.state[d].api
+			depAPI[d.ID] = c.state[d].surface.API
 		}
 	}
 	// An import p refers to nothing of (a blank one) is recorded with no
 	// objects: its package's name and whether it is broken still count.
 	depPkg := map[string]*types.Package{}
-	for _, ip := range st.imports {
+	for _, ip := range own.imports {
 		d := idx[ip.Path()]
 		if d == nil {
 			if ip.Path() == "unsafe" || ip.Path() == "C" {
@@ -432,7 +444,7 @@ func (c *refCutoff) refsOf(p *load.Package) *pendingRefs {
 			depPkg[d.ID] = ip
 			if _, ok := byDep[d.ID]; !ok {
 				byDep[d.ID] = nil
-				depAPI[d.ID] = c.state[d].api
+				depAPI[d.ID] = c.state[d].surface.API
 			}
 		}
 	}
@@ -515,7 +527,7 @@ func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 		if ds.broken {
 			return false
 		}
-		k, ok := r.hashUnder(ds.api)
+		k, ok := r.hashUnder(ds.surface.API)
 		if !ok && ds.types != nil {
 			k, ok = c.objects.hashObjects(ds.types, r.Names)
 		}
@@ -528,7 +540,7 @@ func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 	}
 	for i := range rs.Deps {
 		if d := byID[rs.Deps[i].Pkg]; d != nil {
-			rs.Deps[i].moveTo(c.state[d].api, rs.Deps[i].Hash)
+			rs.Deps[i].moveTo(c.state[d].surface.API, rs.Deps[i].Hash)
 		}
 	}
 	st.refs = encodeRefs(rs)
