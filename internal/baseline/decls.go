@@ -47,7 +47,7 @@ func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 		case *ast.FuncDecl:
 			add(funcName(decl), decl, decl.Doc, false)
 		case *ast.GenDecl:
-			// In a group, what is not in one of its parts goes by the first.
+			// In a group, what belongs to none of its parts goes by the first.
 			first := ""
 			for _, s := range decl.Specs {
 				name, doc := specName(s)
@@ -77,21 +77,32 @@ const FileMark = "@"
 // `_` also name the file, as in `init@a.go`, and what is outside a declaration
 // has only the file.
 func (d *Decls) At(line, column int) string {
+	if s, ok := Find(d.spans, func(s Span) Span { return s }, line, column); ok {
+		return s.Name
+	}
+	return FileMark + d.file
+}
+
+// Find returns the declaration that a position belongs to, of those of a file in the
+// order of Spans: the one around it, or for a comment at the end of a line the one that
+// ends there. In a group, the one that ends there comes before the group.
+func Find[T any](decls []T, span func(T) Span, line, column int) (found T, ok bool) {
 	after := func(p token.Position) bool { return line > p.Line || line == p.Line && column >= p.Column }
-	beside := ""
-	for _, s := range d.spans {
+	from := 0 // where found starts
+	for _, d := range decls {
+		s := span(d)
 		switch {
 		case !after(s.From):
 		case !after(s.To):
-			return s.Name
-		case beside == "" && line == s.To.Line:
-			beside = s.Name // a comment at the end of the line
+			if ok && s.Group && from > s.From.Offset {
+				return found, true
+			}
+			return d, true
+		case !ok && line == s.To.Line:
+			found, from, ok = d, s.From.Offset, true
 		}
 	}
-	if beside != "" {
-		return beside
-	}
-	return FileMark + d.file
+	return found, ok
 }
 
 // Lines returns the first and last line of what At gives a name to, in a file of
