@@ -36,6 +36,7 @@ type options struct {
 	only, onlyTree     *regexp.Regexp
 	procs              int
 	sequences          int
+	goCaches           []string
 	seed               uint64
 	verbose            bool
 }
@@ -85,6 +86,9 @@ func run(o options) error {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
+	if o.goCaches, err = goCaches(); err != nil {
+		return err
+	}
 	all := trees()
 	if o.source != "" {
 		t, err := goRulesTree(o.source)
@@ -163,6 +167,25 @@ func run(o options) error {
 		errs = append(errs, errors.New("the cache changes what golyze reports"))
 	}
 	return errors.Join(errs...)
+}
+
+// goCaches returns the settings for the go command's own caches. By default they
+// are in the home directory, which is a part of each tree: go would then fill them
+// anew for each, and the changes would be made to thousands of modules in them.
+func goCaches() ([]string, error) {
+	names := []string{"GOCACHE", "GOMODCACHE"}
+	out, err := exec.Command("go", append([]string{"env"}, names...)...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("go env: %w", err)
+	}
+	dirs := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(dirs) != len(names) {
+		return nil, fmt.Errorf("go env: %q", out)
+	}
+	for i := range names {
+		names[i] += "=" + dirs[i]
+	}
+	return names, nil
 }
 
 // plan lints a tree below strace and returns the changes to make.
@@ -249,7 +272,7 @@ func (o options) copyOf(t tree, tmp string) (*treeCopy, error) {
 	}); err != nil {
 		return nil, err
 	}
-	env := []string{"HOME=" + filepath.Join(c.root, "home"), "XDG_CONFIG_HOME=", "GOMAXPROCS=2"}
+	env := append([]string{"HOME=" + filepath.Join(c.root, "home"), "XDG_CONFIG_HOME=", "GOMAXPROCS=2"}, o.goCaches...)
 	if !t.cgo {
 		// golyze ships what it knows of the standard library for this build, and
 		// would compute it again in each run on an empty cache for others.
