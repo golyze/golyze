@@ -4,29 +4,35 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestCommitted(t *testing.T) {
-	r := newRepo(t, map[string]string{"m/a/x": "1\n2\n", "m/a/empty": "", "m/a/below/y": "3", "m/ab/z": "4"})
+	r := newRepo(t, map[string]string{"m/a/x": "1\n2\n", "m/a/empty": "", "m/a/below/y": "3", "n/a/z": "4", "a/other": "5"})
 	if err := os.Symlink("x", filepath.Join(r.Root, "m/a/link")); err != nil {
 		t.Fatal(err)
 	}
 	r.commit()
-	r.write(map[string]string{"m/a/x": "changed", "m/a/new": "5"})
+	r.write(map[string]string{"m/a/x": "changed", "m/a/new": "6"})
 	r.run("add", "-A")
-	module := filepath.Join(r.Root, "m")
-	want := `map["empty":"" "x":"1\n2\n"] <nil>`
+	inA := func(file string) bool {
+		return filepath.Base(filepath.Dir(file)) == "a" && filepath.Base(file) != "other"
+	}
 	for range 2 {
-		files, err := Committed(module, filepath.Join(module, "a"))
-		if got := fmt.Sprintf("%q %v", files, err); got != want {
+		top, files, err := Committed(filepath.Join(r.Root, "m"), inA)
+		got := map[string]string{}
+		for file, data := range files {
+			got[filepath.ToSlash(strings.TrimPrefix(file, top))] = string(data)
+		}
+		if got, want := fmt.Sprintf("%q %v", got, err), `map["/m/a/empty":"" "/m/a/x":"1\n2\n" "/n/a/z":"4"] <nil>`; got != want {
 			t.Errorf("%s, want %s", got, want)
 		}
-		if err := os.RemoveAll(filepath.Join(module, "a")); err != nil {
+		if err := os.RemoveAll(filepath.Join(r.Root, "m/a")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if files, err := Committed(module, filepath.Join(module, "none")); len(files) > 0 || err != nil {
-		t.Errorf("a directory that is not there: %q, %v", files, err)
+	if _, files, err := Committed(r.Root, func(string) bool { return false }); len(files) > 0 || err != nil {
+		t.Errorf("none is wanted: %q, %v", files, err)
 	}
 }

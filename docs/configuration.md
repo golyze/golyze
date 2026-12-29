@@ -203,7 +203,7 @@ A `.golyze.yaml` applies to every module below it that has none of its own, so o
 
   `work` includes a module that is added to `go.work` later, and passes over one without Go packages, which is a usage error when a target such as `./tools/...` names it. When there is a file or directory with the name `work`, golyze takes the word for that path: name the modules instead.
 
-  At a root without a `go.mod`, `golyze run`, `golyze baseline` and `golyze baseline update` need a target, and without one exit with 2 and print the command to run. `golyze rule stats`, `held`, `sample` and `demote` are about one module: run them in it.
+  At a root without a `go.mod`, `golyze run`, `golyze baseline` and `golyze baseline update` need a target, and without one exit with 2 and print the command to run. `golyze rule stats`, `held` and `sample` are about one module: run them in it. `golyze rule demote` runs at the root, for the levels in its `.golyze.yaml`, and counts the judgments of all modules that take them.
 
 - **Without one**, no single run covers several modules. Run each command in each module:
 
@@ -406,6 +406,7 @@ jobs:
 
 - **Who merges the pull request decides about the lower level**, with the numbers in its description, so do not merge it automatically.
 - **To keep the rule at `error`**, close the pull request, and narrow the rule by the reasons that `golyze rule stats <rule>` prints, or take the [mark](custom-rules.md#style-rules) off a rule of your own. Otherwise the next run opens it again.
+- **Several modules:** run the command where the `.golyze.yaml` with the levels is. It counts the judgments of [every module that shares an entry](cli.md#golyze-rule-demote). At the root of a workspace without a `go.mod`, set `go-version-file: go.work`.
 - **Permissions:** the repository setting that lets GitHub Actions create pull requests must be on. A pull request opened with `github.token` starts no other workflows, so when yours needs checks to merge, use the token of a GitHub App.
 - **Go rules run in this job**, and what they leave behind can reach the token of the step after them and get into the pull request. To keep the two apart, run the command in a job with `contents: read`, and give a second job the change as a patch: the `git ls-files` line above, and then `git diff --cached --binary`, and there `git apply --index --allow-empty`. Let the second job fail when `git diff --cached --quiet --no-renames -- . ':(exclude,glob)**/.golyze.yaml'` does, which finds a change to any other file. Exclude the files that `extends` names too.
 

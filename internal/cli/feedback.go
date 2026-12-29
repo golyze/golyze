@@ -119,7 +119,11 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 		}
 	}
 	if len(res.Untyped) > 0 {
-		fmt.Fprintln(stderr, "golyze: findings can be missing, since some packages do not compile; golyze run says why")
+		of, there := "", ""
+		if !sameFile(root, load.ModuleRoot(dir)) {
+			of, there = " of "+shownFrom(real(dir))(real(root)), " there"
+		}
+		fmt.Fprintf(stderr, "golyze: findings can be missing, since some packages%s do not compile; golyze run%s says why\n", of, there)
 	}
 	j = &judging{dir: dir, root: root, rule: rule, lookup: lookup, res: res, rules: res.RuleReader(), files: map[string][]string{}}
 	if rule == "" {

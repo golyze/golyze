@@ -9,32 +9,29 @@ import (
 	"strings"
 )
 
-// Committed returns, by name, the files that the commit checked out has directly in
-// dir, a directory of the repository that module is in. The working tree does not
+// Committed returns the top of the repository that dir is in and, by their absolute
+// names, the files of the commit checked out that want takes. The working tree does not
 // matter: a file that is only there is left out, and one that was changed or deleted
-// there is as it was committed. dir need not exist there.
-func Committed(module, dir string) (map[string][]byte, error) {
-	r, err := open(module, "golyze needs git to tell what is committed: %v", "only what is committed counts, and git finds no working tree here: %v")
+// there is as it was committed.
+func Committed(dir string, want func(file string) bool) (top string, files map[string][]byte, err error) {
+	r, err := open(dir, "golyze needs git to tell what is committed: %v", "only what is committed counts, and git finds no working tree here: %v")
 	if err != nil {
-		return nil, err
-	}
-	real, err := filepath.EvalSymlinks(module)
-	if err != nil {
-		return nil, err
-	}
-	below, err := filepath.Rel(module, dir)
-	if err != nil {
-		return nil, err
-	}
-	in, ok := relTo(r.Root, filepath.Join(real, below))
-	if !ok {
-		return nil, fmt.Errorf("%s is outside the repository in %s", dir, r.Root)
+		return "", nil, err
 	}
 	head := r.commit("HEAD")
 	if head == "" {
-		return nil, nil // no commit yet
+		return r.Root, nil, nil // no commit yet
 	}
-	return r.filesIn(head, in)
+	at := func(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }
+	found, err := r.filesOf(func(name string) bool { return want(at(name)) }, "-r", head)
+	if err != nil {
+		return "", nil, err
+	}
+	files = map[string][]byte{}
+	for name, data := range found {
+		files[at(name)] = data
+	}
+	return r.Root, files, nil
 }
 
 // FilesAt returns the files that a directory of the repository, given by its absolute
@@ -47,7 +44,15 @@ func (r *Repo) FilesAt(ref Reference, dir string) (map[string][]byte, error) {
 	if !ok {
 		return nil, nil
 	}
-	return r.filesIn(ref.Commit, in, "-r")
+	found, err := r.filesOf(func(string) bool { return true }, "-r", ref.Commit, "--", in+"/")
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for name, data := range found {
+		files[strings.TrimPrefix(name, in+"/")] = data
+	}
+	return files, nil
 }
 
 // Differs reports whether a file, given by its absolute name, is not as it was at ref.
@@ -90,9 +95,10 @@ func (r *Repo) Unmerged(dir string) ([]string, error) {
 	return out, nil
 }
 
-// filesIn returns the files that a commit has in a directory, or with -r also below.
-func (r *Repo) filesIn(commit, in string, flags ...string) (map[string][]byte, error) {
-	list, err := r.git(call{}, slices.Concat([]string{"ls-tree", "-z", "--full-tree"}, flags, []string{commit, "--", in + "/"})...)
+// filesOf returns the files that want takes of those that git ls-tree lists, by their
+// names from the top.
+func (r *Repo) filesOf(want func(name string) bool, args ...string) (map[string][]byte, error) {
+	list, err := r.git(call{}, append([]string{"ls-tree", "-z", "--full-tree"}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -102,10 +108,10 @@ func (r *Repo) filesIn(commit, in string, flags ...string) (map[string][]byte, e
 		about, name, ok := strings.Cut(entry, "\t")
 		fields := strings.Fields(about)
 		// A symbolic link is a blob too, and has another mode.
-		if !ok || len(fields) != 3 || !strings.HasPrefix(fields[0], "100") {
+		if !ok || len(fields) != 3 || !strings.HasPrefix(fields[0], "100") || !want(name) {
 			continue
 		}
-		names = append(names, strings.TrimPrefix(name, in+"/"))
+		names = append(names, name)
 		ask.WriteString(fields[2] + "\n")
 	}
 	if len(names) == 0 {

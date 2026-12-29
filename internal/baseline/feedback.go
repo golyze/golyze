@@ -164,20 +164,26 @@ func (j Judgment) Within(from, root string) (in Judgment, ok bool) {
 	return j, true
 }
 
-// JudgmentsIn is Judgments with the files of the FeedbackDir given by name.
-func JudgmentsIn(root string, files map[string][]byte) ([]Judgment, error) {
-	var out []Judgment
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if !isJudgment(name) {
-			continue
-		}
-		path := filepath.Join(FeedbackDir(root), name)
-		j, err := parseJudgment(files[name])
+// JudgedIn returns the directory of the module whose FeedbackDir has the file of a
+// judgment, and "" for any other file.
+func JudgedIn(path string) string {
+	module := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	if !isJudgment(filepath.Base(path)) || filepath.Dir(path) != FeedbackDir(module) {
+		return ""
+	}
+	return module
+}
+
+// JudgmentsIn reads files, by their paths, as Judgments does, for each JudgedIn.
+func JudgmentsIn(files map[string][]byte) (map[string][]Judgment, error) {
+	out := map[string][]Judgment{}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		j, err := parseJudgment(files[path])
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", escape.Text(path), err)
 		}
 		j.Path = path
-		out = append(out, j)
+		out[JudgedIn(path)] = append(out[JudgedIn(path)], j)
 	}
 	return out, nil
 }
