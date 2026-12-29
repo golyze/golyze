@@ -62,6 +62,9 @@ func TestCachedEdits(t *testing.T) {
 	insideTagged := maps.Clone(inside)
 	maps.Copy(insideTagged, never("m/testdata/lib/tag/tag.go"))
 	ruleModule := cachetest.Files{"m/.golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n", "m/.golyze/rules/r.go": "package rules\n", "m/.golyze/rules/added/": ""}
+	embeds := func(pattern, file string) cachetest.Files {
+		return cachetest.Files{file: "x\n", "m/embeds/e.go": "package embeds\n\nimport \"embed\"\n\n//go:embed " + pattern + "\nvar Files embed.FS\n"}
+	}
 
 	for _, tc := range []struct {
 		name  string
@@ -116,6 +119,9 @@ func TestCachedEdits(t *testing.T) {
 		{name: "vendor directory added to a workspace", rules: []string{deprecated}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Write: cachetest.Files{"vendor/modules.txt": "## workspace\n"}}},
 		{name: "only file back in a package named by its import path", rules: []string{deprecated}, files: cachetest.Files{"m/remove/r.go": "//go:build never\n\n" + module["m/remove/r.go"]}, args: "example.com/m/...", edit: cachetest.Edit{Write: cachetest.Files{"m/remove/r.go": module["m/remove/r.go"]}}},
 		{name: "embedded file edited", rules: []string{deprecated}, edit: cachetest.Edit{Write: appended("m/embed/data.txt", "more")}, same: true},
+		{name: "go.mod added in an embedded directory called testdata", rules: []string{deprecated}, files: embeds("testdata", "m/embeds/testdata/sub/a.txt"), edit: cachetest.Edit{Write: cachetest.Files{"m/embeds/testdata/sub/go.mod": "module example.com/other\n"}}},
+		{name: "only file of an embedded directory with _ deleted", rules: []string{deprecated}, files: embeds("_assets/*", "m/embeds/_assets/sub/a.txt"), edit: cachetest.Edit{Remove: []string{"m/embeds/_assets/sub/a.txt"}}},
+		{name: "file added for a pattern of go:embed that had none", rules: []string{deprecated}, files: embeds(".dot/*.txt", "m/embeds/.dot/a.md"), edit: cachetest.Edit{Write: cachetest.Files{"m/embeds/.dot/a.txt": "a\n"}}},
 		// golyze skips app.ts, but without it the arguments are wrong.
 		{name: "skipped argument deleted", rules: []string{deprecated}, files: cachetest.Files{"m/_web/app.ts": ""}, args: "remove/r.go ./_web/app.ts", edit: cachetest.Edit{Remove: []string{"m/_web/app.ts"}}},
 
