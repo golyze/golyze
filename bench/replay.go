@@ -106,9 +106,6 @@ func replayRepo(c *Corpus, w Workdir, r Repo, tools []linter, o replayOpts, dir 
 	warm := map[string]string{}
 	for _, t := range tools {
 		warm[t.name] = filepath.Join(dir, r.Name+"-cache-"+t.name)
-		if err := removeAll(warm[t.name]); err != nil {
-			return nil, err
-		}
 		defer func() { _ = os.RemoveAll(warm[t.name]) }()
 	}
 	for i, e := range edits {
@@ -138,7 +135,9 @@ func replayRepo(c *Corpus, w Workdir, r Repo, tools []linter, o replayOpts, dir 
 	return samples, nil
 }
 
-// replayOne leaves the file as it was found, whatever happens.
+// replayOne leaves the file as it was found, whatever happens. The state after
+// every edit is that of HEAD, so it empties the warm cache first: after an
+// earlier edit it would hold the results that this run is timed to compute.
 func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path string, warm runOpts, fresh *runOpts) (s ReplaySample, err error) {
 	defer func() {
 		if rerr := saveFile(path, e.after); err == nil {
@@ -146,6 +145,9 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 		}
 	}()
 	if err := saveFile(path, e.before); err != nil {
+		return s, err
+	}
+	if err := removeAll(warm.cache); err != nil {
 		return s, err
 	}
 	// The state before the edit may not compile. Its issues, type errors
