@@ -546,7 +546,7 @@ func (b builds) wanted(o load.Options, lookup *config.Lookup, g *load.Graph) (bu
 		}
 	}
 	slices.SortFunc(configs, func(a, c *config.Config) int { return cmp.Compare(a.Path, c.Path) })
-	if !slices.ContainsFunc(configs, func(c *config.Config) bool { return sameTags(c.BuildTags(), b.tags) }) {
+	if !slices.ContainsFunc(configs, func(c *config.Config) bool { return SameTags(c.BuildTags(), b.tags) }) {
 		// The tags may leave out every file of the configuration that sets
 		// others.
 		others, _ := leftOut(o, lookup, moduleAbove(o.Dir))
@@ -561,16 +561,17 @@ func (b builds) wanted(o load.Options, lookup *config.Lookup, g *load.Graph) (bu
 	for i, c := range configs {
 		if i == 0 {
 			out.by, out.tags = c, c.BuildTags()
-		} else if !sameTags(c.BuildTags(), out.tags) {
+		} else if !SameTags(c.BuildTags(), out.tags) {
 			return b, differentBuilds(out.by, c)
 		}
 	}
 	return out, nil
 }
 
-func (b builds) same(o builds) bool { return sameTags(b.tags, o.tags) && b.tests == o.tests }
+func (b builds) same(o builds) bool { return SameTags(b.tags, o.tags) && b.tests == o.tests }
 
-func sameTags(a, b []string) bool {
+// SameTags reports whether two lists have the same build tags.
+func SameTags(a, b []string) bool {
 	set := func(tags []string) []string { return slices.Compact(slices.Sorted(slices.Values(tags))) }
 	return slices.Equal(set(a), set(b))
 }
@@ -652,7 +653,7 @@ func leftOut(o load.Options, lookup *config.Lookup, modules map[string]string) (
 			return
 		}
 		c, err := lookup.In(dir)
-		if err == nil && sameTags(c.BuildTags(), o.Tags) {
+		if err == nil && SameTags(c.BuildTags(), o.Tags) {
 			mu.Lock()
 			defer mu.Unlock()
 			for _, f := range c.Files {
@@ -727,7 +728,7 @@ func (s *scope) checkLeftOut(o load.Options, seen []string, listed bool) error {
 	others, of := leftOut(o, s.lookup, modules)
 	for _, c := range others {
 		for _, p := range s.configs {
-			if sameTags(p.BuildTags(), o.Tags) {
+			if SameTags(p.BuildTags(), o.Tags) {
 				return differentBuilds(p, c)
 			}
 		}
