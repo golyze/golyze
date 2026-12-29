@@ -222,3 +222,24 @@ func TestRunNewWithARaisedGoLineAndAFileThatCameIntoTheBuild(t *testing.T) {
 		"1 finding is in code that this change did not edit (h.go:3): fix it if you can; the same command records it too\n"+
 		"1 new since HEAD (2 existing not shown)\n")
 }
+
+// The line above is about the other module, so "the same command" would be the wrong one.
+func TestRunNewWithFilesThatCameIntoTheBuildOfTwoModules(t *testing.T) {
+	const tag = "//go:build e2e\n\n"
+	real := func(name string) string {
+		return "package " + name + "\n\nimport \"fmt\"\n\nfunc G() { fmt.Printf(\"%d\", \"x\") }\n"
+	}
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
+	repository(t, map[string]string{
+		"go.work": workspaceOf("./a", "./b"), ".golyze.yaml": "rules:\n  govet/printf: error\n  unused/unused-object: error\n",
+		"a/go.mod": mod("a"), "a/g.go": tag + real("a"), "a/s.go": "//go:build !e2e\n\npackage a\n\nfunc G() { helper() }\n", "a/h.go": "package a\n\nfunc helper() {}\n",
+		"b/go.mod": mod("b"), "b/g.go": tag + real("b"), "b/b.go": "package b\n",
+	})
+	put(t, map[string]string{"a/g.go": real("a"), "b/g.go": real("b")})
+	removed(t, "a/s.go")
+	shows := func(module string) string {
+		return module + "/g.go came into the build, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until (cd '" + module + "' && golyze baseline update) records it, and go test can fail on it too\n"
+	}
+	wantRaised(t, 1, "a/h.go:3:6: func helper is unused (unused/unused-object)\n"+shows("a")+shows("b")+
+		unedited("(cd 'a' && golyze baseline update)", "a/h.go:3")+"1 new since HEAD (2 existing not shown)\n", "work")
+}

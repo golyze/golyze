@@ -19,7 +19,7 @@ import (
 // not edit.
 type uneditedCode struct {
 	report.Unedited
-	// named: another line, about old findings, names the same command.
+	// named: the line above, about old findings of the module, names the same command.
 	named bool
 }
 
@@ -54,9 +54,12 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 			continue
 		}
 		u := uneditedCode{Unedited: report.Unedited{Command: c.updateIn(dir, config, base, module, found)}}
-		u.named = slices.ContainsFunc(c.raisedGo, func(r report.RaisedGo) bool {
-			return u.Command == r.Command && sameFile(filepath.Dir(r.Pos.Filename), module)
-		}) || slices.ContainsFunc(c.intoBuild, func(b *broughtIn) bool { return u.Command == b.command && module == b.module })
+		// The order is that of writeText.
+		if n := len(c.intoBuild); len(out) == 0 && n > 0 {
+			u.named = u.Command == c.intoBuild[n-1].command && module == c.intoBuild[n-1].module
+		} else if n := len(c.raisedGo); len(out) == 0 && n > 0 {
+			u.named = u.Command == c.raisedGo[n-1].Command && sameFile(filepath.Dir(c.raisedGo[n-1].Pos.Filename), module)
+		}
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})
 		}

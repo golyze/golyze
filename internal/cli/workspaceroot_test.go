@@ -2,11 +2,16 @@ package cli
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/baseline"
 )
 
 // What an error says to run must work as it is printed.
@@ -104,6 +109,96 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 	for _, args := range [][]string{{"run"}, {"baseline"}, {"baseline", "update"}, {"rule", "stats"}} {
 		if code, stdout, stderr := run(args...); code != 0 || strings.Contains(stdout+stderr, "workspace") {
 			t.Errorf("golyze %s in a module of the root: exit %d\n%s%s", strings.Join(args, " "), code, stdout, stderr)
+		}
+	}
+}
+
+// Without the settings of the run, the command would check another build and pass.
+func TestCommandsAboveTheModulesOfAWorkspaceKeepTheBuild(t *testing.T) {
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
+	files := map[string]string{
+		"go.work": workspaceOf("./a"), "with b.work": workspaceOf("./a", "./b"), ".golyze.yaml": "rules:\n  govet/printf: error\n",
+		"a/go.mod": mod("a"), "a/a.go": "package a\n", "b/go.mod": mod("b"), "b/b.go": "package b\n",
+	}
+	changed := map[string]string{
+		"a/tag.go": "//go:build integration\n\npackage a\n", "a/not.go": "//go:build !slow\n\npackage a\n", "a/x_plan9.go": "package a\n", "b/c.go": "package b\n",
+	}
+	maps.Copy(files, changed)
+	branch(t, files)
+	for name, code := range changed {
+		put(t, map[string]string{name: code + "\nimport \"fmt\"\n\nfunc init() { fmt.Printf(\"%d\", \"x\") }\n"})
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "with b.work")
+
+	names := []string{"GOOS", "GOARCH", "CGO_ENABLED", "GOFLAGS", "GOWORK"}
+	set := func(t *testing.T, env []string) {
+		t.Helper()
+		for _, name := range names {
+			t.Setenv(name, "")
+		}
+		for _, kv := range env {
+			name, value, _ := strings.Cut(kv, "=")
+			t.Setenv(name, value)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		env  []string
+		want string   // in front of golyze
+		new  []string // the files with a new finding
+	}{
+		{name: "nothing", new: []string{"a/not.go"}},
+		{name: "what go has without it", env: []string{"GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH}, new: []string{"a/not.go"}},
+		{name: "a tag that brings a file in", env: []string{"GOFLAGS=-tags=integration"}, want: "GOFLAGS=-tags=integration ", new: []string{"a/not.go", "a/tag.go"}},
+		{name: "a tag that only leaves one out", env: []string{"GOFLAGS=-tags=slow"}, want: "GOFLAGS=-tags=slow "},
+		{name: "two flags", env: []string{"GOFLAGS=-mod=readonly -tags=slow,integration"}, want: "GOFLAGS='-mod=readonly -tags=slow,integration' ", new: []string{"a/tag.go"}},
+		{name: "another system", env: []string{"GOOS=plan9", "GOARCH=386"}, want: "GOOS=plan9 GOARCH=386 ", new: []string{"a/not.go", "a/x_plan9.go"}},
+		{name: "another workspace", env: []string{"GOWORK=" + other}, want: "GOWORK=" + baseline.ShellQuote(other) + " ", new: []string{"a/not.go", "b/c.go"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			set(t, tc.env)
+			code, _, stderr := run("run", "--new=main")
+			_, line, _ := strings.Cut(strings.Split(stderr, "\n")[0], ", run: ")
+			if want := tc.want + "golyze run work --new=main"; code != 2 || line != want {
+				t.Fatalf("exit %d, says to run %q, want %q\n%s", code, line, want, stderr)
+			}
+			// The shell of whoever pastes the command has none of the settings.
+			set(t, nil)
+			script := "golyze() { "
+			for _, name := range names {
+				script += `echo "` + name + `=$` + name + `"; `
+			}
+			out, err := exec.Command("sh", "-c", script+`printf '%s\n' "$@"; }; `+line).Output()
+			if err != nil {
+				t.Fatalf("a shell cannot run %s: %v", line, err)
+			}
+			words := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+			set(t, words[:len(names)])
+			_, stdout, stderr := run(words[len(names):]...)
+			var got []string
+			for l := range strings.Lines(filepath.ToSlash(stdout)) {
+				if file, _, ok := strings.Cut(l, ":"); ok && strings.Contains(l, "(govet/printf)") {
+					got = append(got, file)
+				}
+			}
+			if !slices.Equal(got, tc.new) || !strings.Contains(stdout, " new since main") {
+				t.Errorf("%s finds something new in %q, want %q\n%s%s", line, got, tc.new, stdout, stderr)
+			}
+		})
+	}
+
+	set(t, []string{"GOFLAGS=-tags=integration"})
+	for args, want := range map[string]string{
+		"baseline":        ", run: GOFLAGS=-tags=integration golyze baseline work\n",
+		"baseline update": ", run: GOFLAGS=-tags=integration golyze baseline update work\n",
+		"rule stats":      ": run GOFLAGS=-tags=integration golyze rule stats in a module of the workspace, such as a\n",
+	} {
+		if code, _, stderr := run(strings.Fields(args)...); code != 2 || !strings.Contains(stderr, want) {
+			t.Errorf("golyze %s: exit %d, want %q in\n%s", args, code, want, stderr)
 		}
 	}
 }

@@ -136,9 +136,13 @@ func buildSetting(env, tags []string) string {
 // goFlagsSetting is what goes before a command that is to build with these tags. The
 // other flags of GOFLAGS stay.
 func goFlagsSetting(tags []string) string {
-	value := load.GoFlagsWithTags(tags)
-	if strings.ContainsAny(value, " \"'$`\\") {
+	return envSetting("GOFLAGS", load.GoFlagsWithTags(tags))
+}
+
+// envSetting sets a variable for the command behind it in a POSIX shell.
+func envSetting(name, value string) string {
+	if !plainFlag.MatchString(value) {
 		value = baseline.ShellQuote(value)
 	}
-	return "GOFLAGS=" + value
+	return name + "=" + value
 }

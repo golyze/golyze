@@ -86,7 +86,7 @@ func noModuleHere(err error, dir, command string, flags []string) error {
 	}
 	// In front of the flags, since golyze refuses a word behind a bare --new that
 	// is also the name of a branch.
-	line := "golyze " + command + " " + workspaceTargets(dir, modules)
+	line := buildOfThisRun(dir) + "golyze " + command + " " + workspaceTargets(dir, modules)
 	for _, f := range flags {
 		if !plainFlag.MatchString(f) {
 			f = baseline.ShellQuote(f)
@@ -94,6 +94,27 @@ func noModuleHere(err error, dir, command string, flags []string) error {
 		line += " " + f
 	}
 	return fmt.Errorf("there is no go.mod in %s or above it: for all modules of the workspace, run: %s", dir, line)
+}
+
+// buildOfThisRun returns what goes before a command in dir for the build of this run: the
+// settings of its environment that go would not have without them, or "".
+func buildOfThisRun(dir string) string {
+	// Not those that load.SettingsFor finds for the files of this build: it leaves out
+	// a tag that only keeps files away, and has the system of a file without anyone
+	// having set it.
+	var out string
+	env := os.Environ()
+	now := load.ReadGoEnv(load.Options{Dir: dir})
+	for _, name := range []string{"GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOWORK"} {
+		if os.Getenv(name) == "" {
+			continue
+		}
+		without := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+		if load.ReadGoEnv(load.Options{Dir: dir, Env: without})[name] != now[name] {
+			out += envSetting(name, now[name]) + " "
+		}
+	}
+	return out
 }
 
 // matchesNoneHere reports whether err only says that there is no package in dir and
@@ -121,5 +142,5 @@ func moduleFor(dir, command string) (string, error) {
 	if len(names) == 0 {
 		return "", err
 	}
-	return "", fmt.Errorf("%w: run golyze %s in a module of the workspace, such as %s", err, command, list(names[:min(most, len(names))], "or"))
+	return "", fmt.Errorf("%w: run %sgolyze %s in a module of the workspace, such as %s", err, buildOfThisRun(dir), command, list(names[:min(most, len(names))], "or"))
 }
