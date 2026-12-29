@@ -173,7 +173,7 @@ func run(o options) error {
 // are in the home directory, which is a part of each tree: go would then fill them
 // anew for each, and the changes would be made to thousands of modules in them.
 func goCaches() ([]string, error) {
-	names := []string{"GOCACHE", "GOMODCACHE"}
+	names := []string{"GOCACHE", "GOMODCACHE", "GOPATH"} // pkg/sumdb is in the last
 	out, err := exec.Command("go", append([]string{"env"}, names...)...).Output()
 	if err != nil {
 		return nil, fmt.Errorf("go env: %w", err)
