@@ -86,7 +86,7 @@ fmt.Printf("%d\n", name) //nolint:govet,staticcheck // the format is wrong on pu
 This is worth it for a linter that you cannot turn on because of old findings, or that agents should hear from on every edit. Take one linter at a time:
 
 1. **Turn it on in golyze.** A built-in rule needs only a level in `.golyze.yaml`. The others are added first, for errcheck with `golyze rule add github.com/kisielk/errcheck/errcheck`. [Adopt an analyzer](adopt-an-analyzer.md) goes through all steps with it.
-2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. An option takes one value, so a setting with a list, as in importas and forbidigo, [needs some Go](#settings-with-several-entries). A default can differ from the one in golangci-lint: errorlint reports `%v` in `fmt.Errorf` only with `options: { errorf: true }`. To see such differences, compare the findings with those of `golangci-lint run --enable-only errcheck`.
+2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. An option takes one value, so a setting with a list, as in importas and forbidigo, [needs some Go](#settings-with-several-entries). A default can differ from the one in golangci-lint, and golyze may then pass where golangci-lint fails: [these settings](#defaults-that-differ) match it for errorlint, mirror, nakedret and usetesting. To see such differences in another linter, compare the findings with those of `golangci-lint run --enable-only errcheck`.
 3. **Record the old findings** with `golyze baseline update`. They include what `//nolint` comments and the exclusion presets of golangci-lint hid. In [cobra](https://github.com/spf13/cobra), errcheck has 65 findings in golyze, and none in golangci-lint with the presets of that repository.
 4. **Turn it off in `.golangci.yml`,** and remove its `//nolint` comments. Where a finding is to stay for good, write `//golyze:ignore local/errcheck <reason>`.
 
@@ -199,6 +199,19 @@ These need a few lines of Go, because the package has several analyzers or its a
 | sqlclosecheck | `github.com/ryanrolds/sqlclosecheck/pkg/analyzer` |
 | whitespace | `github.com/ultraware/whitespace` |
 
+For sqlclosecheck, take `sqlclosecheck.NewDeferOnlyAnalyzer()`, as golangci-lint does. `NewClosedAnalyzer` reports nothing in v0.6.0.
+
+### Defaults that differ
+
+With these settings, golyze reports what golangci-lint does when `.golangci.yml` has no settings for the linter:
+
+| Linter | Setting | Without it |
+|---|---|---|
+| errorlint | `options: { errorf: true }` | Misses `%v` for an error in `fmt.Errorf` |
+| mirror | `options: { with-tests: true }` | Misses test files |
+| nakedret | `nakedret.NakedReturnAnalyzer(&nakedret.NakedReturnRunner{MaxLength: 30})` in the list `Analyzers` | Reports every naked return, also in short functions |
+| usetesting | `options: { ossetenv: true }` | Misses `os.Setenv` |
+
 ### Linters that `golyze rule add` cannot add
 
 - **gocritic** has an analyzer, but it lacks about 40 of the checks, such as `assignOp` and `unslice`, and says nothing when an option turns one of them on. `golyze rule add` refuses it. [Below](#gocritic-as-a-rule) is a rule that runs them all.
@@ -296,6 +309,12 @@ Then turn on `local/unconvert` in `.golyze.yaml`, and record the old findings wi
 ### gocritic as a rule
 
 This rule runs the checks that golangci-lint runs by default: all but those that gocritic tags as experimental, opinionated or about performance. `options` turn on others and turn some off, as in `options: { enable: hugeParam, disable: "unslice, elseif" }`. The rule has no settings for a single check.
+
+The lists of checks in `.golangci.yml` become these options:
+
+- **`disabled-checks`** is `disable`, which turns on nothing else: `disabled-checks: [exitAfterDefer]` becomes `options: { disable: exitAfterDefer }`.
+- **`enabled-checks`** is `enable`. With `disable-all: true`, also put the default checks that you do not want in `disable`.
+- **`enabled-tags` and `disabled-tags`** have no option. Name the checks of the tag instead.
 
 ```go
 // .golyze/rules/rules.go
