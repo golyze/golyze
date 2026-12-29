@@ -68,3 +68,18 @@ differences:
     repo: loki
     file: pkg/logql/log/pattern/pkg/logql/log/pattern/lexer.rl.go
     reason: *path
+  - rule: govet/inline
+    only: go vet
+    text: cannot inline
+    reason: >-
+      The analyzer reports a call that it cannot inline, with the reason and no
+      fix, such as that the function is written for a later Go than the file. go
+      fix, which the analyzer is made for, prints only fixes, and golyze reports
+      none of these calls either.
+  - rule: govet/inline
+    only: go vet
+    repo: pflag
+    text: Constant reflect.Ptr should be inlined
+    reason: >-
+      The fix writes reflect.Pointer, which needs Go 1.18, and go.mod says go
+      1.12. golyze proposes nothing that the Go version of the file lacks.
