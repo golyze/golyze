@@ -631,6 +631,32 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: a new listing after an edit reads only what can have changed
+
+An edit that changes the imports needs a new listing, and golyze read the directory
+of every package again for it, most of them dependencies. That was 214 of the 273ms
+of the listing on prometheus, and 234 of 393ms on tailscale. It now takes the dependencies from the
+listing before, except those in the directory of an edited file, and the settings of
+the go command too. Imports, test copies and errors are still worked out for every
+listing.
+
+The 234 edits of `bench replay` on Linux runners with 4 CPUs, against main at
+02d54e79 on the same runner, with 95% confidence intervals from resampling the edits
+([run](https://github.com/golyze/golyze/actions/runs/52558904245)). The 25 edits are
+those that need a new listing, without the 4 of go-sqlite3, whose time is cgo's:
+
+| Sum | before | after | after / before |
+|---|---|---|---|
+| Listing, 25 edits | 4.4s | 2.7s | 0.612 (0.564 to 0.663) |
+| Wall time, 25 edits | 7.9s | 6.2s | 0.783 (0.736 to 0.834) |
+| Wall time, the 205 other edits | 50.5s | 50.4s | 0.998 (0.990 to 1.007) |
+| Wall time, all 234 edits | 63.6s | 61.4s | 0.966 (0.950 to 0.981) |
+
+The findings of all 234 edits equal those of a run on an empty cache. With 195
+random additions and removals of an import in fyne, prometheus and tailscale, every
+field of the listing equals that of one that reads all directories. golyze leaves 35
+of them to `go list` either way, such as an import cycle.
+
 ### 2026-12-29: an edit of a file that go leaves out keeps the package listing
 
 go lists a file that its constraint or its name leaves out of the build, and reads

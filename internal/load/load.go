@@ -684,7 +684,7 @@ func ReadGoEnv(o Options) map[string]string {
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
 // only turns off what depends on it.
 func readGoEnv(o Options) (map[string]string, time.Duration) {
-	if o.Known != nil {
+	if o.Known != nil && len(o.Known.goEnv) > 0 {
 		return o.Known.goEnv, 0
 	}
 	cmd := exec.Command("go", append([]string{"env", "-json"}, GoEnvNames...)...)
