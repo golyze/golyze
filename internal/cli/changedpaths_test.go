@@ -187,6 +187,7 @@ func TestStoppedDuringAComparison(t *testing.T) {
 		temp := t.TempDir()
 		cmd := exec.Command(os.Args[0], "run", "--new=HEAD", "--no-cache")
 		cmd.Env = append(os.Environ(), asGolyze+"=1", "TMPDIR="+temp)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -208,6 +209,9 @@ func TestStoppedDuringAComparison(t *testing.T) {
 		if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !status.Signaled() || status.Signal() != sig {
 			t.Errorf("%v: %v", sig, cmd.ProcessState)
 		}
+		// The go env that golyze ran can outlive it for a moment, and makes a
+		// directory in temp while the test removes that.
+		wantGone(t, -cmd.Process.Pid)
 		if got := left("golyze-*"); got != nil {
 			t.Errorf("%v: left %q", sig, got)
 		}
