@@ -86,14 +86,14 @@ fmt.Printf("%d\n", name) //nolint:govet,staticcheck // the format is wrong on pu
 This is worth it for a linter that you cannot turn on because of old findings, or that agents should hear from on every edit. Take one linter at a time:
 
 1. **Turn it on in golyze.** A built-in rule needs only a level in `.golyze.yaml`. The others are added first, for errcheck with `golyze rule add github.com/kisielk/errcheck/errcheck`. [Adopt an analyzer](adopt-an-analyzer.md) goes through all steps with it.
-2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. A default can differ from the one in golangci-lint: errorlint reports `%v` in `fmt.Errorf` only with `options: { errorf: true }`. To see such differences, compare the findings with those of `golangci-lint run --enable-only errcheck`.
+2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. An option takes one value, so a setting with a list, as in importas and forbidigo, [needs some Go](#settings-with-several-entries). A default can differ from the one in golangci-lint: errorlint reports `%v` in `fmt.Errorf` only with `options: { errorf: true }`. To see such differences, compare the findings with those of `golangci-lint run --enable-only errcheck`.
 3. **Record the old findings** with `golyze baseline update`. They include what `//nolint` comments and the exclusion presets of golangci-lint hid. In [cobra](https://github.com/spf13/cobra), errcheck has 65 findings in golyze, and none in golangci-lint with the presets of that repository.
 4. **Turn it off in `.golangci.yml`,** and remove its `//nolint` comments. Where a finding is to stay for good, write `//golyze:ignore local/errcheck <reason>`.
 
 | In `.golangci.yml` | In `.golyze.yaml` |
 |---|---|
 | `linters.enable` | An entry under `rules` for each check |
-| `linters.settings` | [`options`](configuration.md#rules) of the rule |
+| `linters.settings` | [`options`](configuration.md#rules) of the rule, or [Go](#settings-with-several-entries) for several entries |
 | `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}` |
 | `linters.exclusions.rules` with `path` and `linters` | [`overrides`](configuration.md#options-per-file) that turn the rule `off` |
 | `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
@@ -101,6 +101,60 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | `run.build-tags` | [`builds`](configuration.md#files) |
 | `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](cli.md#only-what-a-change-added) |
 | `formatters` | None |
+
+### Settings with several entries
+
+Most configurations of importas and forbidigo have several aliases or patterns. The flags of both analyzers, `alias` and `p`, read one value each time they are set, and `options` set a flag once.
+
+> [!WARNING]
+> Do not join the entries with commas. importas reads `alias: "fmt:f,strings:s"` as one alias, for an import path `fmt:f,strings`, and `p: "^print$,^println$"` is one regular expression. Neither matches anything, so `golyze run` passes without having checked what you asked for.
+
+Set such a flag in an `init` function of the rules, once for each entry. After `golyze rule add github.com/julz/importas github.com/ashanbrown/forbidigo/v2/pkg/analyzer`, change the file to this:
+
+```go
+// .golyze/rules/rules.go
+package rules
+
+import (
+	forbidigo "github.com/ashanbrown/forbidigo/v2/pkg/analyzer"
+	"github.com/julz/importas"
+	"golang.org/x/tools/go/analysis"
+)
+
+// The list and init need the same analyzer, and each call returns a new one.
+var forbid = forbidigo.NewAnalyzer()
+
+// Analyzers are the rules. The ID of each is local/ and the analyzer's Name.
+var Analyzers = []*analysis.Analyzer{
+	importas.Analyzer,
+	forbid,
+}
+
+func init() {
+	setEach(importas.Analyzer, "alias",
+		"k8s.io/api/core/v1:corev1",
+		"k8s.io/apimachinery/pkg/apis/meta/v1:metav1",
+	)
+	setEach(forbid, "p",
+		`^print(ln)?$`,
+		`{p: '^fmt\.Print.*$', msg: 'use the logger'}`,
+	)
+}
+
+func setEach(a *analysis.Analyzer, flag string, values ...string) {
+	for _, value := range values {
+		if err := a.Flags.Set(flag, value); err != nil {
+			panic(err)
+		}
+	}
+}
+```
+
+- **An alias** is `pkg`, a colon and `alias` of the entry in `.golangci.yml`.
+- **A pattern** is the regular expression alone, or `{p: '…', pkg: '…', msg: '…'}`, where `p` is `pattern` of the entry in `.golangci.yml`. A pattern with `pkg` matches nothing without `options: { analyze_types: true }`.
+- **Settings with one value** stay in `options`, such as `no-extra-aliases: true`. Leave `alias` and `p` out there: a value adds one more entry to those in `init`.
+
+For another analyzer whose setting is a list, the usage text in `golyze explain` may not say how its flag reads several values. Try two entries on code that breaks both.
 
 ### Linters that golyze can run
 

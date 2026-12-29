@@ -50,6 +50,8 @@ golyze rule add <package>
 - The analyzer needs arguments, or there are several. Ask the user which settings they want where that changes what is reported, and write what the message shows.
 - golyze cannot build the rules with the package, because golyze's own copy of `honnef.co/go/tools` leaves out what it needs. No `go` command in `.golyze/rules/` changes that, so do not add it by hand.
 
+`options` in `.golyze.yaml` set each flag of the analyzer once. A flag that reads one value each time it is set, such as `alias` of importas and `p` of forbidigo, takes `"a,b"` as one value, and the run passes without checking either. Set several values in an `init` function in `.golyze/rules/`, with `Analyzer.Flags.Set` once for each, on the analyzer that the list has. Then see each value report code that breaks it.
+
 A line such as `downgraded github.com/kisielk/errcheck v1.30.0 => v1.8.0` means that the package changed a version that the rules had already, which can change what their analyzers report. Tell the user.
 
 golyze has no list of linters. Look for the package in the documentation of the linter, and do not guess a path.
