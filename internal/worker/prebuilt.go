@@ -12,6 +12,7 @@ import (
 	"go/version"
 	"io"
 	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -427,6 +428,7 @@ type listedPackage struct {
 	GoFiles, CgoFiles []string
 	Module            *struct {
 		Path    string
+		Dir     string
 		Replace *struct{ Path string }
 	}
 }
@@ -448,16 +450,24 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 	// -v prints what is compiled.
 	flags = append(slices.Clone(PrebuiltFlags), "-v")
 	shared := sharedModules(golyze)
-	done := map[string]bool{}
+	dirs := map[string]string{} // of the modules that are not shared
 	for _, l := range lists[0] {
-		if l.Module == nil || done[l.Module.Path] || shared[l.Module.Path] && l.Module.Replace == nil {
-			continue
+		if l.Module != nil && (!shared[l.Module.Path] || l.Module.Replace != nil) {
+			dirs[l.Module.Path] = l.Module.Dir
 		}
-		done[l.Module.Path] = true
-		// A rule can look for its files where runtime.Caller says that its source is.
+	}
+	// The last pattern that matches a package counts, and one module can be below another.
+	for _, mod := range slices.Sorted(maps.Keys(dirs)) {
+		// A rule can look for its files where runtime.Caller says that its source is, so
+		// -trimpath must not apply. Empty, it would do for the compiler, but the go
+		// command would then take a package that it compiled in another checkout.
+		at := dirs[mod]
+		if at == "" || strings.ContainsAny(at, `"';`) || strings.Contains(at, "=>") {
+			return nil, nil, fmt.Errorf("the compiler cannot be given the directory %q", at)
+		}
 		// One pattern for the module: one for each of 100 packages takes the go
 		// command 1.5 seconds.
-		flags = append(flags, "-gcflags="+l.Module.Path+"/...=-dwarf=false -trimpath=")
+		flags = append(flags, "-gcflags="+mod+`/...=-dwarf=false "-trimpath=`+at+"=>"+at+`"`)
 	}
 	// -trimpath leaves runtime.GOROOT empty, which go/build and the importers of the
 	// standard library go by.
@@ -616,6 +626,7 @@ func rulesFault(said string, own []string) bool {
 // withoutPackages leaves out of what go build -v said the packages that it compiled.
 func withoutPackages(said string) (rest string, compiled []string) {
 	var b strings.Builder
+	compiled = []string{} // not nil, also when the build cache had them all
 	for line := range strings.Lines(said) {
 		// Others have a space: they say what is downloaded, or what is wrong.
 		if path := strings.TrimSpace(line); path != "" && !strings.Contains(path, " ") {

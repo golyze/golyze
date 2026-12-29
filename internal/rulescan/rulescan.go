@@ -15,6 +15,7 @@
 //
 // The scan also finds the rules that keep state between packages, which cannot run
 // on two at once, see Stateful, and those that open files by themselves, see Opening.
+// Result.Located has what tells them where their source is.
 package rulescan
 
 import (
@@ -156,6 +157,9 @@ type Result struct {
 	Stateful []Stateful
 	// Opening are the rules that can open files by themselves.
 	Opening []Opening
+	// Located says what can tell the rules where their source was when they were
+	// compiled, one line for each place.
+	Located []string
 }
 
 // Scan reads the rules in the packages that o.Patterns name. An error leaves all
@@ -172,13 +176,14 @@ func Scan(o load.Options) (res Result, err error) {
 		return Result{}, err
 	}
 	slices.Sort(s.reasons)
+	slices.Sort(s.places)
 	slices.Sort(s.follows.Names)
 	s.follows.Names = slices.Compact(s.follows.Names)
 	if s.follows.imported {
 		s.follows.imported = false
 		s.follows.Facts = s.follows.Facts || s.follows.Imports || len(s.follows.Names) > 0
 	}
-	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened}, nil
+	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened, Located: slices.Compact(s.places)}, nil
 }
 
 func (s *scan) load(o load.Options) error {
@@ -225,6 +230,7 @@ func (s *scan) load(o load.Options) error {
 			return u.TypeErrors[0]
 		}
 		scanned[p] = u
+		s.located(u)
 	}
 	var roots []*check.Unit
 	for _, p := range g.Roots {
@@ -254,6 +260,7 @@ type scan struct {
 	reasons  []string
 	state    []Stateful
 	opened   []Opening
+	places   []string
 }
 
 // reach marks p and what it imports, up to the packages known to be
@@ -280,7 +287,12 @@ func (s *scan) reach(p *load.Package) {
 // published reports whether p is a harmless package of golang.org/x/tools
 // itself and not of a module that replaces it.
 func (s *scan) published(p *load.Package) bool {
-	return harmlessTools[p.PkgPath] && p.Module != nil && s.modcache != "" &&
+	return harmlessTools[p.PkgPath] && s.unchanged(p)
+}
+
+// unchanged reports whether p is of golang.org/x/tools as published.
+func (s *scan) unchanged(p *load.Package) bool {
+	return p.Module != nil && s.modcache != "" &&
 		strings.HasPrefix(p.Module.Dir, filepath.Join(s.modcache, "golang.org", "x", "tools@"))
 }
 

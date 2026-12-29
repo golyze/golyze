@@ -56,7 +56,7 @@ func foldPanics(errs []error, checks []*linters.Check) []error {
 		default:
 			more = fmt.Sprintf("\nit also panicked in %d other packages", n)
 		}
-		out = append(out, fmt.Errorf("%s: %s: panic: %s%s%s\n%s", first.Package, name, first.Value, more, advice, strings.TrimSpace(first.Stack)))
+		out = append(out, fmt.Errorf("%s: %s: panic: %s%s%s\n%s", first.Package, name, first.Value, more, advice, strings.TrimSpace(GoRulesHere(first.Stack))))
 	}
 	return out
 }

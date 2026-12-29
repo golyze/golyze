@@ -331,6 +331,35 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 
 		check(t, cacheDir(t), "GOEXPERIMENT", "GOEXPERIMENT=nogreenteagc")
 	})
+	t.Run("file next to the source in another checkout", func(t *testing.T) {
+		// Both start from one build cache of the go command.
+		c := prebuiltCases(goroot, fork)[0]
+		for _, list := range []string{"the first list", "the second list"} {
+			c.files = map[string]string{"a/list.txt": list}
+			out, code, _ := run(t, c.write(t, tools, string(sum)), cacheDir(t), buildEnv+"=prebuilt")
+			if code != 1 || !strings.Contains(out, list+" (local/a)") {
+				t.Errorf("exit code %d, want %q:\n%s", code, list, out)
+			}
+		}
+	})
+	t.Run("another checkout", func(t *testing.T) {
+		c := versionRule
+		cache := cacheDir(t)
+		first, _, _ := run(t, c.write(t, tools, string(sum)), cache, buildEnv+"=prebuilt")
+		// auto takes what is there before it asks which build is faster.
+		second, code, _ := run(t, c.write(t, tools, string(sum)), cache)
+		if want := runtime.Version() + " (local/a)"; code != 1 || second != first || !strings.Contains(second, want) {
+			t.Errorf("exit code %d, want %q:\n%s\nthe first checkout:\n%s", code, want, second, first)
+		}
+		bins, _ := filepath.Glob(filepath.Join(cache, "worker", "*", binFile))
+		taken := slices.DeleteFunc(slices.Clone(bins), func(bin string) bool { return InfoOf(bin).Origin == nil })
+		if len(bins) != 2 || len(taken) != 1 || len(InfoOf(taken[0]).Compiled) == 0 {
+			t.Errorf("%d of %d binaries were taken from the other checkout:", len(taken), len(bins))
+			for _, bin := range bins {
+				t.Errorf("%s", InfoOf(bin).Build())
+			}
+		}
+	})
 	t.Run("other settings", func(t *testing.T) {
 		out, code, info := run(t, versionRule.write(t, tools, string(sum)), t.TempDir(), buildEnv+"=prebuilt", "GOEXPERIMENT=nogreenteagc")
 		if code != 1 || info.Compiled != nil || !strings.HasPrefix(out, inFull) || !strings.Contains(out, "GOEXPERIMENT=nogreenteagc") {
