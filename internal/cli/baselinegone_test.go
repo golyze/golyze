@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -189,4 +190,91 @@ func TestRunNamesBaselineUpdateAboveModules(t *testing.T) {
 	const gone = "2 recorded findings are gone; run: (cd 'api' && golyze baseline update)\n"
 	wantRun(t, "both", 0, gone+"0 findings (2 in the baseline not shown)\n", "./api/...", "./server/...")
 	wantRun(t, "the other", 0, "0 findings (2 in the baseline not shown)\n", "./server/...")
+}
+
+// The target work covers all modules that the go.work names, and no other one.
+func TestRunNamesBaselineUpdateForTheWorkspace(t *testing.T) {
+	const (
+		withRoot, withoutRoot = "go 1.27\n\nuse (\n\t.\n\t./api\n\t./server\n)\n", "go 1.27\n\nuse (\n\t./api\n\t./server\n)\n"
+		here, inAPI           = "2 recorded findings are gone; run: golyze baseline update\n", "2 recorded findings are gone; run: (cd 'api' && golyze baseline update)\n"
+	)
+	files := map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: error\n"}
+	for _, m := range []string{"api", "server", "tools"} {
+		files[m+"/go.mod"] = "module example.com/" + m + "\n\ngo 1.27\n"
+		files[m+"/a.go"] = strings.Replace(removeA, "package m", "package "+m, 1)
+	}
+	rooted := maps.Clone(files)
+	rooted["go.mod"], rooted["a.go"] = goMod, removeA
+	files["go.work"], rooted["go.work"] = withoutRoot, withRoot
+	type wanted struct {
+		dir, gowork, gone string
+		left              int
+	}
+	for name, tc := range map[string]struct {
+		files map[string]string
+		runs  []wanted
+	}{
+		"no module at the root": {files, []wanted{
+			{".", "", inAPI, 2},
+			{"server", "", strings.Replace(inAPI, "'api'", "'../api'", 1), 2},
+			{"api", "off", here, 0},
+			{"server", "off", "", 2},
+		}},
+		"a module at the root": {rooted, []wanted{
+			{".", "", here + inAPI, 2},
+			{"api", "", strings.Replace(inAPI, "'api'", "'..'", 1) + here, 2},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			module(t, tc.files)
+			top, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GOWORK", "off")
+			for _, m := range []string{".", "api", "server", "tools"} {
+				if _, ok := tc.files[filepath.ToSlash(filepath.Join(m, "go.mod"))]; !ok {
+					continue
+				}
+				t.Chdir(filepath.Join(top, m))
+				if code, stdout, stderr := update(t); code != 0 {
+					t.Fatalf("%s: exit %d\n%s%s", m, code, stdout, stderr)
+				}
+			}
+			t.Chdir(top)
+			ownGit(t)
+			git(t, "init", "-q")
+			commitAll(t)
+			fixed := map[string]string{"api/a.go": "package api\n\nfunc A() {}\n", "tools/a.go": "package tools\n\nfunc A() {}\n"}
+			if _, ok := tc.files["go.mod"]; ok {
+				fixed["a.go"] = "package m\n\nfunc A() {}\n"
+			}
+			put(t, fixed)
+			for _, w := range tc.runs {
+				t.Chdir(filepath.Join(top, w.dir))
+				t.Setenv("GOWORK", w.gowork)
+				last := ""
+				if w.left > 0 {
+					last = fmt.Sprintf("0 findings (%d in the baseline not shown)\n", w.left)
+				}
+				wantRun(t, w.dir, 0, w.gone+last, "work")
+				wantSinceHead(t, 0, w.gone+fmt.Sprintf("0 new since HEAD (%d existing not shown)\n", w.left), "work")
+			}
+		})
+	}
+}
+
+// golyze takes work for a directory when there is one, which is not the whole module.
+func TestRunOfADirectoryNamedWork(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "a.go": removeA, "work/w.go": "package work\n"})
+	if code, stdout, stderr := update(t); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	ownGit(t)
+	git(t, "init", "-q")
+	commitAll(t)
+	put(t, map[string]string{"a.go": "package m\n\nfunc A() {}\n"})
+	wantRun(t, "the directory", 0, "", "work")
+	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "work")
+	wantRun(t, "the module", 0, "2 recorded findings are gone; run: golyze baseline update\n", "./...")
 }
