@@ -990,6 +990,16 @@ func coversRecord(dir string, targets []string) bool {
 		return inModule && module == real
 	}
 	return slices.ContainsFunc(targets, func(p string) bool {
+		if p == "work" {
+			// golyze takes the word for a path when there is one.
+			if _, err := os.Stat(filepath.Join(real, p)); err == nil {
+				return false
+			}
+			if root, modules := changed.Workspace(real); root != "" {
+				return slices.ContainsFunc(modules, recorded)
+			}
+			return inModule
+		}
 		from, rest := splitPattern(real, p)
 		if rest != "/..." {
 			return false
