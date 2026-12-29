@@ -131,18 +131,52 @@ func isJudgment(name string) bool {
 	return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
 }
 
-// JudgmentsIn reads the judgments of a directory whose files are given by name.
-func JudgmentsIn(files map[string][]byte) ([]Judgment, error) {
+// Within returns a judgment that the module in from recorded as one of the module in
+// root, which is the same or below it. ok is false when the code is in another module:
+// a directory can become one after its findings were judged.
+func (j Judgment) Within(from, root string) (in Judgment, ok bool) {
+	e, err := ParseEntry(j.Entry)
+	if err != nil {
+		return j, false
+	}
+	below, err := filepath.Rel(from, root)
+	switch {
+	case err != nil:
+		return j, false
+	case below == ".":
+		return j, InModule(root, e.Dir)
+	}
+	rel := func(name string) (string, bool) {
+		out, err := filepath.Rel(below, filepath.FromSlash(name))
+		return filepath.ToSlash(out), err == nil && filepath.IsLocal(out)
+	}
+	dir, ok := rel(e.Dir)
+	if !ok || !InModule(root, dir) {
+		return j, false
+	}
+	e.Dir = dir
+	j.Entry = e.String()
+	// A //line directive can name a file outside the module, which keeps its name.
+	file, line := j.Place()
+	if name, ok := rel(file); ok {
+		j.At = fmt.Sprintf("%s:%d", name, line)
+	}
+	return j, true
+}
+
+// JudgmentsIn is Judgments with the files of the FeedbackDir given by name.
+func JudgmentsIn(root string, files map[string][]byte) ([]Judgment, error) {
 	var out []Judgment
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if !isJudgment(name) {
 			continue
 		}
+		path := filepath.Join(FeedbackDir(root), name)
 		j, err := parseJudgment(files[name])
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", escape.Text(name), err)
+			return nil, fmt.Errorf("%s: %w", escape.Text(path), err)
 		}
-		j.Path = name
+		j.Path = path
 		out = append(out, j)
 	}
 	return out, nil

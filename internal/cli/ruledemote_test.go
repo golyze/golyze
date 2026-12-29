@@ -415,3 +415,25 @@ func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
 		})
 	}
 }
+
+func TestRuleDemoteByJudgmentsFromBeforeTheModule(t *testing.T) {
+	demotable(t, atErrorIn, 31, 9, nil)
+	all := judgments(t)
+	git(t, "rm", "-qr", ".golyze/feedback")
+	for _, name := range []string{"go.mod", ".golyze.yaml", "a.go", ".golyze"} {
+		if err := os.MkdirAll("lib", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		git(t, "mv", name, "lib/"+name)
+	}
+	for _, g := range all {
+		g.Entry, g.At = strings.Replace(g.Entry, ".:", "lib:", 1), "lib/"+g.At
+		if _, err := baseline.AddJudgment(".", g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, map[string]string{"go.mod": "module example.com/shop\n\ngo 1.25\n", "m.go": "package shop\n"})
+	commitAll(t)
+	t.Chdir("lib")
+	wantText(t, "output", demote(t), "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  .golyze.yaml:4\n")
+}

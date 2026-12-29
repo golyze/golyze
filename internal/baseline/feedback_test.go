@@ -1,6 +1,8 @@
 package baseline
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -36,6 +38,35 @@ func TestJudgmentsReadBackAsWritten(t *testing.T) {
 		want.Path = path
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%q was read back as code %q and reason %q", text, got.Code, got.Reason)
+		}
+	}
+}
+
+func TestJudgmentWithin(t *testing.T) {
+	top := t.TempDir()
+	for _, dir := range []string{"lib", "lib/deep"} {
+		if err := os.MkdirAll(filepath.Join(top, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(top, dir, "go.mod"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ root, entry, at, wantEntry, wantAt string }{
+		{".", "a:F:local/r", "a/a.go:1", "a:F:local/r", "a/a.go:1"},
+		{".", "library:F:local/r", "library/a.go:1", "library:F:local/r", "library/a.go:1"},
+		{".", "lib:F:local/r", "lib/a.go:1", "", ""},
+		{"lib", "lib:F:local/r", "lib/a.go:1", ".:F:local/r", "a.go:1"},
+		{"lib", "lib/x [test]:(*T).M:local/r", "lib/x/a_test.go:12", "x [test]:(*T).M:local/r", "x/a_test.go:12"},
+		{"lib", "lib:F:local/r", "gen/a.y:3", ".:F:local/r", "gen/a.y:3"},
+		{"lib", "library:F:local/r", "library/a.go:1", "", ""},
+		{"lib", ".:F:local/r", "a.go:1", "", ""},
+		{"lib", "lib/deep:F:local/r", "lib/deep/a.go:1", "", ""},
+		{"lib/deep", "lib/deep:F:local/r", "lib/deep/a.go:1", ".:F:local/r", "a.go:1"},
+	} {
+		got, ok := Judgment{Entry: tc.entry, At: tc.at}.Within(top, filepath.Join(top, tc.root))
+		if ok != (tc.wantEntry != "") || ok && (got.Entry != tc.wantEntry || got.At != tc.wantAt) {
+			t.Errorf("%s at %s in %s: %t, %s at %s", tc.entry, tc.at, tc.root, ok, got.Entry, got.At)
 		}
 	}
 }
