@@ -280,7 +280,7 @@ func writeIgnored(w io.Writer, dir string, plan *initPlan, rel func(string) stri
 func writeOtherModules(w io.Writer, place initPlace, lookup *config.Lookup, stderr io.Writer) {
 	root, workspace := changed.Workspace(place.top)
 	var together, commands, lines []string
-	for _, m := range engine.OtherModules(place.top) {
+	for _, m := range modulesToName(place.top) {
 		if lookup.Path(m) != place.config() || slices.ContainsFunc(place.modules, func(d string) bool { return sameFile(d, m) }) {
 			continue
 		}
@@ -331,6 +331,25 @@ func writeOtherModules(w io.Writer, place initPlace, lookup *config.Lookup, stde
 	if len(commands) > 0 {
 		fmt.Fprintf(w, "To record what is there, run:\n  %s\n", strings.Join(commands, "\n  "))
 	}
+}
+
+// modulesToName returns the modules below the one in dir. A plain golyze run leaves
+// out those below a directory such as _examples without a word, but CI can lint them
+// on their own. Which of these belong to the repository, git tells: a directory such
+// as .cache can hold whole checkouts.
+func modulesToName(dir string) []string {
+	modules := engine.OtherModules(dir)
+	repo, err := changed.Open(dir)
+	if err != nil {
+		return modules // not in git
+	}
+	known, err := repo.ModuleDirs()
+	if err != nil {
+		return modules
+	}
+	modules = append(modules, engine.ModulesOutsidePatterns(dir, known)...)
+	slices.Sort(modules)
+	return modules
 }
 
 // writeNotSetUp names the modules of the workspace that no .golyze.yaml applies to,

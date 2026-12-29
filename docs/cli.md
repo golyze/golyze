@@ -949,7 +949,7 @@ After that, it says what is left to do:
 - **Build tags.** When `GOFLAGS` has a `-tags`, the `.golyze.yaml` also has those tags in [`builds`](configuration.md#files), and golyze says so: a run without `GOFLAGS` then checks the code that the record is of. When one run also reads another `.golyze.yaml`, golyze leaves them out and says what to add to each, since all have to set the same tags.
 - **Files of other builds.** When the build leaves out Go files, golyze has recorded nothing of them, and names their number, the first three, and the `GOOS` or tags with which to run [`golyze baseline update`](#golyze-baseline-update) if golyze also checks that build.
 - **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
-- **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`.
+- **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`. In a Git repository, it also names those below a directory that starts with `.` or `_`, such as `_examples`, which the last line of [`golyze run`](#targets) does not name. It does not look below `testdata`, `vendor`, `.golyze`, or a directory that git or an `ignore` directive leaves out.
 - **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.
 
 | Flag | Meaning |
