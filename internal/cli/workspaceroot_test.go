@@ -26,6 +26,7 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 		return filepath.ToSlash(hint)
 	}
 
+	ownGit(t)
 	textFormat(t)
 	module(t, map[string]string{
 		"go.work": workspaceOf("./a", "./b", "./c"), "docs/x.md": "", ".golyze.yaml": "extends: [golyze:recommended]\n",
