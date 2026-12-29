@@ -31,6 +31,18 @@ func TestAddToAnalyzers(t *testing.T) {
 			in:   "package r\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{\n}\n",
 			want: "package r\n\nimport \"example.com/x/nilerr\"\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{\n\tnilerr.Analyzer,\n}\n",
 		},
+		"the list of another package": {
+			in:   "package r\n\nimport \"example.com/shared\"\n\n// The team has these.\nvar Analyzers = shared.Analyzers // all\n",
+			want: "package r\n\nimport \"golang.org/x/tools/go/analysis\"\nimport \"example.com/x/nilerr\"\nimport \"example.com/shared\"\n\n// The team has these.\nvar Analyzers = append([]*analysis.Analyzer{\n\tnilerr.Analyzer,\n}, shared.Analyzers...) // all\n",
+		},
+		"the list of another package named analysis": {
+			in:   "package r\n\nimport (\n\t\"example.com/analysis/v2\"\n)\n\nvar Analyzers = analysis.Analyzers\n",
+			want: "package r\n\nimport (\n\t\"example.com/analysis/v2\"\n\t\"example.com/x/nilerr\"\n\tanalysis2 \"golang.org/x/tools/go/analysis\"\n)\n\nvar Analyzers = append([]*analysis2.Analyzer{\n\tnilerr.Analyzer,\n}, analysis.Analyzers...)\n",
+		},
+		"a list beside those of other packages": {
+			in:   "package r\n\nimport (\n\t\"example.com/a\"\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nvar Analyzers = append(append([]*analysis.Analyzer{A}, a.Analyzers...), a.More...)\n",
+			want: "package r\n\nimport (\n\t\"example.com/a\"\n\t\"example.com/x/nilerr\"\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nvar Analyzers = append(append([]*analysis.Analyzer{A, nilerr.Analyzer}, a.Analyzers...), a.More...)\n",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -57,10 +69,10 @@ func TestAddToAnalyzers(t *testing.T) {
 func TestListThatCannotBeAddedTo(t *testing.T) {
 	for in, want := range map[string]string{
 		"package r\n":                                    "no file",
-		"package r\n\nvar Analyzers = all()\n":           "r.go:3: Analyzers is not written as a list",
-		"package r\n\nvar Analyzers []*A\n":              "r.go:3: Analyzers is not written as a list",
-		"package r\n\nvar Analyzers = []*A{0: X}\n":      "r.go:3: Analyzers is not written as a list",
-		"package r\n\nvar Analyzers = append(A, B...)\n": "r.go:3: Analyzers is not written as a list",
+		"package r\n\nvar Analyzers = all()\n":           "r.go:3: Analyzers is not written as a list that golyze can add to: write it as append([]*analysis.Analyzer{}, all()...)",
+		"package r\n\nvar Analyzers []*A\n":              "write it as []*analysis.Analyzer{...}",
+		"package r\n\nvar Analyzers = []*A{0: X}\n":      "write it as []*analysis.Analyzer{...}",
+		"package r\n\nvar Analyzers = append(A, B...)\n": "write it as append([]*analysis.Analyzer{}, append(A, B...)...)",
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "r.go"), []byte(in), 0o644); err != nil {

@@ -653,6 +653,54 @@ func TestNewBesideOthers(t *testing.T) {
 	}
 }
 
+// The list of a shared module gets others beside it, and a package that cannot be
+// added says how to write that.
+func TestBesideASharedList(t *testing.T) {
+	proxy(t)
+	dir := filepath.Join(t.TempDir(), "rules")
+	write(t, dir, map[string]string{
+		"go.mod":           "module example.com/m/rules\n\ngo 1.26\n\nrequire golang.org/x/tools v0.54.0\n",
+		"shared/shared.go": declare("shared", "var Analyzers = []*analysis.Analyzer{Shared}\n\nvar Shared = &analysis.Analyzer{Name: \"shared\", Doc: \"d\", Run: func(*analysis.Pass) (any, error) { return nil, nil }}"),
+		"rules.go":         "package rules\n\nimport \"example.com/m/rules/shared\"\n\nvar Analyzers = shared.Analyzers\n",
+		// Its import of the package does not take the name in rules.go.
+		"other.go": declare("rules", "var _ *analysis.Analyzer"),
+	})
+	m := Module{Dir: dir, Shown: "rules"}
+	_, _, err := addOne(m, "example.com/lints/many")
+	byHand, ok := errors.AsType[*ByHandError](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	const want = "import \"example.com/lints/many\" and \"golang.org/x/tools/go/analysis\", and write Analyzers as append([]*analysis.Analyzer{...}, shared.Analyzers...) with what you want of these in the braces:\n\tmany.A,"
+	if !strings.Contains(byHand.Steps, want) {
+		t.Errorf("no %q in:\n%s", want, byHand.Steps)
+	}
+	made, err := New(m, "mine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(dir, dir, made.Change); err != nil {
+		t.Fatal(err)
+	}
+	change, _, err := addOne(m, "example.com/lints/one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(dir, dir, change); err != nil {
+		t.Fatal(err)
+	}
+	goIn(t, dir, "test", "./...")
+	got, err := Names([]string{dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shared", "mine", "one_rule"} {
+		if !slices.Contains(got, name) {
+			t.Errorf("no %s in %q", name, got)
+		}
+	}
+}
+
 // A [ in the path is not part of a pattern.
 func TestNewWithoutGoMod(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "we[i]rd")

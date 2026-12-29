@@ -33,14 +33,21 @@ type source struct {
 	pkg string // its name
 	// declared are the names that the package declares or a file imports.
 	declared map[string]bool
-	must     bool // it declares mustFunc
+	scope    map[string]bool // those that it declares itself
+	must     bool            // it declares mustFunc
 
 	file    string // the file with Analyzers
 	exists  bool
+	before  []byte // the file as it is on disk
 	content []byte
 	fset    *token.FileSet
 	syntax  *ast.File
 	list    *ast.CompositeLit
+	// shared is the list of another package, when Analyzers is nothing else.
+	// content then has a list beside it, written as form, that the file on disk
+	// does not have yet, and formImport is the import that it needs.
+	shared           *ast.SelectorExpr
+	form, formImport string
 }
 
 // listError says that Analyzers is not a list that can be added to.
@@ -51,12 +58,12 @@ func (e *listError) Error() string { return e.reason }
 // readSource reads the package in dir. One without Go files starts as
 // emptyRules. With a listError, the source still has the names of the package.
 func readSource(dir string) (*source, error) {
-	s := &source{declared: map[string]bool{}, fset: token.NewFileSet()}
+	s := &source{declared: map[string]bool{}, scope: map[string]bool{}, fset: token.NewFileSet()}
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	where := ""
+	why := "" // golyze cannot add to Analyzers
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
 			continue
@@ -65,39 +72,78 @@ func readSource(dir string) (*source, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.read(e.Name(), b, strings.HasSuffix(e.Name(), "_test.go"), &where); err != nil {
+		if err := s.read(e.Name(), b, strings.HasSuffix(e.Name(), "_test.go"), &why); err != nil {
 			return nil, err
 		}
 	}
 	switch {
 	case s.pkg == "":
-		if err := s.read(RulesFile, []byte(emptyRules), false, &where); err != nil {
+		if err := s.read(RulesFile, []byte(emptyRules), false, &why); err != nil {
 			return nil, err
 		}
 		return s, nil
-	case where == "":
-		return s, &listError{"no file of the package declares Analyzers"}
-	case s.list == nil:
-		return s, &listError{where + ": Analyzers is not written as a list, []*analysis.Analyzer{...}"}
+	case why == "":
+		return s, &listError{"no file of the package declares Analyzers: add var Analyzers = []*analysis.Analyzer{} to one"}
+	case s.list == nil && s.shared == nil:
+		return s, &listError{why}
 	}
-	s.exists = true
+	s.exists, s.before = true, s.content
+	if s.list == nil {
+		return s.besideShared()
+	}
 	return s, nil
+}
+
+// besideShared returns the source with an empty list before the one that
+// Analyzers takes from another package.
+func (s *source) besideShared() (*source, error) {
+	name := s.imported(analysisPath, "analysis")
+	if name == "" {
+		name = s.imported(stdAnalysisPath, "analysis")
+	}
+	from, to := s.offset(s.shared.Pos()), s.offset(s.shared.End())
+	var changes []insertion
+	formImport := ""
+	if name == "" {
+		// An import of another file does not take the name in this one.
+		taken := maps.Clone(s.scope)
+		for _, imp := range s.syntax.Imports {
+			taken[importName(imp)] = true
+		}
+		// The file can have another name for the package than its path ends in.
+		taken[s.text(s.shared.X)] = true
+		name = freeName("analysis", taken)
+		formImport = importSpec(analysisPath, name)
+		changes = append(changes, s.importOf(formImport))
+	}
+	list, rest := "append([]*"+name+".Analyzer{", "}, "+s.text(s.shared)+"...)"
+	changes = append(changes, insertion{from, list + "}, "}, insertion{to, "...)"})
+	content, err := s.insert(changes)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.with(content)
+	if err != nil {
+		return nil, err
+	}
+	out.form, out.formImport = list+"..."+rest, formImport
+	return out, nil
 }
 
 // with returns the source with another content of the file with Analyzers.
 func (s *source) with(content []byte) (*source, error) {
-	out := &source{declared: maps.Clone(s.declared), must: s.must, exists: s.exists, fset: token.NewFileSet()}
+	out := &source{declared: maps.Clone(s.declared), scope: maps.Clone(s.scope), must: s.must, exists: s.exists, before: s.before, fset: token.NewFileSet()}
 	return out, out.read(s.file, content, false, new(string))
 }
 
-func (s *source) read(name string, content []byte, test bool, where *string) error {
+func (s *source) read(name string, content []byte, test bool, why *string) error {
 	f, err := parser.ParseFile(s.fset, name, content, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return err
 	}
 	// Another file can have another package, for go generate: that of the file
 	// with the list counts.
-	if !test && s.list == nil {
+	if !test && s.list == nil && s.shared == nil {
 		s.pkg = f.Name.Name
 	}
 	for _, imp := range f.Imports {
@@ -107,27 +153,30 @@ func (s *source) read(name string, content []byte, test bool, where *string) err
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:
 			if decl.Recv == nil {
-				s.declared[decl.Name.Name] = true
+				s.declared[decl.Name.Name], s.scope[decl.Name.Name] = true, true
 				s.must = s.must || decl.Name.Name == "must" && !test && decl.Type.TypeParams == nil && types.ExprString(decl.Type) == mustType
 			}
 		case *ast.GenDecl:
 			for _, spec := range decl.Specs {
 				switch spec := spec.(type) {
 				case *ast.TypeSpec:
-					s.declared[spec.Name.Name] = true
+					s.declared[spec.Name.Name], s.scope[spec.Name.Name] = true, true
 				case *ast.ValueSpec:
 					for i, id := range spec.Names {
-						s.declared[id.Name] = true
+						s.declared[id.Name], s.scope[id.Name] = true, true
 						if id.Name != "Analyzers" || test {
 							continue
 						}
-						*where = fmt.Sprintf("%s:%d", name, s.fset.PositionFor(id.Pos(), false).Line)
-						if len(spec.Values) != len(spec.Names) {
-							continue
+						var value ast.Expr
+						if len(spec.Values) == len(spec.Names) {
+							value = spec.Values[i]
 						}
-						lit, ok := spec.Values[i].(*ast.CompositeLit)
-						if ok && !slices.ContainsFunc(lit.Elts, func(e ast.Expr) bool { _, keyed := e.(*ast.KeyValueExpr); return keyed }) {
-							s.file, s.content, s.syntax, s.list = name, content, f, lit
+						*why = fmt.Sprintf("%s:%d: Analyzers is not written as a list that golyze can add to: write it as %s",
+							name, s.fset.PositionFor(id.Pos(), false).Line, asList(value))
+						list := listIn(value)
+						shared, _ := value.(*ast.SelectorExpr)
+						if list != nil || shared != nil {
+							s.file, s.content, s.syntax, s.list, s.shared = name, content, f, list, shared
 						}
 					}
 				}
@@ -135,6 +184,35 @@ func (s *source) read(name string, content []byte, test bool, where *string) err
 		}
 	}
 	return nil
+}
+
+// listIn returns the list that an element can be added to: the expression
+// itself, or what it appends other analyzers to.
+func listIn(e ast.Expr) *ast.CompositeLit {
+	switch e := e.(type) {
+	case *ast.CompositeLit:
+		if !slices.ContainsFunc(e.Elts, func(e ast.Expr) bool { _, keyed := e.(*ast.KeyValueExpr); return keyed }) {
+			return e
+		}
+	case *ast.CallExpr:
+		if isIdent(e.Fun, "append") && len(e.Args) > 0 {
+			return listIn(e.Args[0])
+		}
+	}
+	return nil
+}
+
+// asList says how to write a value of Analyzers, or none, so that listIn finds a
+// list in it.
+func asList(value ast.Expr) string {
+	switch value.(type) {
+	case nil, *ast.CompositeLit:
+		return "[]*analysis.Analyzer{...}"
+	}
+	if now := types.ExprString(value); len(now) < 80 {
+		return "append([]*analysis.Analyzer{}, " + now + "...)"
+	}
+	return "append([]*analysis.Analyzer{}, others...), where others is what it is now"
 }
 
 // importName is the name that a file most likely has for an import.
@@ -185,22 +263,49 @@ func (s *source) text(n ast.Node) string {
 func (s *source) offset(p token.Pos) int { return s.fset.PositionFor(p, false).Offset }
 
 // freeName returns a name for an import that nothing in the package has.
-func (s *source) freeName(name string) string {
+func (s *source) freeName(name string) string { return freeName(name, s.declared) }
+
+func freeName(name string, taken map[string]bool) string {
 	free := name
-	for i := 2; s.declared[free]; i++ {
+	for i := 2; taken[free]; i++ {
 		free = name + strconv.Itoa(i)
 	}
 	return free
 }
 
-// add returns the file with one more element in Analyzers, and with an import
-// of pkgPath as name unless that is empty. It changes the text and does not
+// insertion is a text to put into a file.
+type insertion struct {
+	at   int
+	text string
+}
+
+// insert returns the file with the changes. It changes the text and does not
 // print the syntax again, which would move comments.
-func (s *source) add(element, pkgPath, name string) ([]byte, error) {
-	type insertion struct {
-		at   int
-		text string
+func (s *source) insert(changes []insertion) ([]byte, error) {
+	slices.SortFunc(changes, func(a, b insertion) int { return b.at - a.at })
+	out := slices.Clone(s.content)
+	for _, c := range changes {
+		out = slices.Insert(out, c.at, []byte(c.text)...)
 	}
+	return format.Source(out)
+}
+
+func importSpec(pkgPath, name string) string {
+	spec := strconv.Quote(pkgPath)
+	if name != path.Base(pkgPath) {
+		spec = name + " " + spec
+	}
+	return spec
+}
+
+func (s *source) importOf(spec string) insertion {
+	at, text := s.importPlace(spec)
+	return insertion{at, text}
+}
+
+// add returns the file with one more element in Analyzers, and with an import
+// of pkgPath as name unless that is empty.
+func (s *source) add(element, pkgPath, name string) ([]byte, error) {
 	var changes []insertion
 	end := s.offset(s.list.Rbrace)
 	line := func(p token.Pos) int { return s.fset.PositionFor(p, false).Line }
@@ -223,19 +328,9 @@ func (s *source) add(element, pkgPath, name string) ([]byte, error) {
 		changes = append(changes, insertion{start, element + ",\n"})
 	}
 	if pkgPath != "" {
-		spec := strconv.Quote(pkgPath)
-		if name != path.Base(pkgPath) {
-			spec = name + " " + spec
-		}
-		at, text := s.importPlace(spec)
-		changes = append(changes, insertion{at, text})
+		changes = append(changes, s.importOf(importSpec(pkgPath, name)))
 	}
-	slices.SortFunc(changes, func(a, b insertion) int { return b.at - a.at })
-	out := slices.Clone(s.content)
-	for _, c := range changes {
-		out = slices.Insert(out, c.at, []byte(c.text)...)
-	}
-	return format.Source(out)
+	return s.insert(changes)
 }
 
 // importPlace returns where an import goes: before the last one in

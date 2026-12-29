@@ -291,7 +291,7 @@ func (d *draft) finish(src *source) (*Change, error) {
 		return nil, err
 	}
 	if src.exists {
-		change.before[src.file] = src.content
+		change.before[src.file] = src.before
 	}
 	pkgs, err := d.load("readonly", ".")
 	if err != nil {
@@ -465,11 +465,18 @@ func byHand(p *packages.Package, all []offer, src *source, in stepsIn) (steps st
 	init := ""
 	slices.Sort(specs)
 	if src.exists || src.syntax == nil {
+		add := "add to Analyzers what you want of"
+		if src.form != "" {
+			add = "write Analyzers as " + src.form + " with what you want of these in the braces:"
+			if src.formImport != "" {
+				specs = append(specs, src.formImport)
+			}
+		}
 		fmt.Fprintf(&b, "in the package in %s, ", m.Shown)
 		if len(specs) > 0 {
 			fmt.Fprintf(&b, "import %s, and ", strings.Join(specs, " and "))
 		}
-		fmt.Fprintf(&b, "add to Analyzers what you want of\n%s", elements.String())
+		fmt.Fprintf(&b, "%s\n%s", add, elements.String())
 		if must != "" {
 			fmt.Fprintf(&b, "with this function for an error:\n%s\n", must)
 		}

@@ -481,6 +481,8 @@ go get github.com/acme/golyze@v1.0.0
 go mod tidy
 ```
 
+For a rule of the repository alone, `golyze rule new` and `golyze rule add` put a list of its own before the shared one: `append([]*analysis.Analyzer{NoTimeNow}, golyze.Analyzers...)`.
+
 It copies the configuration to its root, commits it, and extends it. The globs in the file are relative to where the copy is. `go list` gives no directory for a module that is not downloaded, so `go mod download` comes first:
 
 ```sh
