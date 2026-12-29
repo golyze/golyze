@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -19,7 +20,8 @@ var made struct {
 }
 
 // Make makes a directory with a name as os.MkdirTemp gives it, and returns what
-// removes it.
+// removes it. What is still being written then must not bring it back: make the
+// directories in it with MkdirIn, and have commands write by relative names.
 func Make(pattern string) (dir string, remove func(), err error) {
 	made.Lock()
 	defer made.Unlock()
@@ -51,6 +53,20 @@ func Make(pattern string) (dir string, remove func(), err error) {
 			releaseIfNone()
 		}
 	}, nil
+}
+
+// MkdirIn makes the directory name, which is somewhere in dir, and those between
+// them. os.MkdirAll would also make dir, which a signal can have removed.
+func MkdirIn(dir, name string) error {
+	rel, err := filepath.Rel(dir, name)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(root.MkdirAll(rel, 0o755), root.Close())
 }
 
 // releaseIfNone stops the handling of signals when there is no directory. The

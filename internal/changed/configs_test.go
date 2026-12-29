@@ -59,3 +59,29 @@ func TestConfigsAtWritesNothingThroughALink(t *testing.T) {
 		t.Error("written through the link")
 	}
 }
+
+// A signal can remove a temporary copy while golyze and git still write it, and
+// nothing removes it once more.
+func TestARemovedCopyIsNotMadeAgain(t *testing.T) {
+	r := newRepo(t, map[string]string{"go.mod": "module m\n", ".golyze.yaml": "rules: {}\n"})
+	for name, write := range map[string]func(dir string) error{
+		"of the repository": func(dir string) error {
+			tree := &Tree{repo: r.Repo, root: filepath.Join(dir, "root")}
+			return tree.update(r.ref, dir, Run{Dir: r.Root}, nil)
+		},
+		"of the configurations": func(dir string) error {
+			c := &Configs{tmp: dir, Dir: filepath.Join(dir, "r"), repo: r.Repo}
+			return c.checkOut(r.ref, dependencies{})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "gone")
+			if err := write(dir); err == nil {
+				t.Error("no error")
+			}
+			if _, err := os.Lstat(dir); err == nil {
+				t.Error("it is there again")
+			}
+		})
+	}
+}
