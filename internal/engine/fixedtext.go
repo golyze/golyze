@@ -27,8 +27,9 @@ type removals struct {
 	files map[string]removable
 }
 
-// of returns the fix that removes the rule ID at pos, or nil.
-func (r removals) of(c *config.Config, pos token.Position) *report.Fix {
+// of returns the fix that removes an unused rule ID, or nil.
+func (r removals) of(c *config.Config, u ruleUse) *report.Fix {
+	pos := u.Pos
 	in, ok := r.files[pos.Filename]
 	if !ok {
 		if src, err := r.read(pos.Filename); err == nil {
@@ -46,6 +47,7 @@ func (r removals) of(c *config.Config, pos token.Position) *report.Fix {
 	case !ok:
 		return nil
 	default:
+		edit.Of = u.Of
 		fix.Edits = []report.Edit{edit}
 	}
 	return fix
@@ -119,6 +121,7 @@ func JoinRemovals(read func(string) ([]byte, error), issues []report.Issue) erro
 	}
 	for i, is := range issues {
 		if e, ok := joined[is.Pos.Filename][is.Pos.Offset]; ok {
+			e.Of = is.Fix().Edits[0].Of
 			issues[i].SetFix(&report.Fix{Safe: is.Fix().Safe, Edits: []report.Edit{e}})
 		}
 	}

@@ -56,6 +56,7 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 	texts, comments, taken := map[string][]byte{}, map[string]*Text{}, map[string]edits{}
 	ends, sources := map[string]*lines{}, map[string]*source{}
 	imported := map[string]*Imported{}
+	ids := map[string]report.TextID{}
 	made, lost := make([][]report.Edit, len(fixes)), make([][]string, len(fixes))
 	for i, f := range fixes {
 		for _, e := range f.Edits {
@@ -66,9 +67,13 @@ func Make(read func(name string) ([]byte, error), fixes []*report.Fix) (*Pass, e
 				comments[e.File], ends[e.File] = ParseText(texts[e.File]), newLines(texts[e.File])
 				sources[e.File] = &source{src: texts[e.File]}
 				imported[e.File] = ParseImported(texts[e.File])
+				ids[e.File] = report.IDOf(texts[e.File])
+			}
+			if e.Of != ids[e.File] {
+				return nil, fmt.Errorf("%s: a finding is about another text of the file; run golyze again, with --no-cache if that does not help", e.File)
 			}
 			if e.End > len(texts[e.File]) {
-				return nil, fmt.Errorf("%s: the file changed while golyze ran", e.File)
+				return nil, fmt.Errorf("%s: a fix ends outside the file", e.File)
 			}
 		}
 		var es []report.Edit

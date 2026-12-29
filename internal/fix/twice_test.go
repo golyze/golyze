@@ -12,8 +12,8 @@ func TestMakeImportsOnce(t *testing.T) {
 	const src = "package a\n\nimport \"x/maps\"\n\nvar V = 1\n"
 	path, decl := strings.Index(src, "\"x/maps\""), strings.Index(src, "var")
 	fixes := []*report.Fix{
-		{Edits: []report.Edit{{File: "a.go", Start: path, End: path + len("\"x/maps\""), Text: "\"maps\""}}},
-		{Edits: []report.Edit{{File: "a.go", Start: decl, End: decl, Text: "import m \"maps\"\n\n"}}},
+		{Edits: []report.Edit{{File: "a.go", Of: report.IDOf([]byte(src)), Start: path, End: path + len("\"x/maps\""), Text: "\"maps\""}}},
+		{Edits: []report.Edit{{File: "a.go", Of: report.IDOf([]byte(src)), Start: decl, End: decl, Text: "import m \"maps\"\n\n"}}},
 	}
 	pass, err := Make(func(string) ([]byte, error) { return []byte(src), nil }, fixes)
 	if err != nil {

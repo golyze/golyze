@@ -54,7 +54,7 @@ func TestLeft(t *testing.T) {
 						if at < 0 {
 							t.Fatalf("no %q in:\n%s", e[0], now)
 						}
-						f.Edits = append(f.Edits, report.Edit{File: "a.go", Start: at, End: at + len(e[0]), Text: e[1]})
+						f.Edits = append(f.Edits, report.Edit{File: "a.go", Of: report.IDOf([]byte(now)), Start: at, End: at + len(e[0]), Text: e[1]})
 					}
 					in = append(in, f)
 				}

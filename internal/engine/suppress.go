@@ -61,6 +61,7 @@ type ruleUse struct {
 	// Used: the comment covered a finding of the rule, at any level.
 	Used  bool
 	Place report.Place
+	Of    report.TextID // the text that Pos is a place in
 }
 
 // readSuppressions reads the comments of a package's files.
@@ -247,7 +248,7 @@ func (s *suppressions) uses(decls *declFinder) []ruleUse {
 				chk, _ := s.find(s.config, r.ID)
 				unused := judged && !c.used[i] && !s.retired[u.Pkg][chk] && (chk == nil || s.wants(chk))
 				if listed || c.used[i] {
-					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, Used: c.used[i]}
+					use := ruleUse{Pos: r.Pos, Rule: r.ID, Unused: unused, Used: c.used[i], Of: u.Texts[name]}
 					use.Place = decls.at(r.Pos)
 					out = append(out, use)
 				}
@@ -282,7 +283,7 @@ func unusedSuppressions(l *config.Lookup, uses []ruleUse, read func(string) ([]b
 			is := ownIssue(linters.UnusedSuppression, c.LevelFor(linters.UnusedSuppression, u.Pos.Filename), u.Pos, u.Rule+" suppresses nothing here; remove it")
 			is.Place = u.Place
 			if read != nil {
-				is.SetFix(removals.of(c, u.Pos))
+				is.SetFix(removals.of(c, u))
 			}
 			out = append(out, is)
 		}
