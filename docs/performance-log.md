@@ -17,7 +17,26 @@ advisor consultations allowed were used.
 
 ### Goals
 
-#### No change and one-file edits, Linux runners, 4 cores (latest)
+#### No change and one-file edits, by the upper limit of the p95 (latest)
+
+[52520943092](https://github.com/golyze/golyze/actions/runs/52520943092), main at
+9a9dd0c7 with [cache entries without gob](#2026-12-29-cache-entries-without-gob),
+100 samples per scenario on each of the 19 repositories, on Linux runners with 4
+CPUs. Each repository ran on one runner, so no figure mixes CPU models. The p95 of a
+sample can be below that of all runs, so its upper 95% confidence limit, from order
+statistics, is held against the bound. That takes 59 samples or more.
+
+| Scenario | Bound | Worst p95 | Worst upper limit | Repositories above the bound |
+|---|---|---|---|---|
+| No change | 0.1s | 0.053s | 0.053s | none |
+| edit-append | 0.3s | 0.336s | 0.383s | sentry-go |
+| edit-shift | 0.3s | 0.330s | 0.333s | sentry-go |
+| edit-api | none | 0.332s | 0.343s | |
+
+sentry-go ran on an AMD EPYC 7763, and its median is
+0.32s already. The next highest limit is lazygit's, 0.277s on the same model.
+
+#### No change and one-file edits, Linux runners, 4 cores, 20 samples
 
 [50753733832](https://github.com/golyze/golyze/actions/runs/50753733832),
 main at ce53748, 20 samples per scenario on each of the 19 repositories.
