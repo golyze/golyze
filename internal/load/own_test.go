@@ -82,7 +82,7 @@ func TestOwnListerFixtures(t *testing.T) {
 						t.Errorf("%s: listings differ:\nmissing %v\nextra %v\n%s\norder %v", e, d.Missing, d.Extra, strings.Join(d.Fields, "\n"), d.Order)
 					}
 					o := fixtureOptions(work, modcache, dir, e, hdr)
-					sameWithKnown(t, o, fixtureEnvMap(work, modcache, dir, e, hdr), listWith(t, o, fixtureEnvMap(work, modcache, dir, e, hdr)), nil)
+					sameWithKnown(t, o, fixtureEnvMap(work, modcache, dir, e, hdr), &Graph{listed: listWith(t, o, fixtureEnvMap(work, modcache, dir, e, hdr))}, nil)
 				case strings.HasPrefix(want, "fallback:"):
 					reason := strings.TrimSpace(strings.TrimPrefix(want, "fallback:"))
 					if !strings.Contains(d.Fallback, reason) {

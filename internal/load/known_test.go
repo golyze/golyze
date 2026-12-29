@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -19,13 +20,13 @@ func listWith(t *testing.T, o Options, env map[string]string) []*listed {
 
 // sameWithKnown checks that a listing which takes the dependencies of an earlier
 // one, but for those of the edited files, is the one that reads them all.
-func sameWithKnown(t *testing.T, o Options, env map[string]string, before []*listed, edited []string) {
+func sameWithKnown(t *testing.T, o Options, env map[string]string, before *Graph, edited []string) {
 	t.Helper()
 	want := listWith(t, o, env)
-	o.Known = (&Graph{listed: before}).Known(edited)
+	o.Known = before.Known(edited)
 	got := listWith(t, o, env)
 	if len(got) != len(want) {
-		t.Fatalf("%d packages with %d known, want %d", len(got), len(o.Known), len(want))
+		t.Fatalf("%d packages with %d known, want %d", len(got), len(o.Known.packages), len(want))
 	}
 	for i := range want {
 		for _, d := range fieldDiffs(want[i], got[i]) {
@@ -47,9 +48,24 @@ func TestKnownAfterEdit(t *testing.T) {
 	writeFiles(t, root, files)
 	o := Options{Dir: filepath.Join(root, "m"), Patterns: []string{"./..."}, Tests: true, Env: append(os.Environ(), "GOWORK=off", "GOFLAGS=")}
 	env, _ := readGoEnv(o)
-	before := listWith(t, o, env)
-	if k := (&Graph{listed: before}).Known(nil); k["sort"] == nil || k["example.com/dep"] == nil || k["example.com/m/a"] != nil {
-		t.Fatalf("known: %v", slices.Sorted(maps.Keys(k)))
+	g, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := g.Listing(o.Tests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := Reload(b, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := before.Known(nil)
+	if p := k.packages; p["sort"] == nil || p["example.com/dep"] == nil || p["example.com/m/a"] != nil {
+		t.Errorf("known: %v", slices.Sorted(maps.Keys(p)))
+	}
+	if read, err := ownContext(t.Context(), o); err != nil || !reflect.DeepEqual(k.context, read) || !maps.Equal(k.goEnv, env) {
+		t.Errorf("known: %+v and %v, want %+v and %v, %v", k.context, k.goEnv, read, env, err)
 	}
 	for name, text := range map[string]string{
 		// Its test makes copies of the packages between it and its import.
