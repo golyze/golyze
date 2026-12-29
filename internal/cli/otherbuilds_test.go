@@ -7,8 +7,12 @@ import (
 )
 
 const (
-	oneOther  = "golyze: pass: the record matches the code of this build, which leaves out 1 Go file\n"
-	onWindows = "next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS=windows\n"
+	oneOther = "golyze: pass: the record matches the code of this build, which leaves out 1 Go file\n"
+
+	onOther = "next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS="
+	// Without the first, whoever follows the lines runs one build after the other for good.
+	once  = ", unless it already ran for that build on this code: once for each build is enough\n"
+	again = ", also if it ran for that build before: this run took out findings that another build may still have\n"
 )
 
 // A record of one build must not pass for that of all of them.
@@ -25,9 +29,9 @@ func TestBaselineUpdateSaysWhatOtherBuildsHave(t *testing.T) {
 	updates(t, 0, oneOther, entry)
 
 	// The run sees that Old is gone, and not what is there now.
-	const notChecked = "not checked: " + file + " (excluded by its build constraints)\n" + onWindows
+	const notChecked = "not checked: " + file + " (excluded by its build constraints)\n" + onOther + "windows"
 	put(t, map[string]string{file: relHead + remove("New", "a")})
-	updates(t, 0, lowered+"no recorded violations left\n"+notChecked+oneOther, "")
+	updates(t, 0, lowered+"no recorded violations left\n"+notChecked+again+oneOther, "")
 	if code, stdout, stderr := run("baseline", "update", "--base=HEAD", "./app"); code != 0 || stdout != matches {
 		t.Errorf("a target without such a file: exit %d\n%s%s", code, stdout, stderr)
 	}
@@ -41,7 +45,7 @@ func TestBaselineUpdateSaysWhatOtherBuildsHave(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{".golyze.yaml": string(config) + "  govet/assign: error\n"})
-	updates(t, 0, notChecked+oneOther, strings.Replace(entry, "Old", "New", 1))
+	updates(t, 0, notChecked+once+oneOther, strings.Replace(entry, "Old", "New", 1))
 	git(t, "checkout", "-q", ".")
 
 	// Nobody has to run golyze again for these.
@@ -57,7 +61,7 @@ func TestBaselineUpdateSaysWhatOtherBuildsHave(t *testing.T) {
 // Once a change is committed on the default branch, as without a remote, it touched no
 // file, and only what the update drops says that there is something to check.
 func TestBaselineUpdateSaysWhatOtherBuildsHaveOfALoweredPackage(t *testing.T) {
-	const file, notChecked = "lib/s_windows.go", "not checked: lib/s_windows.go (excluded by its build constraints)\n" + onWindows
+	const file, notChecked = "lib/s_windows.go", "not checked: lib/s_windows.go (excluded by its build constraints)\n" + onOther + "windows" + again
 	const others = "golyze: pass: the record matches the code of this build, which leaves out 2 Go files\n"
 	repository(t, map[string]string{
 		"go.mod": withGo("1.25"), ".golyze.yaml": dropped, "lib/lib.go": libHead + remove("Fixed", "a", "b"),
@@ -87,6 +91,56 @@ func TestBaselineUpdateSaysWhatOtherBuildsHaveOfALoweredPackage(t *testing.T) {
 	commitAll(t)
 	if code, stdout, stderr := run("baseline", "update", "--drop-off-rules"); code != 0 || strings.Contains(stdout, "not checked") {
 		t.Errorf("a rule that is off: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// Whoever follows the lines has to come to an end, and not before the record has what each
+// build finds.
+func TestBaselineUpdateSaysWhenEachBuildHasRun(t *testing.T) {
+	const ofLinux, ofWindows = "not checked: lib/s_linux.go (excluded by its build constraints)\n", "not checked: lib/s_windows.go (excluded by its build constraints)\n"
+	const old, current = "package lib\n\n// Deprecated: gone.\nfunc Load() {}\n", "package lib\n\nfunc Load() {}\n"
+	type step struct{ goos, want string }
+	tests := map[string]struct {
+		rule  string
+		files map[string]string
+		steps []step
+	}{
+		"each has its own": {
+			rule:  "govet/unusedresult",
+			files: map[string]string{"lib/s_linux.go": relHead + remove("L", "a"), "lib/s_windows.go": relHead + remove("W", "a")},
+			steps: []step{
+				{"linux", lowered + "1 more\n" + ofWindows + onOther + "windows" + once + oneOther},
+				{"windows", lowered + "1 more\n" + ofLinux + onOther + "linux" + once + oneOther},
+			},
+		},
+		"one finds more in a file of both": {
+			rule:  "staticcheck/SA1019",
+			files: map[string]string{"lib/s_linux.go": old, "lib/s_windows.go": current, "app/app.go": "package app\n\nimport \"example.com/m/lib\"\n\nfunc A() { lib.Load() }\n"},
+			steps: []step{
+				{"linux", "staticcheck/SA1019: 1 more\n" + ofWindows + onOther + "windows" + once + oneOther},
+				{"windows", "staticcheck/SA1019: no recorded violations left\n" + ofLinux + onOther + "linux" + again + oneOther},
+				{"linux", "staticcheck/SA1019: 1 more\n" + ofWindows + onOther + "windows" + once + oneOther},
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			tt.files["go.mod"], tt.files[".golyze.yaml"] = goMod, "rules:\n  "+tt.rule+": off\n"
+			repository(t, tt.files)
+			put(t, map[string]string{".golyze.yaml": "rules:\n  " + tt.rule + ": error\n"})
+			for i, s := range tt.steps {
+				t.Setenv("GOOS", s.goos)
+				if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != s.want {
+					t.Errorf("run %d, on %s: exit %d\n%swant\n%sstderr: %s", i+1, s.goos, code, stdout, s.want, stderr)
+				}
+			}
+			for _, goos := range []string{"linux", "windows"} {
+				t.Setenv("GOOS", goos)
+				if code, stdout, stderr := run("run"); code != 0 {
+					t.Errorf("golyze run on %s after that: exit %d\n%s%s", goos, code, stdout, stderr)
+				}
+			}
+		})
 	}
 }
 

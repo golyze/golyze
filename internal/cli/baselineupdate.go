@@ -684,9 +684,13 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	noteLeftOut(u.now.Issues, u.now.Tags, shownFrom(dir), tagsForRun(u.now, shownFrom(dir)))
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	if code == 0 { // or the errors come first
-		if first, rest := u.toCheck(done.others); len(first)+len(rest) > 0 {
+		if first, rest, lowered := u.toCheck(done.others); len(first)+len(rest) > 0 {
 			files, builds := describeOtherBuilds(first, rest, shownFrom(dir))
-			fmt.Fprintf(w, "not checked: %s\nnext: where golyze checks another build too, as CI may do, run this command there, or here with %s\n", files, builds)
+			until := "unless it already ran for that build on this code: once for each build is enough"
+			if lowered {
+				until = "also if it ran for that build before: this run took out findings that another build may still have"
+			}
+			fmt.Fprintf(w, "not checked: %s\nnext: where golyze checks another build too, as CI may do, run this command there, or here with %s, %s\n", files, builds, until)
 		}
 	}
 	switch n := len(refused); {
@@ -751,10 +755,11 @@ func (u *recordUpdate) writeUncommitted(w io.Writer) {
 // or to lower: those that the change touched or whose package lost some of its record
 // here, and the rest when the change edited a configuration or this found more in old
 // code, as with a rule that was turned on. In other runs the rest would be the same list
-// each time.
-func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.OtherBuild) {
+// each time. lowered is whether this took out what another build can still have, also
+// one that was recorded before.
+func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.OtherBuild, lowered bool) {
 	if len(others) == 0 {
-		return nil, nil
+		return nil, nil, false
 	}
 	var notChecked []string
 	all := false
@@ -762,7 +767,7 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		notChecked = u.change.notChecked
 		all = slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
 	}
-	lowered := map[string]bool{} // by directory
+	loweredIn := map[string]bool{} // by directory
 	for _, m := range u.modules {
 		more, fewer, _ := m.changes()
 		all = all || more.Total() > 0
@@ -770,18 +775,18 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		for e, n := range fewer {
 			// No build reports a rule that is off or gone.
 			if n > 0 && m.unknown[e.Rule] == 0 && reach(e) != engine.RuleOff {
-				lowered[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
+				loweredIn[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
 			}
 		}
 	}
 	for _, o := range others {
-		if lowered[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+		if loweredIn[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
 			first = append(first, o)
 		} else if all {
 			rest = append(rest, o)
 		}
 	}
-	return first, rest
+	return first, rest, len(loweredIn) > 0
 }
 
 // writeResolved names the files that were in the conflict of a merge.
