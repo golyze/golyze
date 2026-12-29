@@ -698,6 +698,8 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		fmt.Fprintln(w, "golyze: fail: 1 finding was not recorded")
 	case n > 1:
 		fmt.Fprintf(w, "golyze: fail: %d findings were not recorded\n", n)
+	case code != 0 && !(unrecorded{u.now}).hides():
+		fmt.Fprintln(w, "golyze: fail: errors in the code are not recorded")
 	case code != 0:
 		fmt.Fprintln(w, "golyze: fail: errors in the code hide other findings")
 	default:

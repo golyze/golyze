@@ -80,6 +80,28 @@ func NotAnalyzed(files []string) []Unanalyzed {
 // listed is how many names a line has before it gives up on the rest.
 const listed = 3
 
+func first(n int, name func(i int) string) string {
+	var names []string
+	for i := range min(listed, n) {
+		names = append(names, name(i))
+	}
+	if n > listed {
+		names = append(names, "...")
+	}
+	return strings.Join(names, ", ")
+}
+
+// DescribeNotAnalyzed returns the number of the packages, with the first names.
+func DescribeNotAnalyzed(packages []Unanalyzed, rel func(string) string) string {
+	return fmt.Sprintf("%s (%s)", plural(len(packages), "package"), first(len(packages), func(i int) string {
+		name := escape.Text(rel(packages[i].Dir))
+		if packages[i].TestsOnly {
+			return "tests of " + name
+		}
+		return name
+	}))
+}
+
 // Line is the outcome as the text format has it, with what extra says about
 // the findings that are not listed.
 func (o Outcome) Line(extra Extra, rel func(string) string) string {
@@ -133,23 +155,8 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 	case extra.InBaseline > 0:
 		clauses = append(clauses, fmt.Sprintf("%d in the baseline not shown", extra.InBaseline))
 	}
-	first := func(n int, name func(i int) string) string {
-		var names []string
-		for i := range min(listed, n) {
-			names = append(names, name(i))
-		}
-		if n > listed {
-			names = append(names, "...")
-		}
-		return strings.Join(names, ", ")
-	}
-	if n := len(o.NotAnalyzed); n > 0 {
-		clauses = append(clauses, fmt.Sprintf("not analyzed because of errors: %s (%s)", plural(n, "package"), first(n, func(i int) string {
-			if o.NotAnalyzed[i].TestsOnly {
-				return "tests of " + name(o.NotAnalyzed[i].Dir)
-			}
-			return name(o.NotAnalyzed[i].Dir)
-		})))
+	if len(o.NotAnalyzed) > 0 {
+		clauses = append(clauses, "not analyzed because of errors: "+DescribeNotAnalyzed(o.NotAnalyzed, rel))
 	}
 	var left []string
 	leave := func(dirs []string, one, several string) {
