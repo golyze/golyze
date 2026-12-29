@@ -13,7 +13,7 @@ format-check:
 # golyze is built rather than run with `go run`, which turns every exit code
 # into 1.
 # golyze's own rules are a Go module of their own, which `./...` leaves out.
-lint: yaml-extension conflict-markers
+lint: yaml-extension conflict-markers action-tags docs-readers
     go vet ./...
     go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
@@ -33,6 +33,26 @@ yaml-extension:
     files=$(git ls-files --cached --others --exclude-standard -- '*.yml' ':!internal/third_party' ':!.github/ISSUE_TEMPLATE/config.yml')
     if [ -n "$files" ]; then
         printf 'rename these files to .yaml:\n%s\n' "$files" >&2
+        exit 1
+    fi
+
+# `gh actions-lock --verify` only warns about a commit hash, and actions.lock
+# then does not cover the action.
+action-tags:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if git grep --untracked -nE '^[^#]*uses:.*@[0-9a-f]{40}' -- .github; then
+        echo 'name a version tag in these lines, then run `gh actions-lock`' >&2
+        exit 1
+    fi
+
+# On a pull request that changes nothing but documentation, CI runs only
+# test-docs and test-neovim, so a test elsewhere that reads it would not run.
+docs-readers:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if git grep --untracked -nE '"(\.\./)+(docs/.*|bench/README|[^/"]+)\.md"' -- '*_test.go' ':!internal/doctest' ':!internal/third_party' ':!internal/cli/lsp_nvim*_test.go'; then
+        echo 'move these tests to internal/doctest' >&2
         exit 1
     fi
 
@@ -56,9 +76,7 @@ test-others *args:
 test-release *args:
     go test {{ args }} -run '^TestReleasedGolyze$' ./internal/worker
 
-# The tests that read README.md and docs. CI runs only these on a pull request
-# that changes nothing else, so a test that reads them belongs here, except the
-# one of test-neovim, which has a job of its own.
+# The tests that read README.md and docs, which docs-readers keeps here.
 test-docs *args:
     go test {{ args }} ./internal/doctest
 

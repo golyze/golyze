@@ -46,7 +46,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | `docs` | Documentation ([contents](docs/README.md)) |
 | `site` | The configuration of the site that shows the pages of `docs` |
 
-Read the relevant section of the [design doc](docs/design.md) before you change behavior, and update it when a decision changes.
+Read the relevant section of the [design doc](docs/design.md) before you change behavior, and update it when a decision changes. A proposal to add, drop, postpone or redesign something quotes what it already decided.
 
 ## Documentation
 
@@ -302,6 +302,15 @@ A workflow that writes issues on a schedule hands a report, which the package [`
 golyze ships the facts and types of the standard library in [`internal/stdfacts/data`](internal/stdfacts/data). [A workflow](.github/workflows/stdfacts.yaml) generates them from `main` every day on Linux and macOS. When they differ from the committed ones, it opens or updates one pull request from the branch `stdfacts/update`, as the `golyze-release` App. Merge it after its checks pass. It opens nothing when a platform is missing, for example without a macOS runner; the next run tries again, and `gh workflow run stdfacts.yaml` does so at once.
 
 A pull request that adds an analyzer with facts, changes the options of one or moves the Go release in `bench/corpus.json` has to update them itself, or `TestStdFactsCoverCorpusGo` fails. Run the workflow on its branch, and copy the files of both artifacts into the directory. Do not commit what `just stdfacts` writes on your machine: the types hold the paths of the Go release's files, and the workflow would replace them.
+
+## Issues
+
+The forms in [`.github/ISSUE_TEMPLATE`](.github/ISSUE_TEMPLATE) are for reports from outside. Maintainers and their agents write a bug with the headings of its form, and a feature or task with `Behavior`, `Done when` and `Out of scope`.
+
+- Every issue has a type, which `gh issue create --type` sets: `Bug` when golyze behaves differently from what it documents, crashes, hangs or uses resources without limit, `Feature` when a user would see new or better behavior, and `Task` when users do not see the result.
+- An issue that has to wait for another one says so with `--blocked-by <number>`, not only in the text.
+- Most issues have no label. `gh label list` says when to add one. The labels are declared in golyze/infra, and one created on GitHub is deleted.
+- Work can start on an issue that no open issue blocks and that does not have the label `needs-decision`: `gh issue list --search "-is:blocked -label:needs-decision"`.
 
 ## Pull requests
 
