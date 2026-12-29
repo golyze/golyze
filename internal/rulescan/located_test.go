@@ -15,10 +15,12 @@ func TestLocated(t *testing.T) {
 	const src = `package rule
 
 import (
+	"io"
 	"log"
 	"log/slog"
 	. "runtime"
 	"runtime/debug"
+	"runtime/pprof"
 	_ "unsafe"
 
 	_ "golang.org/x/tools/go/gcexportdata"
@@ -35,11 +37,17 @@ var logger = log.New(log.Writer(), "", log.LstdFlags|log.Lshortfile) // want
 
 var options = slog.HandlerOptions{AddSource: true} // want
 
+var unnamed = []*slog.HandlerOptions{{true, nil, nil}} // want
+
+var level = slog.HandlerOptions{Level: slog.LevelInfo}
+
 func source(r slog.Record) any { return r.Source() } // want
 
 func frame(frames *Frames) (Frame, bool) { return frames.Next() }
 
 func stack() []byte { return debug.Stack() } // want
+
+func profile(w io.Writer) error { return pprof.Lookup("goroutine").WriteTo(w, 1) } // want
 
 func free() { debug.FreeOSMemory() }
 

@@ -34,6 +34,8 @@ type content struct {
 	sum  string
 	lang string            // the language version of its Go
 	dirs map[string]string // Info.Dirs
+	// stamps are of this checkout alone, and no part of sum.
+	stamps *stamps
 }
 
 // same is the Info.Same of the build with this content, in full or from the packages
@@ -90,6 +92,26 @@ func contentOf(o Options, dir string, src source, mods []string, goLine string, 
 	if out, err = goOutput(dir, env, "list", "-deps", "-json="+fields, "."); err != nil {
 		return content{}, err
 	}
+	// A file gets its stamp before it is read, and is as the stamp says until the one
+	// after the build. The list above can be of an earlier state, and is another one then.
+	files := newStamps()
+	if name := goEnv["GOENV"]; filepath.IsAbs(name) {
+		files.add(name)
+		files.add(filepath.Dir(name))
+	}
+	files.add(filepath.Join(src.dir, "cmd", "golyze", "default.pgo"))
+	for _, rules := range o.RuleDirs {
+		files.add(rules)
+		files.add(filepath.Join(rules, "go.mod"))
+		mf, err := readMod(rules)
+		if err != nil {
+			return content{}, err
+		}
+		// Also those without a package in the build have a say in the versions.
+		for _, to := range replacedDirs(mf, rules) {
+			files.add(filepath.Join(to, "go.mod"))
+		}
+	}
 	// The directories whose content the key above has: golyze's own.
 	own := map[string]bool{dir: true, src.dir: true}
 	for _, r := range golyze.Replace {
@@ -109,6 +131,9 @@ func contentOf(o Options, dir string, src source, mods []string, goLine string, 
 		if p.Module == nil || p.Module.Dir == "" {
 			return content{}, fmt.Errorf("%s has no module", p.ImportPath)
 		}
+		if p.Module.Dir != dir && !inDir(p.Dir, modcache) {
+			files.addPackage(p.Dir, p.Module.Dir, p.EmbedFiles)
+		}
 		if own[p.Module.Dir] {
 			continue
 		}
@@ -125,7 +150,7 @@ func contentOf(o Options, dir string, src source, mods []string, goLine string, 
 			return content{}, err
 		}
 	}
-	return content{sum: hex.EncodeToString(h.Sum(nil)), lang: lang, dirs: dirs}, nil
+	return content{sum: hex.EncodeToString(h.Sum(nil)), lang: lang, dirs: dirs, stamps: files}, nil
 }
 
 // hashFiles hashes files by their names in dir.

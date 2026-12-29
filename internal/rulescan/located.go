@@ -2,6 +2,7 @@ package rulescan
 
 import (
 	"fmt"
+	"go/ast"
 	"go/types"
 	"strings"
 
@@ -15,6 +16,7 @@ var locating = map[string]map[string]bool{
 	"log/slog":      set(".AddSource", "Record.Source"),
 	"runtime":       set("Caller", "Callers", "CallersFrames", "FuncForPC", "Stack"),
 	"runtime/debug": set("PrintStack", "ReadBuildInfo", "Stack"),
+	"runtime/pprof": set("Lookup", "NewProfile", "Profiles", "StartCPUProfile", "WriteHeapProfile"),
 }
 
 // located notes what of u can tell the rules where their source is, or could hide
@@ -46,6 +48,18 @@ func (s *scan) located(u *check.Unit) {
 		if locating[obj.Pkg().Path()][name] {
 			at := s.fset.PositionFor(id.Pos(), false)
 			s.places = append(s.places, fmt.Sprintf("%s:%d: uses %s.%s", at.Filename, at.Line, obj.Pkg().Path(), strings.TrimPrefix(name, ".")))
+		}
+	}
+	for e, tv := range u.Info.Types {
+		lit, ok := e.(*ast.CompositeLit)
+		if !ok || len(lit.Elts) == 0 {
+			continue
+		}
+		// Without names, no field is among the uses.
+		_, named := lit.Elts[0].(*ast.KeyValueExpr)
+		if !named && strings.TrimPrefix(types.TypeString(types.Unalias(tv.Type), nil), "*") == "log/slog.HandlerOptions" {
+			at := s.fset.PositionFor(lit.Pos(), false)
+			s.places = append(s.places, fmt.Sprintf("%s:%d: uses log/slog.HandlerOptions without field names", at.Filename, at.Line))
 		}
 	}
 	for _, f := range u.Files {

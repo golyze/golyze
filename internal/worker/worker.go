@@ -130,15 +130,7 @@ func Build(o Options) (string, error) {
 		files = append(files, mf)
 		mods = append(mods, mf.Module.Mod.Path)
 		rules = append(rules, ruleModule{path: mf.Module.Mod.Path, dir: dir})
-		for _, r := range mf.Replace {
-			if r.New.Version == "" { // a directory
-				to := filepath.FromSlash(r.New.Path)
-				if !filepath.IsAbs(to) {
-					to = filepath.Join(realDir(dir), to)
-				}
-				replaced[r.Old.Path] = to
-			}
-		}
+		maps.Copy(replaced, replacedDirs(mf, dir))
 	}
 	// The binary numbers the modules in this order, which hashInputs does
 	// not tell apart.
@@ -360,7 +352,12 @@ func main() {
 		// The go command read the files some time after contentOf did.
 		if after, err := contentNow(); err != nil || after.sum != before.sum {
 			info.Alone = "the rules changed during the build"
-		} else if info.Same = before.same(key == preKey, o.Release); info.Same == "" {
+		} else {
+			info.Alone = after.stamps.touched(before.stamps)
+		}
+	}
+	if info.Alone == "" {
+		if info.Same = before.same(key == preKey, o.Release); info.Same == "" {
 			info.Alone = "its Go is another one than that of the release"
 		}
 	}
@@ -438,6 +435,22 @@ func readMod(dir string) (*modfile.File, error) {
 		return nil, fmt.Errorf("%s: no module line", path)
 	}
 	return mf, nil
+}
+
+// replacedDirs has the directories that the go.mod of the module in dir takes modules
+// from, by the path of the module.
+func replacedDirs(mf *modfile.File, dir string) map[string]string {
+	dirs := map[string]string{}
+	for _, r := range mf.Replace {
+		if r.New.Version == "" { // a directory
+			to := filepath.FromSlash(r.New.Path)
+			if !filepath.IsAbs(to) {
+				to = filepath.Join(realDir(dir), to)
+			}
+			dirs[r.Old.Path] = to
+		}
+	}
+	return dirs
 }
 
 // goVersion returns the highest go line of the modules. The go command

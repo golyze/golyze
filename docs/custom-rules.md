@@ -215,7 +215,7 @@ Another checkout of the repository on the same machine, such as one `git worktre
 - its rules differ, in a file that is compiled or embedded, or a package that they import from the repository through `replace` does;
 - it uses another Go, or other settings of the `go` command, such as `GOEXPERIMENT`;
 - the rules, or a module that they use, ask where their source is, for example with `runtime.Caller` to read a file next to it, have a `go:linkname` directive, or use cgo or assembly. The binary knows only the directory that it was compiled in, so a rule would read the files of the other checkout. `golyze run -v` names the line after `not for other directories with the same rules`. `//go:embed` does without it;
-- the first build is still running.
+- the first build is still running, or a file or directory that it depends on was changed meanwhile, also when the change was undone.
 
 Cached findings are not shared, since a rule may read other files of its checkout.
 
