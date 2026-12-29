@@ -15,10 +15,10 @@ import (
 func TestBaselineUpdateOfWhatTheChangeRecorded(t *testing.T) {
 	for name, tc := range map[string]struct{ now, printed, entries string }{
 		"removed":       {"", lowered + "1 fewer\n", ""},
-		"renamed again": {remove("Third", "a"), lowered + "1 more, 1 fewer\n", "lib:Third:govet/unusedresult 1\n"},
+		"renamed again": {remove("Third", "a"), lowered + "1 more, 1 fewer\n", "lib:Third@lib.go:govet/unusedresult 1\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			const other = "lib:Other:govet/unusedresult 1\n"
+			const other = "lib:Other@lib.go:govet/unusedresult 1\n"
 			recordedRepo(t, remove("First", "a")+remove("Other", "x"), 2)
 			git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 			step := func(code, want, entries string) {
@@ -32,7 +32,7 @@ func TestBaselineUpdateOfWhatTheChangeRecorded(t *testing.T) {
 				}
 				commitAll(t)
 			}
-			step(remove("Second", "a"), lowered+"1 moved\n", other+"lib:Second:govet/unusedresult 1\n")
+			step(remove("Second", "a"), lowered+"1 moved\n", other+"lib:Second@lib.go:govet/unusedresult 1\n")
 			step(tc.now, tc.printed, strings.Replace(other+tc.entries, tc.entries+other, other+tc.entries, 1))
 		})
 	}
@@ -51,14 +51,14 @@ func TestBaselineUpdateAfterAMovedModule(t *testing.T) {
 	t.Chdir("services/svc")
 	put(t, map[string]string{"lib/lib.go": libHead + remove("A", "a")})
 	wantRun(t, "moved", 0, "1 recorded finding is gone; run: golyze baseline update\n0 findings (1 in the baseline not shown)\n")
-	updates(t, 0, lowered+"1 fewer\n"+matches, "lib:A:govet/unusedresult 1\n")
+	updates(t, 0, lowered+"1 fewer\n"+matches, "lib:A@lib.go:govet/unusedresult 1\n")
 }
 
 // Files that git tracks and the working tree does not have are not gone.
 func TestBaselineUpdateInASparseCheckout(t *testing.T) {
 	recordedRepo(t, remove("A", "a"), 1)
 	put(t, map[string]string{"app/a.go": "package app\n\nimport \"errors\"\n" + remove("B", "b"), "app/b.go": "package app\n\nimport \"errors\"\n" + remove("C", "c")})
-	const all = "app:B:govet/unusedresult 1\napp:C:govet/unusedresult 1\nlib:A:govet/unusedresult 1\n"
+	const all = "app:B@a.go:govet/unusedresult 1\napp:C@b.go:govet/unusedresult 1\nlib:A@lib.go:govet/unusedresult 1\n"
 	if got := updated(t, lowered+"2 more\n"); got != all {
 		t.Fatalf("record\n%s", got)
 	}
@@ -73,7 +73,7 @@ func TestBaselineUpdateInASparseCheckout(t *testing.T) {
 	updates(t, 0, matches, all)
 	// What is checked out is lowered as ever.
 	put(t, map[string]string{"app/b.go": "package app\n"})
-	updates(t, 0, lowered+"1 fewer\n"+matches, strings.Replace(all, "app:C:govet/unusedresult 1\n", "", 1))
+	updates(t, 0, lowered+"1 fewer\n"+matches, strings.Replace(all, "app:C@b.go:govet/unusedresult 1\n", "", 1))
 }
 
 // Without a configuration no rule runs, and one in .golyze/rules is off.
@@ -119,7 +119,7 @@ func TestBaselineUpdateKeepsWhatAnotherVersionRecorded(t *testing.T) {
 	recordedRepo(t, remove("Old", "a", "b"), 2)
 	put(t, futureFile("\"app:Run\": 1\n\"lib:Gone\": 2\n"))
 	commitAll(t)
-	const old, future = "lib:Old:govet/unusedresult 2\n", "app:Run:" + futureRule + " 1\nlib:Gone:" + futureRule + " 2\n"
+	const old, future = "lib:Old@lib.go:govet/unusedresult 2\n", "app:Run:" + futureRule + " 1\nlib:Gone:" + futureRule + " 2\n"
 	updates(t, 0, keptFuture(3)+matches, future+old)
 	put(t, map[string]string{"lib/lib.go": libHead + remove("Old", "a")})
 	updates(t, 0, keptFuture(3)+lowered+"1 fewer\n"+matches, future+strings.Replace(old, "2", "1", 1))

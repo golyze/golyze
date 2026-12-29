@@ -322,7 +322,7 @@ func declaredIn(root string) func(baseline.Entry) bool {
 		if sources[e.Dir] == nil {
 			sources[e.Dir] = baseline.ReadSource(root, e.Dir)
 		}
-		return sources[e.Dir].Has(e)
+		return sources[e.Dir].Declares(e)
 	}
 }
 

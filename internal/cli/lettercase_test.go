@@ -49,7 +49,7 @@ func TestBaselineUpdateAfterAnotherLetterCase(t *testing.T) {
 	recordedRepo(t, remove("A", "a"), 1)
 	git(t, "mv", "lib", "tmp")
 	git(t, "mv", "tmp", "Lib")
-	updates(t, 0, lowered+"1 moved\n"+matches, "Lib:A:govet/unusedresult 1\n")
+	updates(t, 0, lowered+"1 moved\n"+matches, "Lib:A@lib.go:govet/unusedresult 1\n")
 }
 
 // git shows a file by the name of its index, which can have another letter case.

@@ -90,7 +90,7 @@ Never turn off a rule whose name starts with `golyze/` to get past a finding. On
 golyze baseline update
 ```
 
-Run it after you fixed, renamed or moved code with recorded findings, when golyze names the command, and when the user wants a rule turned on. Commit the files that it changes with the code.
+Run it after you fixed, renamed or moved code with recorded findings, also to another file, when golyze names the command, and when the user wants a rule turned on. Commit the files that it changes with the code.
 
 - `git ignores ...`: the files that it names will not be committed, and `golyze run` fails on their findings elsewhere, such as in CI. Tell the user, with the pattern. Do not change `.gitignore` unless they ask.
 - It refuses findings in code that you wrote: `not recorded, since the code is new or edited since origin/main`. Fix those. When the code was there before you started, as on a release branch, run `golyze baseline update --base <commit>` with the commit that your work started from. Never pass one that has code of yours: that would record your own findings. Commit the record before you run plain `golyze baseline update` again, which otherwise takes the new entries out: `1 taken out that was not committed`.
@@ -100,6 +100,7 @@ Run it after you fixed, renamed or moved code with recorded findings, when golyz
 - When it writes nothing because a package `does not type-check` at the base, fix the findings in the declarations that you wrote or edited there, which `golyze run ./pkg` lists, then run `golyze baseline update` again. If some are left, ask the user before you run `golyze baseline update --base <commit> ./pkg`, with a commit where the package type-checks: that also records what the branch wrote in the package. Do not edit the record by hand.
 - Your change can cause findings in code that you did not edit, such as callers of a function that you deprecated. Fix them when you can. When you leave them and the command records them, tell the user which.
 - When a merge or rebase conflicts in `.golyze/baseline/`, resolve the conflicts in the code first, then run the command in the module of the record, without paths. It resolves those of the record, whichever side is in the files: do not take a side or edit them. Then run the `git add` that it prints. The one exception is a refused finding with `next: if this change reverts <commit>`: when you are reverting that commit, make the edit that the line names, exactly as it is there, run its `git add`, then the command again. When you are not, fix the finding.
+- `3 findings are recorded without a file`, which an older golyze wrote: run the command that the line names, once for each build that CI or the user runs golyze for. Until then the old findings fail the run: do not fix or suppress them for that.
 - `kept 1 recorded finding`, since this version `has no such rule`: another version of golyze recorded it. Leave the file, and tell the user. Delete it only when they say that golyze removed the rule. When its file is in the conflict of a merge, the message has `no such rule` too, and names the two ways out. Ask the user which one is right.
 - `recorded what the change did; 1 recorded finding is gone from other code` needs nothing from you. Do not edit the record by hand.
 

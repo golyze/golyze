@@ -444,17 +444,17 @@ New code then has to follow the rule, and the old code can stay as it is. [Adopt
 
 ### The record
 
-Each rule with recorded violations has one file. It counts by package directory and declaration, without line numbers:
+Each rule with recorded violations has one file. It counts by package directory, declaration and file, without line numbers:
 
 ```yaml
 # .golyze/baseline/staticcheck/SA4006.yaml
-"internal/db:(*Client).Close": 2
-"internal/db [test]:TestOpen": 1
+"internal/db:(*Client).Close@client.go": 2
+"internal/db [test]:TestOpen@client_test.go": 1
 ```
 
-- **`[test]`** marks the external test package (`foo_test`), and `init@a.go` an `init` function in `a.go`.
+- **`[test]`** marks the external test package (`foo_test`), and `@client.go` the file of the declaration.
 - **The files are at the root of the module**, also when a directory below has a `.golyze.yaml` of its own. Of a workspace, each module has its own.
-- **Edits elsewhere** change nothing, and neither does moving a function to another file of its package.
+- **Edits elsewhere** change nothing. Moving a function to another file, or giving its file another name, needs an update of the record.
 
 ### Keep the record up to date
 
@@ -463,8 +463,9 @@ Each rule with recorded violations has one file. It counts by package directory 
 | When | What to do |
 |---|---|
 | A pull request turns a rule on, fixes or moves code with recorded violations, or upgrades golyze | Run `golyze baseline update` in it |
-| A function was renamed or moved to another package | The same: until then, `golyze run` reports its violations and names the command |
+| A function was renamed or moved to another file or package, or its file was renamed | The same: until then, `golyze run` reports its violations and names the command |
 | A pull request conflicts in the record | Run `golyze baseline update`, which [resolves the conflict](cli.md#golyze-baseline-update), and `git add` the files that it names |
+| You upgrade from a golyze that wrote declarations without their files, and `golyze run` says `recorded without a file` | Run `golyze baseline update`, once for [each build](cli.md#golyze-baseline-update) that golyze checks |
 | You upgrade from a golyze that had `.golyze/approvals`, and `golyze run` exits with 2 and names the old files | Delete `.golyze/approvals`, `.golyze/baseline` and `.golyze/config`, and run `golyze baseline update` |
 
 - **An agent can run `golyze baseline update` without asking**, since it refuses a violation in code that the change wrote: that one has to be fixed, or [suppressed](#suppressions) with a reason.

@@ -85,20 +85,20 @@ func TestBaselineUpdateAfterAConflictOfARevert(t *testing.T) {
 		{
 			"a function",
 			[3]string{printing("A", "a") + rest + printing("B", "b") + rest + printing("C", "c"), printing("A") + rest + printing("B", "b") + rest + printing("C", "c"), printing("A") + rest + printing("B") + rest + printing("C", "c")},
-			[3]string{"\".:A\": 1\n\".:B\": 1\n\".:C\": 1\n", "\".:B\": 1\n\".:C\": 1\n", "\".:C\": 1\n"},
-			`".:A": 1`,
+			[3]string{"\".:A@i.go\": 1\n\".:B@i.go\": 1\n\".:C@i.go\": 1\n", "\".:B@i.go\": 1\n\".:C@i.go\": 1\n", "\".:C@i.go\": 1\n"},
+			`".:A@i.go": 1`,
 		},
 		{
 			"two findings of a method, and nothing left in the record",
 			[3]string{printing("(*T) A", "a", "b") + rest + printing("B", "b"), printing("(*T) A") + rest + printing("B", "b"), printing("(*T) A") + rest + printing("B")},
-			[3]string{"\".:(*T).A\": 2\n\".:B\": 1\n", "\".:B\": 1\n", ""},
-			`".:(*T).A": 2`,
+			[3]string{"\".:(*T).A@i.go\": 2\n\".:B@i.go\": 1\n", "\".:B@i.go\": 1\n", ""},
+			`".:(*T).A@i.go": 2`,
 		},
 		{
 			"a function that kept a finding",
 			[3]string{printing("A", "a", "b", "c") + rest + printing("B", "b"), printing("A", "a") + rest + printing("B", "b"), printing("A", "a") + rest + printing("B")},
-			[3]string{"\".:A\": 3\n\".:B\": 1\n", "\".:A\": 1\n\".:B\": 1\n", "\".:A\": 1\n"},
-			`".:A": 3`,
+			[3]string{"\".:A@i.go\": 3\n\".:B@i.go\": 1\n", "\".:A@i.go\": 1\n\".:B@i.go\": 1\n", "\".:A@i.go\": 1\n"},
+			`".:A@i.go": 3`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,18 +129,18 @@ func TestBaselineUpdateAfterAConflictOfARevertWithNewCode(t *testing.T) {
 		t.Helper()
 		conflictingRevert(t,
 			[3]string{printing("A", "a") + rest + printing("B", "b"), printing("A") + rest + printing("B", "b"), printing("A") + rest + printing("B")},
-			[3]string{"\".:A\": 1\n\".:B\": 1\n", "\".:B\": 1\n", ""})
+			[3]string{"\".:A@i.go\": 1\n\".:B@i.go\": 1\n", "\".:B@i.go\": 1\n", ""})
 	}
 	t.Run("beside", func(t *testing.T) {
 		setup(t)
 		put(t, map[string]string{"i.go": read(t, "i.go") + printing("N", "n")})
 		code, stdout, _ := run("baseline", "update")
-		if code != 1 || strings.Count(stdout, refusal) != 1 || strings.Count(stdout, "reverts") != 1 || strings.Contains(stdout, `".:N"`) {
+		if code != 1 || strings.Count(stdout, refusal) != 1 || strings.Count(stdout, "reverts") != 1 || strings.Contains(stdout, `".:N@i.go"`) {
 			t.Errorf("exit %d, %s", code, stdout)
 		}
 		followPutBack(t, stdout)
 		code, stdout, _ = run("baseline", "update")
-		if code != 1 || strings.Count(stdout, "\tnot recorded") != 1 || !strings.Contains(stdout, refusal) || read(t, printfRecord) != "\".:A\": 1\n" {
+		if code != 1 || strings.Count(stdout, "\tnot recorded") != 1 || !strings.Contains(stdout, refusal) || read(t, printfRecord) != "\".:A@i.go\": 1\n" {
 			t.Errorf("again: exit %d, %s", code, stdout)
 		}
 	})

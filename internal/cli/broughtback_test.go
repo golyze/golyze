@@ -30,7 +30,7 @@ func backIn(place string) string {
 // it and took the entry out.
 func fixedRepo(t *testing.T) {
 	t.Helper()
-	repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": printfRules, "m.go": "package m\n", "i.go": wrongPrintf, printfRecord: "\".:G\": 1\n"})
+	repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": printfRules, "m.go": "package m\n", "i.go": wrongPrintf, printfRecord: "\".:G@i.go\": 1\n"})
 	fixIt(t)
 }
 
@@ -81,13 +81,13 @@ func TestRunNewWithCodeThatTheChangeBringsBack(t *testing.T) {
 		}, 0, back + oneRecorded + oneExisting},
 		{"with a new violation that has an entry", func(t *testing.T) {
 			revert(t, "HEAD")
-			put(t, map[string]string{"i.go": wrongPrintf + again("y"), printfRecord: "\".:G\": 1\n\".:H\": 1\n"})
+			put(t, map[string]string{"i.go": wrongPrintf + again("y"), printfRecord: "\".:G@i.go\": 1\n\".:H@i.go\": 1\n"})
 		}, 1, "i.go:7 govet/printf\n" + back + strings.Replace(oneRecorded, "1 more existing finding", "2 more existing findings", 1) + "1 new since HEAD (1 existing not shown)\n"},
 		{"with a second violation in the same function", func(t *testing.T) {
-			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "{ ", "{ fmt.Printf(\"%d\", \"y\"); ", 1), printfRecord: "\".:G\": 2\n"})
+			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "{ ", "{ fmt.Printf(\"%d\", \"y\"); ", 1), printfRecord: "\".:G@i.go\": 2\n"})
 		}, 1, "i.go:5 govet/printf\ni.go:5 govet/printf\n" + strings.Replace(oneRecorded, "1 more existing finding", "2 more existing findings", 1) + "2 new since HEAD (0 existing not shown)\n"},
 		{"another violation for the old entry", func(t *testing.T) {
-			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "\"x\"", "\"y\"", 1), printfRecord: "\".:G\": 1\n"})
+			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "\"x\"", "\"y\"", 1), printfRecord: "\".:G@i.go\": 1\n"})
 		}, 1, isNew + oneRecorded + oneNew},
 		{"a fix that left the entry", func(t *testing.T) {
 			revert(t, "HEAD")
@@ -97,25 +97,25 @@ func TestRunNewWithCodeThatTheChangeBringsBack(t *testing.T) {
 			put(t, map[string]string{"i.go": wrongPrintf})
 		}, 0, back + oneExisting},
 		{"a declaration edited since", func(t *testing.T) {
-			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "func G() {", "func G() { println();", 1), printfRecord: "\".:G\": 1\n"})
+			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "func G() {", "func G() { println();", 1), printfRecord: "\".:G@i.go\": 1\n"})
 		}, 1, isNew + oneRecorded + oneNew},
 		{"a file renamed since", func(t *testing.T) {
 			git(t, "mv", "i.go", "j.go")
 			commitAll(t)
-			put(t, map[string]string{"j.go": wrongPrintf, printfRecord: "\".:G\": 1\n"})
+			put(t, map[string]string{"j.go": wrongPrintf, printfRecord: "\".:G@j.go\": 1\n"})
 		}, 1, "j.go:5 govet/printf\n" + oneRecorded + oneNew},
 		{"code that only a commit in a merged branch had", func(t *testing.T) {
 			git(t, "checkout", "-q", "-b", "topic")
-			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S\": 1\n"})
+			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S@s.go\": 1\n"})
 			commitAll(t)
 			git(t, "rm", "-q", "s.go", printfRecord)
 			commitAll(t)
 			git(t, "checkout", "-q", "main")
 			git(t, "merge", "-q", "--no-ff", "-m", "merge", "topic")
-			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S\": 1\n"})
+			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S@s.go\": 1\n"})
 		}, 1, "s.go:5 govet/printf\n" + oneRecorded + oneNew},
 		{"code that a commit of a rebased branch had", func(t *testing.T) {
-			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S\": 1\n"})
+			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S@s.go\": 1\n"})
 			commitAll(t)
 			git(t, "rm", "-q", "s.go", printfRecord)
 			commitAll(t)
@@ -168,7 +168,7 @@ func TestRunNewWithACommentThatComesBackInAGroup(t *testing.T) {
 	const comment = " //nolint"
 	repository(t, map[string]string{
 		"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  golyze/foreign-suppression: error\n",
-		"i.go": group("", comment, ""), record: "\".:Password\": 1\n",
+		"i.go": group("", comment, ""), record: "\".:Password@i.go\": 1\n",
 	})
 	put(t, map[string]string{"i.go": group("", "", "")})
 	removed(t, ".golyze/baseline")
@@ -177,14 +177,14 @@ func TestRunNewWithACommentThatComesBackInAGroup(t *testing.T) {
 	edited := func(text string) string { return strings.Replace(text, "\"u\"", "\"user\"", 1) }
 	put(t, map[string]string{"i.go": edited(group("", "", ""))})
 	commitAll(t)
-	put(t, map[string]string{"i.go": edited(group("", comment, "")), record: "\".:Password\": 1\n"})
+	put(t, map[string]string{"i.go": edited(group("", comment, "")), record: "\".:Password@i.go\": 1\n"})
 	const recorded = "recorded: golyze/foreign-suppression: 1 more existing finding\n"
 	wantBack(t, 0, backIn("i.go:5")+recorded+oneExisting)
-	if code, stdout, stderr := run("baseline", "update", "--base", "HEAD"); code != 0 || read(t, record) != "\".:Password\": 1\n" {
+	if code, stdout, stderr := run("baseline", "update", "--base", "HEAD"); code != 0 || read(t, record) != "\".:Password@i.go\": 1\n" {
 		t.Errorf("exit %d, %s%s", code, stdout, stderr)
 	}
 	// The history has none on the line of Token.
-	put(t, map[string]string{"i.go": edited(group("", "", comment)), record: "\".:Token\": 1\n"})
+	put(t, map[string]string{"i.go": edited(group("", "", comment)), record: "\".:Token@i.go\": 1\n"})
 	wantBack(t, 1, "i.go:6 golyze/foreign-suppression\n"+recorded+oneNew)
 }
 
@@ -194,7 +194,7 @@ func TestRunNewWithCodeThatComesBackWithARename(t *testing.T) {
 	const (
 		code   = "package m\n\nimport \"os\"\n\nfunc A() {\n\t//golyze:ignore local/noexit the end\n\tos.Exit(1)\n\tos.Exit(2)\n}\n"
 		record = ".golyze/baseline/local/noexit.yaml"
-		entry  = "\".:A\": 1\n"
+		entry  = "\".:A@a.go\": 1\n"
 	)
 	for name, lowered := range map[string]bool{"the entry was left": false, "the entry was taken out": true} {
 		t.Run(name, func(t *testing.T) {
@@ -266,7 +266,7 @@ func TestRunNewWithCodeThatComesBackInAWorkspace(t *testing.T) {
 	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
 	repository(t, map[string]string{
 		"go.work": workspaceOf("./a", "./b"), ".golyze.yaml": printfRules,
-		"a/go.mod": mod("a"), "a/a.go": "package m\n", "b/go.mod": mod("b"), "b/i.go": wrongPrintf, "b/" + printfRecord: "\".:G\": 1\n",
+		"a/go.mod": mod("a"), "a/a.go": "package m\n", "b/go.mod": mod("b"), "b/i.go": wrongPrintf, "b/" + printfRecord: "\".:G@i.go\": 1\n",
 	})
 	put(t, map[string]string{"b/i.go": fixedPrintf})
 	removed(t, "b/.golyze")
@@ -275,7 +275,7 @@ func TestRunNewWithCodeThatComesBackInAWorkspace(t *testing.T) {
 	wantBack(t, 0, backIn("b/i.go:5")+oneRecorded+oneExisting, "work")
 	// The entry of another module is none.
 	git(t, "reset", "-q", "--hard")
-	put(t, map[string]string{"a/i.go": wrongPrintf, "a/" + printfRecord: "\".:G\": 1\n"})
+	put(t, map[string]string{"a/i.go": wrongPrintf, "a/" + printfRecord: "\".:G@i.go\": 1\n"})
 	wantBack(t, 1, "a/"+isNew+oneRecorded+oneNew, "work")
 }
 
@@ -289,7 +289,7 @@ func TestRunNewWithCodeThatComesBackInAPartOfTheHistory(t *testing.T) {
 			clone := filepath.Join(t.TempDir(), "clone")
 			git(t, "clone", "-q", flag, "file://"+filepath.ToSlash(origin), clone)
 			t.Chdir(clone)
-			put(t, map[string]string{"i.go": wrongPrintf, printfRecord: "\".:G\": 1\n"})
+			put(t, map[string]string{"i.go": wrongPrintf, printfRecord: "\".:G@i.go\": 1\n"})
 			code, stdout, stderr := run("run", "--new=HEAD")
 			if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != isNew+oneRecorded+oneNew || !strings.Contains(stderr, "this clone lacks a part of the history before HEAD") {
 				t.Errorf("exit %d, stdout:\n%sstderr:\n%s", code, stdout, stderr)

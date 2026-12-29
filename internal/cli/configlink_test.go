@@ -88,7 +88,7 @@ func TestConfigShowWithAConfigurationThroughALink(t *testing.T) {
 func TestBaselineWithAConfigurationThroughALink(t *testing.T) {
 	throughLink(t, func(t *testing.T, config string) {
 		entries := record(t, 0, "recorded 1 finding in FILE\n", "--config", config)
-		if want := "api:F:govet/unusedresult 1\n"; entries != want {
+		if want := "api:F@a.go:govet/unusedresult 1\n"; entries != want {
 			t.Errorf("recorded\n%swant\n%s", entries, want)
 		}
 		wantRun(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n", "--config", config)

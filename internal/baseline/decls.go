@@ -32,8 +32,7 @@ func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 	d := &Decls{file: filepath.Base(name)}
 	d.Test = strings.HasSuffix(d.file, "_test.go") && strings.HasSuffix(f.Name.Name, "_test")
 	add := func(name string, n ast.Node, doc *ast.CommentGroup, group bool) {
-		// Both can repeat in a package.
-		if name == "init" || name == "_" || strings.HasSuffix(name, "._") {
+		if repeats(name) {
 			name += FileMark + d.file
 		}
 		from := n.Pos()
@@ -67,6 +66,11 @@ func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
 		}
 	}
 	return d
+}
+
+// repeats reports whether a package can declare a name several times in one build.
+func repeats(name string) bool {
+	return name == "init" || name == "_" || strings.HasSuffix(name, "._")
 }
 
 // FileMark is before the file in a declaration that names one.

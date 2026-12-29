@@ -3,6 +3,7 @@ package baseline
 import (
 	"cmp"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -24,11 +25,17 @@ type Renamed struct {
 // Hint is the line about it for a run in dir. update is the UpdateCommand, with what
 // goes before it.
 func (g Renamed) Hint(dir, update string) string {
-	from := g.Old.Dir
-	if from == "." {
+	command := CommandIn(dir, g.Module, update)
+	if g.Old.Older() {
+		return "the record has " + g.Old.Decl + " without its file, as an older golyze wrote it. Run: " + command
+	}
+	from, decl := g.Old.Dir, g.Old.Decl
+	if g.Old.File != "" {
+		from = path.Join(from, g.Old.File)
+	} else if from == "." {
 		from = "the package at the module root"
 	}
-	return g.Old.Decl + " is gone from " + from + ". If you renamed or moved it, run: " + CommandIn(dir, g.Module, update)
+	return decl + " is gone from " + from + ". If you renamed or moved it, run: " + command
 }
 
 // plain reports whether a directory or declaration is without what a sentence or a command is
@@ -41,31 +48,41 @@ func plain(s string) bool {
 	})
 }
 
+// plain reports whether golyze can print all of an entry without quotes.
+func (e Entry) plain() bool { return plain(e.Dir) && plain(e.Decl) && plain(e.File) }
+
 // Renamed finds, for the entries that are above the record, those of the same rule
-// whose declaration is gone from the module. Each is there once, for the entry with
-// the most similar number and name. found has the numbers of the code that the run
+// whose declaration is gone from the module, or that name no file. Each is there once,
+// for the entry of the same declaration in another file, or else for the one with the
+// most similar number and name. found has the numbers of the code that the run
 // linted.
 func (r *Record) Renamed(above, found Counts) []Renamed {
 	if escape.Needed(r.root) {
 		return nil // it can be part of the command
 	}
 	wanted := map[string][]Entry{}
+	var out []Renamed
 	for _, e := range sorted(above) {
-		if r.Violations[e] == 0 && plain(e.Dir) && plain(e.Decl) { // a recorded one was there before
-			wanted[e.Rule] = append(wanted[e.Rule], e)
+		if r.Violations[e] > 0 || !e.plain() { // a recorded one was there before
+			continue
 		}
+		if old := e.Anywhere(); old != e && r.Violations[old] > 0 {
+			out = append(out, Renamed{r.root, old, e})
+			continue
+		}
+		wanted[e.Rule] = append(wanted[e.Rule], e)
 	}
 	if len(wanted) == 0 {
-		return nil
+		return out
 	}
 	type cost struct {
 		Renamed
-		far, number, name int
+		other, far, number, name int
 	}
 	sources := map[string]*Source{}
 	var costs []cost
 	for _, old := range sorted(r.Violations) {
-		if len(wanted[old.Rule]) == 0 || found[old] > 0 || !plain(old.Dir) || !plain(old.Decl) {
+		if len(wanted[old.Rule]) == 0 || found[old] > 0 || !old.plain() || old.Older() {
 			continue
 		}
 		if sources[old.Dir] == nil {
@@ -75,17 +92,19 @@ func (r *Record) Renamed(above, found Counts) []Renamed {
 			continue
 		}
 		for _, e := range wanted[old.Rule] {
-			off, far := above[e]-r.Violations[old], 0
+			off, far, other := above[e]-r.Violations[old], 0, 1
+			if old.Anywhere() == e.Anywhere() {
+				other = 0 // only its file is another one
+			}
 			if old.Dir != e.Dir || old.Test != e.Test {
 				far = 1
 			}
-			costs = append(costs, cost{Renamed{r.root, old, e}, far, max(off, -off), -alike(old.Decl, e.Decl)})
+			costs = append(costs, cost{Renamed{r.root, old, e}, other, far, max(off, -off), -alike(old.Decl, e.Decl)})
 		}
 	}
 	slices.SortStableFunc(costs, func(a, b cost) int {
-		return cmp.Or(cmp.Compare(a.number, b.number), cmp.Compare(a.name, b.name), cmp.Compare(a.far, b.far))
+		return cmp.Or(cmp.Compare(a.other, b.other), cmp.Compare(a.number, b.number), cmp.Compare(a.name, b.name), cmp.Compare(a.far, b.far))
 	})
-	var out []Renamed
 	used := map[Entry]bool{}
 	for _, c := range costs {
 		if !used[c.Old] && !used[c.New] {

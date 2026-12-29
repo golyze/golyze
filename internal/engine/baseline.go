@@ -164,10 +164,11 @@ func entryOf(is report.Issue, modules map[string]bool) (string, baseline.Entry, 
 	if is.Linter == "typecheck" || is.Level != "error" && is.Level != "warning" {
 		return "", baseline.Entry{}, false
 	}
-	return entryIn(is, modules)
+	module, e, ok := entryIn(is, modules)
+	return module, e.In(is.Written().Filename), ok
 }
 
-// entryIn is entryOf for a finding at any level.
+// entryIn is entryOf for a finding at any level, and without the file.
 func entryIn(is report.Issue, modules map[string]bool) (string, baseline.Entry, bool) {
 	dir := is.Place.Dir
 	module := dir

@@ -520,15 +520,16 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 ```
 
 - **Above the recorded number**, golyze shows all issues of that rule in that declaration, since it cannot tell which one is new.
-- **After a rename or a move**, the issues of the function are above the number for its new name. When a declaration with recorded issues of the rule is gone from the module, a line below the issue names it, and [the command](#golyze-baseline-update) that takes its numbers along:
+- **After a rename or a move**, also to another file or with a new name of the file, the issues of the function are above the number of its new entry. When a declaration with recorded issues of the rule is gone from its file, a line below the issue names it, and [the command](#golyze-baseline-update) that takes its numbers along:
 
   ```text
   internal/db/client.go:42:12: error: unchecked error (local/errcheck)
-  	Close is gone from internal/db. If you renamed or moved it, run: golyze baseline update
+  	Close is gone from internal/db/conn.go. If you renamed or moved it, run: golyze baseline update
   ```
 
   When the issue is in a file that only some builds have, the command starts with the settings of that build, such as `GOOS=linux golyze baseline update` for `client_linux.go`. Run it as it is, also on another system.
 
+- **A record of an older golyze** has declarations without their files. It allows nothing, so all recorded issues fail the run, and a line says `3 findings are recorded without a file, as an older golyze did`, with the command that writes them again. Run it once for [each build](#golyze-baseline-update) that golyze checks.
 - **Fixing an issue never fails a run.** When recorded issues are gone from declarations that the change edited, removed or moved, a run of the whole module says so before the last line, in the `text` format: `3 recorded findings are gone; run: golyze baseline update`. Beside the line about a rename, both name the same command. When no Go file differs from the default branch, it counts those of the whole module, since the command then takes out all of them. Until then, another issue of the same rule in the same declaration passes too, except with `--new`.
 - **With files or packages as targets**, only the issues in them are judged and counted in the last line.
 - **`json`** has the number in `InBaseline`, which is left out when it is 0.
@@ -686,6 +687,7 @@ golyze looks for such a commit in the history of what the change is compared wit
 - the revert does not bring back the entry, or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
 - the file, the package or the rule got another name between the fix and the revert;
 - the package was split out into a module of its own between the fix and the revert, since its record is another file then;
+- the fix is from before golyze wrote the file of each declaration into the record;
 - the clone lacks the history, as a shallow or a partial one can. A line on stderr says so.
 
 To merge such code, turn the rule off for the file with an [override](configuration.md#files) in the same pull request, which shows a `weaker:` line to the reviewer. Remove the override in the next pull request, and run `golyze baseline update` there: the code is old then.
@@ -696,7 +698,7 @@ When the revert conflicts in the record, resolve the conflicts in the code first
 $ golyze baseline update
 core/c.go:3:12: error: do not panic (local/no_panic)
 	not recorded, since the code is new or edited since origin/main, but the record had it for the same code until a082f5f92c68
-	next: if this change reverts a082f5f92c68, write the line "core:A": 1 into .golyze/baseline/local/no_panic.yaml, run git add '.golyze/baseline/local/no_panic.yaml', and run this command again; if not, fix the code, or add a //golyze:ignore comment with a reason
+	next: if this change reverts a082f5f92c68, write the line "core:A@c.go": 1 into .golyze/baseline/local/no_panic.yaml, run git add '.golyze/baseline/local/no_panic.yaml', and run this command again; if not, fix the code, or add a //golyze:ignore comment with a reason
 resolved the conflict in the record: took the numbers of 708da94d8768 (origin/main), and applied what the change did
 next: git add '.golyze/baseline/local/no_panic.yaml'
 golyze: fail: 1 finding was not recorded
@@ -1053,9 +1055,9 @@ It lints the module and lists how many [recorded violations](configuration.md#ol
 
 - **Paths**, which mean what they do for [`golyze run`](#targets), and `--rules ID,...` narrow the list. Paths in other modules of a workspace list what those modules have recorded, added up with the rest, also from the root of a workspace without a `go.mod`. `golyze baseline work` adds up all modules of the workspace.
 - **The number** of an entry is the smaller one of the record and the code. What no run reports is not in it, and has a row of its own with the recorded number:
-  - `(off)`: the rule is off, by `rules`, a preset or an [override](configuration.md#files), in every file that holds the declaration. [`golyze baseline update --drop-off-rules`](#golyze-baseline-update) drops these from the record. Of a package with a file that does not parse, the rule has to be off in every file of its directory, and the flag keeps the entries until it parses.
+  - `(off)`: the rule is off, by `rules`, a preset or an [override](configuration.md#files), in the file of the declaration. [`golyze baseline update --drop-off-rules`](#golyze-baseline-update) drops these from the record. Of a package with a file that does not parse, the rule has to be off in every file of its directory, and the flag keeps the entries until it parses.
   - `(premise)`: the [premise](custom-rules.md#premises) of the rule does not hold for the module, so no run reports the findings. They count again when it does.
-  - `(ignored)`: [`ignores`](configuration.md#files) leaves out a file that holds the declaration, where the rule is not off, and no run reports it in another. Removing the line of `ignores` would bring it back.
+  - `(ignored)`: [`ignores`](configuration.md#files) leaves out the file of the declaration, where the rule is not off. Removing the line of `ignores` would bring it back.
 
 ```console
 $ golyze baseline
@@ -1080,7 +1082,7 @@ golyze: fail: 1 finding was not recorded
 
 It makes the [record of existing violations](configuration.md#old-violations) match the code of the module that the current directory is in or, with [targets](#targets), of what they name. Commit the files in `.golyze/baseline/` that it changes. It compares with the code before the change, which it finds as [`golyze run --new`](#only-what-a-change-added) does:
 
-- **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved.
+- **It records** the issues at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved, also to another file.
 - **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without violations goes, and so does one of a `local/` rule that does not exist.
 - **It refuses** a violation in new code, also when it would fit in the recorded number. Code that [a revert](#reverts-of-a-fix) brings back with its entries is not new. It writes the rest, lists what it refused, with the revision that it compared with, and exits with 1. When that is the merge base with the default branch and your change started from another commit, as on a release branch, pass that commit with `--base`: what the release branch added before is old code then.
 - **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule. Commit what `--base` recorded before the next update without it: the record alone does not show who wrote an entry, so the update takes out one that no commit has, and says so: `1 taken out that was not committed`.
@@ -1135,8 +1137,8 @@ A violation is in new code when the code before the change did not have it, and 
   golyze: pass: the record matches the code
   ```
 
-  - It keeps the files of rules that this golyze does not have, which `golyze baseline` counts as `(off)` too, and the entries of rules at `shadow` or whose premise does not hold, of files of `ignores` where the rule is on, of a declaration that is on in one of its files, and of a package with a file that does not parse. The configuration of a file alone says whether the rule is off there, also for a generated file, one that the build leaves out, or one of `ignores`.
-  - A declaration that is in no file goes when the rule is off in every Go file of its directory or, with no Go file left there, off for a file that would be in it.
+  - It keeps the files of rules that this golyze does not have, which `golyze baseline` counts as `(off)` too, and the entries of rules at `shadow` or whose premise does not hold, of files of `ignores` where the rule is on, and of a package with a file that does not parse. The configuration of a file alone says whether the rule is off there, also for a generated file, one that the build leaves out, or one of `ignores`.
+  - A declaration that is no longer in its file goes when the rule is off in every Go file of its directory or, with no Go file left there, off for a file that would be in it.
   - With targets, it drops only in their packages. It drops nothing when the command exits with 2.
   - With `--config FILE`, that file says what is off. A looser configuration drops records that the shared one still needs.
 - **One run sees one build.** If CI also lints for another OS or with other build tags, run the command there too, or with `GOOS=...` or `GOFLAGS=-tags=...`. An issue that only another build finds in a file they share is lowered away. When the build leaves out Go files, the last line has their number:

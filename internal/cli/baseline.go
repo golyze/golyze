@@ -164,6 +164,15 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		totals, directories := map[row]int{}, map[row]int{}
 		for _, l := range lefts {
+			older := 0
+			for e, n := range l.record.Violations {
+				if e.Older() {
+					older += n
+				}
+			}
+			if older > 0 {
+				writeOlder(inv.stderr, older, baseline.CommandIn(dir, l.module, baseline.UpdateCommand))
+			}
 			counts, err := l.counts()
 			if err != nil {
 				return fail(err)

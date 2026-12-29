@@ -193,7 +193,7 @@ func skillModule(t *testing.T) {
 		"clock.go":          "package m\n\nimport \"time\"\n\nfunc Now() { time.Now() }\n",
 		"m.go":              "package m\n",
 		"internal/db/db.go": "package db\n\nimport \"errors\"\n\nfunc Close() {\n\terrors.New(\"x\") //golyze:ignore govet/unusedresult r\n}\n",
-		".golyze/baseline/govet/unusedresult.yaml": "\"internal/db:Old\": 1\n",
+		".golyze/baseline/govet/unusedresult.yaml": "\"internal/db:Old@db.go\": 1\n",
 	})
 }
 

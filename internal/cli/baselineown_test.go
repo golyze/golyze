@@ -21,7 +21,7 @@ func releaseRepo(t *testing.T) {
 }
 
 func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
-	const both = "lib:Old:govet/unusedresult 1\nlib:Release:govet/unusedresult 1\n"
+	const both = "lib:Old@lib.go:govet/unusedresult 1\nlib:Release@release.go:govet/unusedresult 1\n"
 	update := func(t *testing.T, code int, want, entries string) {
 		t.Helper()
 		got, stdout, stderr := run("baseline", "update")
@@ -36,7 +36,7 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	update(t, 0, matches, both)
 	// The record is of the code that was committed with it, not of what comes later.
 	put(t, map[string]string{"lib/release.go": relHead + remove("Release", "y")})
-	update(t, 1, "lib/release.go:6 govet/unusedresult\n"+refusedSince("origin/main")+lowered+"1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(1), "lib:Old:govet/unusedresult 1\n")
+	update(t, 1, "lib/release.go:6 govet/unusedresult\n"+refusedSince("origin/main")+lowered+"1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(1), "lib:Old@lib.go:govet/unusedresult 1\n")
 	git(t, "checkout", "-q", ".")
 	put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x", "y")})
 	commitAll(t)
@@ -49,7 +49,7 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 // the output says so (#1149).
 func TestBaselineUpdateNamesWhatWasNotCommitted(t *testing.T) {
 	const (
-		old   = "lib:Old:govet/unusedresult 1\n"
+		old   = "lib:Old@lib.go:govet/unusedresult 1\n"
 		again = "if golyze baseline update --base REV recorded what was taken out, run that again, and commit the record before the next update\n"
 	)
 	update := func(t *testing.T, code int, want, entries string, args ...string) {
@@ -80,7 +80,7 @@ func TestBaselineUpdateNamesWhatWasNotCommitted(t *testing.T) {
 			git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 			put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x")})
 			commitAll(t)
-			const both = "lib:Release:govet/unusedresult 1\n"
+			const both = "lib:Release@release.go:govet/unusedresult 1\n"
 			update(t, 0, lowered+"1 more\n"+matches, tc.record+both, "--base=HEAD")
 			update(t, 1, found("6")+lowered+tc.line+comparedWith(t, "origin/main")+again+refusedFindings(1), tc.record)
 			// A second run records nothing, and has nothing to take out.
@@ -94,7 +94,7 @@ func TestBaselineUpdateNamesWhatWasNotCommitted(t *testing.T) {
 		releaseRepo(t)
 		put(t, map[string]string{"lib/release.go": relHead + remove("Release", "x", "y")})
 		commitAll(t)
-		update(t, 0, lowered+"1 more\n"+matches, old+"lib:Release:govet/unusedresult 2\n", "--base=HEAD")
+		update(t, 0, lowered+"1 more\n"+matches, old+"lib:Release@release.go:govet/unusedresult 2\n", "--base=HEAD")
 		// The commit after the record edited the function, so that both are refused.
 		update(t, 1, found("6", "7")+lowered+"1 fewer, 1 taken out that was not committed\n"+comparedWith(t, "origin/main")+again+refusedFindings(2), old)
 	})
@@ -169,7 +169,7 @@ func TestBaselineUpdateAfterAConflictOfACherryPick(t *testing.T) {
 	if code != 0 || !strings.Contains(stdout, " (HEAD), and applied what the change did\n") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if got, want := written(loadRecord(t).Violations), "lib:Release:govet/unusedresult 1\n"; got != want {
+	if got, want := written(loadRecord(t).Violations), "lib:Release@release.go:govet/unusedresult 1\n"; got != want {
 		t.Errorf("record\n%swant\n%s", got, want)
 	}
 	wantRun(t, "picked", 0, "0 findings (1 in the baseline not shown)\n")

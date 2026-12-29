@@ -17,7 +17,7 @@ const (
 
 // A record of one build must not pass for that of all of them.
 func TestBaselineUpdateSaysWhatOtherBuildsHave(t *testing.T) {
-	const file, entry = "lib/s_windows.go", "lib:Old:govet/unusedresult 1\n"
+	const file, entry = "lib/s_windows.go", "lib:Old@s_windows.go:govet/unusedresult 1\n"
 	changedRepo(t)
 	put(t, map[string]string{"lib/lib.go": libHead, file: relHead + remove("Old", "a")})
 	commitAll(t)

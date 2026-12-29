@@ -195,7 +195,7 @@ func TestBaseline(t *testing.T) {
 	textFormat(t)
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeAB})
 	wantRun(t, "without a record", 1, "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\na.go:11 govet/unusedresult\n")
-	if got, want := record(t, 0, "recorded 3 findings in FILE\n"), ".:A:govet/unusedresult 2\n.:B:govet/unusedresult 1\n"; got != want {
+	if got, want := record(t, 0, "recorded 3 findings in FILE\n"), ".:A@a.go:govet/unusedresult 2\n.:B@a.go:govet/unusedresult 1\n"; got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
 	wantRun(t, "recorded", 0, "0 findings (3 in the baseline not shown)\n")
@@ -204,17 +204,18 @@ func TestBaseline(t *testing.T) {
 	put(t, map[string]string{"a.go": strings.Replace(removeAB, "\"c\")\n", "\"c\")\n\terrors.New(\"d\")\n", 1)})
 	wantRun(t, "one more", 1, "a.go:11 govet/unusedresult\na.go:12 govet/unusedresult\n2 findings (2 in the baseline not shown)\n")
 
-	// Fixing one of A leaves room for another, and moving B to another file
-	// changes nothing.
+	// Fixing one of A leaves room for another. The entry of B names the file that it
+	// has moved out of.
 	put(t, map[string]string{"a.go": strings.Replace(removeA, "\terrors.New(\"b\")\n", "", 1), "b.go": "package m\n\nimport \"errors\"\n\nfunc B() {\n\terrors.New(\"c\")\n}\n"})
-	wantRun(t, "fixed and moved", 0, "0 findings (2 in the baseline not shown)\n")
-	wantRun(t, "one file", 0, "0 findings (1 in the baseline not shown)\n", "b.go")
+	moved := "b.go:6 govet/unusedresult\n" + gone("B", "a.go")
+	wantRun(t, "fixed and moved", 1, moved+"1 finding (1 in the baseline not shown)\n")
+	wantRun(t, "one file", 1, moved, "b.go")
 	if files, err := filepath.Glob(".golyze/*/*"); err != nil || len(files) != 1 {
 		t.Errorf("files of the record: %q, %v, want one", files, err)
 	}
 
 	put(t, map[string]string{"b.go": "package m\n\nimport \"errors\"\n\nfunc C() {\n\terrors.New(\"c\")\n}\n"})
-	wantRun(t, "renamed", 1, "b.go:6 govet/unusedresult\n"+gone("B", "the package at the module root")+"1 finding (1 in the baseline not shown)\n")
+	wantRun(t, "renamed", 1, "b.go:6 govet/unusedresult\n"+gone("B", "a.go")+"1 finding (1 in the baseline not shown)\n")
 	wantRun(t, "another file of the package", 0, "0 findings (1 in the baseline not shown)\n", "a.go")
 }
 
@@ -225,11 +226,11 @@ func TestBaselineChangesUnderACachedRun(t *testing.T) {
 	const a, p = "a.go:6 govet/unusedresult\na.go:7 govet/unusedresult\n", "p/p.go:6 govet/unusedresult\np/p.go:7 govet/unusedresult\n"
 	wantRun(t, "no .golyze", 1, a+p)
 	const file = ".golyze/baseline/govet/unusedresult.yaml"
-	put(t, map[string]string{file: "\".:A\": 2\n"})
+	put(t, map[string]string{file: "\".:A@a.go\": 2\n"})
 	wantRun(t, "a file", 1, p+"2 findings (2 in the baseline not shown)\n")
-	put(t, map[string]string{file: "\".:A\": 1\n"})
+	put(t, map[string]string{file: "\".:A@a.go\": 1\n"})
 	wantRun(t, "a file of the same size", 1, a+p)
-	put(t, map[string]string{file: "\".:A\": 2\n\"p:A\": 2\n"})
+	put(t, map[string]string{file: "\".:A@a.go\": 2\n\"p:A@p.go\": 2\n"})
 	wantRun(t, "another entry", 0, "0 findings (4 in the baseline not shown)\n")
 	put(t, map[string]string{".golyze/approvals/1.yaml": "violations: {}\n"})
 	if code, _, stderr := run("run"); code != 2 || !strings.Contains(stderr, "is from an older version of golyze") {
@@ -409,13 +410,13 @@ func TestBaselineEntries(t *testing.T) {
 		"n/.golyze.yaml": "rules:\n  govet/unusedresult: warning\n",
 		"n/n.go":         "package n\n\nimport \"errors\"\n\nfunc F() {\n" + remove + "}\n",
 	})
-	want := `n:F:govet/unusedresult 1
-p [test]:helper:govet/unusedresult 1
-p:(*T).M:govet/unusedresult 1
+	want := `n:F@n.go:govet/unusedresult 1
+p [test]:helper@x_test.go:govet/unusedresult 1
+p:(*T).M@p.go:govet/unusedresult 1
 p:@p.go:staticcheck/ST1019 1
-p:Fine:golyze/suppression-reason 1
-p:Fine:golyze/unused-suppression 1
-p:helper:govet/unusedresult 1
+p:Fine@q.go:golyze/suppression-reason 1
+p:Fine@q.go:golyze/unused-suppression 1
+p:helper@p_test.go:govet/unusedresult 1
 p:init@p.go:govet/unusedresult 2
 p:init@q.go:govet/unusedresult 1
 `
@@ -436,7 +437,7 @@ func TestBaselineOfForeignSuppressions(t *testing.T) {
 	textFormat(t)
 	const src = "package m //nolint\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\") //nolint:govet\n}\n"
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped + "  golyze/foreign-suppression: error\n", "a.go": src, "b.go": "package m\n"})
-	const want = ".:@a.go:golyze/foreign-suppression 1\n.:A:golyze/foreign-suppression 1\n.:A:govet/unusedresult 1\n"
+	const want = ".:@a.go:golyze/foreign-suppression 1\n.:A@a.go:golyze/foreign-suppression 1\n.:A@a.go:govet/unusedresult 1\n"
 	if got := record(t, 0, "recorded 3 findings in FILE\n"); got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
@@ -496,7 +497,7 @@ func TestBaselineMerges(t *testing.T) {
 	branch("fix-two", map[string]string{"lib/lib.go": strings.Replace(lib, "\tp = p\n", "", 1)})
 	git(t, "merge", "-q", "--no-edit", "fix-one")
 	wantRun(t, "both fixes", 0, "0 findings (1 in the baseline not shown)\n")
-	if got, want := written(loadRecord(t).Violations), "lib:Two:govet/unusedresult 1\n"; got != want {
+	if got, want := written(loadRecord(t).Violations), "lib:Two@lib.go:govet/unusedresult 1\n"; got != want {
 		t.Errorf("record\n%swant\n%s", got, want)
 	}
 }
@@ -512,7 +513,7 @@ func TestBaselineWithCgo(t *testing.T) {
 	module(t, nil)
 	t.Chdir(link)
 	put(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": "package m\n\n// int one(void) { return 1; }\nimport \"C\"\nimport \"errors\"\n\nvar one = C.one()\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"})
-	if got, want := record(t, 0, "recorded 1 finding in FILE\n"), ".:F:govet/unusedresult 1\n"; got != want {
+	if got, want := record(t, 0, "recorded 1 finding in FILE\n"), ".:F@a.go:govet/unusedresult 1\n"; got != want {
 		t.Errorf("recorded\n%swant\n%s", got, want)
 	}
 	wantRun(t, "recorded", 0, "0 findings (1 in the baseline not shown)\n")

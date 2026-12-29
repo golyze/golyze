@@ -32,7 +32,7 @@ var (
 		"neither", "no", "noted", "notes", "on", "or", "outside", "overwrites",
 		"ran", "reads", "recorded", "records", "removed", "reports", "runs",
 		"skips", "so", "takes", "to", "up", "was", "where", "which", "with",
-		"without", "writes",
+		"without", "writes", "wrote",
 	}
 
 	// phrases are texts in which a word that could be the name of a command is
