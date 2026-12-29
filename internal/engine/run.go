@@ -306,7 +306,6 @@ func run(o Options) (*Result, error) {
 	if err := t.narrow(lopts, g); err != nil {
 		return nil, err
 	}
-	// Before other golyzes take their part of the roots.
 	linted := checked(g.Roots)
 	// The walk goes beside the checks, not after them. A comparison runs on
 	// wider patterns than the run was given. A run without a change takes the
@@ -358,25 +357,24 @@ func run(o Options) (*Result, error) {
 		ft.hashAll(sources)
 		ft.hashAll(rest)
 	}
-	everyRoot := g.Roots
-	// From here on, g.Roots are the packages that this golyze lints.
-	configs, elsewhere, err := others.divide(full, g)
+	own, err := others.divide(full, g.Roots)
 	if err != nil {
 		return nil, err
 	}
+	configs, elsewhere := own.scope, own.others
 	if prev == nil || prev.Fixes != (cache.Key{}) {
 		// It takes milliseconds, for which the end of an edit run would wait.
 		go files()
 	}
 	if len(elsewhere) > 0 {
-		logf("%d other golyzes lint the packages that need their Go rules; %d packages are left", len(elsewhere), len(g.Roots))
+		logf("%d other golyzes lint the packages that need their Go rules; %d packages are left", len(elsewhere), len(own.roots))
 	} else if o.Part {
-		logf("this golyze lints the %d packages that need the Go rules of %s", len(g.Roots), strings.Join(GoRuleModules, ", "))
+		logf("this golyze lints the %d packages that need the Go rules of %s", len(own.roots), strings.Join(GoRuleModules, ", "))
 	}
 	if configs != full || o.Part {
-		configs.retire(g.Roots)
+		configs.retire(own.roots)
 	}
-	if o.Sole && (o.Held || !configs.mostlyCached(o, store, g, ft, lopts.Tags)) {
+	if o.Sole && (o.Held || !configs.mostlyCached(o, store, g, own.roots, ft, lopts.Tags)) {
 		logf("only %s runs", strings.Join(o.Rules, ", "))
 		configs.keep(o.Rules)
 	}
@@ -461,7 +459,7 @@ func run(o Options) (*Result, error) {
 		logf("standard library facts %q: %v", key, bundle != nil)
 	}
 	roots := map[*load.Package]bool{}
-	for _, r := range g.Roots {
+	for _, r := range own.roots {
 		roots[r] = true
 	}
 	shippedFacts := func(p *load.Package) ([]byte, bool) {
@@ -479,8 +477,8 @@ func run(o Options) (*Result, error) {
 	// entry is used if they kept their API and facts.
 	factsKey, rootKey := configs.keys(o)
 	buildKey := buildKey(g, lopts.Tags)
-	order := needed(g)
-	again := newReruns(configs, g.Roots)
+	order := needed(own.roots)
+	again := newReruns(configs, own.roots)
 	reruns, rerunRequired := again.driver()
 	if len(reruns) > 0 {
 		logf("options differ between files: checks run with up to %d sets of options", len(reruns)+1)
@@ -540,13 +538,13 @@ func run(o Options) (*Result, error) {
 		}
 	}
 	logf("looked up %d packages", len(order))
-	skipUnreferenced(g, order, state)
+	skipUnreferenced(g, own.roots, order, state)
 
 	res := &Result{Kept: Kept{NotNeeded: notNeeded}, LeftOut: leftOutEdits}
 	var timer *driver.Timer
 	if o.Timing {
 		res.Times = &Times{timed: map[string]bool{}, all: map[string]bool{}}
-		for _, p := range everyRoot {
+		for _, p := range g.Roots {
 			res.Times.all[timePackage(p)] = true
 		}
 		res.Times.checks, timer = checks, &res.Times.timer
@@ -915,7 +913,7 @@ func run(o Options) (*Result, error) {
 	if err := <-leftOut; err != nil {
 		return nil, err
 	}
-	configs.addSecondTestMains(g.Roots, state)
+	configs.addSecondTestMains(own.roots, state)
 	manifests = manifests && !full.aside.unread
 	// whole has what the packages report, also when only files are reported.
 	var whole []report.Issue
@@ -933,13 +931,13 @@ func run(o Options) (*Result, error) {
 		res.Listed, res.TypeErrors = packagesOf(g, roots, state)
 	}
 	res.Errors = foldPanics(res.Errors, configs.checks)
-	untyped := ed.originals(untypedFiles(g, state))
+	untyped := ed.originals(untypedFiles(own.roots, state))
 	lacks, cgoFailed := lacking(state, ""), g.CgoFailed()
 	if o.Part {
-		res.Part = partOf(ed, configs, g.Roots, state, lacks, untyped, res)
+		res.Part = partOf(ed, configs, own.roots, state, lacks, untyped, res)
 		res.Part.CgoFailed = cgoFailed
 		if o.Fresh || o.Fewer {
-			res.Part.Seen = newSeen(configs, g, state)
+			res.Part.Seen = newSeen(configs, g, own.roots, state)
 		}
 	} else {
 		for _, p := range order {
@@ -974,7 +972,8 @@ func run(o Options) (*Result, error) {
 	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
 	if !o.Part {
 		wholly := slices.DeleteFunc(slices.Clone(g.Roots), func(p *load.Package) bool { return t.partial[p] })
-		all = append(all, goModComments(configs, wholly, o.read)...)
+		all = append(all, goModComments(full, wholly, o.read)...)
+		whole = append(whole, goModComments(full, g.Roots, o.read)...)
 	}
 	// After an error some analyzers may not have run.
 	if len(res.Errors) == 0 && !o.Part {
@@ -1011,11 +1010,11 @@ func run(o Options) (*Result, error) {
 		res.Hidden = hidden
 	}
 	see := func() *sight {
-		all := newSeen(configs, g, state)
+		all := newSeen(configs, g, own.roots, state)
 		for _, s := range saw {
 			all.add(s)
 		}
-		all.spread(everyRoot)
+		all.spread(g.Roots)
 		return newSight(lookup, all, wholeUses)
 	}
 	if o.Fresh && !o.Part {
@@ -1029,10 +1028,10 @@ func run(o Options) (*Result, error) {
 	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
 	res.Untyped, res.Configs = untyped, full.paths()
 	if o.KeepAtImports && !o.Part {
-		res.ImportsUntyped = ed.originals(importsUntyped(g, untyped))
+		res.ImportsUntyped = ed.originals(importsUntyped(g.Roots, untyped))
 	}
 	if o.Rules != nil && !o.Part {
-		if res.RuleLevels, err = ruleLevels(o, t, full, everyRoot, lopts.Tags); err != nil {
+		if res.RuleLevels, err = ruleLevels(o, t, full, g.Roots, lopts.Tags); err != nil {
 			return nil, err
 		}
 	}
@@ -1141,12 +1140,12 @@ func run(o Options) (*Result, error) {
 // untypedFiles lists the files that only roots with missing types hold (see
 // pkgState.untyped):
 // a package and its test variants share files.
-func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
-	if !slices.ContainsFunc(g.Roots, func(p *load.Package) bool { return state[p].untyped }) {
+func untypedFiles(roots []*load.Package, state map[*load.Package]*pkgState) []string {
+	if !slices.ContainsFunc(roots, func(p *load.Package) bool { return state[p].untyped }) {
 		return nil
 	}
 	typed := map[string]bool{}
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		if !state[p].untyped {
 			for _, f := range p.Sources {
 				typed[f] = true
@@ -1154,7 +1153,7 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 		}
 	}
 	var files []string
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		if state[p].untyped {
 			for _, f := range p.Sources {
 				if !typed[f] {
@@ -1169,7 +1168,7 @@ func untypedFiles(g *load.Graph, state map[*load.Package]*pkgState) []string {
 
 // importsUntyped lists the files of the roots that import, directly or
 // indirectly, a package with a file in untyped.
-func importsUntyped(g *load.Graph, untyped []string) []string {
+func importsUntyped(roots []*load.Package, untyped []string) []string {
 	if len(untyped) == 0 {
 		return nil
 	}
@@ -1190,7 +1189,7 @@ func importsUntyped(g *load.Graph, untyped []string) []string {
 		return out
 	}
 	var files []string
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		if reaches(p) {
 			files = append(files, p.Sources...)
 		}
@@ -1559,9 +1558,9 @@ func assemblyOf(p *load.Package, name string) bool {
 // lintedFiles gives the files of the roots that their .golyze.yaml does not
 // ignore. A file is true when analyzers ran on every package of it, which they
 // do not on one that does not compile or imports one that does not.
-func lintedFiles(configs *scope, g *load.Graph, state map[*load.Package]*pkgState) map[string]bool {
+func lintedFiles(configs *scope, roots []*load.Package, state map[*load.Package]*pkgState) map[string]bool {
 	out := map[string]bool{}
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		analyzed := state[p] != nil && !state[p].untyped
 		for _, name := range analyzedFiles(p) {
 			if before, ok := out[name]; ok {

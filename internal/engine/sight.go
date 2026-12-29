@@ -46,12 +46,12 @@ func lacking(state map[*load.Package]*pkgState, modcache string) func(*load.Pack
 }
 
 // newSeen takes the linted files of a golyze, and its packages.
-func newSeen(s *scope, g *load.Graph, state map[*load.Package]*pkgState) *seen {
-	out := &seen{Files: lintedFiles(s, g, state), Retired: map[string][]string{}}
+func newSeen(s *scope, g *load.Graph, roots []*load.Package, state map[*load.Package]*pkgState) *seen {
+	out := &seen{Files: lintedFiles(s, roots, state), Retired: map[string][]string{}}
 	// The errors of a module in the module cache do not come and go with this
 	// code.
 	lacks := lacking(state, g.GoEnv["GOMODCACHE"])
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		if lacks(p) {
 			out.Lacking = append(out.Lacking, p.PkgPath)
 			for _, f := range analyzedFiles(p) {

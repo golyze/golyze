@@ -178,7 +178,7 @@ func readsGoMod(checks []*linters.Check) bool {
 // mostlyCached reports whether the cache has an entry with all rules for most
 // roots, by a look at some of them all over the module. A run then computes
 // little more than an edit changed.
-func (s *scope) mostlyCached(o Options, store *cache.Store, g *load.Graph, ft *files, tags []string) bool {
+func (s *scope) mostlyCached(o Options, store *cache.Store, g *load.Graph, roots []*load.Package, ft *files, tags []string) bool {
 	if store == nil {
 		return false
 	}
@@ -186,8 +186,8 @@ func (s *scope) mostlyCached(o Options, store *cache.Store, g *load.Graph, ft *f
 	_, rootKey := s.keys(o)
 	build, goMod := buildKey(g, tags), readsGoMod(s.checks)
 	looked, found := 0, 0
-	for i := 0; i < len(g.Roots); i += 1 + len(g.Roots)/looks {
-		p := g.Roots[i]
+	for i := 0; i < len(roots); i += 1 + len(roots)/looks {
+		p := roots[i]
 		looked++
 		if src, ok := sourceHash(p, g, ft, goMod); ok {
 			if _, ok := store.Get(cache.Package, pkgKey(p, rootKey(p), build, src, true, false)); ok {
@@ -630,7 +630,7 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 
 // needed lists the packages a run touches, dependencies first: the roots
 // and everything they import, without test mains.
-func needed(g *load.Graph) []*load.Package {
+func needed(roots []*load.Package) []*load.Package {
 	seen := map[*load.Package]bool{}
 	var out []*load.Package
 	var visit func(p *load.Package)
@@ -644,7 +644,7 @@ func needed(g *load.Graph) []*load.Package {
 		}
 		out = append(out, p)
 	}
-	for _, r := range g.Roots {
+	for _, r := range roots {
 		visit(r)
 	}
 	return out
@@ -654,7 +654,7 @@ func needed(g *load.Graph) []*load.Package {
 // records those its checked source refers to, and marks skipped the
 // packages that no root reaches through them. A package without an entry
 // reaches all its imports until it is computed.
-func skipUnreferenced(g *load.Graph, order []*load.Package, state map[*load.Package]*pkgState) {
+func skipUnreferenced(g *load.Graph, roots []*load.Package, order []*load.Package, state map[*load.Package]*pkgState) {
 	for _, p := range order {
 		st := state[p]
 		if st.decided || st.entry == nil {
@@ -684,7 +684,7 @@ func skipUnreferenced(g *load.Graph, order []*load.Package, state map[*load.Pack
 			visit(d)
 		}
 	}
-	for _, r := range g.Roots {
+	for _, r := range roots {
 		if state[r] != nil {
 			visit(r)
 		}

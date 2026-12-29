@@ -201,18 +201,25 @@ func (o Options) linterOf(c *config.Config) (dirs []string, here bool) {
 	return dirs, IsWorker && slices.Equal(dirs, GoRuleModules)
 }
 
-// divide leaves in g the roots that this run lints, and returns the scope of
-// those and the runs of the golyzes that lint the others.
-func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
+// share is what this golyze lints of the roots of a run, and the golyzes that
+// lint the others.
+type share struct {
+	scope  *scope
+	roots  []*load.Package
+	others []*part
+}
+
+// divide has other golyzes lint the roots that need their Go rules.
+func (ps *parts) divide(whole *scope, roots []*load.Package) (*share, error) {
 	if len(whole.elsewhere) == 0 {
-		return whole, nil, nil
+		return &share{scope: whole, roots: roots}, nil
 	}
 	if !ps.o.Part {
-		ps.shareMemory(whole, g)
+		ps.shareMemory(whole, roots)
 	}
 	var here []*load.Package
 	var others []*part
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		dirs, elsewhere := whole.elsewhere[whole.files[p]]
 		if !elsewhere {
 			here = append(here, p)
@@ -224,15 +231,14 @@ func (ps *parts) divide(whole *scope, g *load.Graph) (*scope, []*part, error) {
 			other.wanted = append(other.wanted, p)
 		}
 	}
-	g.Roots = here
 	own, err := newScope(ps.o, whole.lookup, here)
-	return own, others, err
+	return &share{own, here, others}, err
 }
 
 // shareMemory divides the memory among the golyzes that will lint at once.
-func (ps *parts) shareMemory(whole *scope, g *load.Graph) {
+func (ps *parts) shareMemory(whole *scope, roots []*load.Package) {
 	here, others := 0, map[string]bool{}
-	for _, p := range g.Roots {
+	for _, p := range roots {
 		if dirs, elsewhere := whole.elsewhere[whole.files[p]]; elsewhere {
 			others[strings.Join(dirs, "\x00")] = true
 		} else {
