@@ -174,8 +174,16 @@ const configDir = "${configDir}"
 // optionsOf returns the options of an entry as the rule gets them. golyze does not
 // know which flags of a Go rule take a path, so the entry says so.
 func optionsOf(chk *linters.Check, r config.Rule) map[string]any {
+	if !slices.Contains(GoRules, chk.Analyzer) || chk.Linter.Name != "local" {
+		return r.Options
+	}
+	return withConfigDir(r)
+}
+
+// withConfigDir returns the options of an entry with configDir resolved.
+func withConfigDir(r config.Rule) map[string]any {
 	names := func(v any) bool { text, ok := v.(string); return ok && strings.Contains(text, configDir) }
-	if !slices.Contains(GoRules, chk.Analyzer) || chk.Linter.Name != "local" || !slices.ContainsFunc(slices.Collect(maps.Values(r.Options)), names) {
+	if !slices.ContainsFunc(slices.Collect(maps.Values(r.Options)), names) {
 		return r.Options
 	}
 	out := maps.Clone(r.Options)

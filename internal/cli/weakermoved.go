@@ -27,13 +27,9 @@ type movedPackage struct {
 // movedCode lists the packages that rules at warning or error are lower for only
 // because of where the change moved them.
 func (w *weakerChange) movedCode() error {
-	packages, err := w.movedPackages()
-	if err != nil {
-		return err
-	}
 	var order []report.Weaker // without the packages
 	moves := map[report.Weaker][][2]string{}
-	for _, p := range packages {
+	for _, p := range w.packages {
 		from, to := w.dirNow(p.from), w.dirNow(p.to)
 		module := w.b.lintedAbove(to)
 		if module == "" || nestedIn(module, to) || !checks(module, to) || !w.checkedBefore(p.from) {

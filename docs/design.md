@@ -213,7 +213,8 @@ When an agent gets stuck, it silences lint with suppression comments or slips pa
 - Fail for a suppression without a reason, and for a new violation, which cannot be recorded as an old one.
 - List in `golyze run --new` what else makes golyze check less: a new suppression comment, a weaker configuration, a change to what a repository rule detects, and a record that grew. A person judges these in the pull request.
   - The list compares the files in git with those of the working tree, not with a record. So it needs no `.golyze/`, and neither removing that nor lowering a rule of golyze hides an entry. An entry of `extends` that is gone gives one line with numbers, since 50 lines for a preset would hide the others.
-  - Which files a glob matches is not looked at, so rewriting a glob can be listed although no file changes. A new `.golyze.yaml` below another one is listed whatever it holds, since its files leave the configuration above it.
+  - Which files a glob matches is not looked at, so rewriting a glob can be listed although no file changes.
+  - A new `.golyze.yaml` below another one is listed, since its files leave the configuration above it, unless it extends that one and golyze can tell that it is no weaker ([#1148](https://github.com/golyze/golyze/issues/1148)). While it was listed whatever it held, an agent that set the rules of moved code again, as its line asked for, got another line. Whether other options or another build check less, golyze cannot tell, so any difference in them is listed. The new file is compared with the one above as it is after the change, which has lines of its own for what the change did to it, and for moved code also with the one that it had.
 - Optionally, run the final check in CI with a configuration the agent cannot rewrite (`--config`; see [Explicit configuration](#explicit-configuration)).
 
 #### Keep measuring rule precision
@@ -962,7 +963,7 @@ Weak points:
   - lowering the `go` line of `go.mod` below what a rule needs ([#515](https://github.com/golyze/golyze/issues/515)). For the built-in rules, `internal/linters/needsgo.go` has that, since no linter tells it. A rule that only reports less with an older Go does not count
   - lowering a level in `overrides`
   - removing an `extends` entry
-  - adding a configuration file
+  - adding a configuration file, unless it extends the one above and is no weaker
   - moving a package or a module to where rules at `warning` or `error` are off or lower ([#1116](https://github.com/golyze/golyze/issues/1116)). Its levels are compared in the configurations both as they were and as they are, so what the change did to a configuration is not listed twice. git takes a small package that was also rewritten for a removed and a new one, so golyze then compares the names that they declare
 
 #### golangci-lint and old names

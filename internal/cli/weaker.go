@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -41,12 +42,17 @@ type weakerChange struct {
 	lowered map[string]map[string]string
 	// modBefore has whether git had a go.mod in a directory at ref.
 	modBefore map[string]bool
+	// packages are those that the change moved.
+	packages []movedPackage
 }
 
 // find returns the list, and an error when what was there before cannot be read.
 func (w *weakerChange) find() (out []report.Weaker, err error) {
 	more, err := w.depends()
 	if err != nil {
+		return nil, err
+	}
+	if w.packages, err = w.movedPackages(); err != nil {
 		return nil, err
 	}
 	if w.then, err = w.repo.ConfigsAt(w.ref, more); err != nil {
@@ -244,6 +250,14 @@ func (w *weakerChange) module(module, was string) error {
 		if above == "" || load.IgnoredByGoMod(was, in) {
 			continue // nothing was configured, or nothing was checked
 		}
+		// What the change did to the one above has lines of its own.
+		if at := w.now(module, was, above); paired[onDisk(at)] {
+			if ok, err := w.keepsAll(now, at); err != nil {
+				return err
+			} else if ok {
+				continue
+			}
+		}
 		name := "this module"
 		if rel, err := filepath.Rel(module, dir); err == nil && rel != "." {
 			name = filepath.ToSlash(rel)
@@ -251,6 +265,69 @@ func (w *weakerChange) module(module, was string) error {
 		w.add(now, name+" has a configuration of its own: "+engine.ConfigName(engine.Options{Dir: was}, was, above)+" does not apply there")
 	}
 	return nil
+}
+
+// keepsAll reports whether a new configuration is sure to make golyze check no less. It
+// has to extend the one above, so that what is added there later applies here too, and
+// to be no weaker than that one is now or than what applied to the code that the change
+// moved here.
+func (w *weakerChange) keepsAll(now, above string) (bool, error) {
+	c, err := w.o.Configs.File(now)
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(c.Files, func(file string) bool { return onDisk(file) == onDisk(above) }) {
+		return false, nil
+	}
+	over, err := w.o.Configs.File(above)
+	if err != nil {
+		return false, err
+	}
+	rules := w.b.now.RuleReader()
+	added := engine.Applied{Config: c, Rules: rules}
+	if !added.NoWeaker(engine.Applied{Config: over, Rules: rules}) {
+		return false, nil
+	}
+	for before, files := range w.movedUnder(now) {
+		c, err := w.was.File(before)
+		if err != nil {
+			return false, err
+		}
+		if !added.NoWeakerFor(files, engine.Applied{Config: c, Rules: rules.At(w.then.Path)}) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// movedUnder returns the Go files that the change moved to where a configuration applies,
+// by the configuration that they had.
+func (w *weakerChange) movedUnder(now string) map[string][]engine.MovedFile {
+	moved := map[string]string{}
+	for _, name := range w.diff.Changed() {
+		if old := w.diff.Old(name); old != "" && old != name && path.Ext(name) == ".go" {
+			moved[name] = old
+		}
+	}
+	for _, p := range w.packages {
+		maps.Copy(moved, p.files)
+	}
+	out := map[string][]engine.MovedFile{}
+	for name, old := range moved {
+		dir := w.dirNow(path.Dir(name))
+		if onDisk(w.o.Configs.Path(dir)) != onDisk(now) || !w.checkedBefore(path.Dir(old)) {
+			continue
+		}
+		f := engine.MovedFile{
+			Name: filepath.Join(dir, path.Base(name)),
+			Was:  w.then.Path(filepath.Join(w.repo.Root, filepath.FromSlash(old))),
+		}
+		if !engine.GeneratedFile(f.Name) { // checked in neither place
+			before := w.was.Path(filepath.Dir(f.Was))
+			out[before] = append(out[before], f)
+		}
+	}
+	return out
 }
 
 // movedFrom looks at the Go files of a module that a configuration applied to and

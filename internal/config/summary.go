@@ -32,7 +32,11 @@ type SummaryOverride struct {
 }
 
 // Summary returns that of the configuration.
-func (c *Config) Summary() Summary {
+func (c *Config) Summary() Summary { return c.SummaryFrom(c.Dir) }
+
+// SummaryFrom is Summary with the directories of the globs from dir, to compare it with
+// that of a configuration there.
+func (c *Config) SummaryFrom(dir string) Summary {
 	out := Summary{Rules: map[string]Level{}}
 	for id, r := range c.Rules {
 		if r.Level != Off {
@@ -40,14 +44,14 @@ func (c *Config) Summary() Summary {
 		}
 	}
 	for _, o := range c.Overrides {
-		in := SummaryOverride{In: c.from(o.dir), Files: patterns(o.Files), Rules: map[string]Level{}}
+		in := SummaryOverride{In: o.dir.from(dir), Files: patterns(o.Files), Rules: map[string]Level{}}
 		for id, r := range o.Rules {
 			in.Rules[id] = r.Level
 		}
 		out.Overrides = append(out.Overrides, in)
 	}
 	if out.Ignores = patterns(c.Ignores); len(out.Ignores) > 0 {
-		out.IgnoresIn = c.from(c.ignoresDir)
+		out.IgnoresIn = c.ignoresDir.from(dir)
 	}
 	return out
 }
@@ -69,12 +73,13 @@ func (s Summary) Renamed(to func(id string) string) Summary {
 	return s
 }
 
-func (c *Config) from(globs *globDir) string {
-	if globs == nil || globs.path == c.Dir {
+// from names the directory from another one, "" for that one.
+func (d *globDir) from(base string) string {
+	if d == nil || d.path == base {
 		return ""
 	}
-	dir := globs.path
-	base, err := filepath.Abs(c.Dir)
+	dir := d.path
+	base, err := filepath.Abs(base)
 	if err != nil {
 		return filepath.ToSlash(dir)
 	}
