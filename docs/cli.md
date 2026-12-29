@@ -193,6 +193,7 @@ When several findings in one declaration have the same line, `nth` and `of` say 
   - the rule is turned off for the file.
 - **For a built-in rule**, the file has the golyze version instead of `detects`, and an upgrade does not end the judgment.
 - **After a rename**, [`golyze rule rename`](#golyze-rule-rename) keeps the judgments when only the `Name` changes.
+- **After a directory becomes a module of its own**, the judgments of its code count in that module, and no longer in the one above. The files can stay where they are: golyze also reads those of the modules above in the repository. New judgments go to `.golyze/feedback/` of the module that has the code.
 - A place without a finding of the rule exits with code 2 and writes nothing.
 
 To request a [code owner's review](configuration.md#new-suppressions-and-weaker-configuration) for `.golyze/` without one for each judgment, follow its line in `CODEOWNERS` with one that names no owner:

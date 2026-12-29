@@ -111,7 +111,7 @@ func setupRuleStats(fs *flag.FlagSet) runFunc {
 			return code
 		}
 		j.sayUnshown(inv.stderr)
-		judgments, err := baseline.Judgments(root)
+		judgments, err := j.judgments(baseline.Judgments)
 		if err != nil {
 			return fail(err)
 		}
@@ -151,11 +151,7 @@ func (j *judging) sayGone(w io.Writer, judgments []baseline.Judgment) {
 			exists[g.Rule] = !unknown
 		}
 		if !exists[g.Rule] {
-			path := g.Path // that of a committed one is its name
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(baseline.FeedbackDir(j.root), path)
-			}
-			gone[g.Rule] = append(gone[g.Rule], path)
+			gone[g.Rule] = append(gone[g.Rule], g.Path)
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(gone)) {
@@ -198,7 +194,7 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 			suppressed[s.Rule][home]++
 		}
 	}
-	judgments, err := baseline.Judgments(j.root)
+	judgments, err := j.judgments(baseline.Judgments)
 	if err != nil {
 		return nil, err
 	}
@@ -285,6 +281,12 @@ func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, outdated []baseline.Jud
 	if options {
 		why = append(why, "the options of the rule")
 	}
+	var in []string
+	for _, g := range outdated {
+		if dir := rel(real(filepath.Dir(g.Path))); !slices.Contains(in, dir) {
+			in = append(in, dir)
+		}
+	}
 	do, has := "count", "has"
 	if n.Outdated == 1 {
 		do = "counts"
@@ -292,7 +294,7 @@ func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, outdated []baseline.Jud
 	if options {
 		has = "have"
 	}
-	return fmt.Sprintf("%s: %s in %s no longer %s, since %s %s changed.", n.name(), count(n.Outdated, "judgment"), rel(baseline.FeedbackDir(top)), do, strings.Join(why, " and "), has)
+	return fmt.Sprintf("%s: %s in %s no longer %s, since %s %s changed.", n.name(), count(n.Outdated, "judgment"), strings.Join(in, " and "), do, strings.Join(why, " and "), has)
 }
 
 // sayAgain says how to end the line of sayOutdated. again has the findings to judge,

@@ -55,11 +55,13 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		files, err := changed.Committed(root, baseline.FeedbackDir(root))
-		if err != nil {
-			return fail(err)
-		}
-		judgments, err := baseline.JudgmentsIn(files)
+		judgments, err := j.judgments(func(module string) ([]baseline.Judgment, error) {
+			files, err := changed.Committed(module, baseline.FeedbackDir(module))
+			if err != nil {
+				return nil, err
+			}
+			return baseline.JudgmentsIn(module, files)
+		})
 		if err != nil {
 			return fail(err)
 		}

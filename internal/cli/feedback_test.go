@@ -320,3 +320,58 @@ func TestRealPlaceOfAMissingFile(t *testing.T) {
 		t.Errorf("a linked file: got %s, want %s", got, want)
 	}
 }
+
+// A judgment is of the module that has its code, also when it was recorded before the
+// directory became one.
+func TestJudgmentsOfADirectoryThatBecameAModule(t *testing.T) {
+	const code = "package p\n\nfunc F() {\n\tprintln()\n}\n"
+	ownGit(t)
+	judgedModule(t, map[string]string{"b/b.go": code, "b/c/c.go": code, "b/c/d/d.go": code})
+	git(t, "init", "-q")
+	for _, file := range []string{"a.go:6", "b/b.go:4", "b/c/c.go:4", "b/c/d/d.go:4"} {
+		succeed(t, "feedback", "local/noprintln", file, "--not-useful", "--reason", "meant")
+	}
+	put(t, map[string]string{"b/go.mod": "module example.com/m/b\n\ngo 1.25\n", "b/c/go.mod": "module example.com/m/b/c\n\ngo 1.25\n"})
+	wantCounted := func(rule string, modules map[string][]string) {
+		t.Helper()
+		for dir, want := range modules {
+			t.Run(rule+" in "+dir, func(t *testing.T) {
+				t.Chdir(dir)
+				var at []string
+				for _, r := range stats(t, rule).Rules[0].Reasons {
+					at = append(at, r.At)
+				}
+				if !slices.Equal(at, want) {
+					t.Errorf("judged: %q, want %q", at, want)
+				}
+				if out := succeed(t, "rule", "sample", rule); strings.Count(out, "[judged: not useful]") != len(want) {
+					t.Errorf("golyze rule sample:\n%s", out)
+				}
+			})
+		}
+	}
+	wantCounted("local/noprintln", map[string][]string{".": {"a.go:6"}, "b": {"b.go:4"}, "b/c": {"c.go:4", "d/d.go:4"}})
+
+	// A rename from the new module reaches the files in the one above.
+	nameAnalyzer(t, "noprintln", "nodebug")
+	t.Run("rename", func(t *testing.T) {
+		t.Chdir("b/c")
+		if code, stdout, stderr := run("rule", "rename", "local/noprintln", "local/nodebug"); code != 0 || strings.Contains(stderr, "count") {
+			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+		}
+	})
+	wantCounted("local/nodebug", map[string][]string{".": {"a.go:6"}, "b/c": {"c.go:4", "d/d.go:4"}})
+
+	// They are not of another rule with the ID, which a module has for itself.
+	put(t, map[string]string{
+		"b/.golyze.yaml":         "rules:\n  local/nodebug: shadow\n",
+		"b/" + rulesFile:         noCalls("nodebug", "println"),
+		"b/.golyze/rules/go.mod": "module example.com/b\n\ngo 1.27\n",
+	})
+	wantCounted("local/nodebug", map[string][]string{".": {"a.go:6"}, "b": nil, "b/c": nil})
+	t.Chdir("b/c")
+	succeed(t, "feedback", "local/nodebug", "c.go:4", "--useful")
+	if out := succeed(t, "rule", "stats"); !strings.Contains(out, "local/nodebug: 1 judgment in ../../.golyze/feedback no longer counts, since the source of the rules in ../.golyze/rules has changed.") {
+		t.Errorf("golyze rule stats:\n%s", out)
+	}
+}

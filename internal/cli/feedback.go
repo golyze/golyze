@@ -19,6 +19,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -212,9 +213,44 @@ func (j *judging) stateOf(written, file string) (engine.RuleState, error) {
 	return j.rules.StateOf(j.root, c, j.rule, file), nil
 }
 
+// judgments returns those of the module's code, of what read returns for a module. The
+// modules above it in the repository can have some from before it was a module.
+func (j *judging) judgments(read func(module string) ([]baseline.Judgment, error)) ([]baseline.Judgment, error) {
+	var out []baseline.Judgment
+	add := func(from, root string) error {
+		all, err := read(from)
+		if err != nil {
+			return err
+		}
+		for _, g := range all {
+			if g, ok := g.Within(from, root); ok {
+				out = append(out, g)
+			}
+		}
+		return nil
+	}
+	if err := add(j.root, j.root); err != nil {
+		return nil, err
+	}
+	root := real(j.root)
+	top, err := rename.Top(root)
+	if err != nil {
+		return out, nil // in no repository
+	}
+	for dir := root; dir != top; {
+		if dir = filepath.Dir(dir); !load.IsModuleRoot(dir) {
+			continue
+		}
+		if err := add(dir, root); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // judged returns, for each finding, the judgments of it that still count.
 func (j *judging) judged() ([][]baseline.Judgment, error) {
-	all, err := baseline.Judgments(j.root)
+	all, err := j.judgments(baseline.Judgments)
 	if err != nil {
 		return nil, err
 	}
