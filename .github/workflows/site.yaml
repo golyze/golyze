@@ -63,6 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: site
+          overwrite: true
           path: site/.vitepress/dist
           if-no-files-found: error
 

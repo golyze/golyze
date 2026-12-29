@@ -53,6 +53,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: report
+          overwrite: true
           path: ${{ runner.temp }}/report/report.json
           if-no-files-found: error
 
@@ -115,6 +116,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: findings-${{ matrix.comparison.ID }}
+          overwrite: true
           path: ${{ runner.temp }}/findings
           if-no-files-found: error
 

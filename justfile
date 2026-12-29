@@ -13,7 +13,7 @@ format-check:
 # golyze is built rather than run with `go run`, which turns every exit code
 # into 1.
 # golyze's own rules are a Go module of their own, which `./...` leaves out.
-lint: yaml-extension conflict-markers action-tags docs-readers
+lint: yaml-extension conflict-markers action-tags artifact-overwrite docs-readers
     go vet ./...
     go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
@@ -43,6 +43,30 @@ action-tags:
     set -euo pipefail
     if git grep --untracked -nE '^[^#]*uses:.*@[0-9a-f]{40}' -- .github; then
         echo 'name a version tag in these lines, then run `gh actions-lock`' >&2
+        exit 1
+    fi
+
+# Without it, a re-run leaves two artifacts of one name, and a job that downloads
+# it can get the one of the earlier attempt.
+artifact-overwrite:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    steps=$(git ls-files --cached --others --exclude-standard -- '.github/*.yaml' | while read -r file; do
+        # A step lasts until a line that is not indented deeper than its dash.
+        awk '
+            function check() { if (upload && !overwrite) print FILENAME ":" upload; upload = overwrite = 0 }
+            /^ *(#|$)/ { next }
+            { match($0, /^ */) }
+            RLENGTH <= indent { check() }
+            /^ *- / && !upload { indent = RLENGTH }
+            /^ *(- )?uses: *actions\/upload-artifact@/ { upload = FNR }
+            /^ *overwrite: true *(#.*)?$/ { overwrite = 1 }
+            END { check() }
+        ' "$file"
+    done)
+    if [ -n "$steps" ]; then
+        printf '%s\n' "$steps"
+        echo 'add `overwrite: true` to the `with:` of these steps' >&2
         exit 1
     fi
 

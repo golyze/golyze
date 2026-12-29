@@ -135,6 +135,7 @@ jobs:
         if: steps.plan.outputs.linters != '' || inputs.artifacts_only
         with:
           name: plan
+          overwrite: true
           path: |
             bin
             plan
@@ -186,6 +187,7 @@ jobs:
         if: always()
         with:
           name: findings-${{ strategy.job-index }}
+          overwrite: true
           path: results
           if-no-files-found: ignore
 
@@ -225,5 +227,6 @@ jobs:
         if: always()
         with:
           name: comparison
+          overwrite: true
           path: result
           if-no-files-found: ignore

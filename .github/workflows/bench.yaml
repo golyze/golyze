@@ -290,8 +290,6 @@ jobs:
         if: always()
         with:
           name: bench-${{ matrix.part }}
-          # Without it, a re-run leaves two artifacts of this name, and the job
-          # compare can get the older one.
           overwrite: true
           path: ${{ env.RUN_DIR }}
           if-no-files-found: warn
@@ -431,6 +429,7 @@ jobs:
         if: always() && env.ALL != ''
         with:
           name: compare
+          overwrite: true
           path: ${{ env.ALL }}
       # Last, so that the summary still compares what was measured. The
       # bench-accept label accepts slower rows, not missing ones.

@@ -47,6 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: stdfacts-${{ matrix.target }}
+          overwrite: true
           path: internal/stdfacts/data/go*-${{ matrix.target }}-*
           if-no-files-found: error
 
