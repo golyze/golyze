@@ -372,7 +372,7 @@ func TestChangedWithARename(t *testing.T) {
 		before, after map[string]string
 		want          string
 	}{
-		{"a violation in the room of one that was fixed", map[string]string{"a.go": fixed}, map[string]string{"a.go": strings.Replace(fixed, "func A() {}", "func A() { os.Exit(1) }", 1)}, "a.go:5 local/noexit\n"},
+		{"a violation in the room of one that was fixed", map[string]string{"a.go": fixed}, map[string]string{"a.go": strings.Replace(fixed, "func A() {}", "func A() { os.Exit(2) }", 1)}, "a.go:5 local/noexit\n"},
 		{"a comment in the room of one that was removed", map[string]string{"a.go": fixed}, map[string]string{"a.go": strings.Replace(fixed, "func B() {\n", "func B() {\n\t//golyze:ignore local/noexit B is the end\n\tos.Exit(1)\n", 1)}, ""},
 		{"a level that was lower before", map[string]string{".golyze.yaml": strings.Replace(on, "noexit: error", "noexit: off", 1)}, nil, ""},
 	} {

@@ -89,6 +89,17 @@ func (rs Renames) In(file, id string) string {
 	return follow(id, func(id string) (string, bool) { return rs.first([]string{file}, id) })
 }
 
+// Old returns the ID that a rule had before the renames, by the one that it has now in a
+// directory of the module.
+func (rs Renames) Old(dir, id string) string {
+	for _, key := range slices.Sorted(maps.Keys(rs)) {
+		if _, old := scope(key); old != id && rs.For(dir, old) == id {
+			return old
+		}
+	}
+	return id
+}
+
 // IDsOf returns the new ID of each renamed rule of a configuration, by the old one.
 func (rs Renames) IDsOf(file string) map[string]string {
 	out := map[string]string{}

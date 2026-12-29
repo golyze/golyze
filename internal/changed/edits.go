@@ -42,6 +42,8 @@ type Edits struct {
 	// Renames are the rules that the change renamed, by module. The record from before
 	// it has their old IDs.
 	Renames map[string]baseline.Renames
+	// comparable returns a file of the reference, or of its history, as it is to be compared.
+	comparable func(name string, data []byte) []byte
 }
 
 // place is a declaration in a package directory of the repository, named as in
@@ -68,7 +70,7 @@ type unit struct {
 // Edits compares the declarations of the Go files that the change touched. text
 // returns a file of the reference as it is to be compared; see Match.
 func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []byte) []byte) (*Edits, error) {
-	e := &Edits{repo: r, ref: ref, diff: diff, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}, had: map[string]map[place]bool{}}
+	e := &Edits{repo: r, ref: ref, diff: diff, comparable: text, now: map[string][]*unit{}, touched: map[place]bool{}, was: map[place]place{}, movedFrom: map[place]place{}, had: map[string]map[place]bool{}}
 	isGo := func(name string) bool { return strings.HasSuffix(name, ".go") }
 	removed := slices.DeleteFunc(diff.Removed(), func(n string) bool { return !isGo(n) })
 	contents, err := r.contents(ref, removed)
@@ -569,14 +571,20 @@ func (e *Edits) Wrote(is report.Issue) bool {
 	if !ok {
 		return false
 	}
-	f, units := e.diff.files[name], e.now[name]
-	if f == nil && len(units) == 0 {
+	f := e.diff.files[name]
+	if f == nil && len(e.now[name]) == 0 {
 		return false
 	}
-	if u, ok := baseline.Find(units, func(u *unit) baseline.Span { return u.span }, at.Line, at.Column); ok {
+	if u, ok := e.unitAt(name, at); ok {
 		return u.edited
 	}
 	return f == nil || f.old == "" || len(f.hunks) > 0
+}
+
+// unitAt returns the declaration or import that a place belongs to, in a file that the
+// change touched.
+func (e *Edits) unitAt(name string, at token.Position) (*unit, bool) {
+	return baseline.Find(e.now[name], func(u *unit) baseline.Span { return u.span }, at.Line, at.Column)
 }
 
 // Touched reports whether the change edited, removed or moved the declaration of an

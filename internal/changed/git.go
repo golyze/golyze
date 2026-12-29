@@ -125,6 +125,20 @@ type call struct {
 // a git directory, whose settings can name commands, and from writing next to
 // the repository's index.
 func (r *Repo) git(c call, args ...string) ([]byte, error) {
+	cmd := r.command(c, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			err = errors.New(msg)
+		}
+		return nil, fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return stdout.Bytes(), nil
+}
+
+// command is the one that git runs.
+func (r *Repo) command(c call, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "hook.post-index-change.enabled=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "safe.bareRepository=explicit", "-c", "diff.renameLimit=1000"}, slices.Concat(c.config, args)...)...)
 	cmd.Dir = r.Root
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
@@ -135,15 +149,7 @@ func (r *Repo) git(c call, args ...string) ([]byte, error) {
 	}
 	cmd.Env = append(cmd.Env, c.env...)
 	cmd.Stdin, cmd.ExtraFiles = c.stdin, c.files
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			err = errors.New(msg)
-		}
-		return nil, fmt.Errorf("git %s: %w", args[0], err)
-	}
-	return stdout.Bytes(), nil
+	return cmd
 }
 
 // ask runs a git command whose failure means that there is no answer.

@@ -1109,8 +1109,9 @@ Built in [#678](https://github.com/golyze/golyze/issues/678) (the list of `--new
   - Counting is not enough either: in a prototype that compared numbers, one violation fixed in a file made room for a new one.
   - A finding that the change causes in code it did not touch, such as a caller of a function that became deprecated, can be recorded. `golyze run --new` lists each rule whose record grew.
   - Code that is moved and rewritten in one change counts as new. In a prototype, that happened in 3 of 26 commits that only moved violations by their messages; 6 others of the 26 did contain new code.
+  - Code that a change brings back together with its entries is [not new](#code-that-a-change-brings-back).
 - **One file per rule**, `.golyze/baseline/<rule ID>.yaml`. Two branches that turn on different rules merge, and a finished rule is a file that is gone.
-- **The pull request that fixes a violation lowers the record.** Forgetting it fails nothing, and `golyze run --new` still reports a violation that comes back. The command touches only what the change touched, so that branches do not collide over unrelated entries. *This may be looked at again.*
+- **The pull request that fixes a violation lowers the record.** Forgetting it fails nothing, and `golyze run --new` still reports a violation that comes back, unless [its old code](#code-that-a-change-brings-back) does. The command touches only what the change touched, so that branches do not collide over unrelated entries. *This may be looked at again.*
 - **`golyze baseline` lists what is left** per rule, and per directory for one rule. Teams of `CODEOWNERS` are not read: one directory often has several.
 - **Approvals go away**: `golyze approve`, `golyze/new-suppression`, `golyze/weakened-config` and `golyze/missing-baseline`. The record of violations does not need them, and they stopped a run also after everything was recorded. Of 120 commits in 40 public Go repositories that added a suppression comment, 100 had a legitimate reason, and an approval stops all of them. A required reason stops 40 of the 100, until it is written. No other linter was found that asks for an approval.
 
@@ -1200,6 +1201,19 @@ Two halves decide it: the comparison of `--new` finds the violations that the co
 - **A refusal names the revision** that it was measured from, and after those from the merge base, one line per run names `--base` ([#1093](https://github.com/golyze/golyze/issues/1093)). On a release branch, all that the branch added since it forked is refused, and the change at hand may have written none of it. The line asks for the commit that the change started from, since a later one would record the change's own violations. It is left out with `--base`, and when the base is `HEAD`: no commit has the refused code then.
 - **Without a remote**, `golyze baseline update` compares with `HEAD`, since there is nothing else to compare with. `--new` stays an error there: it would say nothing about committed code.
 
+#### Code that a change brings back
+
+The revert of a fix has to be possible in a hurry, and the violations in it were accepted before. So a finding in code that the change wrote is not new when the baseline of the working tree has room for it, and a commit had the declaration with the same text and a baseline with at least the present number for it ([#1117](https://github.com/golyze/golyze/issues/1117)). `golyze run --new` and `golyze baseline update` share the decision.
+
+- **Only states of the branch count**: the reference of the comparison and its first parents. Otherwise a pull request could add a violation with an entry in one commit and take both out in the next, and a later one could bring them back.
+  - With rebase merges, the commits of a pull request are themselves on that line, so there this way is open. It is accepted: it takes two pull requests, the first one shows the entry in its commits, and git does not tell which commits came together.
+- **It does not matter whether the fix lowered the record.** Where it did not, the same text is the old violation all the same. Another violation in the room that the fix left is reported.
+- **The output names the commit** that had the code, and the one that changed it. Old code that is typed again passes too, and a reviewer can tell from the commits whether it was meant as a revert.
+- **The history is read only for a finding that would fail and has an entry.** One `git log` for the file and the record lists the commits, and the text of the file is read only where the record had the number. When no commit has it, that took 0.13 seconds in golang/go (65,740 commits) and 0.6 to 1.3 seconds in kubernetes (60,333 first parents).
+- **What is missing in the clone is not fetched**, since git would fetch one object at a time. The finding is reported, and stderr says why.
+- A declaration that was edited since, and a file, package or rule that got another name since, are not followed. A rename of the rule in the change itself is. The way for them is an override in one pull request that the next one removes.
+- Rejected: accepting any entry that the change writes, with which a new violation passes; an option or a comment that names the commit, which has to be found out while the revert is urgent, and which an agent can write too; and only documenting the way with two pull requests.
+
 #### What an update leaves alone
 
 - A finding whose file is in no main module of the run, as in a dependency that is a target or where a Go rule reports in the standard library, has no record to go into. The command writes the rest, lists it with why and exits with 1, instead of saying that the record matches while `golyze run` still fails on it ([#831](https://github.com/golyze/golyze/issues/831), [#852](https://github.com/golyze/golyze/issues/852)). Such a finding does not tell which package it is of, so with targets golyze lints their packages alone once more, and lists what that run reports: a path target covers no such file, and the first run has all of each module. Rejected: a new form of record entry for such a file.
@@ -1223,7 +1237,7 @@ Two halves decide it: the comparison of `--new` finds the violations that the co
 
 #### What the record guarantees
 
-- A person or an agent can still write a higher number into a file by hand. It shows in the diff, and `golyze run --new` reports a violation in new code all the same.
+- A person or an agent can still write a higher number into a file by hand. It shows in the diff, and `golyze run --new` reports a violation in new code all the same. Only for [code that the branch had with that number](#code-that-a-change-brings-back) does the number count.
 - Enforcement comes from the hosting platform: a required code-owner review of `.golyze/`, which the author of a pull request cannot give. Without it, a person reads the diff. The documentation does not call that enforcement.
 
 ### Command line
