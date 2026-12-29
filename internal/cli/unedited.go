@@ -58,7 +58,7 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 		if n := len(c.intoBuild); len(out) == 0 && n > 0 {
 			u.named = u.Command == c.intoBuild[n-1].command && module == c.intoBuild[n-1].module
 		} else if n := len(c.raisedGo); len(out) == 0 && n > 0 {
-			u.named = u.Command == c.raisedGo[n-1].Command && sameFile(filepath.Dir(c.raisedGo[n-1].Pos.Filename), module)
+			u.named = u.Command == c.raisedGo[n-1].command && module == c.raisedGo[n-1].module
 		}
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})

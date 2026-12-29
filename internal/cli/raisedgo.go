@@ -130,27 +130,43 @@ func (r *raisedGo) in(module string) bool {
 	return slices.ContainsFunc(r.lines, func(l *engine.RaisedGo) bool { return filepath.Dir(l.Pos.Filename) == module })
 }
 
-// shows describes the findings that only the raised lines show, without those of
+// raisedLine has the old findings of a module that only its raised `go` line shows.
+type raisedLine struct {
+	report.RaisedGo
+	module  string
+	found   []report.Issue
+	command string // the one in Text
+}
+
+// shows divides the findings that only the raised lines show by line, without those of
 // the rules that failed with the old ones, of which golyze cannot tell the number.
-func (r *raisedGo) shows(found []report.Issue, failed []string) []report.RaisedGo {
-	var out []report.RaisedGo
+func (r *raisedGo) shows(found []report.Issue, failed []string) []*raisedLine {
+	var out []*raisedLine
 	for _, l := range r.lines {
-		var shown []report.Issue
+		in := &raisedLine{module: filepath.Dir(l.Pos.Filename)}
 		for _, is := range found {
 			module, e, ok := r.now.EntryOf(is)
-			if ok && module == filepath.Dir(l.Pos.Filename) && !slices.Contains(failed, e.Rule) {
-				shown = append(shown, is)
+			if ok && module == in.module && !slices.Contains(failed, e.Rule) {
+				in.found = append(in.found, is)
 			}
 		}
-		if len(shown) == 0 {
+		if len(in.found) == 0 {
 			continue
 		}
-		raised := report.RaisedGo{Pos: l.Pos, Command: updateFor(r.now.Tags, shown)}
-		raised.Rules, raised.Text = inOldCode(r.now, shown, raised.Command)
-		raised.Text = fmt.Sprintf("go went from %s to %s, which shows %s", l.From, l.To, raised.Text)
-		out = append(out, raised)
+		in.Pos, in.Text = l.Pos, fmt.Sprintf("go went from %s to %s, which shows ", l.From, l.To)
+		out = append(out, in)
 	}
 	return out
+}
+
+// describeRaisedGo completes raisedGo for a run in dir with --config.
+func (c *comparison) describeRaisedGo(dir, config string) {
+	for _, r := range c.raisedGo {
+		r.command = c.updateIn(dir, config, "", r.module, r.found)
+		rules, text := inOldCode(c.now, r.found, r.command)
+		r.Rules = rules
+		r.Text += text
+	}
 }
 
 // inOldCode says of findings that the code before the change has, but no run on it
