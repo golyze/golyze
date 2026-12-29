@@ -339,6 +339,9 @@ type Options struct {
 	// TempDir is where Load puts what it writes for Edited, or empty for the
 	// system's directory.
 	TempDir string
+	// Known are dependencies that need not be read again; golyze's own lister
+	// takes them, go list does not.
+	Known *Known
 	// Dependencies is set when the packages that the patterns name are not
 	// linted, only used by others (see chooseCgo).
 	Dependencies bool

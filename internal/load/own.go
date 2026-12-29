@@ -163,6 +163,9 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	if c.err != nil {
 		return nil, c.err
 	}
+	if o.Known != nil && o.Known.goVersion != env["GOVERSION"] {
+		o.Known = nil // an update of Go can keep the path of its files
+	}
 	ctx := c.ctxt
 	ctx.GOROOT = env["GOROOT"]
 	ctx.GOOS = env["GOOS"]
@@ -538,7 +541,14 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 	if std && !matched {
 		importDir = stdDirs.reader(ctxt)
 	}
-	bp, err := importDir(dir, 0)
+	var bp *gobuild.Package
+	if !matched {
+		bp = l.o.Known.read(ip, dir)
+	}
+	var err error
+	if bp == nil {
+		bp, err = importDir(dir, 0)
+	}
 	if err != nil {
 		var noGo *gobuild.NoGoError
 		if errors.As(err, &noGo) && matched {

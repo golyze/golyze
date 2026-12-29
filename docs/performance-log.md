@@ -631,6 +631,35 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: a new listing after an edit reads only what can have changed
+
+An edit that changes the imports needs a new listing, and golyze read the directory
+of every package again for it, most of them dependencies. That was 214 of the 273ms
+of the listing on prometheus, and 234 of 393ms on tailscale. It now takes the
+dependencies from the listing before, except those in the directory of an edited
+file. Imports, test copies and errors are still worked out for every listing.
+
+The 234 edits of `bench replay` on Linux runners with 4 CPUs, against main at
+611576ce on the same runner, with 95% confidence intervals from resampling the edits
+([run](https://github.com/golyze/golyze/actions/runs/52555630869)). The 25 edits are
+those that need a new listing, without the 4 of go-sqlite3, whose time is cgo's:
+
+| Sum | before | after | after / before |
+|---|---|---|---|
+| Listing, 25 edits | 5.1s | 3.2s | 0.637 (0.589 to 0.697) |
+| Wall time, 25 edits | 8.9s | 7.1s | 0.797 (0.749 to 0.852) |
+| Wall time, the 205 other edits | 56.0s | 56.1s | 1.002 (0.989 to 1.018) |
+| Wall time, all 234 edits | 70.2s | 68.2s | 0.970 (0.949 to 0.989) |
+
+The findings of all 234 edits equal those of a run on an empty cache. With 120
+random additions and removals of an import in fyne, prometheus and tailscale, every
+field of the listing equals that of one that reads all directories. golyze leaves 22
+of them to `go list` either way, such as an import cycle.
+
+Taking the settings of the go command from the listing before too would save about
+20ms more of each of these listings. An update of Go behind the same path would then
+go unnoticed until go.mod changes, so they are still read.
+
 ### 2026-12-29: an edit of a file that go leaves out keeps the package listing
 
 go lists a file that its constraint or its name leaves out of the build, and reads

@@ -239,6 +239,7 @@ func run(o Options) (*Result, error) {
 				g, listing = rg, prev.Listing
 				logf("reused the package listing (%d edited files)", len(edited))
 			} else {
+				lopts.Known = rg.Known(edited)
 				logf("listing: an edit changes imports, names or constraints")
 			}
 		}
@@ -277,7 +278,7 @@ func run(o Options) (*Result, error) {
 		if err := g.WaitCgo(); err != nil {
 			return nil, err
 		}
-		lopts.Tags, lopts.Tests = build.tags, build.tests
+		lopts.Tags, lopts.Tests, lopts.Known = build.tags, build.tests, nil
 	}
 	// Also after Reload, whose graph is that of the go.mod files.
 	g.RaiseGo(o.RaiseGo)
