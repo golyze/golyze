@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -226,6 +227,27 @@ func TestRunNewWithAGoLineThatBreaksADependency(t *testing.T) {
 	// The findings of both runs count once, so another one like them is new.
 	put(t, map[string]string{"q/q.go": strings.Replace(q, own, "\nfunc H() {\n\tfmt.Printf(\"%d\", \"x\")\n\tfmt.Printf(\"%d\", \"x\")\n}\n", 1)})
 	wantRaised(t, 1, "q/q.go:10:14: printf: fmt.Printf format %d has arg \"x\" of wrong type string (govet/printf)\n"+line+"1 new since HEAD (4 existing not shown)\n")
+}
+
+// The package that imports the broken one has Go rules of its own, so another golyze
+// lints it.
+func TestRunNewWithAGoLineThatBreaksADependencyOfAnotherGolyze(t *testing.T) {
+	bin := goRuleModule(t, fixRules)
+	files := map[string]string{
+		"go.mod": withGo("1.25"), ".golyze.yaml": "rules:\n  govet/printf: error\n",
+		"p/p.go":         "package p\n\nimport \"fmt\"\n\nfunc Logf(format string, a ...any) { fmt.Printf(format, a...) }\n\nfunc F() string { return name }\n",
+		"p/old.go":       "//go:build !go1.26\n\npackage p\n\nconst name = \"p\"\n",
+		"q/q.go":         "package q\n\nimport \"example.com/m/p\"\n\nfunc G() { p.Logf(\"%d\", \"x\") }\n",
+		"q/.golyze.yaml": "rules:\n  govet/printf: error\n  local/r: error\n",
+	}
+	maps.Copy(files, rulesIn(t, "q", fixRules))
+	version := laterToolchain(t)
+	repository(t, files)
+	put(t, map[string]string{"go.mod": withGo(version), "p/new.go": "//go:build go1.26\n\npackage p\n\nconst name = \"p\"\n"})
+	out, err := exec.Command(bin, "run", "--new=HEAD").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "new since HEAD (1 existing not shown)") {
+		t.Errorf("%v\n%s", err, out)
+	}
 }
 
 func TestRunNewWithAGoLineAndARuleThatFailsWithTheOldOne(t *testing.T) {
