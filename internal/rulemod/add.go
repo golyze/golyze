@@ -86,6 +86,9 @@ func Add(m Module, queries []string, taken func(name string) error) (change *Cha
 		return nil, nil, nil, err
 	}
 	a := &adder{m: m, d: d, src: src, list: list, taken: taken}
+	if src.exists {
+		a.shared = d.sharedRules()
+	}
 	defer func() {
 		if err == nil {
 			err = stepsByHand(refused, a.src, stepsIn{module: m, hasMod: d.exists, added: len(added) > 0})
@@ -134,6 +137,8 @@ type adder struct {
 	src   *source // with what was added so far
 	list  *listError
 	taken func(string) error
+	// shared are the rules that Analyzers has from other lists.
+	shared []sharedRule
 
 	added   []Added
 	refused []Refused
@@ -217,6 +222,17 @@ func (a *adder) try(query string) (Added, *source, error) {
 	}
 	if found := analyzerNames(pkgs, p, chosen); len(found) == 1 {
 		one.Name = found[0]
+	}
+	object := objectID(p.PkgPath, chosen.name)
+	for _, r := range a.shared {
+		switch {
+		case one.Name != "" && r.name == one.Name:
+			return none(fmt.Errorf("local/%s is already a rule: %s has it", one.Name, r.list))
+		case r.object == object:
+			return none(fmt.Errorf("%s already has %s", r.list, one.Expr))
+		}
+	}
+	if one.Name != "" {
 		if slices.ContainsFunc(a.added, func(other Added) bool { return other.Name == one.Name }) {
 			return none(fmt.Errorf("local/%s is already a rule: another of these packages has it", one.Name))
 		}
@@ -238,6 +254,25 @@ func (a *adder) try(query string) (Added, *source, error) {
 		return none(err)
 	}
 	return one, src, a.d.put(src.file, content)
+}
+
+// sharedRules lists the rules that the module has from other lists. It has none
+// for a module that does not build, which finish reports.
+func (d *draft) sharedRules() []sharedRule {
+	load := func(paths []string) loaded {
+		pkgs, err := d.load("readonly", paths...)
+		if err != nil {
+			return nil
+		}
+		return pkgs
+	}
+	pkgs := load([]string{"."})
+	for _, p := range pkgs {
+		if brokenError(p) == nil {
+			return sharedRules(p, pkgs, load)
+		}
+	}
+	return nil
 }
 
 func moduleOf(p *packages.Package) string {
@@ -544,6 +579,20 @@ func Names(dirs []string) ([]string, error) {
 				}
 			}
 			out = append(out, (&names{pkgs: pkgs, seen: seenObjects{}}).of(p, list)...)
+			var failed error
+			shared := sharedRules(p, pkgs, func(paths []string) loaded {
+				more, err := loadPackages(dir, []string{"-mod=readonly"}, nil, paths)
+				failed = errors.Join(failed, err)
+				return more
+			})
+			if failed != nil {
+				return nil, failed
+			}
+			for _, r := range shared {
+				if r.name != "" {
+					out = append(out, r.name)
+				}
+			}
 			break
 		}
 	}

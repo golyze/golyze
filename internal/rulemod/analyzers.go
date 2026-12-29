@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -288,14 +289,61 @@ func isIdent(e ast.Expr, name string) bool {
 type names struct {
 	pkgs loaded
 	seen seenObjects
+	// load, when set, loads the packages that the search leads to.
+	load func(paths []string) loaded
 }
 
 type seenObjects map[types.Object]bool
+
+// fetch loads the packages of the analyzers that an expression names, all at
+// once, since each load runs the go command.
+func (n *names) fetch(pkg *packages.Package, e ast.Expr) {
+	if n.load == nil {
+		return
+	}
+	var missing []string
+	ast.Inspect(e, func(node ast.Node) bool {
+		id, ok := node.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		obj := pkg.TypesInfo.Uses[id]
+		if !ofPackage(obj) || !hasAnalyzers(obj) {
+			return true
+		}
+		path := obj.Pkg().Path()
+		if _, asked := n.pkgs[path]; !asked {
+			n.pkgs[path] = nil
+			missing = append(missing, path)
+		}
+		return true
+	})
+	if len(missing) > 0 {
+		maps.Copy(n.pkgs, n.load(missing))
+	}
+}
+
+// hasAnalyzers reports whether an object is an analyzer or a list of them, or a
+// function that returns one.
+func hasAnalyzers(obj types.Object) bool {
+	t := obj.Type()
+	if sig, ok := t.(*types.Signature); ok {
+		if sig.Results().Len() == 0 {
+			return false
+		}
+		t = sig.Results().At(0).Type()
+	}
+	if list, ok := t.Underlying().(*types.Slice); ok {
+		t = list.Elem()
+	}
+	return isAnalyzer(t) || isNamed(t)
+}
 
 // of returns the names that the analyzers of an expression in pkg can have, as
 // far as the source of the loaded packages shows. An empty one stands for a name
 // that it does not show.
 func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
+	n.fetch(pkg, e)
 	var out []string
 	ast.Inspect(e, func(node ast.Node) bool {
 		switch node := node.(type) {
@@ -341,7 +389,7 @@ func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
 // object follows a variable of a package to its initial value, and a function
 // to its body. Methods are left out: more than one can have the name.
 func (n *names) object(obj types.Object) []string {
-	if obj == nil || obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() || n.seen[obj] {
+	if !ofPackage(obj) || n.seen[obj] {
 		return nil
 	}
 	n.seen[obj] = true
@@ -351,26 +399,12 @@ func (n *names) object(obj types.Object) []string {
 	}
 	// What another package imported comes from export data, so a declaration
 	// is found by its name.
-	for _, f := range pkg.Syntax {
-		for _, decl := range f.Decls {
-			switch decl := decl.(type) {
-			case *ast.FuncDecl:
-				if decl.Name.Name == obj.Name() && decl.Body != nil && decl.Recv == nil {
-					return n.of(pkg, &ast.FuncLit{Type: decl.Type, Body: decl.Body})
-				}
-			case *ast.GenDecl:
-				for _, spec := range decl.Specs {
-					v, ok := spec.(*ast.ValueSpec)
-					if !ok {
-						continue
-					}
-					i := slices.IndexFunc(v.Names, func(id *ast.Ident) bool { return id.Name == obj.Name() })
-					if i >= 0 && len(v.Values) == len(v.Names) {
-						return n.of(pkg, v.Values[i])
-					}
-				}
-			}
-		}
+	value, f := declaration(pkg, obj.Name())
+	switch {
+	case value != nil:
+		return n.of(pkg, value)
+	case f != nil && f.Body != nil:
+		return n.of(pkg, &ast.FuncLit{Type: f.Type, Body: f.Body})
 	}
 	return nil
 }

@@ -71,7 +71,7 @@ golyze rule add github.com/gostaticanalysis/nilerr@v0.1.2
 
 It takes the import paths of packages with a [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer and adds those to [the Go module in `.golyze/rules/`](custom-rules.md#use-a-published-one), which it creates when there is none. It then prints the lines that turn the rules on at `shadow`, as one block to paste, and does not edit `.golyze.yaml`.
 
-- **Version:** without one, it is the newest, as for `go get`. For an analyzer that is there already, golyze adds nothing and names the command that changes the version.
+- **Version:** without one, it is the newest, as for `go get`. For an analyzer that is there already, golyze adds nothing and names the command that changes the version. When the analyzer comes from a [shared list](custom-rules.md#share-rules-and-levels-between-repositories), golyze adds nothing either and names that list, whose module decides on the version.
 - **Other versions:** as with `go get`, adding a package can upgrade or downgrade modules that the rules require already, those of other analyzers included. golyze prints a line for each of those that `go.mod` already required directly, such as `downgraded golang.org/x/tools v0.54.0 => v0.20.0`. `added` names the version that `go.mod` ends up with, and says so when that is not the version that you asked for.
 - **Judgments:** it changes the source of the rules, so all that [`golyze feedback`](#golyze-feedback) recorded for the rules in this module stop counting, as after `golyze rule new`. Both commands say how many of which rules. Add all rules before you judge the findings of one.
 - **Network:** it needs what `go get` needs, and uses the module cache of the `go` command.
