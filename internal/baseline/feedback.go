@@ -174,18 +174,20 @@ func JudgedIn(path string) string {
 	return module
 }
 
-// JudgmentsIn reads files, by their paths, as Judgments does, for each JudgedIn.
-func JudgmentsIn(files map[string][]byte) (map[string][]Judgment, error) {
-	out := map[string][]Judgment{}
+// JudgmentsIn reads files, by their paths, as Judgments does, for each JudgedIn. failed
+// has the reason for each file that it cannot read.
+func JudgmentsIn(files map[string][]byte) (read map[string][]Judgment, failed map[string]error) {
+	read, failed = map[string][]Judgment{}, map[string]error{}
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		j, err := parseJudgment(files[path])
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", escape.Text(path), err)
+			failed[path] = err
+			continue
 		}
 		j.Path = path
-		out[JudgedIn(path)] = append(out[JudgedIn(path)], j)
+		read[JudgedIn(path)] = append(read[JudgedIn(path)], j)
 	}
-	return out, nil
+	return read, failed
 }
 
 // Judgments reads those of the module in root, in the order of their file names.

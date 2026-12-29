@@ -302,9 +302,9 @@ It lowers a style rule from `error` to `warning` when people keep judging it as 
 
   - Only a run in the module that has the file lowers the entry, or one outside of every module for a file that is in none, as at the root of a workspace without a `go.mod`. In any other module, golyze prints the command to run.
   - A module that replaces the entry with one of its own decides about its own, and does not count here.
-  - It lints each module with such judgments, also one in `testdata` or below a directory that starts with `_`. When golyze cannot lint one, as when `go.work` does not use it, the command exits with 2 and lowers nothing. When one does not compile, golyze names it on stderr, and its judgments count.
+  - It lints each module with such judgments, also one in `testdata` or below a directory that starts with `_`. It lints one that `go.work` does not use with `GOWORK=off`. When one does not compile, golyze names it on stderr, and its judgments count. When golyze cannot lint one at all, its judgments do not count: stderr has the reason, and what to run to see it.
 - It does not commit. An agent asks the user before it runs the command.
-- `--config FILE` is that of `golyze run`. The exit code is 0 also when there is nothing to lower, and 2 for wrong usage, outside a git repository, or for code that cannot be analyzed. Nothing is written then.
+- `--config FILE` is that of `golyze run`. The exit code is 0 also when there is nothing to lower, and 2 for wrong usage, outside a git repository, or for code of its module that cannot be analyzed. Nothing is written then.
 
 ## `golyze run`
 

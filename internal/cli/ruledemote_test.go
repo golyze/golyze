@@ -535,20 +535,57 @@ func TestRuleDemoteWhereNoModuleHasTheEntry(t *testing.T) {
 	wantText(t, "in no module", demote(t), "local/noprintln: error -> warning (4 of 30 judged findings are not useful: 0 of 10 in a, 4 of 20 in b)"+loweredShared)
 }
 
-func TestRuleDemoteWithAModuleThatIsNotLinted(t *testing.T) {
+func TestRuleDemoteWithAModuleOutsideTheWorkspace(t *testing.T) {
 	sharedEntry(t, map[string][2]int{".": {10, 0}, "lib": {20, 4}}, nil)
-	put(t, map[string]string{"lib/b.go": "package m\n\nfunc G() { nosuch() }\n"})
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse .\n"})
+	commitAll(t)
+	was, set := os.LookupEnv("GOWORK")
+	wantText(t, "in the root", demote(t), "local/noprintln: error -> warning (4 of 30 judged findings are not useful: 0 of 10 in ., 4 of 20 in lib)"+loweredShared)
+	if now, still := os.LookupEnv("GOWORK"); now != was || still != set {
+		t.Errorf("GOWORK is %q (%v) after the run, and was %q (%v)", now, still, was, set)
+	}
+}
+
+func TestRuleDemoteWithAModuleThatIsNotLinted(t *testing.T) {
+	const (
+		byBoth = "4 of 34 judged findings are not useful: 0 of 14 in ., 4 of 20 in lib)"
+		left   = "the judgments of lib do not count, since golyze cannot lint it: (cd 'lib' && golyze run) says why; after a fix, run golyze rule demote again to count them"
+	)
+	for name, tc := range map[string]struct {
+		root  [2]int
+		files map[string]string
+		code  int
+		// out and err are parts of what the command prints.
+		out, err string
+	}{
+		"does not compile":        {[2]int{14, 0}, map[string]string{"lib/b.go": "package m\n\nfunc G() { nosuch() }\n"}, 0, byBoth, "some packages of lib do not compile; golyze run there says why"},
+		"no go.mod that go reads": {[2]int{31, 9}, map[string]string{"lib/go.mod": "nonsense\n"}, 0, "(9 of 31 judged findings are not useful)" + loweredShared, left},
+		"no configuration":        {[2]int{31, 9}, map[string]string{"lib/.golyze.yaml": "nonsense: 1\n"}, 0, "(9 of 31 judged findings are not useful)" + loweredShared, left},
+		"nothing without it":      {[2]int{14, 0}, map[string]string{"lib/go.mod": "nonsense\n"}, 0, nothingToLower, left},
+		"a judgment of it":        {[2]int{31, 9}, map[string]string{"lib/.golyze/feedback/0123456789abcdef.yaml": "nonsense: 1\n"}, 0, "13 of 51 judged findings are not useful: 9 of 31 in ., 4 of 20 in lib)", "a judgment does not count: "},
+		"a judgment of the root":  {[2]int{31, 9}, map[string]string{".golyze/feedback/0123456789abcdef.yaml": "nonsense: 1\n"}, 2, "", "0123456789abcdef.yaml: "},
+		"the root":                {[2]int{31, 9}, map[string]string{"go.work": "go 1.25\n\nuse ./lib\n"}, 2, "", "go.work does not use this module"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sharedEntry(t, map[string][2]int{".": tc.root, "lib": {20, 4}}, nil)
+			put(t, tc.files)
+			commitAll(t)
+			code, stdout, stderr := printed("rule", "demote")
+			if code != tc.code || !strings.Contains(stdout, tc.out) || tc.out == "" && stdout != "" || !strings.Contains(stderr, tc.err) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want exit %d, %q and %q", code, stdout, stderr, tc.code, tc.out, tc.err)
+			}
+		})
+	}
+}
+
+func TestRuleDemoteWhereNoModuleIsLinted(t *testing.T) {
+	sharedEntry(t, map[string][2]int{"lib": {30, 30}}, nil)
+	git(t, "rm", "-q", "go.mod", "a.go")
+	put(t, map[string]string{"lib/go.mod": "nonsense\n"})
 	commitAll(t)
 	code, stdout, stderr := printed("rule", "demote")
-	if want := "some packages of lib do not compile; golyze run there says why"; code != 0 || !strings.Contains(stderr, want) || !strings.Contains(stdout, "4 of 20 in lib") {
-		t.Errorf("lib does not compile: exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "the judgments of lib do not count") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	git(t, "checkout", "-q", ".")
-
-	put(t, map[string]string{"go.work": "go 1.25\n\nuse .\n"})
-	code, stdout, stderr = printed("rule", "demote")
-	if want := "no rule was lowered, since the judgments of lib count too, and golyze cannot lint it: (cd 'lib' && golyze run) says why"; code != 2 || stdout != "" || !strings.Contains(stderr, want) {
-		t.Errorf("go.work does not use lib: exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
-	}
-	wantText(t, "status", status(t), "?? go.work\n")
+	wantText(t, "status", status(t), "")
 }

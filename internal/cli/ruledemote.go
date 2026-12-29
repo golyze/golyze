@@ -47,13 +47,9 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 		if done {
 			return code
 		}
-		rules, err := d.judged()
-		if err != nil {
-			return fail(err)
-		}
 		var lowered []demotion
 		kept := false
-		for _, r := range rules {
+		for _, r := range d.judged() {
 			u := r.sum()
 			// Known also takes a rule of which every finding is judged.
 			enough := u.Judged >= engine.SampleSize && u.AboveBar()
@@ -151,9 +147,12 @@ type judgedPart struct {
 	// paths are the configurations of the linted files, "" for golyze's default.
 	paths     []string
 	judgments []baseline.Judgment
+	// measured has the rules that take their level from an entry that decides here.
+	measured map[oneRule]engine.Usefulness
 }
 
 // newDemoter lints the modules whose judgments count. done and code are those of judge.
+// Only what fails in the module of dir fails the command: another one is left out.
 func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done bool) {
 	fail := func(err error) (*demoter, int, bool) {
 		printError(inv.stderr, err)
@@ -175,44 +174,88 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 	}
 	d.top = top
 	maps.DeleteFunc(files, func(file string, _ []byte) bool { return !rename.Within(top, file) })
-	all, err := baseline.JudgmentsIn(files)
-	if err != nil {
-		return fail(err)
-	}
 	var modules []string
 	if root != "" {
 		d.module = real(root)
 		modules = append(modules, root)
 	}
-	others, err := d.others(all)
-	if err != nil {
-		return fail(err)
+	all, unreadable := baseline.JudgmentsIn(files)
+	for _, path := range slices.Sorted(maps.Keys(unreadable)) {
+		err := fmt.Errorf("%s: %w", escape.Text(path), unreadable[path])
+		if real(baseline.JudgedIn(path)) == d.module {
+			return fail(err)
+		}
+		printError(inv.stderr, fmt.Errorf("a judgment does not count: %w", err))
 	}
-	for _, module := range append(modules, others...) {
-		p := &judgedPart{own: real(module) == d.module, name: relativeTo(d.realDir)(real(module))}
-		if p.judging, code, done = judge(inv, "rule demote", cfgPath, dir, module, ""); done {
-			if !p.own {
-				printError(inv.stderr, fmt.Errorf("no rule was lowered, since the judgments of %s count too, and golyze cannot lint it: %s says why", escape.Text(p.name), escape.Text(baseline.CommandAt(d.realDir, real(module), "golyze run"))))
-			}
+	modules = append(modules, d.others(all)...)
+	// A Go rule of any module makes golyze start again as another one, which has to
+	// get the environment that this one got.
+	for _, module := range modules {
+		if code, failed := lintWithGoRules(lookup, module, "rule demote", inv.line, inv.stderr); failed {
 			return nil, code, true
 		}
-		if p.paths, err = p.configs(); err != nil {
-			return fail(err)
-		}
-		if p.judgments, err = p.judging.judgments(func(module string) ([]baseline.Judgment, error) { return all[real(module)], nil }); err != nil {
-			return fail(err)
-		}
+	}
+	for _, module := range modules {
+		p := &judgedPart{own: real(module) == d.module, name: relativeTo(d.realDir)(real(module))}
 		if p.own {
-			p.sayGone(inv.stderr, p.judgments)
+			if code, ok := d.measure(inv, p, dir, module, all); !ok {
+				return nil, code, true
+			}
+			d.parts = append(d.parts, p)
+			continue
 		}
-		d.parts = append(d.parts, p)
+		counts, command := false, "golyze run"
+		measure := func() { _, counts = d.measure(inv, p, dir, module, all) }
+		if outsideWorkspace(module) {
+			command = "GOWORK=off " + command
+			if err := withoutWorkspace(measure); err != nil {
+				return fail(err)
+			}
+		} else {
+			measure()
+		}
+		if counts {
+			d.parts = append(d.parts, p)
+			continue
+		}
+		printError(inv.stderr, fmt.Errorf("the judgments of %s do not count, since golyze cannot lint it: %s says why; after a fix, run golyze rule demote again to count them", escape.Text(p.name), escape.Text(baseline.CommandAt(d.realDir, real(module), command))))
+	}
+	if len(d.parts) == 0 && len(modules) > 0 {
+		return nil, 2, true
 	}
 	return d, 0, false
 }
 
+// measure lints a module and measures its rules. It writes why it cannot, and then
+// returns the exit code.
+func (d *demoter) measure(inv invocation, p *judgedPart, dir, module string, all map[string][]baseline.Judgment) (code int, ok bool) {
+	var done bool
+	if p.judging, code, done = judge(inv, "rule demote", d.cfgPath, dir, module, ""); done {
+		return code, false
+	}
+	err := func() (err error) {
+		if p.paths, err = p.configs(); err != nil {
+			return err
+		}
+		if p.judgments, err = p.judging.judgments(func(module string) ([]baseline.Judgment, error) { return all[real(module)], nil }); err != nil {
+			return err
+		}
+		if p.own {
+			p.sayGone(inv.stderr, p.judgments)
+		}
+		p.measured, err = p.measuredFor(d)
+		return err
+	}()
+	if err != nil {
+		printError(inv.stderr, err)
+		return 2, false
+	}
+	return 0, true
+}
+
 // others returns the other modules of the repository in which a style rule was judged
 // that has its level from an entry that d can change.
-func (d *demoter) others(all map[string][]baseline.Judgment) ([]string, error) {
+func (d *demoter) others(all map[string][]baseline.Judgment) []string {
 	found := map[string]bool{}
 	for from, judgments := range all {
 		if !load.IsModuleRoot(from) {
@@ -231,7 +274,8 @@ func (d *demoter) others(all map[string][]baseline.Judgment) ([]string, error) {
 			}
 			c, err := d.lookup.In(dir)
 			if err != nil {
-				return nil, err
+				found[module] = true // linting it says why
+				continue
 			}
 			// A rule that golyze no longer has is none about style.
 			if style, err := engine.IsStyle(c, g.Rule); err == nil && style && slices.ContainsFunc(atError(c, g.Rule), d.changes) {
@@ -239,7 +283,7 @@ func (d *demoter) others(all map[string][]baseline.Judgment) ([]string, error) {
 			}
 		}
 	}
-	return slices.Sorted(maps.Keys(found)), nil
+	return slices.Sorted(maps.Keys(found))
 }
 
 // changes reports whether an entry is in a file of the module, which d can change. Those
@@ -313,34 +357,11 @@ func (r judgedRule) numbers() string {
 }
 
 // judged returns the rules at error that have judgments, by ID.
-func (d *demoter) judged() ([]judgedRule, error) {
+func (d *demoter) judged() []judgedRule {
 	shares := map[oneRule][]moduleShare{}
 	for _, p := range d.parts {
-		ids := judgedRules(p.judgments)
-		slices.Sort(ids)
-		for _, id := range slices.Compact(ids) {
-			linter, _, _ := strings.Cut(id, "/")
-			if report.AboutGolyze(linter, id) {
-				continue
-			}
-			_, rules, err := p.judgedFor(id, p.judgments, nil)
-			if err != nil {
-				return nil, err
-			}
-			for _, of := range rules {
-				rule := oneRule{id, of.home}
-				counts := false
-				for _, path := range p.paths {
-					c, err := p.lookup.File(path)
-					if err != nil {
-						return nil, err
-					}
-					counts = counts || p.has(c, rule) && p.takes(c, id, d)
-				}
-				if counts {
-					shares[rule] = append(shares[rule], moduleShare{engine.Measure(p.root, of.Current, of.Others), p})
-				}
-			}
+		for rule, u := range p.measured {
+			shares[rule] = append(shares[rule], moduleShare{u, p})
 		}
 	}
 	var out []judgedRule
@@ -348,6 +369,38 @@ func (d *demoter) judged() ([]judgedRule, error) {
 		out = append(out, judgedRule{rule, of})
 	}
 	slices.SortFunc(out, func(a, b judgedRule) int { return cmp.Or(strings.Compare(a.id, b.id), strings.Compare(a.home, b.home)) })
+	return out
+}
+
+// measuredFor returns what the judgments of the module say about each rule that it takes
+// at error from an entry that decides in d.
+func (p *judgedPart) measuredFor(d *demoter) (map[oneRule]engine.Usefulness, error) {
+	out := map[oneRule]engine.Usefulness{}
+	ids := judgedRules(p.judgments)
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		linter, _, _ := strings.Cut(id, "/")
+		if report.AboutGolyze(linter, id) {
+			continue
+		}
+		_, rules, err := p.judgedFor(id, p.judgments, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, of := range rules {
+			rule := oneRule{id, of.home}
+			for _, path := range p.paths {
+				c, err := p.lookup.File(path)
+				if err != nil {
+					return nil, err
+				}
+				if p.has(c, rule) && p.takes(c, id, d) {
+					out[rule] = engine.Measure(p.root, of.Current, of.Others)
+					break
+				}
+			}
+		}
+	}
 	return out, nil
 }
 

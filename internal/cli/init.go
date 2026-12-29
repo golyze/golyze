@@ -418,22 +418,39 @@ func writeNotSetUp(w io.Writer, place initPlace, lookup *config.Lookup) {
 }
 
 // findInModule is findUnrecorded, alone without the workspace that the module is below.
-func findInModule(o engine.Options, alone bool, stderr io.Writer) (unrecorded, error) {
-	if alone {
-		// All that a run starts reads it, and init runs nothing beside.
-		was, set := os.LookupEnv("GOWORK")
-		if err := os.Setenv("GOWORK", "off"); err != nil {
-			return unrecorded{}, err
-		}
-		defer func() {
-			if set {
-				_ = os.Setenv("GOWORK", was)
-			} else {
-				_ = os.Unsetenv("GOWORK")
-			}
-		}()
+func findInModule(o engine.Options, alone bool, stderr io.Writer) (found unrecorded, err error) {
+	if !alone {
+		return findUnrecorded(o, stderr)
 	}
-	return findUnrecorded(o, stderr)
+	if off := withoutWorkspace(func() { found, err = findUnrecorded(o, stderr) }); off != nil {
+		return unrecorded{}, off
+	}
+	return found, err
+}
+
+// outsideWorkspace reports whether a module is below a go.work that does not use it. The
+// go command loads such a module only without the workspace.
+func outsideWorkspace(module string) bool {
+	root, used := changed.Workspace(module)
+	return root != "" && !slices.ContainsFunc(used, func(d string) bool { return sameFile(d, module) })
+}
+
+// withoutWorkspace calls run with GOWORK=off in the environment of the process, which
+// all that a lint starts reads. The caller runs nothing beside it.
+func withoutWorkspace(run func()) error {
+	was, set := os.LookupEnv("GOWORK")
+	if err := os.Setenv("GOWORK", "off"); err != nil {
+		return err
+	}
+	defer func() {
+		if set {
+			_ = os.Setenv("GOWORK", was)
+		} else {
+			_ = os.Unsetenv("GOWORK")
+		}
+	}()
+	run()
+	return nil
 }
 
 // repositoryRoot returns the root of the Git working tree of a module, where
