@@ -582,7 +582,7 @@ func run(o Options) (*Result, error) {
 		// Entries are written while facts are encoded, and gob numbers a type
 		// when it first encodes it. Numbered here, theirs cannot shift those of
 		// the types a fact's own GobEncode uses (inline's), whose bytes are digested.
-		_ = gob.NewEncoder(io.Discard).Encode(&pkgEntry{})
+		_ = gob.NewEncoder(io.Discard).Encode(entryRest{})
 		_ = gob.NewEncoder(io.Discard).Encode([]storedFix{})
 	}
 	waves := 0

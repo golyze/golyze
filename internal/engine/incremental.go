@@ -1,9 +1,7 @@
 package engine
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/gob"
 	"errors"
 	"fmt"
 	"go/types"
@@ -113,7 +111,7 @@ func readEntry(store *cache.Store, k cache.Key) *cachedPackage {
 		return nil
 	}
 	var e pkgEntry
-	if gob.NewDecoder(bytes.NewReader(b)).Decode(&e) != nil {
+	if e.decode(b) != nil {
 		return nil
 	}
 	o, ok := e.Outcome.restore()
@@ -125,9 +123,8 @@ func readEntry(store *cache.Store, k cache.Key) *cachedPackage {
 
 func writeEntry(store *cache.Store, k cache.Key, e pkgEntry, o outcome) {
 	e.Outcome = o.stored()
-	var buf bytes.Buffer
-	if gob.NewEncoder(&buf).Encode(&e) == nil {
-		_ = store.Put(cache.Package, k, buf.Bytes())
+	if b, err := e.encode(); err == nil {
+		_ = store.Put(cache.Package, k, b)
 	}
 }
 

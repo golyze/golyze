@@ -17,7 +17,26 @@ advisor consultations allowed were used.
 
 ### Goals
 
-#### No change and one-file edits, Linux runners, 4 cores (latest)
+#### No change and one-file edits, by the upper limit of the p95 (latest)
+
+[52520943092](https://github.com/golyze/golyze/actions/runs/52520943092), main at
+9a9dd0c7 with [cache entries without gob](#2026-12-29-cache-entries-without-gob),
+100 samples per scenario on each of the 19 repositories, on Linux runners with 4
+CPUs. Each repository ran on one runner, so no figure mixes CPU models. The p95 of a
+sample can be below that of all runs, so its upper 95% confidence limit, from order
+statistics, is held against the bound. That takes 59 samples or more.
+
+| Scenario | Bound | Worst p95 | Worst upper limit | Repositories above the bound |
+|---|---|---|---|---|
+| No change | 0.1s | 0.053s | 0.053s | none |
+| edit-append | 0.3s | 0.336s | 0.383s | sentry-go |
+| edit-shift | 0.3s | 0.330s | 0.333s | sentry-go |
+| edit-api | none | 0.332s | 0.343s | |
+
+sentry-go ran on an AMD EPYC 7763, and its median is
+0.32s already. The next highest limit is lazygit's, 0.277s on the same model.
+
+#### No change and one-file edits, Linux runners, 4 cores, 20 samples
 
 [50753733832](https://github.com/golyze/golyze/actions/runs/50753733832),
 main at ce53748, 20 samples per scenario on each of the 19 repositories.
@@ -611,6 +630,45 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-29: cache entries without gob
+
+A run after an edit reads the entry of every package. On tailscale these are
+2,219 entries, and gob prepares to read the types anew for each: 36us for an empty
+one, of which 1,557 bytes describe types. It also writes a hash as 32 numbers. An
+entry now has a form of its own, and gob only for what few packages have, such as
+suppressions.
+
+The 234 edits of `bench replay` on Linux runners with 4 CPUs, against main at
+9a9dd0c7 on the same runner, with 95% confidence intervals from resampling the
+edits ([run](https://github.com/golyze/golyze/actions/runs/52518682601)). The
+right column compares main with itself
+([run](https://github.com/golyze/golyze/actions/runs/52515163109)):
+
+| Sum over the edits | before | after | after / before | main / main |
+|---|---|---|---|---|
+| Reading the entries | 9.8s | 4.4s | 0.450 (0.436 to 0.465) | 0.989 (0.977 to 1.000) |
+| Wall time | 70.1s | 64.5s | 0.920 (0.906 to 0.933) | 1.007 (0.996 to 1.019) |
+| CPU time | 161.9s | 143.8s | 0.888 (0.860 to 0.910) | 1.007 (0.994 to 1.023) |
+
+- **The findings** of all 234 edits equal those of a run on an empty cache, and as
+  many packages are computed as before.
+- **The cache** is smaller: tailscale 15.1 to 13.8 MiB, prometheus 7.6 to 7.0 MiB,
+  lazygit 4.3 to 2.9 MiB.
+- **Where the rest is**, as the most that each could save of the wait before this
+  change. The phases of a run follow each other, so the time of one is its bound.
+  The second is by the number of packages, not their time. The last two are the mean
+  of 7 edits on macOS, whose task graphs were played again with the tasks in
+  question costing nothing or a fourth, applied to the edits that compute one or two
+  packages.
+
+| Candidate | Most it could save |
+|---|---|
+| Read no entries at all | 14% |
+| Compute no package again whose result stays the same | 7% |
+| List the packages again only when an edit changes the list | 6% |
+| Take the types of dependencies from the cache | 6%, but 47% of the computation on prometheus and 2% on lo |
+| Build the IR of one package on 4 CPUs | 5% |
 
 ### 2026-12-26: the first run with Go rules on an empty cache
 

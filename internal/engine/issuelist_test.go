@@ -10,9 +10,10 @@ import (
 	"github.com/golyze/golyze/internal/report"
 )
 
-// TestIssueListKeepsEveryField fails for a field of an issue that the list of a
-// manifest does not have.
-func TestIssueListKeepsEveryField(t *testing.T) {
+// fillExported gives every exported field below v a value other than zero, each
+// another one, and every slice two elements.
+func fillExported(t *testing.T, v reflect.Value) {
+	t.Helper()
 	n := 0
 	var fill func(v reflect.Value)
 	fill = func(v reflect.Value) {
@@ -20,11 +21,16 @@ func TestIssueListKeepsEveryField(t *testing.T) {
 		switch v.Kind() {
 		case reflect.String:
 			v.SetString(string(rune('a' + n)))
-		case reflect.Int:
+		case reflect.Int, reflect.Int64:
 			v.SetInt(int64(n))
+		case reflect.Uint8:
+			v.SetUint(uint64(n%255 + 1))
 		case reflect.Bool:
 			v.SetBool(true)
-		case reflect.Array:
+		case reflect.Array, reflect.Slice:
+			if v.Kind() == reflect.Slice {
+				v.Set(reflect.MakeSlice(v.Type(), 2, 2))
+			}
 			for i := range v.Len() {
 				fill(v.Index(i))
 			}
@@ -38,8 +44,14 @@ func TestIssueListKeepsEveryField(t *testing.T) {
 			t.Fatalf("a field is a %s", v.Kind())
 		}
 	}
+	fill(v)
+}
+
+// TestIssueListKeepsEveryField fails for a field of an issue that the list of a
+// manifest does not have.
+func TestIssueListKeepsEveryField(t *testing.T) {
 	var is report.Issue
-	fill(reflect.ValueOf(&is).Elem())
+	fillExported(t, reflect.ValueOf(&is).Elem())
 	want := issueList{is, {}, is}
 	data, err := want.GobEncode()
 	if err != nil {
