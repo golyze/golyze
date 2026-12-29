@@ -35,11 +35,12 @@ type ReplaySample struct {
 	// BeforeTypeErrors counts the type errors of the state before the edit:
 	// a later commit to another file can use what this one adds, and the
 	// packages that fail to check then had no cache entry to reuse.
-	BeforeTypeErrors int  `json:"beforeTypeErrors"`
-	CachedIssues     int  `json:"cachedIssues"`
-	FreshIssues      int  `json:"freshIssues"`
-	Checked          bool `json:"checked"`
-	Same             bool `json:"same"`
+	BeforeTypeErrors int `json:"beforeTypeErrors"`
+	replayWork
+	CachedIssues int  `json:"cachedIssues"`
+	FreshIssues  int  `json:"freshIssues"`
+	Checked      bool `json:"checked"`
+	Same         bool `json:"same"`
 }
 
 type replayOpts struct {
@@ -150,6 +151,8 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 	if err := removeAll(warm.cache); err != nil {
 		return s, err
 	}
+	// Before both runs, since the environment is part of what a cached run depends on.
+	warm.log = true
 	// The state before the edit may not compile. Its issues, type errors
 	// included, are what the cache holds, so a failure here is not one.
 	beforeTypeErrors := 0
@@ -174,6 +177,7 @@ func replayOne(c *Corpus, w Workdir, r Repo, golyze linter, e replayEdit, path s
 		WallSec:          cached.Usage.Wall.Seconds(),
 		CPUSec:           (cached.Usage.User + cached.Usage.Sys).Seconds(),
 		BeforeTypeErrors: beforeTypeErrors,
+		replayWork:       readWork(cached.Log),
 		CachedIssues:     len(cached.Report.Issues),
 		Same:             true,
 	}
@@ -402,6 +406,7 @@ func writeReplayReport(out io.Writer, all []ReplaySample, repos []string) error 
 	byKind("### Edits by kind\n\ngolyze's cached run after each edit. With golyze-base replayed too, its p50 / p95 on the same edits, and golyze's over it.", nil)
 	byKind("### Edits whose state before type-checks\n\nThe edits above but those whose state before the edit had type errors, as when a later commit to another file uses what the edit adds.",
 		func(s ReplaySample) bool { return s.BeforeTypeErrors == 0 })
+	writeWork(out, samples)
 	fmt.Fprintln(out, "### Edits by repository")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "| Repo | Edits | API edits | p50 (all) | p95 (all) | p50 (API) | p95 (API) | golyze-base p50 / p95 (API) | Ratio p50 / p95 (API) |")

@@ -792,6 +792,11 @@ func run(o Options) (*Result, error) {
 			sup := st.suppressions
 			st.suppressions = nil // holds the package's syntax
 			cut.settle(p, f)
+			if e := st.entry; e != nil && os.Getenv("GOLYZE_DEBUG_CACHE") != "" {
+				// bench replay reads this line.
+				logf("computed again %s: api %s, facts %s, issues %s", p.ID,
+					sameOrNew(e.API == st.api), sameOrNew(e.FactsDigest == st.digest), sameOrNew(sameIssues(e.Issues, st.issues)))
+			}
 			// An entry of a package that does not parse, or that imports one, would
 			// not hold for other targets, which decide who reports the errors, nor
 			// for a run that reads fewer of the function bodies of a dependency.

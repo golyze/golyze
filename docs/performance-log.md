@@ -268,13 +268,28 @@ mostly on golyze itself, 1 direct edit of a go.mod, and 14 `go get` or
 `go mod tidy` commands. The mix of edits below is therefore from the replay
 of 234 single-file commits of the corpus (Linux runners, 4 CPUs).
 
-| Edit | Share of edits | p50 | p95 | Mean | Share of the wait on edits |
+The times are of main at 9a9dd0c7 on 2026-12-29
+([run](https://github.com/golyze/golyze/actions/runs/52518682601)), with 95%
+confidence intervals. The runners differ in CPU model.
+
+| Edit | Edits | p50 | p95 | Mean | Share of the wait on edits |
 |---|---|---|---|---|---|
-| comment | 16% | 0.066s | 0.100s | 0.070s | 9% |
-| body | 29% | 0.068s | 0.168s | 0.100s | 24% |
-| test file | 32% | 0.102s | 0.265s | 0.117s | 31% |
-| unexported declaration | 15% | 0.070s | 0.301s | 0.134s | 16% |
-| exported API | 8% | 0.120s | 0.497s | 0.311s | 20% |
+| comment | 37 | 0.137s (0.124 to 0.161) | 0.393s (from 0.266) | 0.201s | 11% |
+| body | 68 | 0.194s (0.163 to 0.234) | 0.613s (from 0.400) | 0.272s | 26% |
+| test file | 76 | 0.195s (0.166 to 0.308) | 0.784s (0.488 to 0.959) | 0.281s | 30% |
+| unexported declaration | 34 | 0.186s (0.143 to 0.238) | 1.219s (from 0.396) | 0.274s | 13% |
+| exported API | 19 | 0.187s (0.143 to 0.618) | 4.588s (from 0.957) | 0.710s | 19% |
+| all | 234 | 0.187s (0.170 to 0.199) | 0.932s (0.571 to 1.322) | 0.300s | 100% |
+
+Until 2026-12-29 this table had a p50 of 0.066 to 0.120s and a p95 of 0.100 to
+0.497s. The replay then kept one cache for all edits of a repository, which had the
+results of the state after each edit from the second one on, so most runs had nothing
+to compute (#1180). What this log says of earlier replays has the same mistake.
+
+Of the wait, 15% is listing the packages, 14% reading the cache, and 62% computing.
+The 234 edits had 1,098 packages computed. 745 of them had an entry in the cache that
+no longer held, and for 282 computing again changed neither the API, the facts nor the
+issues ([run](https://github.com/golyze/golyze/actions/runs/52515163109)).
 
 A run without changes takes 0.02s and dev-cold 0.94s (median repository).
 The bench has no scenario that edits go.mod, and such an edit costs most of
@@ -1353,7 +1368,8 @@ design leaves to the go command today.
 An edit that changed a package's exported API recomputed every importer:
 edit-api took 0.19s on cobra and 5.0s on tailscale on the Linux runners.
 Replaying 234 recent single-file commits of the 19 repositories (`bench
-replay`) found such edits to be 8% of the edits (19), with a p95 of 1.8s.
+replay`) found such edits to be 8% of the edits (19), with a p95 of 1.8s. That
+replay timed too little, see [Where users wait](#where-users-wait).
 
 What changed:
 

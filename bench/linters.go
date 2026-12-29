@@ -28,6 +28,7 @@ type runOpts struct {
 	procs   int    // 0 leaves the tool's default
 	cache   string // tool cache directory
 	gocache string
+	log     bool // have golyze log what it takes from its cache and why not
 }
 
 const (
@@ -44,6 +45,10 @@ func (l linter) command(c *Corpus, w Workdir, r Repo, o runOpts) (command, error
 	case "golyze", "golyze-base":
 		extra["GOLYZE_CACHE"] = o.cache
 		args = []string{l.bin, "run", "--format", "json", "--config", o.golyze}
+		if o.log {
+			extra["GOLYZE_DEBUG_CACHE"] = "1"
+			args = append(args, "-v")
+		}
 	case goVetTool:
 		// go vet keeps its results in the Go build cache, next to the compiled
 		// dependencies. A flag that changes no finding stands for its cache: with
@@ -137,6 +142,7 @@ type runResult struct {
 	Usage  Usage
 	Found  int     // the number of findings
 	Report *Report // golyze's
+	Log    string  // what it wrote to stderr
 }
 
 // lint runs a linter once.
@@ -156,7 +162,7 @@ func lint(c *Corpus, w Workdir, l linter, r Repo, o runOpts) (runResult, error) 
 		time.Sleep(time.Duration(float64(u.Wall) * headDelay))
 		u.Wall += time.Since(t)
 	}
-	res := runResult{Usage: u}
+	res := runResult{Usage: u, Log: stderr.String()}
 	if err != nil {
 		return res, err
 	}
