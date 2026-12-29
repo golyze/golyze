@@ -11,7 +11,7 @@ func TestWrote(t *testing.T) {
 	const src = "package p\n\nfunc F() {\n\ta == b\n\tc == d\n\tkept()\n\te; f\n}\n"
 	at := func(from, to, text string) report.Edit {
 		start := strings.Index(src, from)
-		return report.Edit{File: "a.go", Start: start, End: start + len(to), Text: text}
+		return report.Edit{File: "a.go", Of: report.IDOf([]byte(src)), Start: start, End: start + len(to), Text: text}
 	}
 	fixes := []*report.Fix{
 		{Edits: []report.Edit{at("a ==", "", "is("), at(" == b", " == ", ", "), at("\n\tc", "", ")")}},

@@ -1,5 +1,14 @@
 package report
 
+import "crypto/sha256"
+
+// TextID tells the text of a file from every other one. The zero value is that of
+// none.
+type TextID [sha256.Size]byte
+
+// IDOf returns the ID of a text.
+func IDOf(text []byte) TextID { return sha256.Sum256(text) }
+
 // Fix is a change to the source that removes a finding.
 type Fix struct {
 	// Safe: the fix can be applied unseen.
@@ -10,9 +19,11 @@ type Fix struct {
 	LeftOut string
 }
 
-// Edit replaces the bytes from Start to End of a file, as the run read it.
+// Edit replaces the bytes from Start to End of a file with the text Of. In
+// another text they are the place of something else.
 type Edit struct {
 	File       string
+	Of         TextID
 	Start, End int
 	Text       string
 }

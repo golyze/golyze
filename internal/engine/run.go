@@ -103,7 +103,7 @@ func modeOf(fi fs.FileInfo, usual fs.FileMode) uint32 {
 // Run lints.
 func Run(o Options) (*Result, error) {
 	res, err := run(o)
-	if err != nil || !o.Fixes || len(o.Edited) > 0 || res.ofFindings(o) {
+	if err != nil || !o.Fixes || len(o.Edited) > 0 || res.ofFindings() {
 		return res, err
 	}
 	// The cache tells a change by size and modification time. A fix must not
@@ -114,23 +114,22 @@ func Run(o Options) (*Result, error) {
 
 // ofFindings reports whether the files that fixes would edit hold the text that the
 // findings are about.
-func (r *Result) ofFindings(o Options) bool {
-	if r.hashes == nil {
-		return true
-	}
-	seen := map[string]bool{}
-	for _, is := range r.Issues {
+func (r *Result) ofFindings() bool {
+	ids := map[string]report.TextID{}
+	for _, is := range slices.Concat(r.Issues, r.Hidden) {
 		fx := is.Fix()
 		if fx == nil {
 			continue
 		}
 		for _, e := range fx.Edits {
-			if seen[e.File] {
-				continue
+			if _, ok := ids[e.File]; !ok {
+				b, err := os.ReadFile(e.File)
+				if err != nil {
+					return true // the fix says so
+				}
+				ids[e.File] = report.IDOf(b)
 			}
-			seen[e.File] = true
-			want, ok := r.hashes(e.File)
-			if b, err := os.ReadFile(e.File); ok && err == nil && contentHash(b) != want {
+			if ids[e.File] != e.Of {
 				return false
 			}
 		}
@@ -193,9 +192,7 @@ func run(o Options) (*Result, error) {
 		// A part has its result in no manifest.
 		if prev != nil && ed.none() && !o.Part && !o.Listed && prev.unchanged() && others.same(prev.Golyzes) && (!o.Fixes || prev.readFixes(store)) {
 			logf("no change since the last run")
-			res := prev.result(o, t)
-			res.hashes = prev.hash
-			return res, nil
+			return prev.result(o, t), nil
 		}
 	}
 	manifests = manifests && ed.none()
@@ -1087,7 +1084,6 @@ func run(o Options) (*Result, error) {
 	res.Safe = countSafe(res.Issues)
 	logf("reported %d issues after %d waves", len(res.Issues), waves)
 	logf("%s", memory.State())
-	res.hashes = ft.hash
 	if manifests {
 		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: cgoFailed || !answered, PkgConfig: pkgConfig, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {
@@ -1933,15 +1929,6 @@ func (m *manifest) changedSince(start time.Time, configs []*config.Config) strin
 		}
 	}
 	return ""
-}
-
-// hash returns that of a file as the run had it.
-func (m *manifest) hash(path string) (cache.Key, bool) {
-	i, ok := slices.BinarySearchFunc(m.Files, path, func(st fileStamp, path string) int { return strings.Compare(st.Path, path) })
-	if !ok || m.Files[i].Size < 0 {
-		return cache.Key{}, false
-	}
-	return m.Files[i].Hash, true
 }
 
 func mainModuleDirs(g *load.Graph) map[string]bool {

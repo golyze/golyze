@@ -105,7 +105,7 @@ func editOf(c *config.Config, u *check.Unit, fset *token.FileSet, e analysis.Tex
 		// (https://go.dev/issue/71659).
 		end = eof
 	}
-	return report.Edit{File: f.Name(), Start: f.Offset(e.Pos), End: f.Offset(end), Text: string(e.NewText)}, ""
+	return report.Edit{File: f.Name(), Of: u.Texts[f.Name()], Start: f.Offset(e.Pos), End: f.Offset(end), Text: string(e.NewText)}, ""
 }
 
 // storedFix is the fix of the issue at an index.

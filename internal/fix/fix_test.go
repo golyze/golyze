@@ -28,7 +28,7 @@ func fixesIn(t *testing.T, name, text string, fixes [][]change) []*report.Fix {
 				t.Fatalf("no %q in %q", c.at+c.old, text)
 			}
 			start := i + len(c.at)
-			f.Edits = append(f.Edits, report.Edit{File: name, Start: start, End: start + len(c.old), Text: c.new})
+			f.Edits = append(f.Edits, report.Edit{File: name, Of: report.IDOf([]byte(text)), Start: start, End: start + len(c.old), Text: c.new})
 		}
 		out = append(out, f)
 	}
@@ -275,7 +275,7 @@ func TestApplyToAShorterFile(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "a.go")
 	fixes := fixesIn(t, file, "one two", [][]change{{{"", "two", "2"}}})
 	write(t, file, "one")
-	if _, _, err := apply(os.ReadFile, fixes); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
+	if _, _, err := apply(os.ReadFile, fixes); err == nil || !strings.Contains(err.Error(), "about another text of the file") {
 		t.Errorf("got %v", err)
 	}
 }

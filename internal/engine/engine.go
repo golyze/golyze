@@ -231,8 +231,6 @@ type Result struct {
 	Headers []string
 	Part    *Part
 	sight   *sight // with Options.Fresh
-	// hashes returns that of a file as the findings are about it.
-	hashes func(path string) (cache.Key, bool)
 	// Listed are the packages of the main modules, set only with
 	// Options.Listed, as are TypeErrors, those in linted packages and in those
 	// with an edited file when there is one, and Hidden, the findings that the

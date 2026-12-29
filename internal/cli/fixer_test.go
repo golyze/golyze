@@ -37,10 +37,21 @@ func fakeFixer(t *testing.T, text string, lint func(name string, text string) *p
 	}, name, stderr
 }
 
+// inText returns the fix for a file with the text.
+func inText(fx *report.Fix, text []byte) *report.Fix {
+	out := *fx
+	out.Edits = slices.Clone(fx.Edits)
+	for i := range out.Edits {
+		out.Edits[i].Of = report.IDOf(text)
+	}
+	return &out
+}
+
 func swap(name, rule, text string) report.Issue {
+	src, _ := os.ReadFile(name)
 	is := report.Issue{Rule: rule, Level: "error"}
 	is.Pos.Filename = name
-	is.SetFix(&report.Fix{Safe: true, Edits: []report.Edit{{File: name, Start: 0, End: 1, Text: text}}})
+	is.SetFix(inText(&report.Fix{Safe: true, Edits: []report.Edit{{File: name, Start: 0, End: 1, Text: text}}}, src))
 	return is
 }
 
@@ -109,7 +120,7 @@ func TestFixerWithFixesThatUndoEachOther(t *testing.T) {
 					if to, ok := tc.next[line]; ok {
 						is := report.Issue{Rule: line, Level: "error"}
 						is.Pos.Filename, is.Pos.Line = name, i+1
-						is.SetFix(&report.Fix{Safe: true, Edits: []report.Edit{{File: name, Start: at, End: at + len(line), Text: to}}})
+						is.SetFix(inText(&report.Fix{Safe: true, Edits: []report.Edit{{File: name, Start: at, End: at + len(line), Text: to}}}, []byte(text)))
 						res.Fixes[len(res.Issues)] = is.Fix()
 						res.Issues = append(res.Issues, is)
 					}

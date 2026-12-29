@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // Mode says how much of a package to check.
@@ -37,9 +38,12 @@ const (
 
 // Unit is one checked package.
 type Unit struct {
-	Pkg         *load.Package
-	Mode        Mode
-	Files       []*ast.File
+	Pkg   *load.Package
+	Mode  Mode
+	Files []*ast.File
+	// Texts has, of a ModeFull unit, the ID of the text that each of Files was parsed
+	// from. The disk can have another one by now.
+	Texts       map[string]report.TextID
 	Types       *types.Package
 	Info        *types.Info
 	ParseErrors []error
@@ -206,8 +210,8 @@ func TypeCheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 }
 
 func parseUnit(o Options, u *Unit) {
-	files, errs := parseFiles(o, u.Mode, u.Pkg)
-	u.Files = files
+	files, texts, errs := parseFiles(o, u.Mode, u.Pkg)
+	u.Files, u.Texts = files, texts
 	u.ParseErrors = append(u.ParseErrors, errs...)
 }
 
@@ -230,7 +234,7 @@ func (e *ParseError) Unwrap() error { return e.error }
 // parseFiles parses the files of a package. Linters compare positions in one
 // file with those in another, so the positions always ascend in the order of
 // Built.GoFiles.
-func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
+func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, map[string]report.TextID, []error) {
 	mode := parser.SkipObjectResolution
 	if m != ModeAPI {
 		// Published analyzers such as ineffassign still read ast.Ident.Obj,
@@ -239,6 +243,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	}
 	built := p.Built()
 	files := make([]*ast.File, 0, len(built.GoFiles))
+	texts := map[string]report.TextID{}
 	var errs []error
 	var made []cgoFile
 	var last token.Pos
@@ -263,7 +268,8 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 		if m == ModeFull && o.Preparse != nil {
 			// A file parsed before the previous one of the unit was, as
 			// when another unit took that one, would be out of order.
-			if f, err, ok := o.Preparse.take(name); ok && f != nil && f.FileStart > last {
+			if f, text, err, ok := o.Preparse.take(name); ok && f != nil && f.FileStart > last {
+				texts[name] = text
 				add(f, err)
 				continue
 			}
@@ -277,6 +283,8 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 			if out := blankBodies(src, *blanked); len(out) > 0 && &out[0] != &src[0] {
 				src, *blanked = out, out
 			}
+		} else {
+			texts[name] = report.IDOf(src)
 		}
 		f, err := parser.ParseFile(o.Fset, name, src, mode)
 		if f != nil && built.Compiled && !slices.Contains(p.Sources, name) {
@@ -290,7 +298,7 @@ func parseFiles(o Options, m Mode, p *load.Package) ([]*ast.File, []error) {
 	if len(made) > 0 {
 		sourceNames(o.Fset, made, p)
 	}
-	return files, errs
+	return files, texts, errs
 }
 
 func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {

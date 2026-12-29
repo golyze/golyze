@@ -2,11 +2,13 @@ package engine
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golyze/golyze/internal/config"
 )
@@ -143,5 +145,30 @@ func TestFixesOfAnotherTextWithTheSameStamp(t *testing.T) {
 	o.Fixes = true
 	if n := run(); n != 0 {
 		t.Errorf("%d findings to fix, want none", n)
+	}
+}
+
+// The file is replaced after golyze read it, by one with an older time.
+func TestFixesOfATextThatIsReplacedDuringTheRun(t *testing.T) {
+	const before, after = "package m\n\nfunc F(x int) int {\n\tx = x\n\treturn x\n}\n", "package m\n\nfunc F(x int) int {\n\t// xx xxxx\n\treturn x\n}\n"
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.26\n", "m.go": before})
+	name := filepath.Join(dir, "m.go")
+	replaced := false
+	res, err := Run(Options{Dir: dir, CacheDir: t.TempDir(), Configs: config.Nearest(Presets), Fixes: true, Log: &onLog{text: "listed ", do: func() {
+		if replaced {
+			return
+		}
+		replaced = true
+		old := time.Now().AddDate(0, -1, 0)
+		if err := errors.Join(os.WriteFile(name, []byte(after), 0o644), os.Chtimes(name, old, old)); err != nil {
+			t.Error(err)
+		}
+	}}})
+	if err != nil || !replaced {
+		t.Fatalf("replaced %v, error %v", replaced, err)
+	}
+	if len(res.Issues) > 0 {
+		t.Errorf("findings about the text before: %v", res.Issues)
 	}
 }

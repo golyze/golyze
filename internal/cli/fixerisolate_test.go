@@ -41,7 +41,7 @@ func TestFixerIsolates(t *testing.T) {
 				}
 				is := report.Issue{Rule: fmt.Sprint("r", r), Level: "error"}
 				is.Pos.Filename = file(p)
-				is.SetFix(&report.Fix{Safe: true, Edits: []report.Edit{{File: file(p), Start: r, End: r + 1, Text: "x"}}})
+				is.SetFix(inText(&report.Fix{Safe: true, Edits: []report.Edit{{File: file(p), Start: r, End: r + 1, Text: "x"}}}, make([]byte, rules)))
 				issues = append(issues, is)
 				if rnd.IntN(5) == 0 {
 					breaks[fmt.Sprintf("r%d in p%d", r, p)] = p + rnd.IntN(packages-p)
@@ -67,6 +67,9 @@ func TestFixerIsolates(t *testing.T) {
 			}
 			for i, is := range res.Issues {
 				res.Fixes[i] = is.Fix()
+				if text, ok := edited[is.Pos.Filename]; ok {
+					res.Fixes[i] = inText(is.Fix(), text)
+				}
 			}
 			for p := range packages {
 				pkg := engine.Package{ID: fmt.Sprint("p", p), Path: fmt.Sprint("p", p), Dir: dir(p), Root: true, Untyped: broken[p]}
@@ -122,7 +125,7 @@ func TestFixerNamesANearError(t *testing.T) {
 			if tc.at[p] != "" {
 				is := report.Issue{Rule: "r", Level: "error"}
 				is.Pos.Filename = file(p)
-				is.SetFix(&report.Fix{Safe: true, Edits: []report.Edit{{File: file(p), Start: 0, End: 1, Text: "x"}}})
+				is.SetFix(inText(&report.Fix{Safe: true, Edits: []report.Edit{{File: file(p), Start: 0, End: 1, Text: "x"}}}, []byte("-\n\n-")))
 				issues = append(issues, is)
 			}
 		}
@@ -132,6 +135,9 @@ func TestFixerNamesANearError(t *testing.T) {
 			res := &passResult{Fixes: map[int]*report.Fix{}, Issues: slices.Clone(issues)}
 			for i, is := range res.Issues {
 				res.Fixes[i] = is.Fix()
+				if text, ok := edited[is.Pos.Filename]; ok {
+					res.Fixes[i] = inText(is.Fix(), text)
+				}
 			}
 			broken := map[string]bool{}
 			for p, at := range tc.at {

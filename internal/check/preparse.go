@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/golyze/golyze/internal/report"
 )
 
 // Preparse parses, while go list runs, the files it will most likely list
@@ -35,6 +37,7 @@ type Preparse struct {
 type preparsed struct {
 	done  chan struct{}
 	file  *ast.File
+	text  report.TextID
 	err   error
 	taken bool
 }
@@ -112,6 +115,7 @@ func (pp *Preparse) parse(name string) bool {
 		e.err = errExcluded
 		return true
 	}
+	e.text = report.IDOf(src)
 	e.file, e.err = parser.ParseFile(pp.fset, name, src, parser.ParseComments)
 	return true
 }
@@ -134,19 +138,19 @@ func (pp *Preparse) Stop() {
 	pp.mu.Unlock()
 }
 
-// take returns the file parsed from name, waiting if it is being parsed,
-// and claims it so that it is not parsed later.
-func (pp *Preparse) take(name string) (*ast.File, error, bool) {
+// take returns the file parsed from name and the ID of its text, waiting if it
+// is being parsed, and claims it so that it is not parsed later.
+func (pp *Preparse) take(name string) (*ast.File, report.TextID, error, bool) {
 	pp.mu.Lock()
 	e := pp.files[name]
 	if e == nil {
 		pp.files[name] = &preparsed{taken: true}
 		pp.mu.Unlock()
-		return nil, nil, false
+		return nil, report.TextID{}, nil, false
 	}
 	if e.taken {
 		pp.mu.Unlock()
-		return nil, nil, false
+		return nil, report.TextID{}, nil, false
 	}
 	e.taken = true
 	pp.mu.Unlock()
@@ -154,7 +158,7 @@ func (pp *Preparse) take(name string) (*ast.File, error, bool) {
 	f, err := e.file, e.err
 	e.file = nil
 	if err == errExcluded {
-		return nil, nil, false
+		return nil, report.TextID{}, nil, false
 	}
-	return f, err, true
+	return f, e.text, err, true
 }
