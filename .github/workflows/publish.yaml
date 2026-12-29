@@ -42,6 +42,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: dist
+          overwrite: true
           path: dist
           if-no-files-found: error
 

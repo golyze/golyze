@@ -71,6 +71,7 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: flake
+          overwrite: true
           path: flake
           if-no-files-found: error
 

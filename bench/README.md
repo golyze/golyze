@@ -229,7 +229,7 @@ To measure again:
 2. Take the times from the run, and write the page:
 
    ```sh
-   gh run download <run> -n tools-summary -D /tmp/tools
+   gh run download <run> -n summary -D /tmp/tools
    go run ./bench page -run /tmp/tools -url https://github.com/golyze/golyze/actions/runs/<run> -out internal/benchpage/benchmarks.json
    go test ./internal/doctest -run TestBenchmarksPage -update
    ```

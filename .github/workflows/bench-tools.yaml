@@ -208,6 +208,7 @@ jobs:
         if: always()
         with:
           name: tools-${{ matrix.repo }}
+          overwrite: true
           path: ${{ env.RUN_DIR }}
           if-no-files-found: warn
 
@@ -282,8 +283,6 @@ jobs:
           mkdir -p "$all"
           echo "ALL=$all" >> "$GITHUB_ENV"
           set -o pipefail
-          # That of an earlier attempt, which has the same samples.
-          rm -rf "$RUNNER_TEMP/runs/tools-summary"
           # With one artifact, download-artifact unpacks it without its
           # directory, so the files are found wherever they landed.
           find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$all/samples.jsonl"
@@ -315,5 +314,8 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         if: always() && env.ALL != ''
         with:
-          name: tools-summary
+          # Outside tools-*, which this job downloads: a re-run would read the
+          # summary of the attempt before it.
+          name: summary
+          overwrite: true
           path: ${{ env.ALL }}
