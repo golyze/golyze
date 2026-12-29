@@ -943,7 +943,7 @@ Added a line to AGENTS.md.
 Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
 ```
 
-It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the skills and the line in `AGENTS.md` have agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. The skills and `AGENTS.md` are at the root of the Git working tree. At the root of a `go.work` workspace that has no `go.mod`, it writes the `.golyze.yaml` there and records each module of the workspace below it. It overwrites nothing, writes nothing through a symbolic link, and writes all of it or, when something fails, nothing.
+It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the skills and the line in `AGENTS.md` have agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. The skills and `AGENTS.md` are at the root of the Git working tree. At the root of a `go.work` workspace that has no `go.mod`, it writes the `.golyze.yaml` there and records each module of the workspace below it. It overwrites nothing and writes nothing through a symbolic link. When something fails, it writes nothing and exits with 2, apart from [code that does not compile](#golyze-init-with-code-that-does-not-compile).
 
 After that, it says what is left to do:
 
@@ -958,7 +958,28 @@ After that, it says what is left to do:
 |---|---|
 | `--own-config` | Also write a `.golyze.yaml` in a module that one in a directory above applies to. The module then has none of the settings of that one. Without the flag, golyze writes nothing there and exits with 2 |
 
-Where a `.golyze.yaml` applies already, it only updates the two skills, when they are as an earlier golyze wrote them. It exits with 2 and writes nothing when they are not, when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read, and when the code of a module that it is to record does not compile.
+Where a `.golyze.yaml` applies already, it only updates the two skills, when they are as an earlier golyze wrote them. It exits with 2 and writes nothing when they are not, when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read, and when it cannot check the code.
+
+### `golyze init` with code that does not compile
+
+`golyze init` sets golyze up and records the rest of the code when a package does not compile, and exits with 1:
+
+```console
+$ golyze init
+golyze: errors in the code are not recorded, and hide other findings of their packages:
+api/api.go:3:12: error: undefined: missing (golyze/typecheck)
+Wrote .golyze.yaml.
+...
+Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
+Not all is recorded: golyze could not analyze 1 package (api) because of the errors above. Once the code compiles, run golyze baseline update to record what is there.
+golyze: fail: errors in the code are not recorded, and golyze run reports them until they are fixed
+```
+
+- **The errors are never recorded.** `golyze run` fails with them until they are fixed.
+- **Once the code compiles,** `golyze run` reports the old findings of the packages that golyze could not analyze. [`golyze baseline update`](#golyze-baseline-update) records them. When a declaration that you edited to fix the errors has one too, it writes nothing until you fix that one or your change is on the default branch.
+- **Some errors hide nothing,** such as a `//go:embed` of files that a frontend build makes. golyze [analyzes the package](#code-that-does-not-compile) and records its findings, so there is nothing to do later.
+
+It still writes nothing, and exits with 2, when a build tag that the output names would declare what is missing, since `.golyze.yaml` has to have the tag, and when no package can be analyzed.
 
 ## `golyze baseline`
 

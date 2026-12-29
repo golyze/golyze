@@ -22,6 +22,7 @@ import (
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 var initCommand = command{
@@ -120,6 +121,8 @@ func runInit(inv invocation, own bool) int {
 	}
 	var first []firstRecord
 	var unchecked []load.OtherBuild
+	broken := false // the code has errors, which can keep packages from being analyzed
+	var notAnalyzed []report.Unanalyzed
 	if len(patterns) > 0 {
 		// The new .golyze.yaml turns no Go rule on, so this golyze lints it. Those
 		// of a .golyze.yaml below run as in any run.
@@ -130,12 +133,23 @@ func runInit(inv invocation, own bool) int {
 		tagged := noteLeftOut(found.Issues, found.Tags, rel, func(tags []string) string {
 			return "run " + goFlagsSetting(tags) + " golyze init"
 		})
-		if found.writeUnrecordable(stderr, rel) != 0 {
-			then := "fix the errors and run golyze init again"
-			if tagged {
-				then = "run golyze init again with the build tags named above, or fix the errors first"
+		code := found.writeUnrecordable(stderr, rel)
+		notAnalyzed = report.NotAnalyzed(found.Unanalyzed)
+		without := 0
+		for _, p := range notAnalyzed {
+			if !p.TestsOnly {
+				without++
 			}
-			return fail(errors.New("golyze could not check all of the code, so nothing was written; " + then))
+		}
+		switch {
+		case code == 0:
+		case tagged:
+			// The .golyze.yaml has to have the tags.
+			return fail(errors.New("golyze could not check all of the code, so nothing was written; run golyze init again with the build tags named above, or fix the errors first"))
+		case code != 1 || without > 0 && without >= found.Checked:
+			return fail(errors.New("golyze could not check the code, so nothing was written; fix the errors and run golyze init again"))
+		default:
+			broken = true
 		}
 		if first, err = found.first(); err != nil {
 			return fail(fmt.Errorf("%w; nothing was written", err))
@@ -197,7 +211,34 @@ func runInit(inv invocation, own bool) int {
 	writeOtherModules(stdout, place, lookup, inv.stderr)
 	writeNotSetUp(stdout, place, lookup)
 	writeMisnamed(stderr, lookup, place.modules, relativeTo(real))
-	return 0
+	if !broken {
+		return 0
+	}
+	if len(notAnalyzed) > 0 {
+		fmt.Fprintf(stdout, "Not all is recorded: golyze could not analyze %s because of the errors above. %s to record what is there.\n",
+			report.DescribeNotAnalyzed(notAnalyzed, relativeTo(real)), onceItCompiles(place, repo, notAnalyzed))
+	}
+	fmt.Fprintln(stdout, "golyze: fail: errors in the code are not recorded, and golyze run reports them until they are fixed")
+	return 1
+}
+
+// onceItCompiles says which command records the packages that golyze init could not analyze.
+func onceItCompiles(place initPlace, repo string, packages []report.Unanalyzed) string {
+	command := baseline.UpdateCommand
+	if place.workspace {
+		var modules []string
+		for _, p := range packages {
+			if m := load.ModuleRoot(p.Dir); !slices.Contains(modules, m) {
+				modules = append(modules, m)
+			}
+		}
+		command += " " + targetsOf(place.dir, modules)
+	}
+	// It compares with a commit, to tell old findings from those of a change.
+	if r, err := changed.Open(repo); err != nil || !r.IsRevision("HEAD") {
+		return "Once the code compiles, commit it to Git and run " + command
+	}
+	return "Once the code compiles, run " + command
 }
 
 // initPlace is what golyze init sets up.

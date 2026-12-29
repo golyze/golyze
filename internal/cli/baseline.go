@@ -473,12 +473,20 @@ func (u unrecorded) first() ([]firstRecord, error) {
 	return out, nil
 }
 
+// hides reports whether errors in the code kept golyze from analyzing a package. An
+// error that only the compiler reports, such as a //go:embed without a file, does not.
+func (u unrecorded) hides() bool { return len(u.Unanalyzed) > 0 }
+
 // writeUnrecordable prints what keeps the baseline from being complete, and
 // returns the exit code for it.
 func (u unrecorded) writeUnrecordable(stderr io.Writer, rel func(string) string) int {
 	broken := slices.DeleteFunc(slices.Clone(u.Issues), func(is report.Issue) bool { return is.Linter != "typecheck" })
 	if len(broken) > 0 {
-		fmt.Fprintln(stderr, "golyze: errors in the code are not recorded, and hide other findings of their packages:")
+		hide := ""
+		if u.hides() {
+			hide = ", and hide other findings of their packages"
+		}
+		fmt.Fprintf(stderr, "golyze: errors in the code are not recorded%s:\n", hide)
 		report.WriteText(stderr, broken, rel)
 	}
 	for _, e := range u.Errors {

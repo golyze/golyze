@@ -396,7 +396,7 @@ func TestInitAboveTheModulesOfAWorkspace(t *testing.T) {
 	})
 	t.Run("a type error in one", func(t *testing.T) {
 		initRepo(t, two(map[string]string{"b/c.go": "package p\n\nfunc F() { x() }\n"}))
-		wantRefused(t, 2, "undefined: x", "nothing was written")
+		wantInit(t, 1, both[0], "could not analyze 1 package (b) because of the errors above. Once the code compiles, commit it to Git and run golyze baseline update ./b/... to record")
 	})
 	t.Run("a module that is not there", func(t *testing.T) {
 		initRepo(t, two(map[string]string{"go.work": workspaceOf("./a", "./c")}))
@@ -486,6 +486,61 @@ func TestInitRefuses(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(".golyze/baseline", 0o700) })
 		wantRefused(t, 2, "nothing was written, so run golyze init again")
+	})
+}
+
+// The rest is set up and recorded, and golyze baseline update records the package once
+// it compiles.
+func TestInitWithCodeThatDoesNotCompile(t *testing.T) {
+	const old = "package p\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
+	with := func(more map[string]string) map[string]string {
+		out := map[string]string{"go.mod": goMod, "ok/a.go": old, "bad/a.go": old, "bad/b.go": "package p\n\nfunc B() { x() }\n"}
+		maps.Copy(out, more)
+		return out
+	}
+	const notRecorded = "\ngolyze: fail: errors in the code are not recorded, and golyze run reports them until they are fixed\n"
+	const of = "Recorded 1 finding in .golyze/baseline"
+
+	t.Run("a type error", func(t *testing.T) {
+		initGit(t, with(nil))
+		commitAll(t)
+		wantInit(t, 1, "are not recorded, and hide other findings of their packages:\nbad/b.go:3:12: undefined: x",
+			"Wrote .golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.", of,
+			"\nNot all is recorded: golyze could not analyze 1 package (bad) because of the errors above. Once the code compiles, run golyze baseline update to record what is there."+notRecorded)
+		if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "undefined: x") {
+			t.Errorf("golyze run after init: exit %d\n%s", code, stdout)
+		}
+		if err := os.WriteFile("bad/b.go", []byte("package p\n\nfunc B() {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if code, stdout, stderr := run("baseline", "update"); code != 0 {
+			t.Errorf("exit %d, %s%s", code, stdout, stderr)
+		}
+		wantRun(t, "after the update", 0, "0 findings (2 in the baseline not shown)\n", "./...")
+	})
+	t.Run("before the first commit", func(t *testing.T) {
+		initGit(t, with(nil))
+		wantInit(t, 1, "Once the code compiles, commit it to Git and run golyze baseline update to record")
+	})
+	t.Run("only in tests", func(t *testing.T) {
+		initGit(t, with(map[string]string{"bad/b.go": "package p\n", "bad/b_test.go": "package p_test\n\nfunc B() { x() }\n"}))
+		wantInit(t, 1, "Recorded 2 findings", "could not analyze 1 package (tests of bad)")
+	})
+	// golyze analyzes such a package all the same.
+	t.Run("an embedded file that is not there", func(t *testing.T) {
+		initGit(t, with(map[string]string{"bad/b.go": "package p\n\nimport _ \"embed\"\n\n//go:embed dist\nvar B string\n"}))
+		out := wantInit(t, 1, "golyze: errors in the code are not recorded:\nbad/b.go:5:12: pattern dist: no matching files found", "Recorded 2 findings", notRecorded)
+		if strings.Contains(out, "Not all is recorded") {
+			t.Errorf("golyze init names a package that it recorded:\n%s", out)
+		}
+		commitAll(t)
+		if code, stdout, stderr := run("baseline", "update"); code != 1 || stdout != "golyze: fail: errors in the code are not recorded\n" {
+			t.Errorf("exit %d, %s%s", code, stdout, stderr)
+		}
+	})
+	t.Run("a build tag that is not set", func(t *testing.T) {
+		initGit(t, with(map[string]string{"bad/x.go": "//go:build e2e\n\npackage p\n\nfunc x() {}\n"}))
+		wantRefused(t, 2, "nothing was written; run golyze init again with the build tags named above")
 	})
 }
 
