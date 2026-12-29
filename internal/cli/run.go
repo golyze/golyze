@@ -233,9 +233,11 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			}
 		}
 		fixing := fixes.on() || after != nil
+		var updates map[string]string
 		if !fixing {
+			updates = updatesOfRenamed(res)
 			for _, g := range res.OfBaseline.Renamed {
-				res.Issues[g.Issue].AddNote(g.Hint(dir))
+				res.Issues[g.Issue].AddNote(g.Hint(dir, updates[g.Module]))
 			}
 		}
 		var shown []report.Issue
@@ -328,7 +330,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
 			if edits, known := editsBefore(cmp, dir); known {
-				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits)
+				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits, updates)
 			}
 		}
 		memory.Say(stderr)

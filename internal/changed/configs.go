@@ -180,7 +180,7 @@ func (r *Repo) ConfigsAt(ref Reference, more Depends) (*Configs, error) {
 	c := &Configs{tmp: dir, remove: remove, repo: r}
 	if c.tmp, err = filepath.EvalSymlinks(dir); err == nil {
 		c.Dir = filepath.Join(c.tmp, strings.Repeat("r"+string(filepath.Separator), 30))
-		if err = os.MkdirAll(c.Dir, 0o755); err == nil {
+		if err = tempdir.MkdirIn(c.tmp, c.Dir); err == nil {
 			err = c.checkOut(ref, deps)
 		}
 	}
@@ -242,8 +242,9 @@ func (c *Configs) checkOut(ref Reference, deps dependencies) error {
 	}
 	done := map[string]bool{}
 	for len(next) > 0 {
-		if _, err := c.repo.git(call{env: append(index.env, "GIT_LFS_SKIP_SMUDGE=1"), stdin: strings.NewReader(strings.Join(next, "\x00") + "\x00")},
-			"checkout-index", "-z", "--stdin", "--force", "--prefix="+filepath.ToSlash(c.Dir)+"/"); err != nil {
+		// With --prefix, git would make the directory again after a signal removed it.
+		env := append(slices.Clone(index.env), "GIT_WORK_TREE="+c.Dir, "GIT_LFS_SKIP_SMUDGE=1")
+		if _, err := c.repo.git(call{env: env, stdin: strings.NewReader(strings.Join(next, "\x00") + "\x00")}, "checkout-index", "-z", "--stdin", "--force"); err != nil {
 			return err
 		}
 		read := next

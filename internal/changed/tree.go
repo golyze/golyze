@@ -317,7 +317,7 @@ func (t *Tree) update(ref Reference, home string, run Run, files []string) error
 				return err
 			}
 		}
-		if err := os.MkdirAll(top, 0o755); err != nil {
+		if err := tempdir.MkdirIn(home, top); err != nil {
 			return err
 		}
 		t.state.Extra = nil

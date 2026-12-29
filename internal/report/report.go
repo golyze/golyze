@@ -334,9 +334,10 @@ type RuleCount struct {
 // RaisedGo is a `go` line that a change raised, and the findings that only it shows
 // in code from before the change, by rule.
 type RaisedGo struct {
-	Pos   Position
-	Text  string
-	Rules []RuleCount
+	Pos     Position
+	Text    string
+	Rules   []RuleCount
+	Command string `json:"-"` // the one in Text
 }
 
 // Weaker is a change of the configuration, or of a rule, that makes golyze check

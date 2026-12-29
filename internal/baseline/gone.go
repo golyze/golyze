@@ -21,13 +21,14 @@ type Renamed struct {
 	Old, New Entry
 }
 
-// Hint is the line about it for a run in dir.
-func (g Renamed) Hint(dir string) string {
+// Hint is the line about it for a run in dir. update is the UpdateCommand, with what
+// goes before it.
+func (g Renamed) Hint(dir, update string) string {
 	from := g.Old.Dir
 	if from == "." {
 		from = "the package at the module root"
 	}
-	return g.Old.Decl + " is gone from " + from + ". If you renamed or moved it, run: " + CommandIn(dir, g.Module, UpdateCommand)
+	return g.Old.Decl + " is gone from " + from + ". If you renamed or moved it, run: " + CommandIn(dir, g.Module, update)
 }
 
 // plain reports whether a directory or declaration is without what a sentence or a command is

@@ -328,6 +328,44 @@ func TestRunNewNamesTheUpdateOnceWithARaisedGoLine(t *testing.T) {
 	}
 }
 
+// So do the lines about a renamed function and a raised go line.
+func TestRunNamesTheUpdateForItsBuild(t *testing.T) {
+	const command, file = "GOOS=windows golyze baseline update", "lib/s_windows.go"
+	// GOOS is still set, as the command does.
+	follow := func(t *testing.T, args ...string) {
+		t.Helper()
+		if code, stdout, stderr := run("baseline", "update"); code != 0 {
+			t.Fatalf("%s: exit %d\n%s%s", command, code, stdout, stderr)
+		}
+		if code, stdout, stderr := run(append([]string{"run"}, args...)...); code != 0 || strings.Contains(stdout, "golyze baseline update") {
+			t.Errorf("after the command: exit %d\n%s%s", code, stdout, stderr)
+		}
+	}
+	t.Setenv("GOOS", "windows")
+	t.Run("renamed", func(t *testing.T) {
+		repository(t, map[string]string{"go.mod": withGo("1.25"), ".golyze.yaml": dropped, "lib/lib.go": "package lib\n", file: relHead + remove("Old", "a")})
+		if code, stdout, stderr := run("baseline", "update"); code != 0 {
+			t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+		}
+		put(t, map[string]string{file: relHead + remove("New", "a")})
+		commitAll(t)
+		code, stdout, stderr := run("run")
+		if code != 1 || !strings.Contains(stdout, "\tOld is gone from lib. If you renamed or moved it, run: "+command+"\n1 recorded finding is gone; run: "+command+"\n") {
+			t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+		}
+		follow(t)
+	})
+	t.Run("raised go line", func(t *testing.T) {
+		branch(t, map[string]string{"go.mod": withGo("1.21"), ".golyze.yaml": forVar, "m.go": "package m\n", "m_windows.go": copies})
+		put(t, map[string]string{"go.mod": withGo("1.24")})
+		code, stdout, stderr := run("run", "--new")
+		if code != 0 || !strings.Contains(stdout, "; golyze run fails on it until "+command+" records it\n") {
+			t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+		}
+		follow(t)
+	})
+}
+
 // The command compares with HEAD then, and would record what the branch wrote.
 func TestRunNewNamesNoUpdateInACherryPick(t *testing.T) {
 	branch(t, map[string]string{

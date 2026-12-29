@@ -12,7 +12,6 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -54,10 +53,7 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 		if found = c.withoutIgnored(found); len(found) == 0 {
 			continue
 		}
-		command := baseline.UpdateCommand
-		if setting := buildSetting(load.SettingsFor(c.now.Tags, filesOf(found))); setting != "" {
-			command = setting + " " + command
-		}
+		command := updateFor(c.now.Tags, found)
 		if base != "" {
 			command += " --base=" + shellArg(base)
 		}
@@ -73,8 +69,8 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 			command += " --config " + shellArg(at)
 		}
 		u := uneditedCode{Unedited: report.Unedited{Command: baseline.CommandIn(from, to, command)}}
-		u.named = u.Command == baseline.UpdateCommand && slices.ContainsFunc(c.raisedGo, func(r report.RaisedGo) bool {
-			return sameFile(filepath.Dir(r.Pos.Filename), module)
+		u.named = slices.ContainsFunc(c.raisedGo, func(r report.RaisedGo) bool {
+			return u.Command == r.Command && sameFile(filepath.Dir(r.Pos.Filename), module)
 		})
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})
