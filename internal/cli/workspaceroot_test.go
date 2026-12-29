@@ -82,7 +82,7 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range []string{"rule stats", "rule demote", "rule held staticcheck/SA4017", "rule sample staticcheck/SA4017"} {
+	for _, args := range []string{"rule stats", "rule held staticcheck/SA4017", "rule sample staticcheck/SA4017"} {
 		words := strings.Fields(args)
 		want := ": run golyze " + strings.Join(words[:2], " ") + " in a module of the workspace, such as a or b"
 		if got := refused(t, words...); got != want {

@@ -43,60 +43,37 @@ func setupRuleDemote(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleFor(dir, "rule demote")
-		if err != nil {
-			return fail(err)
-		}
-		j, code, done := judge(inv, "rule demote", *cfgPath, dir, root, "")
+		d, code, done := newDemoter(inv, *cfgPath, dir)
 		if done {
 			return code
 		}
-		d, err := newDemoter(j)
-		if err != nil {
-			return fail(err)
-		}
-		judgments, err := j.judgments(func(module string) ([]baseline.Judgment, error) {
-			files, err := changed.Committed(module, baseline.FeedbackDir(module))
-			if err != nil {
-				return nil, err
-			}
-			return baseline.JudgmentsIn(module, files)
-		})
-		if err != nil {
-			return fail(err)
-		}
-		j.sayGone(inv.stderr, judgments)
-		ids := judgedRules(judgments)
-		slices.Sort(ids)
 		var lowered []demotion
 		kept := false
-		for _, id := range slices.Compact(ids) {
-			linter, _, _ := strings.Cut(id, "/")
-			if report.AboutGolyze(linter, id) {
-				continue
+		for _, r := range d.judged() {
+			u := r.sum()
+			// Known also takes a rule of which every finding is judged.
+			enough := u.Judged >= engine.SampleSize && u.AboveBar()
+			if !enough {
+				if elsewhere, err := d.setElsewhere(r.oneRule); err != nil {
+					return fail(err)
+				} else if !elsewhere {
+					continue
+				}
 			}
-			_, rules, err := j.judgedFor(id, judgments, nil)
-			if err != nil {
+			one, err := d.lower(r.oneRule, r.numbers())
+			if why, ok := errors.AsType[*notLowered](err); ok {
+				kept = true
+				although := ""
+				if enough {
+					although = ", although " + r.numbers()
+				}
+				fmt.Fprintf(inv.stdout, "%s: stays at error%s: %s\n", escape.Text(r.id), although, escape.Line(why.Error()))
+				continue
+			} else if err != nil {
 				return fail(err)
 			}
-			for _, of := range rules {
-				u := engine.Measure(j.root, of.Current, of.Others)
-				// Known also takes a rule of which every finding is judged.
-				if u.Judged < engine.SampleSize || !u.AboveBar() {
-					continue
-				}
-				numbers := fmt.Sprintf("%d of %d judged findings are not useful", u.NotUseful, u.Judged)
-				one, err := d.lower(oneRule{id, of.home}, numbers)
-				if why, ok := errors.AsType[*notLowered](err); ok {
-					kept = true
-					fmt.Fprintf(inv.stdout, "%s: stays at error, although %s: %s\n", escape.Text(id), numbers, escape.Line(why.Error()))
-					continue
-				} else if err != nil {
-					return fail(err)
-				}
-				if one.id != "" {
-					lowered = append(lowered, one)
-				}
+			if one.id != "" {
+				lowered = append(lowered, one)
 			}
 		}
 		if len(lowered) == 0 {
@@ -145,37 +122,297 @@ type demotion struct {
 	files       []string
 }
 
-// demoter lowers rules in the configurations of a module. It keeps the files in
-// memory until all of them can be written.
+// demoter lowers rules in the configurations of a module, or in those of the repository
+// that are in no module. It keeps the files in memory until all of them can be written.
 type demoter struct {
-	// module is the directory as go names it. top is the same, and realDir the
-	// working directory, without symbolic links.
+	// module is that module, or "", top the repository, and realDir the working
+	// directory, all without symbolic links.
 	module, top, realDir string
+	cfgPath              string
 	lookup               *config.Lookup
-	j                    *judging
-	// paths are the configurations of the linted files, "" for golyze's default.
-	paths []string
+	// parts are the modules whose judgments count: this one, and those that take an
+	// entry from its files.
+	parts []*judgedPart
 	// before and after are the texts of the files that change, by their real path.
 	before, after map[string][]byte
 }
 
-func newDemoter(j *judging) (*demoter, error) {
-	d := &demoter{top: real(j.root), realDir: real(j.dir), lookup: j.lookup, j: j, before: map[string][]byte{}, after: map[string][]byte{}}
-	for _, dir := range j.res.ModuleDirs {
-		if real(dir) == d.top {
-			d.module = dir
+// judgedPart is a module with its committed judgments.
+type judgedPart struct {
+	*judging
+	// own: it is the module whose files are lowered.
+	own bool
+	// name is its directory, for a message.
+	name string
+	// paths are the configurations of the linted files, "" for golyze's default.
+	paths     []string
+	judgments []baseline.Judgment
+	// measured has the rules that take their level from an entry that decides here.
+	measured map[oneRule]engine.Usefulness
+}
+
+// newDemoter lints the modules whose judgments count. done and code are those of judge.
+// Only what fails in the module of dir fails the command: another one is left out.
+func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done bool) {
+	fail := func(err error) (*demoter, int, bool) {
+		printError(inv.stderr, err)
+		return nil, 2, true
+	}
+	lookup, err := configs(cfgPath)
+	if err != nil {
+		return fail(err)
+	}
+	root := load.ModuleRoot(dir)
+	if root == "" && lookup.Path(dir) == "" {
+		_, err := moduleFor(dir, "rule demote")
+		return fail(err)
+	}
+	d = &demoter{realDir: real(dir), cfgPath: cfgPath, lookup: lookup, before: map[string][]byte{}, after: map[string][]byte{}}
+	top, files, err := changed.Committed(dir, func(file string) bool { return baseline.JudgedIn(file) != "" })
+	if err != nil {
+		return fail(err)
+	}
+	d.top = top
+	maps.DeleteFunc(files, func(file string, _ []byte) bool { return !rename.Within(top, file) })
+	var modules []string
+	if root != "" {
+		d.module = real(root)
+		modules = append(modules, root)
+	}
+	all, unreadable := baseline.JudgmentsIn(files)
+	for _, path := range slices.Sorted(maps.Keys(unreadable)) {
+		err := fmt.Errorf("%s: %w", escape.Text(path), unreadable[path])
+		if real(baseline.JudgedIn(path)) == d.module {
+			return fail(err)
+		}
+		printError(inv.stderr, fmt.Errorf("a judgment does not count: %w", err))
+	}
+	modules = append(modules, d.others(all)...)
+	// A Go rule of any module makes golyze start again as another one, which has to
+	// get the environment that this one got.
+	for _, module := range modules {
+		if code, failed := lintWithGoRules(lookup, module, "rule demote", inv.line, inv.stderr); failed {
+			return nil, code, true
 		}
 	}
-	if d.module == "" {
-		return nil, fmt.Errorf("go did not list the module in %s", escape.Text(j.root))
+	for _, module := range modules {
+		p := &judgedPart{own: real(module) == d.module, name: relativeTo(d.realDir)(real(module))}
+		if p.own {
+			if code, ok := d.measure(inv, p, dir, module, all); !ok {
+				return nil, code, true
+			}
+			d.parts = append(d.parts, p)
+			continue
+		}
+		counts, command := false, "golyze run"
+		measure := func() { _, counts = d.measure(inv, p, dir, module, all) }
+		if outsideWorkspace(module) {
+			command = "GOWORK=off " + command
+			if err := withoutWorkspace(measure); err != nil {
+				return fail(err)
+			}
+		} else {
+			measure()
+		}
+		if counts {
+			d.parts = append(d.parts, p)
+			continue
+		}
+		printError(inv.stderr, fmt.Errorf("the judgments of %s do not count, since golyze cannot lint it: %s says why; after a fix, run golyze rule demote again to count them", escape.Text(p.name), escape.Text(baseline.CommandAt(d.realDir, real(module), command))))
 	}
-	d.paths = slices.Clone(j.res.ModuleConfigs[d.module])
-	for _, dir := range j.res.Packages[d.module] {
-		if path := d.lookup.Path(dir); !slices.Contains(d.paths, path) {
-			d.paths = append(d.paths, path)
+	if len(d.parts) == 0 && len(modules) > 0 {
+		return nil, 2, true
+	}
+	return d, 0, false
+}
+
+// measure lints a module and measures its rules. It writes why it cannot, and then
+// returns the exit code.
+func (d *demoter) measure(inv invocation, p *judgedPart, dir, module string, all map[string][]baseline.Judgment) (code int, ok bool) {
+	var done bool
+	if p.judging, code, done = judge(inv, "rule demote", d.cfgPath, dir, module, ""); done {
+		return code, false
+	}
+	err := func() (err error) {
+		if p.paths, err = p.configs(); err != nil {
+			return err
+		}
+		if p.judgments, err = p.judging.judgments(func(module string) ([]baseline.Judgment, error) { return all[real(module)], nil }); err != nil {
+			return err
+		}
+		if p.own {
+			p.sayGone(inv.stderr, p.judgments)
+		}
+		p.measured, err = p.measuredFor(d)
+		return err
+	}()
+	if err != nil {
+		printError(inv.stderr, err)
+		return 2, false
+	}
+	return 0, true
+}
+
+// others returns the other modules of the repository in which a style rule was judged
+// that has its level from an entry that d can change.
+func (d *demoter) others(all map[string][]baseline.Judgment) []string {
+	found := map[string]bool{}
+	for from, judgments := range all {
+		if !load.IsModuleRoot(from) {
+			continue // the module is gone
+		}
+		for _, g := range judgments {
+			// As judging.unmatched.
+			name, _ := g.Place()
+			if !filepath.IsLocal(filepath.FromSlash(name)) {
+				continue
+			}
+			dir := filepath.Dir(filepath.Join(from, filepath.FromSlash(name)))
+			module := load.ModuleRoot(dir)
+			if module == d.module || found[module] {
+				continue
+			}
+			c, err := d.lookup.In(dir)
+			if err != nil {
+				found[module] = true // linting it says why
+				continue
+			}
+			// A rule that golyze no longer has is none about style.
+			if style, err := engine.IsStyle(c, g.Rule); err == nil && style && slices.ContainsFunc(atError(c, g.Rule), d.changes) {
+				found[module] = true
+			}
 		}
 	}
-	return d, nil
+	return slices.Sorted(maps.Keys(found))
+}
+
+// changes reports whether an entry is in a file of the module, which d can change. Those
+// of another module are left to a run there, so that one place decides about an entry.
+func (d *demoter) changes(r config.Rule) bool {
+	path := config.RealPath(r.Source)
+	return moduleAt(path) == d.module && rename.Within(d.top, path)
+}
+
+// moduleAt returns the directory of the module that a file is in, or "".
+func moduleAt(file string) string {
+	if module := load.ModuleRoot(filepath.Dir(file)); module != "" {
+		return real(module)
+	}
+	return ""
+}
+
+// configs returns the configurations that apply to the module.
+func (p *judgedPart) configs() ([]string, error) {
+	for _, module := range p.res.ModuleDirs {
+		if real(module) != real(p.root) {
+			continue
+		}
+		paths := slices.Clone(p.res.ModuleConfigs[module])
+		for _, dir := range p.res.Packages[module] {
+			if path := p.lookup.Path(dir); !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
+		}
+		return paths, nil
+	}
+	return nil, fmt.Errorf("go did not list the module in %s", escape.Text(p.root))
+}
+
+// moduleShare is what one module says about a rule.
+type moduleShare struct {
+	engine.Usefulness
+	part *judgedPart
+}
+
+// judgedRule is a rule with what each module says about it whose judgments count.
+type judgedRule struct {
+	oneRule
+	shares []moduleShare
+}
+
+func (r judgedRule) sum() engine.Usefulness {
+	var out engine.Usefulness
+	for _, s := range r.shares {
+		out.Judged, out.NotUseful = out.Judged+s.Judged, out.NotUseful+s.NotUseful
+	}
+	return out
+}
+
+// numbers are those that speak for lowering the rule.
+func (r judgedRule) numbers() string {
+	var each []string
+	others := false
+	for _, s := range r.shares {
+		if s.Judged > 0 {
+			each = append(each, fmt.Sprintf("%d of %d in %s", s.NotUseful, s.Judged, escape.Text(s.part.name)))
+			others = others || !s.part.own
+		}
+	}
+	u := r.sum()
+	out := fmt.Sprintf("%d of %d judged findings are not useful", u.NotUseful, u.Judged)
+	if others {
+		out += ": " + strings.Join(each, ", ")
+	}
+	return out
+}
+
+// judged returns the rules at error that have judgments, by ID.
+func (d *demoter) judged() []judgedRule {
+	shares := map[oneRule][]moduleShare{}
+	for _, p := range d.parts {
+		for rule, u := range p.measured {
+			shares[rule] = append(shares[rule], moduleShare{u, p})
+		}
+	}
+	var out []judgedRule
+	for rule, of := range shares {
+		out = append(out, judgedRule{rule, of})
+	}
+	slices.SortFunc(out, func(a, b judgedRule) int { return cmp.Or(strings.Compare(a.id, b.id), strings.Compare(a.home, b.home)) })
+	return out
+}
+
+// measuredFor returns what the judgments of the module say about each rule that it takes
+// at error from an entry that decides in d.
+func (p *judgedPart) measuredFor(d *demoter) (map[oneRule]engine.Usefulness, error) {
+	out := map[oneRule]engine.Usefulness{}
+	ids := judgedRules(p.judgments)
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		linter, _, _ := strings.Cut(id, "/")
+		if report.AboutGolyze(linter, id) {
+			continue
+		}
+		_, rules, err := p.judgedFor(id, p.judgments, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, of := range rules {
+			rule := oneRule{id, of.home}
+			for _, path := range p.paths {
+				c, err := p.lookup.File(path)
+				if err != nil {
+					return nil, err
+				}
+				if p.has(c, rule) && p.takes(c, id, d) {
+					out[rule] = engine.Measure(p.root, of.Current, of.Others)
+					break
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// has reports whether the rule with an ID is this one for a configuration of the module.
+func (p *judgedPart) has(c *config.Config, rule oneRule) bool {
+	return rule.home == "" || p.homeIn(c, rule.id) == rule.home
+}
+
+// takes reports whether a configuration of the module has a rule at error by an entry
+// that decides here: in the module of d by any, and in another one by those of d.
+func (p *judgedPart) takes(c *config.Config, id string, d *demoter) bool {
+	return slices.ContainsFunc(atError(c, id), func(r config.Rule) bool { return p.own || d.changes(r) })
 }
 
 // lower takes a rule from error to warning wherever a configuration of the module has
@@ -218,21 +455,79 @@ func (d *demoter) lower(rule oneRule, numbers string) (demotion, error) {
 	return demotion{id, numbers, files}, nil
 }
 
-// split returns the configurations that have the rule, and the entries at error
-// that the others, which have another rule with its ID, take from a file.
+// setElsewhere reports whether a style rule has its level from a file of the repository
+// that only a run in another directory lowers, whatever the judgments here say.
+func (d *demoter) setElsewhere(rule oneRule) (bool, error) {
+	paths, _, err := d.split(d.lookup, rule)
+	if err != nil {
+		return false, err
+	}
+	if _, err := d.marked(d.lookup, paths, rule.id); err != nil {
+		if _, ok := errors.AsType[*notLowered](err); ok {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, path := range paths {
+		c, err := d.lookup.File(path)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(atError(c, rule.id), func(r config.Rule) bool { return !d.changes(r) && d.commandFor(c, rule.id, r) != "" }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// commandFor returns the command that lowers an entry of another module, which gives a
+// rule its level under a configuration, or "" when none does.
+func (d *demoter) commandFor(c *config.Config, id string, r config.Rule) string {
+	path := config.RealPath(r.Source)
+	if !rename.Within(d.top, path) {
+		return ""
+	}
+	module := moduleAt(path)
+	to := cmp.Or(module, filepath.Dir(path))
+	// A module lowers all entries of its own configuration or none.
+	if config.RealPath(d.lookup.Path(to)) == config.RealPath(c.Path) &&
+		slices.ContainsFunc(atError(c, id), func(r config.Rule) bool { return moduleAt(config.RealPath(r.Source)) != module }) {
+		return ""
+	}
+	command := "golyze rule demote"
+	if d.cfgPath != "" {
+		cfg := d.cfgPath
+		if !filepath.IsAbs(cfg) {
+			if rel, err := filepath.Rel(real(to), filepath.Join(d.realDir, cfg)); err == nil {
+				cfg = rel
+			}
+		}
+		command += " --config " + shellWord(cfg)
+	}
+	return baseline.CommandAt(d.realDir, to, command)
+}
+
+// split returns the configurations that have the rule by an entry that decides here, and
+// the entries at error that the others, which have another rule with its ID, take from a
+// file.
 func (d *demoter) split(lookup *config.Lookup, rule oneRule) (paths []string, shared map[loweredAt]bool, err error) {
 	shared = map[loweredAt]bool{}
-	for _, path := range d.paths {
-		c, err := lookup.File(path)
-		if err != nil {
-			return nil, nil, err
-		}
-		if rule.home == "" || d.j.homeIn(c, rule.id) == rule.home {
-			paths = append(paths, path)
-			continue
-		}
-		for _, r := range atError(c, rule.id) {
-			shared[loweredAt{config.RealPath(r.Source), r.Line}] = true
+	for _, p := range d.parts {
+		for _, path := range p.paths {
+			c, err := lookup.File(path)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !p.takes(c, rule.id, d) || slices.Contains(paths, path) {
+				continue
+			}
+			if p.has(c, rule) {
+				paths = append(paths, path)
+				continue
+			}
+			for _, r := range atError(c, rule.id) {
+				shared[loweredAt{config.RealPath(r.Source), r.Line}] = true
+			}
 		}
 	}
 	return paths, shared, nil
@@ -342,9 +637,20 @@ func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[low
 		if err != nil {
 			return false, err
 		}
+		own := slices.ContainsFunc(d.parts, func(p *judgedPart) bool { return p.own && slices.Contains(p.paths, path) })
 		for _, r := range atError(c, id) {
+			if !own && !d.changes(r) {
+				continue // an entry of that module, for some of its files
+			}
 			if shared[loweredAt{config.RealPath(r.Source), r.Line}] {
 				return false, notLoweredf("%s:%d sets it for another rule with this ID too", d.name(r.Source), r.Line)
+			}
+			if !d.changes(r) {
+				outside := fmt.Sprintf("%s:%d sets it, which is outside this module", d.name(r.Source), r.Line)
+				if command := d.commandFor(c, id, r); command != "" {
+					outside += "; to count the judgments of every module that it applies to, run: " + command
+				}
+				return false, notLoweredf("%s", outside)
 			}
 			return false, d.edit(r.Source, r.Line, before, after, func(text []byte) ([]byte, error) { return rename.Lower(text, id, r.Line) })
 		}
@@ -363,10 +669,6 @@ func (d *demoter) edit(file string, line int, before, after map[string][]byte, c
 		at = fmt.Sprintf("%s:%d", at, line)
 	}
 	path := config.RealPath(file)
-	// Another module can go by the file too, and nobody judged the rule there.
-	if in := load.ModuleRoot(filepath.Dir(path)); in == "" || real(in) != d.top || !rename.Within(d.top, path) {
-		return notLoweredf("%s sets it, which is outside this module", at)
-	}
 	if info, err := os.Lstat(path); err != nil {
 		return err
 	} else if !info.Mode().IsRegular() {

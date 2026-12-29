@@ -437,3 +437,155 @@ func TestRuleDemoteByJudgmentsFromBeforeTheModule(t *testing.T) {
 	t.Chdir("lib")
 	wantText(t, "output", demote(t), "local/noprintln: error -> warning (9 of 31 judged findings are not useful)\n  .golyze.yaml:4\n")
 }
+
+// sharedEntry is a repository whose modules take the level of local/noprintln from the
+// .golyze.yaml at its root, with n judged findings in each, of which wrong are not useful.
+func sharedEntry(t *testing.T, judged map[string][2]int, extra map[string]string) {
+	t.Helper()
+	printlns(t, 40)
+	put(t, map[string]string{".golyze.yaml": atErrorIn})
+	for dir := range judged {
+		if dir != "." {
+			put(t, map[string]string{dir + "/go.mod": "module example.com/m/" + dir + "\n\ngo 1.25\n", dir + "/a.go": read(t, "a.go")})
+		}
+	}
+	put(t, extra)
+	for dir, n := range judged {
+		t.Run("judge "+dir, func(t *testing.T) {
+			t.Chdir(dir)
+			judgeMore(t, n[0], n[1])
+		})
+	}
+	ownGit(t)
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+}
+
+const (
+	loweredShared = "\n  .golyze.yaml:4\n"
+	runInRoot     = "../.golyze.yaml:4 sets it, which is outside this module; to count the judgments of every module that it applies to, run: (cd '..' && golyze rule demote)\nnothing to lower\n"
+)
+
+func TestRuleDemoteByTheModulesOfAnEntry(t *testing.T) {
+	const lowered = "local/noprintln: error -> warning ("
+	ownEntry := strings.Replace(atErrorIn, "extends: [golyze:recommended]", "extends: [../.golyze.yaml]", 1)
+	for name, tc := range map[string]struct {
+		judged map[string][2]int
+		extra  map[string]string
+		// root and lib are what the command prints there.
+		root, lib string
+	}{
+		"one judged module": {
+			judged: map[string][2]int{".": {0, 0}, "lib": {30, 30}},
+			root:   lowered + "30 of 30 judged findings are not useful: 30 of 30 in lib)" + loweredShared,
+			lib:    "local/noprintln: stays at error, although 30 of 30 judged findings are not useful: " + runInRoot,
+		},
+		"another module under the bar": {
+			judged: map[string][2]int{".": {30, 0}, "lib": {30, 4}},
+			root:   nothingToLower,
+			lib:    "local/noprintln: stays at error, although 4 of 30 judged findings are not useful: " + runInRoot,
+		},
+		"few in each": {
+			judged: map[string][2]int{".": {10, 0}, "lib": {20, 4}},
+			root:   lowered + "4 of 30 judged findings are not useful: 0 of 10 in ., 4 of 20 in lib)" + loweredShared,
+			lib:    "local/noprintln: stays at error: " + runInRoot,
+		},
+		"an entry of its own": {
+			judged: map[string][2]int{".": {29, 9}, "lib": {31, 9}},
+			extra:  map[string]string{"lib/.golyze.yaml": ownEntry},
+			root:   nothingToLower,
+			lib:    lowered + "9 of 31 judged findings are not useful)" + loweredShared,
+		},
+		"an override of its own beside the entry": {
+			judged: map[string][2]int{".": {10, 0}, "lib": {20, 4}},
+			extra:  map[string]string{"lib/.golyze.yaml": "extends: [../.golyze.yaml]\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      local/noprintln: error\n"},
+			root:   lowered + "4 of 30 judged findings are not useful: 0 of 10 in ., 4 of 20 in lib)" + loweredShared,
+			lib:    "local/noprintln: stays at error: " + runInRoot,
+		},
+		"another rule with the ID": {
+			judged: map[string][2]int{".": {31, 9}, "lib": {30, 0}},
+			extra: map[string]string{
+				".golyze.yaml": "extends: [./levels/base.yaml]\n", "levels/base.yaml": "rules:\n  local/noprintln: { level: error, style: true }\n",
+				"lib/.golyze.yaml": "extends: [../levels/base.yaml]\n", "lib/" + rulesFile: noCalls("noprintln", "println"), "lib/.golyze/rules/go.mod": "module example.com/lib\n\ngo 1.27\n",
+			},
+			root: "local/noprintln: stays at error, although 9 of 31 judged findings are not useful: levels/base.yaml:2 sets it for another rule with this ID too\nnothing to lower\n",
+			lib:  "local/noprintln: stays at error: " + strings.Replace(runInRoot, "../.golyze.yaml:4", "../levels/base.yaml:2", 1),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sharedEntry(t, tc.judged, tc.extra)
+			t.Run("lib", func(t *testing.T) {
+				t.Chdir("lib")
+				wantText(t, "in lib", demote(t), tc.lib)
+			})
+			git(t, "checkout", "-q", ".")
+			wantText(t, "in the root", demote(t), tc.root)
+		})
+	}
+}
+
+func TestRuleDemoteWhereNoModuleHasTheEntry(t *testing.T) {
+	sharedEntry(t, map[string][2]int{"a": {10, 0}, "b": {20, 4}}, nil)
+	git(t, "rm", "-q", "go.mod", "a.go")
+	commitAll(t)
+	t.Run("a", func(t *testing.T) {
+		t.Chdir("a")
+		wantText(t, "in a", demote(t), "local/noprintln: stays at error: "+runInRoot)
+	})
+	wantText(t, "in no module", demote(t), "local/noprintln: error -> warning (4 of 30 judged findings are not useful: 0 of 10 in a, 4 of 20 in b)"+loweredShared)
+}
+
+func TestRuleDemoteWithAModuleOutsideTheWorkspace(t *testing.T) {
+	sharedEntry(t, map[string][2]int{".": {10, 0}, "lib": {20, 4}}, nil)
+	put(t, map[string]string{"go.work": "go 1.25\n\nuse .\n"})
+	commitAll(t)
+	was, set := os.LookupEnv("GOWORK")
+	wantText(t, "in the root", demote(t), "local/noprintln: error -> warning (4 of 30 judged findings are not useful: 0 of 10 in ., 4 of 20 in lib)"+loweredShared)
+	if now, still := os.LookupEnv("GOWORK"); now != was || still != set {
+		t.Errorf("GOWORK is %q (%v) after the run, and was %q (%v)", now, still, was, set)
+	}
+}
+
+func TestRuleDemoteWithAModuleThatIsNotLinted(t *testing.T) {
+	const (
+		byBoth = "4 of 34 judged findings are not useful: 0 of 14 in ., 4 of 20 in lib)"
+		left   = "the judgments of lib do not count, since golyze cannot lint it: (cd 'lib' && golyze run) says why; after a fix, run golyze rule demote again to count them"
+	)
+	for name, tc := range map[string]struct {
+		root  [2]int
+		files map[string]string
+		code  int
+		// out and err are parts of what the command prints.
+		out, err string
+	}{
+		"does not compile":        {[2]int{14, 0}, map[string]string{"lib/b.go": "package m\n\nfunc G() { nosuch() }\n"}, 0, byBoth, "some packages of lib do not compile; golyze run there says why"},
+		"no go.mod that go reads": {[2]int{31, 9}, map[string]string{"lib/go.mod": "nonsense\n"}, 0, "(9 of 31 judged findings are not useful)" + loweredShared, left},
+		"no configuration":        {[2]int{31, 9}, map[string]string{"lib/.golyze.yaml": "nonsense: 1\n"}, 0, "(9 of 31 judged findings are not useful)" + loweredShared, left},
+		"nothing without it":      {[2]int{14, 0}, map[string]string{"lib/go.mod": "nonsense\n"}, 0, nothingToLower, left},
+		"a judgment of it":        {[2]int{31, 9}, map[string]string{"lib/.golyze/feedback/0123456789abcdef.yaml": "nonsense: 1\n"}, 0, "13 of 51 judged findings are not useful: 9 of 31 in ., 4 of 20 in lib)", "a judgment does not count: "},
+		"a judgment of the root":  {[2]int{31, 9}, map[string]string{".golyze/feedback/0123456789abcdef.yaml": "nonsense: 1\n"}, 2, "", "0123456789abcdef.yaml: "},
+		"the root":                {[2]int{31, 9}, map[string]string{"go.work": "go 1.25\n\nuse ./lib\n"}, 2, "", "go.work does not use this module"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sharedEntry(t, map[string][2]int{".": tc.root, "lib": {20, 4}}, nil)
+			put(t, tc.files)
+			commitAll(t)
+			code, stdout, stderr := printed("rule", "demote")
+			if code != tc.code || !strings.Contains(stdout, tc.out) || tc.out == "" && stdout != "" || !strings.Contains(stderr, tc.err) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want exit %d, %q and %q", code, stdout, stderr, tc.code, tc.out, tc.err)
+			}
+		})
+	}
+}
+
+func TestRuleDemoteWhereNoModuleIsLinted(t *testing.T) {
+	sharedEntry(t, map[string][2]int{"lib": {30, 30}}, nil)
+	git(t, "rm", "-q", "go.mod", "a.go")
+	put(t, map[string]string{"lib/go.mod": "nonsense\n"})
+	commitAll(t)
+	code, stdout, stderr := printed("rule", "demote")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "the judgments of lib do not count") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	wantText(t, "status", status(t), "")
+}
