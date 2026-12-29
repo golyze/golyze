@@ -390,7 +390,7 @@ func Load(o Options) (*Graph, error) {
 		var u *unsupported
 		switch {
 		case err == nil:
-			dropEndless(all, env["GOMODCACHE"])
+			dropEndless(all, ModCacheOf(env))
 			g := build(all, o.Tests, o.Edited)
 			g.Sources = src
 			g.GoEnv = <-goEnv
@@ -438,7 +438,7 @@ func Load(o Options) (*Graph, error) {
 		return nil, err
 	}
 	env := <-goEnv
-	dropEndless(all, env["GOMODCACHE"])
+	dropEndless(all, ModCacheOf(env))
 	g := build(all, o.Tests, o.Edited)
 	g.placeErrors(o)
 	g.Unmatched = unmatched(stderr.String())

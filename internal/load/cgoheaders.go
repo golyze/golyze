@@ -177,8 +177,7 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 		scan.headers = append(scan.headers, h)
 		// A module in the cache does not change, so neither does a header of one.
 		clean := filepath.Clean(path)
-		if modcache := g.GoEnv["GOMODCACHE"]; (!isSystem || !OfToolchain(clean)) && !slices.Contains(p.OtherFiles, clean) &&
-			(modcache == "" || !strings.HasPrefix(clean, modcache+string(filepath.Separator))) {
+		if (!isSystem || !OfToolchain(clean)) && !slices.Contains(p.OtherFiles, clean) && !g.ModCache().Holds(clean) {
 			scan.goMayBeOlder = true
 		}
 	}

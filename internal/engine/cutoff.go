@@ -61,7 +61,7 @@ func (c *refCutoff) far() bool {
 	return c.wide || c.follows.Imports || c.follows.Facts || len(c.follows.Names) > 0
 }
 
-func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache string, off, wide bool, follows rulescan.Follows, declared *declarations, logf func(string, ...any)) *refCutoff {
+func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modcache load.ModCache, off, wide bool, follows rulescan.Follows, declared *declarations, logf func(string, ...any)) *refCutoff {
 	c := &refCutoff{
 		off:     off,
 		wide:    wide,

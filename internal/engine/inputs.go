@@ -115,10 +115,10 @@ func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
 			w.stamp(dir)
 		}
 	}
-	modcache := in.g.GoEnv["GOMODCACHE"]
+	modcache := in.g.ModCache()
 	var local []*load.Package
 	for _, p := range in.g.Packages {
-		if p.Dir != "" && !immutable(p, modcache) {
+		if p.Dir != "" && !modcache.Immutable(p) {
 			w.listed[p.Dir] = true
 			local = append(local, p)
 			invalid := slices.Concat(p.Invalid, p.UnreadTests())

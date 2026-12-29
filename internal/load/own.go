@@ -511,7 +511,6 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 	}
 	if !std {
 		// Read whole once: the parser and the hasher take these bytes.
-		mutable := m == nil || m.Version == ""
 		ctxt.OpenFile = func(name string) (io.ReadCloser, error) {
 			if !strings.HasSuffix(name, ".go") {
 				return os.Open(name)
@@ -527,9 +526,6 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 			b, err := os.ReadFile(cmp.Or(l.o.Edited[name], name))
 			if err != nil {
 				return nil, err
-			}
-			if !mutable {
-				info = nil
 			}
 			l.src.put(name, b, info)
 			return io.NopCloser(bytes.NewReader(b)), nil
