@@ -61,11 +61,11 @@ func (r *raisedGo) later() map[string]string {
 	return out
 }
 
-// withoutRaiseWhereItBreaks returns f, but what the old lines give for the files that
-// do not type-check with the raised ones. If they did before the change, that they do
-// not now is new. By file, since a directory can also hold a test package that was
-// broken before.
-func (f *findings) withoutRaiseWhereItBreaks() *findings {
+// withoutConditionsWhereTheyBreak returns f, but what OldGo has for the files that do
+// not type-check with the raised lines and with the files in the build. If they did
+// before the change, that they do not now is new. By file, since a directory can also
+// hold a test package that was broken before.
+func (f *findings) withoutConditionsWhereTheyBreak() *findings {
 	if len(f.Untyped) == 0 {
 		return f
 	}
@@ -85,9 +85,9 @@ func (f *findings) withoutRaiseWhereItBreaks() *findings {
 	return &out
 }
 
-// withOldWhereImportsBreak adds what the old lines give for the files whose
-// packages import one that does not type-check with the raised lines: a finding
-// that depends on facts of that one is missing with them.
+// withOldWhereImportsBreak adds what OldGo has for the files whose packages import one
+// that withoutConditionsWhereTheyBreak is about: a finding that depends on facts of that
+// one is missing in f.
 func (f *findings) withOldWhereImportsBreak() *findings {
 	if len(f.ImportsUntyped) == 0 {
 		return f
@@ -125,46 +125,61 @@ func (f *findings) withOldWhereImportsBreak() *findings {
 	return &out
 }
 
+// in reports whether the change raised the line of a module.
+func (r *raisedGo) in(module string) bool {
+	return slices.ContainsFunc(r.lines, func(l *engine.RaisedGo) bool { return filepath.Dir(l.Pos.Filename) == module })
+}
+
 // shows describes the findings that only the raised lines show, without those of
 // the rules that failed with the old ones, of which golyze cannot tell the number.
 func (r *raisedGo) shows(found []report.Issue, failed []string) []report.RaisedGo {
 	var out []report.RaisedGo
 	for _, l := range r.lines {
-		does, byRule := "lists", map[string]int{}
 		var shown []report.Issue
 		for _, is := range found {
 			module, e, ok := r.now.EntryOf(is)
-			if !ok || module != filepath.Dir(l.Pos.Filename) || slices.Contains(failed, e.Rule) {
-				continue
+			if ok && module == filepath.Dir(l.Pos.Filename) && !slices.Contains(failed, e.Rule) {
+				shown = append(shown, is)
 			}
-			if is.Level == "error" {
-				does = "fails on"
-			}
-			shown = append(shown, is)
-			byRule[e.Rule]++
 		}
-		n := len(shown)
-		if n == 0 {
+		if len(shown) == 0 {
 			continue
 		}
-		them, vet := "them", false
-		if n == 1 {
-			them = "it"
-		}
 		raised := report.RaisedGo{Pos: l.Pos, Command: updateFor(r.now.Tags, shown)}
-		var rules []string
-		for _, rule := range slices.Sorted(maps.Keys(byRule)) {
-			raised.Rules = append(raised.Rules, report.RuleCount{Rule: rule, Count: byRule[rule]})
-			rules = append(rules, fmt.Sprintf("%s %d", rule, byRule[rule]))
-			vet = vet || strings.HasPrefix(rule, "govet/")
-		}
-		raised.Text = fmt.Sprintf("go went from %s to %s, which shows %s in code from before this change (%s); golyze run %s %s until %s records %s",
-			l.From, l.To, count(n, "finding"), strings.Join(rules, ", "), does, them, raised.Command, them)
-		if vet {
-			// It runs some of these checks itself, whatever golyze has recorded.
-			raised.Text += ", and go test can fail on " + them + " too"
-		}
+		raised.Rules, raised.Text = inOldCode(r.now, shown, raised.Command)
+		raised.Text = fmt.Sprintf("go went from %s to %s, which shows %s", l.From, l.To, raised.Text)
 		out = append(out, raised)
 	}
 	return out
+}
+
+// inOldCode says of findings that the code before the change has, but no run on it
+// would have shown, how many there are and that command records them.
+func inOldCode(now *engine.Result, found []report.Issue, command string) ([]report.RuleCount, string) {
+	does, byRule := "lists", map[string]int{}
+	for _, is := range found {
+		if is.Level == "error" {
+			does = "fails on"
+		}
+		_, e, _ := now.EntryOf(is)
+		byRule[e.Rule]++
+	}
+	them, vet := "them", false
+	if len(found) == 1 {
+		them = "it"
+	}
+	var counts []report.RuleCount
+	var rules []string
+	for _, rule := range slices.Sorted(maps.Keys(byRule)) {
+		counts = append(counts, report.RuleCount{Rule: rule, Count: byRule[rule]})
+		rules = append(rules, fmt.Sprintf("%s %d", rule, byRule[rule]))
+		vet = vet || strings.HasPrefix(rule, "govet/")
+	}
+	text := fmt.Sprintf("%s in code from before this change (%s); golyze run %s %s until %s records %s",
+		count(len(found), "finding"), strings.Join(rules, ", "), does, them, command, them)
+	if vet {
+		// It runs some of these checks itself, whatever golyze has recorded.
+		text += ", and go test can fail on " + them + " too"
+	}
+	return counts, text
 }

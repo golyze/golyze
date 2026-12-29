@@ -312,7 +312,10 @@ type Changes struct {
 	// Recorded are the rules of which the baseline has more than before.
 	Recorded []RuleCount `json:",omitempty"`
 	// RaisedGo has the old issues that only a raised `go` line shows.
-	RaisedGo        []RaisedGo `json:",omitempty"`
+	RaisedGo []RaisedGo `json:",omitempty"`
+	// IntoBuild has the old issues that only show since the change brought files into the
+	// build, by module.
+	IntoBuild       []IntoBuild `json:",omitempty"`
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
@@ -338,6 +341,14 @@ type RaisedGo struct {
 	Text    string
 	Rules   []RuleCount
 	Command string `json:"-"` // the one in Text
+}
+
+// IntoBuild are the files of a module that a change brought into the build, and the
+// findings in code from before the change that only show since then, by rule.
+type IntoBuild struct {
+	Files []string
+	Text  string
+	Rules []RuleCount
 }
 
 // Weaker is a change of the configuration, or of a rule, that makes golyze check

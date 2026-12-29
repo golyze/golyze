@@ -223,6 +223,7 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "timing", set: func(o *Options) { o.Timing = true }, same: "it is about the run"},
 		{name: "before", set: before(func(*Options) {})},
 		{name: "old go", from: "before", set: before(func(o *Options) { o.OldGo = true })},
+		{name: "files", from: "before", set: before(func(o *Options) { o.Files = "others" }), same: "the files are the same here"},
 		{name: "raised go", from: "before", set: raisedTo("1.24")},
 		{name: "go raised less", from: "raised go", set: raisedTo("1.21.1")},
 		{name: "tags in GOFLAGS", env: map[string]string{"GOFLAGS": "-tags=special"}},

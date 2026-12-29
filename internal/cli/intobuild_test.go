@@ -1,0 +1,126 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/golyze/golyze/internal/report"
+)
+
+// A file that the change brings into the build has its old findings, whatever left it
+// out, and those that the change adds are new.
+func TestRunNewWithAFileThatCameIntoTheBuild(t *testing.T) {
+	const (
+		tag      = "//go:build integration\n\n"
+		other    = "//go:build !integration\n\n"
+		code     = "package m\n\nimport \"fmt\"\n\n"
+		old      = "func G() {\n\tfmt.Println(\"a\")\n\tfmt.Printf(\"%d\", \"x\")\n}\n"
+		more     = "func G() {\n\tfmt.Println(\"a\")\n\tfmt.Printf(\"%d\", \"x\")\n\tfmt.Printf(\"%d\", \"y\")\n}\n"
+		testCode = "package m\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) { t.Logf(\"%d\", \"x\") }\n"
+		shows    = " came into the build, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too\n"
+		none     = "0 new since HEAD (1 existing not shown)\n"
+		one      = "1 new since HEAD (1 existing not shown)\n"
+		wrong    = "printf: fmt.Printf format %d has arg \"y\" of wrong type string (govet/printf)\n"
+	)
+	for _, test := range []struct {
+		name          string
+		before, after map[string]string
+		removed       []string
+		tags          string
+		code          int
+		want          string
+	}{
+		{name: "without its constraint", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + old}, want: "i.go" + shows + none},
+		{name: "with another name", before: map[string]string{"x_plan9.go": code + old}, after: map[string]string{"x.go": code + old}, removed: []string{"x_plan9.go"}, want: "x.go" + shows + none},
+		{name: "with another name and edits", before: map[string]string{"x_plan9.go": code + old}, after: map[string]string{"x.go": code + strings.Replace(old, "\"a\"", "\"b\"", 1)}, removed: []string{"x_plan9.go"}, want: "x.go" + shows + none},
+		{name: "with a new one in the same function", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + more}, code: 1, want: "i.go:8:14: " + wrong + "i.go" + shows + one},
+		{name: "with a new one in another function", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + old + "\nfunc H() { fmt.Printf(\"%d\", \"y\") }\n"}, code: 1, want: "i.go:10:24: " + wrong + "i.go" + shows + one},
+		{name: "a test", before: map[string]string{"i_test.go": tag + testCode}, after: map[string]string{"i_test.go": testCode}, want: "i_test.go" + shows + none},
+		{name: "in place of a stub", before: map[string]string{"i.go": tag + code + old, "stub.go": other + code + old}, after: map[string]string{"i.go": code + old}, removed: []string{"stub.go"}, want: none},
+		{name: "in place of a stub, with a new one", before: map[string]string{"i.go": tag + code + old, "stub.go": other + code + old}, after: map[string]string{"i.go": code + more}, removed: []string{"stub.go"}, code: 1, want: "i.go:8:14: " + wrong + one},
+		{name: "for a tag of the run", before: map[string]string{"i.go": "//go:build e2e\n\n" + code + old}, after: map[string]string{"i.go": tag + code + old}, tags: "integration", want: "i.go" + strings.Replace(shows, "until golyze", "until GOFLAGS=-tags=integration golyze", 1) + none},
+		{name: "for a tag that the run lacks", before: map[string]string{"i.go": "//go:build e2e\n\n" + code + old}, after: map[string]string{"i.go": tag + code + old}, want: "not checked: i.go (excluded by its build constraints)\n0 new since HEAD (0 existing not shown)\n"},
+		{name: "out of the build", before: map[string]string{"i.go": code + old}, after: map[string]string{"i.go": tag + code + old}, want: "not checked: i.go (excluded by its build constraints)\n0 new since HEAD (0 existing not shown)\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.tags != "" {
+				t.Setenv("GOFLAGS", "-tags="+test.tags)
+			}
+			repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  govet/printf: error\n", "m.go": "package m\n"})
+			put(t, test.before)
+			commitAll(t)
+			put(t, test.after)
+			removed(t, test.removed...)
+			wantRaised(t, test.code, test.want)
+			if test.removed != nil { // the copy of the old code is as it was
+				wantRaised(t, test.code, test.want)
+			}
+		})
+	}
+}
+
+// The code before the change did not have it, although the change left its line alone.
+func TestRunNewWithAFindingThatTheChangeCausesInAFileThatCameIntoTheBuild(t *testing.T) {
+	const caller = "package c\n\nimport \"example.com/m\"\n\nfunc G() { m.F() }\n"
+	repository(t, map[string]string{
+		"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n",
+		"m.go": "package m\n\n// F is old.\nfunc F() {}\n", "c/doc.go": "package c\n", "c/c.go": "//go:build integration\n\n" + caller,
+	})
+	put(t, map[string]string{"m.go": "package m\n\n// F is old.\n//\n// Deprecated: use nothing.\nfunc F() {}\n", "c/c.go": caller})
+	wantRaised(t, 1, "c/c.go:5:12: SA1019: example.com/m.F is deprecated: use nothing. (staticcheck/SA1019)\n"+
+		"1 finding is in code that this change did not edit (c/c.go:5): fix it if you can; to accept it as an existing finding instead, run this and commit the files that it changes: golyze baseline update\n"+
+		"1 new since HEAD (0 existing not shown)\n")
+}
+
+func TestBaselineUpdateAgreesOnAFileThatCameIntoTheBuild(t *testing.T) {
+	const code = "package m\n\nimport \"os\"\n\nfunc G() {\n\tprintln()\n\tos.Exit(1)\n}\n"
+	repository(t, map[string]string{
+		"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  local/noexit: error\n", rulesFile: noExit,
+		"m.go": "package m\n", "x_plan9.go": code,
+	})
+	// The declaration is edited, and its old finding still counts as old.
+	put(t, map[string]string{"x.go": strings.Replace(code, "println()", "println(1)", 1)})
+	removed(t, "x_plan9.go")
+	const shows = " came into the build, which shows 1 finding in code from before this change (local/noexit 1); golyze run fails on it until golyze baseline update records it\n"
+	wantRaised(t, 0, "x.go"+shows+"0 new since HEAD (1 existing not shown)\n")
+
+	_, stdout, _ := run("run", "--new=HEAD", "--format", "json")
+	var out struct{ IntoBuild []report.IntoBuild }
+	if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+		t.Fatal(err)
+	}
+	if b := out.IntoBuild; len(b) != 1 || len(b[0].Files) != 1 || filepath.Base(b[0].Files[0]) != "x.go" || " "+b[0].Text+"\n" != shows || len(b[0].Rules) != 1 || b[0].Rules[0] != (report.RuleCount{Rule: "local/noexit", Count: 1}) {
+		t.Errorf("json: %s", stdout)
+	}
+
+	if code, _, _ := run("run"); code != 1 {
+		t.Errorf("golyze run before the update: exit %d, want 1", code)
+	}
+	if code, stdout, stderr := run("baseline", "update", "--base", "HEAD"); code != 0 || !strings.Contains(stdout, "local/noexit: 1 more") {
+		t.Fatalf("baseline update: exit %d, %s%s", code, stdout, stderr)
+	}
+	if code, stdout, _ := run("run"); code != 0 {
+		t.Errorf("golyze run after the update: exit %d, %s", code, stdout)
+	}
+	wantRaised(t, 0, "recorded: local/noexit: 1 more existing finding\n0 new since HEAD (1 existing not shown)\n")
+}
+
+// Where the old code does not type-check with the file, it is compared as it was.
+func TestRunNewWithAFileThatDoesNotFitTheOldCode(t *testing.T) {
+	const code = "package m\n\nimport \"fmt\"\n\nfunc %s() { fmt.Printf(\"%%d\", \"x\") }\n"
+	of := func(name string) string { return strings.Replace(strings.ReplaceAll(code, "%%", "%"), "%s", name, 1) }
+	repository(t, map[string]string{
+		"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  govet/printf: error\n",
+		"i.go": "//go:build ignore\n\n" + of("G"), "a.go": of("H") + "\nfunc G() {}\n",
+	})
+	put(t, map[string]string{"i.go": of("G"), "a.go": of("H")})
+	wantRaised(t, 1, "i.go:5:24: printf: fmt.Printf format %d has arg \"x\" of wrong type string (govet/printf)\n"+
+		"1 finding is in code that this change did not edit (i.go:5): fix it if you can; to accept it as an existing finding instead, run this and commit the files that it changes: golyze baseline update\n"+
+		"1 new since HEAD (1 existing not shown)\n")
+	if _, err := os.Stat("a.go"); err != nil {
+		t.Error(err)
+	}
+}

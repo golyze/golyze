@@ -19,7 +19,7 @@ import (
 // not edit.
 type uneditedCode struct {
 	report.Unedited
-	// named: the line about a raised `go` line names the same command.
+	// named: another line, about old findings, names the same command.
 	named bool
 }
 
@@ -53,31 +53,37 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 		if found = c.withoutIgnored(found); len(found) == 0 {
 			continue
 		}
-		command := updateFor(c.now.Tags, found)
-		if base != "" {
-			command += " --base=" + shellArg(base)
-		}
-		from, to := real(dir), real(module)
-		if config != "" {
-			at := config
-			if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(at) {
-				at = filepath.Join(from, at)
-				if rel, err := filepath.Rel(to, at); err == nil {
-					at = rel
-				}
-			}
-			command += " --config " + shellArg(at)
-		}
-		u := uneditedCode{Unedited: report.Unedited{Command: baseline.CommandIn(from, to, command)}}
+		u := uneditedCode{Unedited: report.Unedited{Command: c.updateIn(dir, config, base, module, found)}}
 		u.named = slices.ContainsFunc(c.raisedGo, func(r report.RaisedGo) bool {
 			return u.Command == r.Command && sameFile(filepath.Dir(r.Pos.Filename), module)
-		})
+		}) || slices.ContainsFunc(c.intoBuild, func(b *broughtIn) bool { return u.Command == b.command && module == b.module })
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})
 		}
 		out = append(out, u)
 	}
 	return out
+}
+
+// updateIn returns the golyze baseline update that records these findings of a module
+// for a shell in dir, with the --base and --config that it needs.
+func (c *comparison) updateIn(dir, config, base, module string, found []report.Issue) string {
+	command := updateFor(c.now.Tags, found)
+	if base != "" {
+		command += " --base=" + shellArg(base)
+	}
+	from, to := real(dir), real(module)
+	if config != "" {
+		at := config
+		if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(at) {
+			at = filepath.Join(from, at)
+			if rel, err := filepath.Rel(to, at); err == nil {
+				at = rel
+			}
+		}
+		command += " --config " + shellArg(at)
+	}
+	return baseline.CommandIn(from, to, command)
 }
 
 // withoutIgnored takes out the findings in hand-written files that git ignores, of which

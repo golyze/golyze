@@ -105,7 +105,10 @@ type comparison struct {
 	// weaker is what the change did to make golyze check less.
 	weaker []report.Weaker
 	// raisedGo has the old findings that only a raised `go` line shows.
-	raisedGo                []report.RaisedGo
+	raisedGo []report.RaisedGo
+	// intoBuild has the old findings that only show since the change brought files into
+	// the build.
+	intoBuild               []*broughtIn
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
 	// ignored are the hand-written files that git ignores, whose findings are in
@@ -193,6 +196,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, r := range c.raisedGo {
 		fmt.Fprintf(w, "%s:%d: %s\n", name(r.Pos.Filename), r.Pos.Line, escape.Text(r.Text))
 	}
+	writeIntoBuild(w, c.intoBuild, rel)
 	writeUnedited(w, c.unedited, rel)
 	for _, s := range c.suppressions {
 		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(strings.Join(strings.Fields(s.Text), " ")))
@@ -233,6 +237,9 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		NotCompared:     []report.NotCompared{},
 	}
 	out.Reference.Commit, out.Reference.Name = c.reference.Commit, c.reference.Name
+	for _, b := range c.intoBuild {
+		out.IntoBuild = append(out.IntoBuild, b.IntoBuild)
+	}
 	for _, u := range c.unedited {
 		out.Unedited = append(out.Unedited, u.Unedited)
 	}
@@ -574,10 +581,11 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	places.OldIDs = renamed.byConfig
 	was := moduleBefore(repo, c.reference, findDiff)
 	raised := &raisedGo{repo: repo, diff: diff, now: now, moduleBefore: was}
+	into := &intoBuild{diff: diff, now: now, read: now.Files}
 	run := changed.Run{Dir: dir, Typed: o.Dir, Files: now.Files, Headers: now.Headers, Workspace: module == "" || len(wholeModules) > 1, Diff: findDiff}
 	lint := func(without []string) (*findings, *changed.Tree, error) {
 		run.Without = without
-		return lintBefore(then, places, repo, c.reference, run, moved, raised, warn.before)
+		return lintBefore(then, places, repo, c.reference, run, moved, conditions{raised, into}, warn.before)
 	}
 	before, tree, err := lint(nil)
 	if err == nil {
@@ -589,13 +597,13 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	}
 	c.before = before.Errors
 	if before.OldGo != nil {
-		// What fails only with the old line leaves its number of findings unknown.
+		// What fails only on the code as it was leaves its number of findings unknown.
 		for _, e := range before.OldGo.Errors {
 			if !slices.Contains(c.before, e) {
 				c.before = append(c.before, e)
 			}
 		}
-		before = before.withoutRaiseWhereItBreaks().withOldWhereImportsBreak()
+		before = before.withoutConditionsWhereTheyBreak().withOldWhereImportsBreak()
 	}
 	typesOnly := func(is report.Issue) bool { return tree.TypesOnly(is.Pos.Filename) }
 	before.Issues = slices.DeleteFunc(before.Issues, typesOnly)
@@ -610,7 +618,14 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		// Of the old findings alone, so that a new one cannot take the place of one.
 		only, _ := changed.Match(diff, c.edits, tree, existing, slices.DeleteFunc(before.OldGo.Issues, typesOnly), c.unchecked, text)
 		only = slices.DeleteFunc(only, func(is report.Issue) bool { return !covered[is] })
-		c.raisedGo = raised.shows(records.unrecorded(only, existing), before.OldGo.Failed)
+		only = records.unrecorded(only, existing)
+		c.intoBuild, only = into.shows(repo, only, raised, before.OldGo.Failed)
+		for _, b := range c.intoBuild {
+			for i, f := range b.Files {
+				b.Files[i] = spell(f)
+			}
+		}
+		c.raisedGo = raised.shows(only, before.OldGo.Failed)
 		for i := range c.raisedGo {
 			c.raisedGo[i].Pos.Filename = spell(c.raisedGo[i].Pos.Filename)
 		}
@@ -991,8 +1006,9 @@ type findings struct {
 	ModuleDirs []string
 	// Toolchain is that of the engine's Result.
 	Toolchain string
-	// OldGo is the result with the `go` lines from before the change, when the
-	// change raised one. This one is then with the raised lines.
+	// OldGo is the result with the `go` lines, build constraints and file names from
+	// before the change, when it raised a line or brought a file into the build. This
+	// one is then with those of now.
 	OldGo *findings
 	// Unmatched are the patterns that matched nothing, and Err is why the
 	// run failed; with either there is no result.
@@ -1009,10 +1025,10 @@ type findings struct {
 // lintBefore lints the state before the change in a golyze of its own,
 // because linters, and the go command that they run, look at the working
 // directory, and some keep what they found for the whole process. After a raised
-// `go` line, it does so twice: with the later lines, as the code is judged now, and
-// with its own, for the number of the findings that only the raise shows and for the
-// packages that it breaks.
-func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, raised *raisedGo, warn func(string)) (*findings, *changed.Tree, error) {
+// `go` line, or when the change brought files into the build, it does so twice: with the
+// conditions of now, as the code is judged, and with its own, for the number of the
+// findings that only the new ones show and for the packages that they break.
+func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, now conditions, warn func(string)) (*findings, *changed.Tree, error) {
 	run.Was = moved.before(run.Dir)
 	if o.CacheDir != "" {
 		var err error
@@ -1065,30 +1081,45 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 		return &findings{}, nil
 	}
 	res, err := func() (*findings, error) {
-		if err := raised.find(tree); err != nil {
+		if err := errors.Join(now.raised.find(tree), now.into.find(tree)); err != nil {
 			return nil, err
 		}
-		later := raised.later()
-		if len(later) == 0 {
+		later, toolchain := now.raised.later(), ""
+		if len(later) == 0 && len(now.into.Files) == 0 {
 			return once("")
 		}
-		old, err := once("", "-old-go")
+		var oldArgs, args []string
+		if len(later) > 0 {
+			lines, err := json.Marshal(later)
+			if err != nil {
+				return nil, err
+			}
+			oldArgs, args = []string{"-old-go"}, []string{"-raise-go", string(lines)}
+		}
+		old, err := once("", oldArgs...)
 		if err != nil {
 			return nil, err
 		}
 		// go can have taken another toolchain for the later line, whose standard
 		// library has findings of its own.
-		toolchain := ""
-		if old.Toolchain != "" && old.Toolchain != raised.now.Toolchain {
-			toolchain = raised.now.Toolchain
+		if len(later) > 0 && old.Toolchain != "" && old.Toolchain != now.raised.now.Toolchain {
+			toolchain = now.raised.now.Toolchain
 		}
-		lines, err := json.Marshal(later)
-		if err != nil {
-			return nil, err
+		var res *findings
+		lint := func() (err error) {
+			res, err = once(toolchain, args...)
+			return err
 		}
-		res, err := once(toolchain, "-raise-go", string(lines))
-		if err != nil {
-			return nil, err
+		if len(now.into.Files) == 0 {
+			if err := lint(); err != nil {
+				return nil, err
+			}
+		} else {
+			args = append(args, "-files", now.into.Key())
+			if err := tree.With(now.into.IntoBuild, lint); err != nil {
+				return nil, err
+			}
+			res = now.into.asItWas(res, old)
 		}
 		res.OldGo = old
 		return res, nil
@@ -1297,6 +1328,7 @@ var findingsCommand = command{
 		sole := fs.String("sole", "", "with -part, the only rules that have to run, with a comma between them")
 		held := fs.Bool("held", false, "with -sole, also the findings of the rule that golyze run holds back")
 		raiseGo := fs.String("raise-go", "", "with -tree, later go lines to lint main modules with, as a JSON object by module path")
+		files := fs.String("files", "", "with -tree, a key of the files that the tree has only for this run")
 		oldGo := fs.Bool("old-go", false, "with -tree, judge premises by the go lines there")
 		start := fs.String("start", "", "with -tree, directory where the run on the working tree was started")
 		cacheDir := fs.String("cache", "", "cache directory; none runs without a cache")
@@ -1316,6 +1348,9 @@ var findingsCommand = command{
 				others.args = []string{"-tree", *tree, "-start", *start}
 				if *raiseGo != "" {
 					others.args = append(others.args, "-raise-go", *raiseGo)
+				}
+				if *files != "" {
+					others.args = append(others.args, "-files", *files)
 				}
 				if *oldGo {
 					others.args = append(others.args, "-old-go")
@@ -1344,7 +1379,7 @@ var findingsCommand = command{
 				}
 				return 0
 			}
-			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Progress: !*part, KeepAtImports: *tree != "" && !*part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp, OldGo: *oldGo}
+			o := engine.Options{Patterns: inv.args, Procs: *procs, CacheDir: *cacheDir, Compare: !*part, Warn: &warningEncoder{out: out}, Part: *part, Fresh: *fresh, Timing: *timing && *part, Progress: !*part, KeepAtImports: *tree != "" && !*part, Listed: input.Listed, Edited: input.Edited, LeaveOutUnbuilt: input.LeaveOutUnbuilt, SkipUnread: true, TempDir: input.Temp, OldGo: *oldGo, Files: *files}
 			if *raiseGo != "" {
 				if err := json.Unmarshal([]byte(*raiseGo), &o.RaiseGo); err != nil {
 					printError(inv.stderr, err)

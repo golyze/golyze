@@ -115,6 +115,9 @@ type Options struct {
 	// OldGo judges a premise by the `go` line that the module of the package has
 	// here, and by the rest of the go.mod that the package has now (see goModNow).
 	OldGo bool
+	// Files tells apart the runs on a directory whose files are others for a while, so
+	// that each finds its result of before.
+	Files string
 	// Within narrows the files of Result.RuleLevels, and those that fail the run
 	// because go cannot read or import them, for a run whose patterns are wider
 	// than what it reports.
@@ -125,7 +128,7 @@ type Options struct {
 	Named []string
 	// KeepAtImports keeps the issues with report.Issue.ReportedIn, as Within
 	// does: for the code before a change, which is compared with a run that has
-	// them.
+	// them. It also has Result.ImportsUntyped set.
 	KeepAtImports bool
 	// read reads a file of the run by the path it has there or, as the output
 	// of cgo names it, outside: with Edited applied.
@@ -173,7 +176,7 @@ type Kept struct {
 	Untyped []string
 	// ImportsUntyped are the files of the packages that import, directly or
 	// indirectly, one with a file in Untyped, so facts that they take from it
-	// can be missing. Set only with Options.RaiseGo.
+	// can be missing. Set only with Options.KeepAtImports.
 	ImportsUntyped []string
 	// Failed are the rules that could not run on some package.
 	Failed []string

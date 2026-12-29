@@ -218,6 +218,14 @@ func builds(ctxt gobuild.Context, name string, text []byte) bool {
 	return err != nil || ok
 }
 
+// Builds returns a function that reports whether the build with these tags of the
+// configuration takes a file with a name and text, going by its constraints and its
+// name. A use of cgo does not count.
+func Builds(tags []string) func(name string, text []byte) bool {
+	ctxt := fileContext(ReadGoEnv(Options{}), tags)
+	return func(name string, text []byte) bool { return builds(ctxt, name, text) }
+}
+
 // constraintLines returns the //go:build line of a file or, without one, its
 // lines of the older form.
 func constraintLines(f *ast.File) []string {

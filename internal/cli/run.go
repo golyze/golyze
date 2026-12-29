@@ -264,6 +264,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
 		if cmp != nil {
 			if !fixes.diff { // which shows no findings
+				cmp.describeIntoBuild(dir, *cfgPath)
 				cmp.unedited = cmp.findUnedited(dir, *cfgPath, since.rev)
 			}
 			extra.Changes = cmp.changes(rel)

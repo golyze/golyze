@@ -1031,7 +1031,7 @@ func run(o Options) (*Result, error) {
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
 	res.Checked, res.Unanalyzed = linted, t.unanalyzed(lookup, untyped)
 	res.Untyped, res.Configs = untyped, full.paths()
-	if len(o.RaiseGo) > 0 && !o.Part {
+	if o.KeepAtImports && !o.Part {
 		res.ImportsUntyped = ed.originals(importsUntyped(g, untyped))
 	}
 	if o.Rules != nil && !o.Part {
@@ -1691,7 +1691,7 @@ func runKey(o Options, t *targets) cache.Key {
 	}
 	h.Int(boolInt(o.Within != nil || o.KeepAtImports))
 	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
-	h.Int(int64(len(o.RaiseGo)))
+	h.String(o.Files).Int(int64(len(o.RaiseGo)))
 	for _, module := range slices.Sorted(maps.Keys(o.RaiseGo)) {
 		h.String(module).String(o.RaiseGo[module])
 	}
