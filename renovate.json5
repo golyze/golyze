@@ -58,6 +58,16 @@
       "matchStrings": ["image=(?<depName>node):(?<currentValue>\\S+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
       "datasourceTemplate": "docker",
     },
+    // Corepack's version there and the digest of its archive, likewise.
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^site/container\\.sh$/"],
+      "matchStrings": [
+        "corepack_version=(?<currentValue>\\S+)\\s+corepack_sha256=(?<currentDigest>[a-f0-9]{64})",
+      ],
+      "depNameTemplate": "nodejs/corepack",
+      "datasourceTemplate": "github-release-attachments",
+    },
     // The current Neovim of the job neovim and the digest of its Linux archive,
     // likewise. The oldest one stays.
     {

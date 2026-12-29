@@ -84,9 +84,9 @@ nix develop --command just site-format  # format its code
 nix develop --command just site-check   # check its code, build it, and check its links and anchors as CI does
 ```
 
-The code of the site is TypeScript. [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats it, [Oxlint](https://oxc.rs/docs/guide/usage/linter) lints it, and [tsrs](https://github.com/oxc-project/tsrs) checks its types, also in the Vue components. Corepack, which comes with Node.js 24, runs the version of [pnpm](https://pnpm.io) that `site/package.json` names.
+The code of the site is TypeScript. [Oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats it, [Oxlint](https://oxc.rs/docs/guide/usage/linter) lints it, and [tsrs](https://github.com/oxc-project/tsrs) checks its types, also in the Vue components. [Corepack](https://github.com/nodejs/corepack) runs the version of [pnpm](https://pnpm.io) that `site/package.json` names.
 
-Without Nix, install Node.js 24 and [lychee](https://github.com/lycheeverse/lychee).
+Without Nix, install Node.js 26, Corepack (`npm install --global corepack`) and [lychee](https://github.com/lycheeverse/lychee).
 
 The Site workflow uploads a preview of a pull request that changes the site, and the pull request links to it as a deployment. A pull request from a fork gets none; its built site is the artifact `site` of the workflow run. A merge into `main` publishes the site on [golyze.dev](https://golyze.dev).
 
