@@ -59,7 +59,9 @@ func TestRunNewAfterAnotherLetterCase(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": libHead + remove("A", "a") + remove("B", "b")})
 	renameTo(t, "lib/lib.go", "lib/LIB.go")
 	renameTo(t, "lib", "tmp", "Lib")
-	wantSinceHead(t, 1, "Lib/LIB.go:12 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n")
+	wantSinceHead(t, 1, "Lib/LIB.go:12 govet/unusedresult\n"+
+		"the baseline no longer covers 1 finding in code from before this change (govet/unusedresult 1); golyze run fails on it until it is fixed or recorded\n"+
+		"1 new since HEAD (1 existing not shown)\n")
 }
 
 // A configuration is compared with its own from before, however it is named.
