@@ -55,9 +55,9 @@ func run(pass *analysis.Pass) (any, error) {
 		return !strings.Contains(path, ".")
 	}
 
-	handleDeprecation := func(depr *deprecated.IsDeprecated, node ast.Node, deprecatedObjName string, pkgPath string, tfn types.Object) {
+	handleDeprecation := func(depr *deprecated.IsDeprecated, node ast.Node, deprecatedObjName string, pkg *types.Package, tfn types.Object) {
 		std, ok := knowledge.StdlibDeprecations[deprecatedObjName]
-		if !ok && isStdlibPath(pkgPath) {
+		if !ok && isStdlibPath(pkg.Path()) && !deprs.InModule(pkg) {
 			// Deprecated object in the standard library, but we don't know the details of the deprecation.
 			// Don't flag it at all, to avoid flagging an object that was deprecated in 1.N when targeting 1.N-1.
 			// See https://staticcheck.dev/issues/1108 for the background on this.
@@ -153,7 +153,7 @@ func run(pass *analysis.Pass) (any, error) {
 			node = sel.Sel
 		}
 		if depr, ok := deprs.Object(obj); ok {
-			handleDeprecation(depr, node, code.SelectorName(pass, sel), obj.Pkg().Path(), tfn)
+			handleDeprecation(depr, node, code.SelectorName(pass, sel), obj.Pkg(), tfn)
 		}
 		return true
 	}
@@ -237,7 +237,7 @@ func run(pass *analysis.Pass) (any, error) {
 				return
 			}
 
-			handleDeprecation(depr, spec.Path, path, path, nil)
+			handleDeprecation(depr, spec.Path, path, imp, nil)
 		}
 	}
 	pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).Nodes(nil, fn)

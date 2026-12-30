@@ -30,6 +30,7 @@ var Analyzer = &analysis.Analyzer{
 
 func deprecated(pass *analysis.Pass) (any, error) {
 	var names []*ast.Ident
+	found := false
 
 	extractDeprecatedMessage := func(docs []*ast.CommentGroup) string {
 		for _, doc := range docs {
@@ -54,6 +55,7 @@ func deprecated(pass *analysis.Pass) (any, error) {
 		if alt == "" {
 			return
 		}
+		found = true
 
 		for _, name := range names {
 			obj := pass.TypesInfo.ObjectOf(name)
@@ -71,6 +73,7 @@ func deprecated(pass *analysis.Pass) (any, error) {
 		// constants like SIGKILL, and I am not comfortable
 		// telling them to use x/sys for that.
 		if pass.Pkg.Path() != "syscall" {
+			found = true
 			pass.ExportPackageFact(&IsDeprecated{alt})
 		}
 	}
@@ -138,6 +141,9 @@ func deprecated(pass *analysis.Pass) (any, error) {
 		ast.Inspect(f, fn)
 	}
 
+	if found {
+		exportInModule(pass)
+	}
 	return &LazyResult{objFacts: pass.AllObjectFacts, pkgFacts: pass.AllPackageFacts}, nil
 }
 
@@ -153,7 +159,9 @@ func result(pass *analysis.Pass) (any, error) {
 		out.Objects[fact.Object] = fact.Fact.(*IsDeprecated)
 	}
 	for _, fact := range facts.pkgFacts() {
-		out.Packages[fact.Package] = fact.Fact.(*IsDeprecated)
+		if f, ok := fact.Fact.(*IsDeprecated); ok {
+			out.Packages[fact.Package] = f
+		}
 	}
 
 	return out, nil
