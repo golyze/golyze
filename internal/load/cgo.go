@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 type cgoInfo struct {
@@ -84,10 +85,9 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	}
 	root := o.CgoDir
 	if root == "" {
-		if root, err = os.MkdirTemp(o.TempDir, "golyze-cgo-"); err != nil {
+		if root, g.removeCgo, err = tempdir.MakeIn(o.TempDir, "golyze-cgo-"); err != nil {
 			return err
 		}
-		g.tempCgo = root
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -148,6 +148,11 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		maps.Copy(rejected, l.rejected)
 	}
 	if len(missing) > 0 {
+		if o.CgoDir != "" {
+			// Only here: made again later, a temporary one would outlive the signal
+			// that removed it. Without the directory, the files that go gives do.
+			_ = os.MkdirAll(root, 0o755)
+		}
 		c, err := raceCgo(ctx, g, o, root, missing, spec)
 		if err != nil {
 			return err
@@ -449,10 +454,6 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 		if j.scan != nil && !j.scan().storesGoList() {
 			continue
 		}
-		// The tool makes root too, but may not have run.
-		if err := os.MkdirAll(root, 0o755); err != nil {
-			continue
-		}
 		tmp, err := cache.MkdirTemp(root)
 		if err != nil {
 			continue
@@ -594,11 +595,11 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 		args = append(args, "-deps")
 	}
 	if len(o.overlay) > 0 {
-		dir, err := os.MkdirTemp("", "golyze-overlay-")
+		dir, remove, err := tempdir.MakeIn(o.TempDir, "golyze-overlay-")
 		if err != nil {
 			return nil, err
 		}
-		defer func() { _ = os.RemoveAll(dir) }()
+		defer remove()
 		file, err := writeOverlay(dir, o.overlay)
 		if err != nil {
 			return nil, err
@@ -818,9 +819,6 @@ const probeDecl = "extern struct golyze_cgo_probe __cgo_undefined__2;\n"
 // runCgo runs the cgo tool on one package and keeps its output. problem is
 // what the tool says when it fails.
 func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *cgoJob) (problem string, err error) {
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", err
-	}
 	tmp, err := cache.MkdirTemp(root)
 	if err != nil {
 		return "", err
@@ -883,7 +881,7 @@ func overlayCgo(args []string, overlay map[string][]byte, j *cgoJob, dir string)
 			continue
 		}
 		files[i] = filepath.Join(dir, filepath.Base(f))
-		if err := errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(files[i], src, 0o644)); err != nil {
+		if err := errors.Join(tempdir.MkdirIn(filepath.Dir(dir), dir), os.WriteFile(files[i], src, 0o644)); err != nil {
 			return nil, err
 		}
 		trim = append(trim, files[i]+"=>"+f)

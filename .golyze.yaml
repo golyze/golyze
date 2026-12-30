@@ -10,6 +10,7 @@ rules:
   local/globdir: error
   local/moduleroot: error
   local/rawerror: error
+  local/tempdir: error
 
   # The rest of what golyze has, but for the rules most of whose findings here
   # were wrong or only a matter of taste.
@@ -199,11 +200,17 @@ overrides:
       local/adjustedposition: off
       local/globdir: off
       local/linterinput: off
+      local/tempdir: off
   # Neither prints for golyze: bench is run by hand on repositories that
   # corpus.json pins, and release by CI to build a release.
   - files: ["bench/**", "release/**"]
     rules:
       local/rawerror: off
+      local/tempdir: off
+  # Tools for the work on golyze, which are not part of it.
+  - files: ["internal/cachetest/**", "internal/crashcheck/**", "internal/upstream/**"]
+    rules:
+      local/tempdir: off
 
 ignores:
   # Copies of upstream code, kept close to the originals.

@@ -14,7 +14,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -46,7 +45,8 @@ type Change struct {
 // draft is a rule module with changes that are not in its directory yet.
 type draft struct {
 	dir     string // where the go command runs
-	tmp     string
+	tmp     string // has every temporary file until close, see ownTemp
+	close   func()
 	exists  bool
 	before  Files // go.mod and go.sum
 	files   Files
@@ -55,54 +55,59 @@ type draft struct {
 
 // open starts a change of the module in dir. When it has no go.mod, the new
 // module gets the path, and requires the version of golang.org/x/tools.
-func open(dir, path, tools string) (*draft, error) {
-	tmp, err := os.MkdirTemp("", "golyze-rules-")
+func open(dir, path, tools string) (_ *draft, err error) {
+	tmp, remove, err := ownTemp()
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			remove()
+		}
+	}()
 	// The go command compares its directory with paths that have no links.
 	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
 		return nil, err
 	}
-	d := &draft{dir: dir, tmp: tmp, files: Files{}, overlay: map[string]string{}}
+	d := &draft{dir: dir, tmp: tmp, close: remove, files: Files{}, overlay: map[string]string{}}
 	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if errors.Is(err, os.ErrNotExist) {
 		if hasGoFiles(dir) {
-			return nil, errors.Join(fmt.Errorf("%s has Go files but no go.mod: run `go mod init %s` there", dir, path), d.close())
+			return nil, fmt.Errorf("%s has Go files but no go.mod: run `go mod init %s` there", dir, path)
 		}
 		d.dir = filepath.Join(tmp, "rules")
 		if err := os.Mkdir(d.dir, 0o755); err != nil {
-			return nil, errors.Join(err, d.close())
+			return nil, err
 		}
 		if err := d.init(path); err != nil {
-			return nil, errors.Join(err, d.close())
+			return nil, err
 		}
 		if tools != "" {
 			if _, err := d.goCommand("mod", "edit", "-require=golang.org/x/tools@"+tools); err != nil {
-				return nil, errors.Join(err, d.close())
+				return nil, err
 			}
 		}
 		return d, nil
 	}
 	if err != nil {
-		return nil, errors.Join(err, d.close())
+		return nil, err
 	}
 	d.exists = true
 	d.before = Files{"go.mod": mod}
 	// The go command looks files up in an overlay by the paths without links.
 	if d.dir, err = filepath.EvalSymlinks(dir); err != nil {
-		return nil, errors.Join(err, d.close())
+		return nil, err
 	}
 	sum, err := os.ReadFile(filepath.Join(dir, "go.sum"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, errors.Join(err, d.close())
+		return nil, err
 	}
 	if err == nil {
 		d.before["go.sum"] = sum
 	}
 	err = errors.Join(os.WriteFile(filepath.Join(tmp, "go.mod"), mod, 0o644), os.WriteFile(filepath.Join(tmp, "go.sum"), sum, 0o644))
 	if err != nil {
-		return nil, errors.Join(err, d.close())
+		return nil, err
 	}
 	return d, nil
 }
@@ -131,8 +136,6 @@ func (d *draft) init(path string) error {
 	_, err = d.goCommand("mod", "edit", "-go="+strings.TrimPrefix(lang, "go"))
 	return err
 }
-
-func (d *draft) close() error { return os.RemoveAll(d.tmp) }
 
 // save returns what restore brings back.
 func (d *draft) save() (Files, error) {
@@ -246,12 +249,12 @@ func (d *draft) module(path string) *packages.Module {
 }
 
 func (d *draft) goCommand(args ...string) ([]byte, error) {
-	cmd := exec.Command("go", args...)
+	cmd := command(args...)
 	cmd.Dir = d.dir
 	cmd.Env = goEnv()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	if err := run(cmd); err != nil {
 		// Its flags name temporary files.
 		shown := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return strings.HasPrefix(a, "-") })
 		return nil, fmt.Errorf("go %s: %w\n%s", strings.Join(shown, " "), err, strings.TrimSpace(stderr.String()))
@@ -264,12 +267,14 @@ func (d *draft) goCommand(args ...string) ([]byte, error) {
 // the flags of GOFLAGS that make the go command write other files than those of
 // the draft.
 func goEnv() []string {
-	out, err := exec.Command("go", "env", "GOFLAGS").Output()
-	if err != nil {
-		out = nil
+	var out bytes.Buffer
+	cmd := command("env", "GOFLAGS")
+	cmd.Stdout = &out
+	if run(cmd) != nil {
+		out.Reset()
 	}
 	var flags []string
-	for _, f := range load.SplitGoFlags(string(out)) {
+	for _, f := range load.SplitGoFlags(out.String()) {
 		name, _, _ := strings.Cut(f, "=")
 		switch strings.TrimLeft(name, "-") {
 		case "mod", "modfile", "overlay":
@@ -304,7 +309,7 @@ func (d *draft) load(mode string, patterns ...string) (loaded, error) {
 type loaded map[string]*packages.Package
 
 func loadPackages(dir string, flags []string, overlay map[string][]byte, patterns []string) (loaded, error) {
-	pkgs, err := packages.Load(&packages.Config{
+	pkgs, err := loadAll(&packages.Config{
 		Mode:       packages.LoadSyntax | packages.NeedModule,
 		Dir:        dir,
 		Env:        goEnv(),

@@ -174,46 +174,76 @@ func TestRunNewWithALinkToADirectoryAsTarget(t *testing.T) {
 	wantSinceHead(t, 1, "../a/b.go:5 govet/printf\n1 new since HEAD (1 existing not shown)\n", "../al")
 }
 
-// Without a cache, the copy of the repository is a temporary one, which a signal
-// that stops golyze must not leave.
-func TestStoppedDuringAComparison(t *testing.T) {
-	changedRepo(t)
-	put(t, map[string]string{"app/bad.go": "package app" + badF})
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
-		if ignoredAtStart[sig] {
-			t.Logf("%v: ignored, not sent", sig)
-			continue
-		}
-		temp := t.TempDir()
-		cmd := exec.Command(os.Args[0], "run", "--new=HEAD", "--no-cache")
-		cmd.Env = append(os.Environ(), asGolyze+"=1", "TMPDIR="+temp)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		left := func(name string) []string {
-			found, _ := filepath.Glob(filepath.Join(temp, name))
-			return found
-		}
-		for deadline := time.Now().Add(time.Minute); left("golyze-changed-*") == nil; time.Sleep(time.Millisecond) {
-			if time.Now().After(deadline) {
-				_ = cmd.Process.Kill()
+// A golyze that a signal stops leaves no temporary directory.
+func TestStoppedWithATemporaryDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T)
+		args  []string
+		made  string // sent once this is there
+		gone  string
+	}{
+		{
+			name: "copy of the repository",
+			setup: func(t *testing.T) {
+				changedRepo(t)
+				put(t, map[string]string{"app/bad.go": "package app" + badF})
+			},
+			args: []string{"run", "--new=HEAD", "--no-cache"}, made: "golyze-changed-*", gone: "golyze-*",
+		},
+		{
+			name: "output of cgo",
+			setup: func(t *testing.T) {
+				t.Setenv("CGO_ENABLED", "1")
+				module(t, map[string]string{"go.mod": goMod, "m.go": "package m\n\n// #include <stdio.h>\nimport \"C\"\n\nvar X C.int\n"})
+			},
+			args: []string{"run", "--no-cache"}, made: "golyze-cgo-*", gone: "*",
+		},
+		{
+			name:  "draft of the rules",
+			setup: func(t *testing.T) { module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n"}) },
+			args:  []string{"rule", "add", "golang.org/x/tools/go/analysis/passes/nilness@" + toolsVersion()}, made: "golyze-rules-*", gone: "*",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.setup(t)
+			for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+				if ignoredAtStart[sig] {
+					t.Logf("%v: ignored, not sent", sig)
+					continue
+				}
+				temp := t.TempDir()
+				cmd := exec.Command(os.Args[0], tc.args...)
+				cmd.Env = append(os.Environ(), asGolyze+"=1", "TMPDIR="+temp, "GOTMPDIR=")
+				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				left := func(name string) []string {
+					found, _ := filepath.Glob(filepath.Join(temp, name))
+					return found
+				}
+				for deadline := time.Now().Add(time.Minute); left(tc.made) == nil; time.Sleep(time.Millisecond) {
+					if time.Now().After(deadline) {
+						_ = cmd.Process.Kill()
+						_ = cmd.Wait()
+						t.Fatalf("golyze made no %s", tc.made)
+					}
+				}
+				if err := cmd.Process.Signal(sig); err != nil {
+					t.Fatal(err)
+				}
 				_ = cmd.Wait()
-				t.Fatal("golyze made no copy")
+				if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !status.Signaled() || status.Signal() != sig {
+					t.Errorf("%v: %v", sig, cmd.ProcessState)
+				}
+				// The go env that golyze ran can outlive it for a moment, and makes a
+				// directory in temp while the test removes that.
+				wantGone(t, -cmd.Process.Pid)
+				if got := left(tc.gone); got != nil {
+					t.Errorf("%v: left %q", sig, got)
+				}
 			}
-		}
-		if err := cmd.Process.Signal(sig); err != nil {
-			t.Fatal(err)
-		}
-		_ = cmd.Wait()
-		if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !status.Signaled() || status.Signal() != sig {
-			t.Errorf("%v: %v", sig, cmd.ProcessState)
-		}
-		// The go env that golyze ran can outlive it for a moment, and makes a
-		// directory in temp while the test removes that.
-		wantGone(t, -cmd.Process.Pid)
-		if got := left("golyze-*"); got != nil {
-			t.Errorf("%v: left %q", sig, got)
-		}
+		})
 	}
 }

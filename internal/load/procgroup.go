@@ -57,6 +57,7 @@ func ownTemp(cmd *exec.Cmd) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	//golyze:ignore local/tempdir killRunning removes it, after the command that writes there
 	temp, err := os.MkdirTemp(parent, "golyze-go-")
 	if err != nil {
 		return "", err

@@ -151,8 +151,8 @@ type Graph struct {
 	lacksCgo map[*Package]bool
 	// stopCgo gives up on the files.
 	stopCgo context.CancelFunc
-	// tempCgo holds the files of cgo's of a load without Options.CgoDir.
-	tempCgo string
+	// removeCgo removes the files of cgo's of a load without Options.CgoDir.
+	removeCgo func()
 }
 
 // WaitCgo waits until the packages that use cgo have the files cgo
@@ -194,8 +194,8 @@ func (g *Graph) StopCgo() {
 		g.stopCgo()
 		<-g.cgo
 	}
-	if g.tempCgo != "" {
-		_ = os.RemoveAll(g.tempCgo)
+	if g.removeCgo != nil {
+		g.removeCgo()
 	}
 }
 
@@ -468,6 +468,7 @@ func listEdited(dir string, edited map[string]string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	//golyze:ignore local/tempdir dir is that of the edited files, which goes as a whole
 	f, err := os.CreateTemp(dir, "golyze-overlay-*.json")
 	if err != nil {
 		return "", err

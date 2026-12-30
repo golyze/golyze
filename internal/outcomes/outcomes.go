@@ -320,6 +320,7 @@ func (f *file) prepare(v any) error {
 }
 
 func (f *file) write(data []byte) error {
+	//golyze:ignore local/tempdir a small file, which a signal can leave only until commit or discard
 	tmp, err := os.CreateTemp(filepath.Dir(f.name), ".tmp-")
 	if err != nil {
 		return err

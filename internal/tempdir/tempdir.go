@@ -14,8 +14,8 @@ import (
 
 var made struct {
 	sync.Mutex
-	dirs    map[string]bool
-	signals chan os.Signal // notified while there are some
+	dirs    map[string]func() // to what to do before it is removed
+	signals chan os.Signal    // notified while there are some
 	ended   bool
 }
 
@@ -23,6 +23,16 @@ var made struct {
 // removes it. What is still being written then must not bring it back: make the
 // directories in it with MkdirIn, and have commands write by relative names.
 func Make(pattern string) (dir string, remove func(), err error) {
+	return makeIn("", pattern, func() {})
+}
+
+// MakeIn is Make for a directory in parent, or in the one for temporary files when
+// parent is empty.
+func MakeIn(parent, pattern string) (dir string, remove func(), err error) {
+	return makeIn(parent, pattern, func() {})
+}
+
+func makeIn(parent, pattern string, end func()) (dir string, remove func(), err error) {
 	made.Lock()
 	defer made.Unlock()
 	if made.ended {
@@ -30,7 +40,7 @@ func Make(pattern string) (dir string, remove func(), err error) {
 	}
 	// Before there is anything to leave: the handler waits for the lock.
 	if len(made.dirs) == 0 {
-		made.dirs, made.signals = map[string]bool{}, make(chan os.Signal, 1)
+		made.dirs, made.signals = map[string]func(){}, make(chan os.Signal, 1)
 		for _, s := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 			// nohup ignores one, and Notify would undo that.
 			if !signal.Ignored(s) {
@@ -39,20 +49,54 @@ func Make(pattern string) (dir string, remove func(), err error) {
 		}
 		go endOnSignal(made.signals)
 	}
-	if dir, err = os.MkdirTemp("", pattern); err != nil {
+	//golyze:ignore local/tempdir this package removes it
+	if dir, err = os.MkdirTemp(parent, pattern); err != nil {
 		releaseIfNone()
 		return "", nil, err
 	}
-	made.dirs[dir] = true
+	made.dirs[dir] = end
 	return dir, func() {
 		made.Lock()
 		defer made.Unlock()
-		if made.dirs[dir] {
+		if _, ok := made.dirs[dir]; ok {
 			Remove(dir)
 			delete(made.dirs, dir)
 			releaseIfNone()
 		}
 	}, nil
+}
+
+// Own is Make for a directory that also takes the other temporary files of this
+// process and of the commands that it starts, until remove is called. It is for
+// libraries that make such files by themselves, as go/packages does for an
+// overlay. The environment belongs to the whole process, so nothing else may need
+// it meanwhile. When a signal ends golyze, end is called first: it ends what could
+// make the directory again.
+func Own(pattern string, end func()) (dir string, remove func(), err error) {
+	dir, removeDir, err := makeIn("", pattern, end)
+	if err != nil {
+		return "", nil, err
+	}
+	var restore []func() error
+	remove = func() {
+		for _, f := range restore {
+			_ = f()
+		}
+		removeDir()
+	}
+	for _, name := range []string{"TMPDIR", "GOTMPDIR"} {
+		was, set := os.LookupEnv(name)
+		if set {
+			restore = append(restore, func() error { return os.Setenv(name, was) })
+		} else {
+			restore = append(restore, func() error { return os.Unsetenv(name) })
+		}
+		if err := os.Setenv(name, dir); err != nil {
+			remove()
+			return "", nil, err
+		}
+	}
+	return dir, remove, nil
 }
 
 // MkdirIn makes the directory name, which is somewhere in dir, and those between
@@ -104,6 +148,9 @@ func RemoveAll() {
 }
 
 func removeAll() {
+	for _, end := range made.dirs {
+		end()
+	}
 	for dir := range made.dirs {
 		Remove(dir)
 	}
