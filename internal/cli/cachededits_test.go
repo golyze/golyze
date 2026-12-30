@@ -99,6 +99,11 @@ func TestCachedEdits(t *testing.T) {
 		{name: "only file back in a module that is replaced by one in testdata", rules: []string{deprecated}, files: insideTagged, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/tag/tag.go": added}}},
 		{name: "package added in the module of the rules", rules: []string{deprecated}, files: ruleModule, dir: "m/.golyze/rules", edit: cachetest.Edit{Write: cachetest.Files{"m/.golyze/rules/added/added.go": added}}},
 		{name: "file added to a replaced module", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
+		{name: "function body edited in a replaced module", rules: []string{"govet/printf: error"}, files: cachetest.Files{
+			"lib/log.go":   "package lib\n\nimport \"example.com/lib/out\"\n\nfunc Logf(format string, args ...any) { out.Printf(format, args...) }\n",
+			"lib/out/o.go": "package out\n\nimport \"fmt\"\n\nfunc Printf(format string, args ...any) { fmt.Printf(format, args...) }\n",
+			"m/a/uses.go":  "package a\n\nimport \"example.com/lib\"\n\nfunc Uses() { lib.Logf(\"%d\", \"x\") }\n",
+		}, edit: cachetest.Edit{Write: cachetest.Files{"lib/out/o.go": "package out\n\nfunc Printf(format string, args ...any) {}\n"}}},
 		{name: "only file of a replaced module deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}},
 		{name: "only file of an imported package in a directory with _ deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/_x/x.go"}}},
 		{name: "replacement changed", rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/go.mod", "../lib", "../lib2")}},

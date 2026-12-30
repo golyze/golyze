@@ -255,12 +255,12 @@ func purity(pass *analysis.Pass) (any, error) {
 		check(fn)
 	}
 
-	return &LazyResult{facts: pass.AllObjectFacts}, nil
+	return &LazyResult{pass}, nil
 }
 
 func result(pass *analysis.Pass) (any, error) {
 	out := Result{}
-	for _, fact := range pass.ResultOf[Lazy].(*LazyResult).facts() {
+	for _, fact := range pass.ResultOf[Lazy].(*LazyResult).pass.AllObjectFacts() {
 		out[fact.Object.(*types.Func)] = fact.Fact.(*IsPure)
 	}
 	return out, nil

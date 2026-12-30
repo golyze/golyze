@@ -39,9 +39,17 @@ dependency for each package: only checks of root packages read them. The
 `Analyzer` of upstream in the same package makes these maps from `Lazy`, for
 the Go rules that use it. It has no `FactTypes` itself, since `analysis.Validate`
 refuses a type of facts that two analyzers have.
-`code.MayHaveSideEffectsFunc` serves the checks that use `purity.Lazy`. The
-result of the `nilness` analyzer collects its facts on first use too, behind
-the methods of upstream.
+`code.MayHaveSideEffectsFunc` serves the checks that use `purity.Lazy`.
+
+A question about a function of another module makes golyze analyze that function
+(`internal/driver/ondemand.go`), so the analyzers ask few of them.
+`purity.Lazy` and the result of `nilness` read a fact when a check asks for it,
+where upstream collects those of all dependencies. `nilness` finds out about a
+callee only when a value that the caller returns depends on it, and about a function
+that is not exported only when a check of its package asks. SA4023 asks twice: first
+whether a result is never nil, for which a callee that returns a literal nil needs no
+analysis, and in full only when it would report the comparison. SA5012 looks at
+the length of the argument first. The findings are the same.
 
 `go/types/typeutil`'s `NewTypeSet` and `CoreType` answer for a type that is
 neither an interface, a type parameter, a union nor invalid without
@@ -49,7 +57,8 @@ neither an interface, a type parameter, a union nor invalid without
 
 `go/ir` gains `Package.SkipInit`, which leaves chosen package-level
 initializers out of the package's init function; golyze sets it for those of
-generated files.
+generated files. It also gains `Package.Declare`, for the objects that a function
+refers to when it is built without the rest of its package.
 
 SA1016 offers no fix that would leave `signal.Notify`, `Ignore` or `Reset`
 without signals, since they then act on every signal, and offers `SIGTERM`

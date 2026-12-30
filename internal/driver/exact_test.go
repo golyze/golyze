@@ -38,7 +38,8 @@ func TestExactCopiesShare(t *testing.T) {
 		}
 		return p
 	}
-	dep := pkg("dep", "func Stop() { panic(1) }\nfunc Go() {}\n")
+	// Functions that call each other get no fact when a linted package asks for one.
+	dep := pkg("dep", "func Stop() { stop(); panic(1) }\nfunc stop() { Stop() }\nfunc Go() {}\n")
 	same := pkg("same", "import \"dep\"\nfunc F() { dep.Go(); println() }\n", dep)
 	differs := pkg("differs", "import \"dep\"\nfunc F(x bool) { if x { dep.Stop() }; println() }\n", dep)
 

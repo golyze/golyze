@@ -631,6 +631,34 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: facts from the bodies of other modules, for the functions that are asked about
+
+This one buys findings, not time. A call of a printf wrapper in another module is now
+checked, and code after a call that never returns is no longer taken as reachable
+([Facts and dependency packages](design.md#facts-and-dependency-packages)). Until now
+these facts were left out, because computing them for whole packages makes a cold run
+1.5 to 1.9 times as long, and 4.2 times on prometheus.
+
+Cold runs of the recommended rules, 4 CPUs on linux/amd64, medians of 5 to 20 runs that
+alternate with main:
+
+| Repository | main | Facts on demand | CPU time |
+|---|---|---|---|
+| golangci-lint | 0.96s | 0.99s | +1 to +4% |
+| caddy | 1.11s | 1.16s | +3 to +4% |
+| helm | 1.25s | 1.30s | +4% |
+| prometheus | 3.68s | 3.75s | +1% |
+
+The first version took 7 to 12% more CPU time. Most of that was nilness, which SA4023
+reads: it followed every call that a returned value depends on, through as many
+modules as it leads. It now asks first whether a result is never nil. A function that
+returns a literal nil answers that by its syntax, which ends most of these chains, and
+only a comparison that SA4023 would report is looked at in full. Functions that are not
+exported wait until a check of their package asks.
+
+The 24, 19, 2 and 220 findings in these repositories stay the same: a released project
+has fixed what the facts find.
+
 ### 2026-12-30: a new listing after an edit reads only what can have changed
 
 An edit that changes the imports needs a new listing, and golyze read the directory

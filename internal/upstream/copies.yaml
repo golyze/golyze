@@ -43,13 +43,18 @@ copies:
       analysis/facts/deprecated/deprecated.go:
         change: Analyzer takes the facts from Lazy, which also says which packages belong to a module.
       analysis/facts/nilness/nilness.go:
-        change: Collects the facts on first use.
+        change: >-
+          Reads each fact when it is asked for, and finds out about a callee only when a
+          result of the caller depends on it, and about an unexported function only when a
+          check asks. A fact to import says how much of it matters.
       analysis/facts/purity/purity.go:
         change: Analyzer takes the facts from Lazy.
       analysis/report/report.go:
         change: Does not count the output of cgo as generated when it leaves out generated files.
       go/ir/builder.go:
         change: Leaves out the initializers that Package.SkipInit names.
+      go/ir/create.go:
+        change: Adds Package.Declare.
       go/ir/ssa.go:
         change: Adds Package.SkipInit.
       go/types/typeutil/typeparams.go:
@@ -78,10 +83,12 @@ copies:
         change: Uses purity.Lazy.
       staticcheck/sa4018/sa4018.go:
         change: Uses purity.Lazy.
+      staticcheck/sa5012/sa5012.go:
+        change: Reads the fact about a parameter only when the argument has an odd length.
     own:
       GOLYZE.md: About the copy.
       analysis/facts/deprecated/lazy.go: The deprecation facts, collected on first use.
-      analysis/facts/purity/lazy.go: The purity facts, collected on first use.
+      analysis/facts/purity/lazy.go: The purity facts, read when a check asks for one.
       golyze/typeindex/typeindex.go: Exposes the type index that the checks share.
 
   staticcheck:

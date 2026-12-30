@@ -34,6 +34,7 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
+	"golang.org/x/tools/go/types/objectpath"
 
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/load"
@@ -174,6 +175,10 @@ type Finished struct {
 	// not known in the packages that this one depends on.
 	Refers     []types.Object
 	DotImports []string
+	// Asked are packages of other modules that may have edits, whose bodies were read
+	// for facts about functions of theirs (see onDemand). The package depends on those
+	// and on the bodies of what they import.
+	Asked []*load.Package
 	// Reused: the bodies are those of a root with the package's tests, which can
 	// refer to packages that this one does not depend on.
 	Reused bool
@@ -291,6 +296,8 @@ type node struct {
 
 	given   []byte // facts from Options.Facts
 	shipped []byte // facts from Options.StdFacts
+	// hasShipped: Options.StdFacts has the package.
+	hasShipped bool
 
 	// On roots, when Options.Skip is set: views holds the copy of each
 	// view, copyOf the reverse, and local the analyzers that take views'
@@ -323,6 +330,12 @@ type node struct {
 	// result of one that did.
 	twins   map[*analysis.Analyzer]*analysis.Analyzer
 	differs map[*analysis.Analyzer]bool
+	// asked has what onDemand found out about functions of this package, and asks the
+	// packages that the analyzers of this one asked it about.
+	onDemand *onDemand
+	askOnce  sync.Once
+	asked    *asked
+	asks     map[*load.Package]bool
 	// works says what each run is counted as, with Options.Timer.
 	works map[*analysis.Analyzer]*Work
 	plan  *workPlan
@@ -429,6 +442,7 @@ func Run(g *load.Graph, o Options) *Result {
 	for c, rc := range copied.byCopy {
 		enabled[c] = enabled[rc.orig]
 	}
+	demand := &onDemand{o: o, copts: copts, exact: exact}
 	// Every package a root imports is needed for its types; with facts,
 	// the fact analyzers also run on all of them.
 	nodes := map[*load.Package]*node{}
@@ -447,6 +461,7 @@ func Run(g *load.Graph, o Options) *Result {
 			exact:     exact,
 			twins:     exact.twinsAmong(run),
 			differs:   map[*analysis.Analyzer]bool{},
+			onDemand:  demand,
 		}
 		n.readers.Store(1)
 		if mode == check.ModeDecl {
@@ -521,6 +536,7 @@ func Run(g *load.Graph, o Options) *Result {
 		if p.Standard && !roots[p] && o.StdTypes != nil && len(run) == 0 {
 			n.export = o.StdTypes(p)
 		}
+		n.hasShipped = hasShipped
 		if hasGiven || hasShipped {
 			n.given, n.shipped = given, shipped
 			for _, a := range withFacts {
@@ -603,6 +619,7 @@ func Run(g *load.Graph, o Options) *Result {
 				f.Bodies = n.source.unit.Types
 			}
 		}
+		f.Asked = n.asksOfAll()
 		var err error
 		if len(n.run)+len(n.takes()) > 0 && n.unit.Types != nil {
 			f.Facts, f.FactsDigest, err = encodeFacts(n)
@@ -671,10 +688,10 @@ func Run(g *load.Graph, o Options) *Result {
 			}
 		}
 	}
-	typeCheck := func(n *node) {
+	typeCheckWith := func(n *node, find func(*load.Package) *node) {
 		p, u := n.unit.Pkg, n.unit
 		for _, dep := range n.imports() {
-			if dn := nodes[dep]; dn != nil {
+			if dn := find(dep); dn != nil {
 				u.Import(dn.unit)
 			}
 		}
@@ -700,7 +717,7 @@ func Run(g *load.Graph, o Options) *Result {
 					for _, dep := range p.Imports {
 						if dep.PkgPath == "unsafe" {
 							imps = append(imps, types.Unsafe)
-						} else if dn := nodes[dep]; dn != nil && dn.unit.Types != nil {
+						} else if dn := find(dep); dn != nil && dn.unit.Types != nil {
 							imps = append(imps, dn.unit.Types)
 						}
 					}
@@ -731,7 +748,7 @@ func Run(g *load.Graph, o Options) *Result {
 					pkg.MarkComplete()
 					return pkg
 				}
-				if dn := nodes[dep]; dn != nil {
+				if dn := find(dep); dn != nil {
 					return dn.unit.Types
 				}
 				return nil
@@ -758,6 +775,100 @@ func Run(g *load.Graph, o Options) *Result {
 				n.open, n.syntax = n.syntax.mayNotBeNilAmong(u.Info), nil
 			}
 		}
+	}
+	typeCheck := func(n *node) { typeCheckWith(n, func(p *load.Package) *node { return nodes[p] }) }
+	demand.owner = func(p *types.Package) *node {
+		if v, ok := byTypes.Load(p); ok {
+			return v.(*node)
+		}
+		return nil
+	}
+	// late has the packages that only bodies refer to, which were left out.
+	late := map[*load.Package]*node{}
+	var lateMu sync.Mutex
+	var checked func(d *load.Package) *types.Package
+	checked = func(d *load.Package) *types.Package {
+		if n := nodes[d]; n != nil && !n.skipped {
+			return n.unit.Types
+		}
+		if n := late[d]; n != nil {
+			return n.unit.Types
+		}
+		n := newNode(d, check.ModeAPI, nil)
+		late[d] = n
+		if d.Standard && o.StdTypes != nil {
+			n.export = o.StdTypes(d)
+		}
+		if d.Standard && o.StdFacts != nil {
+			n.shipped, n.hasShipped = o.StdFacts(d)
+		}
+		for _, a := range withFacts {
+			if d.Standard && len(a.FactTypes) > 0 {
+				n.facts[a] = newExports()
+			}
+		}
+		n.prunable = !d.Standard
+		parse(n)
+		for _, dd := range n.imports() {
+			checked(dd)
+		}
+		typeCheckWith(n, func(d *load.Package) *node {
+			if n := nodes[d]; n != nil && !n.skipped {
+				return n
+			}
+			return late[d]
+		})
+		return n.unit.Types
+	}
+	demand.node = func(d *load.Package) *node {
+		if n := nodes[d]; n != nil && !n.skipped {
+			return n
+		}
+		lateMu.Lock()
+		defer lateMu.Unlock()
+		return late[d]
+	}
+	demand.types = func(d *load.Package) *types.Package {
+		if n := nodes[d]; n != nil && !n.skipped {
+			return n.unit.Types
+		}
+		lateMu.Lock()
+		defer lateMu.Unlock()
+		return checked(d)
+	}
+	demand.wholePackage = func(a *analysis.Analyzer, on *node) map[objKey]analysis.Fact {
+		if on.unit.Pkg.Cgo {
+			return nil
+		}
+		m := newBodiesNode(on, bodyPlan, newNode)
+		m.parseBodies(g, copts, true)
+		if m.factless {
+			return nil
+		}
+		lateMu.Lock()
+		for _, d := range m.imports() {
+			checked(d)
+		}
+		typeCheckWith(m, func(d *load.Package) *node {
+			if n := nodes[d]; n != nil && !n.skipped {
+				return n
+			}
+			return late[d]
+		})
+		lateMu.Unlock()
+		for _, a := range Closure([]*analysis.Analyzer{a}) {
+			_, _ = runAction(o, m, a, &byTypes, enabled, slow)
+		}
+		var enc objectpath.Encoder
+		out := map[objKey]analysis.Fact{}
+		for k, f := range m.facts[a].own.obj {
+			if path, err := enc.For(k.obj); err == nil {
+				if obj, err := objectpath.Object(on.unit.Types, path); err == nil {
+					out[objKey{obj, k.t}] = f
+				}
+			}
+		}
+		return out
 	}
 	for _, p := range order {
 		n := nodes[p]
@@ -1151,13 +1262,13 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 	}
 	// compare notes in n.differs when a copy reads another fact about on than
 	// its twin does, whose runs on n and all that n imports are over.
-	compare := func(on *node, read func(factSet) (analysis.Fact, bool)) {
+	compare := func(on *node, read func(a *analysis.Analyzer) (analysis.Fact, bool)) {
 		twin := n.twins[a]
 		if twin == nil || on == n {
 			return
 		}
-		f, ok := read(on.readFacts(n, a))
-		if g, had := read(on.readFacts(n, twin)); had != ok || !reflect.DeepEqual(f, g) {
+		f, ok := read(a)
+		if g, had := read(twin); had != ok || !reflect.DeepEqual(f, g) {
 			n.setDiffers(a)
 		}
 	}
@@ -1184,12 +1295,15 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		if on == nil {
 			return false
 		}
-		read := func(s factSet) (analysis.Fact, bool) {
-			f, ok := s.obj[objKey{obj, reflect.TypeOf(fact)}]
+		read := func(a *analysis.Analyzer) (analysis.Fact, bool) {
+			f, ok := on.readFacts(n, a).obj[objKey{obj, reflect.TypeOf(fact)}]
+			if !ok && on != n && n.onDemand.eligible(a, on) {
+				return n.ask(a, on, obj, fact)
+			}
 			return f, ok
 		}
 		compare(on, read)
-		f, ok := read(on.readFacts(n, a))
+		f, ok := read(a)
 		if ok {
 			reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(f).Elem())
 		}
@@ -1206,12 +1320,12 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		if on == nil {
 			return false
 		}
-		read := func(s factSet) (analysis.Fact, bool) {
-			f, ok := s.pkg[reflect.TypeOf(fact)]
+		read := func(a *analysis.Analyzer) (analysis.Fact, bool) {
+			f, ok := on.readFacts(n, a).pkg[reflect.TypeOf(fact)]
 			return f, ok
 		}
 		compare(on, read)
-		f, ok := read(on.readFacts(n, a))
+		f, ok := read(a)
 		if ok {
 			reflect.ValueOf(fact).Elem().Set(reflect.ValueOf(f).Elem())
 		}

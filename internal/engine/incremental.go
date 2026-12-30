@@ -44,6 +44,10 @@ type pkgEntry struct {
 	// to those lines.
 	Shown []shownDeclaration
 	Refs  []byte // an encoded refSet
+	// Bodies are packages of other modules whose function bodies the outcome or the
+	// facts come from, with those that they import. The entry holds while their sources
+	// are the same. The ones that no edit can change (frozenAPIs) are not among them.
+	Bodies bodiesRead
 	// Config is scope.wholeKey, when the entry depends on more of the
 	// configurations than its key covers.
 	Config cache.Key

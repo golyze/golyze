@@ -233,15 +233,13 @@ func TestFindingsWithoutOtherRules(t *testing.T) {
 	}
 	want := of(t, "")
 	all := strings.Join(want[0], "\n")
-	for _, s := range []string{"fmt.Printf format %d", "govet/lostcancel"} {
+	for _, s := range []string{"fmt.Printf format %d", "Logf format", "impossible condition", "SA4017", "SA4023", "SA5012"} {
 		if !strings.Contains(all, s) {
 			t.Errorf("no finding with %q in:\n%s", s, all)
 		}
 	}
-	for _, s := range []string{"Logf format", "impossible condition", "SA4017", "SA4023", "SA5012"} {
-		if strings.Contains(all, s) {
-			t.Errorf("a finding with %q, which needs a fact about the dependency, in:\n%s", s, all)
-		}
+	if strings.Contains(all, "govet/lostcancel") {
+		t.Errorf("a finding after a call that never returns, which a fact about the dependency tells, in:\n%s", all)
 	}
 	for _, rule := range []string{"local/nothing", "local/ssa"} {
 		t.Run(rule, func(t *testing.T) {

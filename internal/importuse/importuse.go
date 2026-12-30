@@ -3,6 +3,7 @@
 package importuse
 
 import (
+	"go/ast"
 	"go/types"
 
 	"golang.org/x/tools/go/analysis"
@@ -39,6 +40,48 @@ func Referenced(pass *analysis.Pass) map[*types.Package][]types.Object {
 			}
 		case *types.Var:
 			add(obj)
+		}
+	}
+	return out
+}
+
+// Apart reports whether files are the one that check.CheckFunction makes for a function,
+// which starts where its declaration does.
+func Apart(files []*ast.File) bool {
+	return len(files) == 1 && len(files[0].Decls) == 1 && files[0].Package == files[0].Decls[0].Pos()
+}
+
+// Undeclared returns the functions, methods and variables of the package itself that the
+// files refer to but do not declare. Only an analysis of a part of the package has some.
+func Undeclared(pass *analysis.Pass) []types.Object {
+	if !Apart(pass.Files) {
+		return nil
+	}
+	var out []types.Object
+	seen := map[types.Object]bool{}
+	for _, obj := range pass.TypesInfo.Defs {
+		seen[obj] = true
+	}
+	for _, obj := range pass.TypesInfo.Uses {
+		if obj.Pkg() != pass.Pkg {
+			continue
+		}
+		switch o := obj.(type) {
+		case *types.Func:
+			obj = o.Origin()
+			if recv := o.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+				continue
+			}
+		case *types.Var:
+			if o.Parent() != pass.Pkg.Scope() {
+				continue
+			}
+		default:
+			continue
+		}
+		if !seen[obj] {
+			seen[obj] = true
+			out = append(out, obj)
 		}
 	}
 	return out

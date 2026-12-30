@@ -3,7 +3,6 @@ package purity
 import (
 	"go/types"
 	"reflect"
-	"sync"
 
 	"honnef.co/go/tools/internal/passes/buildir"
 
@@ -21,22 +20,13 @@ var Lazy = &analysis.Analyzer{
 	ResultType: reflect.TypeFor[*LazyResult](),
 }
 
-// LazyResult holds the purity facts the pass sees. It collects them on first
-// use: only checks of root packages ask, and collecting every fact of every
-// dependency for each package was most of the analyzer's time.
+// LazyResult answers from the purity facts the pass sees, one function at a
+// time: only checks of root packages ask, and about few functions.
 type LazyResult struct {
-	once  sync.Once
-	facts func() []analysis.ObjectFact
-	pure  map[*types.Func]bool
+	pass *analysis.Pass
 }
 
 // Pure reports whether fn is pure.
 func (r *LazyResult) Pure(fn *types.Func) bool {
-	r.once.Do(func() {
-		r.pure = map[*types.Func]bool{}
-		for _, fact := range r.facts() {
-			r.pure[fact.Object.(*types.Func)] = true
-		}
-	})
-	return r.pure[fn]
+	return fn != nil && r.pass.ImportObjectFact(fn, new(IsPure))
 }

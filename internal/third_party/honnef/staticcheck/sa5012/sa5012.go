@@ -107,16 +107,13 @@ func flagSliceLens(pass *analysis.Pass) {
 					if !ok {
 						continue
 					}
-					param := callee.Signature.Params().At(argi)
-					if !pass.ImportObjectFact(param, &tag) {
-						continue
-					}
-
 					// TODO handle stubs
 
-					// we know the argument has to have even length.
-					// now let's try to find its length
-					if n := findSliceLength(arg); n > -1 && n%2 != 0 {
+					// The length first: an odd one is rare, and finding out
+					// whether the parameter has the fact costs more (golyze).
+					param := callee.Signature.Params().At(argi)
+					if n := findSliceLength(arg); n > -1 && n%2 != 0 && pass.ImportObjectFact(param, &tag) {
+						// we know the argument has to have even length.
 						src := call.Source().(*ast.CallExpr).Args[argi]
 						sig := call.Common().Signature()
 						var label string
