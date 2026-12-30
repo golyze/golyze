@@ -235,7 +235,9 @@ func (t trimmer) old(e os.DirEntry) bool {
 
 // MkdirTemp makes a directory to prepare an entry in, which is then renamed into
 // place in root. Trim knows its name, should the run be killed before.
-func MkdirTemp(root string) (string, error) { return os.MkdirTemp(root, tmpName) }
+func MkdirTemp(root string) (string, error) {
+	return os.MkdirTemp(root, tmpName) //golyze:ignore local/tempdir Trim removes it
+}
 
 // MkdirHeld is MkdirTemp for a kind that KeepLast is called for, which removes the
 // directory once held is closed. held is nil where files cannot be locked.

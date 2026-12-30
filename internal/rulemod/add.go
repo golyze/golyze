@@ -80,7 +80,7 @@ func Add(m Module, queries []string, taken func(name string) error) (change *Cha
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	defer func() { err = errors.Join(err, d.close()) }()
+	defer d.close()
 	start, err := d.save()
 	if err != nil {
 		return nil, nil, nil, err
@@ -543,6 +543,11 @@ func analyzerNames(pkgs loaded, p *packages.Package, o offer) []string {
 // Names returns the names of the rules that the modules in dirs have, as far
 // as their source shows them.
 func Names(dirs []string) ([]string, error) {
+	_, remove, err := ownTemp()
+	if err != nil {
+		return nil, err
+	}
+	defer remove()
 	var out []string
 	for _, dir := range dirs {
 		pkgs, err := loadPackages(dir, []string{"-mod=readonly"}, nil, []string{"."})
@@ -659,7 +664,7 @@ func New(m Module, name string) (created *Created, err error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, d.close()) }()
+	defer d.close()
 	withRule, err := src.add(t.Var, "", "")
 	if err != nil {
 		return nil, err

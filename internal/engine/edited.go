@@ -38,6 +38,7 @@ func newEdited(temp string, texts map[string][]byte) (*edited, error) {
 	if len(texts) == 0 {
 		return e, nil
 	}
+	//golyze:ignore local/tempdir temp is a directory that the golyze which passed the texts removes
 	dir, err := os.MkdirTemp(temp, "golyze-fix-")
 	if err != nil {
 		return nil, err

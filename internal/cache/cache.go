@@ -134,7 +134,7 @@ func (s *Store) Put(kind Kind, k Key, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(p), tmpName)
+	f, err := os.CreateTemp(filepath.Dir(p), tmpName) //golyze:ignore local/tempdir Trim removes it
 	if err != nil {
 		return err
 	}

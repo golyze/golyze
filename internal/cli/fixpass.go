@@ -203,15 +203,16 @@ func newPassResult(run *engine.Result) *passResult {
 	return res
 }
 
-// interruptible removes temp when golyze is stopped by a signal, which waits
-// for hold.
+// interruptible has a directory for temporary files, which it removes at its end or
+// when golyze is stopped by a signal. The signal waits for hold.
 type interruptible struct {
+	temp    string
 	hold    sync.Mutex
 	signals chan os.Signal
 	pipes   chan os.Signal
 }
 
-func newInterruptible(temp string) *interruptible {
+func newInterruptible() (*interruptible, error) {
 	i := &interruptible{signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1)}
 	// Nobody receives it: when the reader of stderr is gone, the fixes are
 	// applied all the same.
@@ -222,13 +223,15 @@ func newInterruptible(temp string) *interruptible {
 			signal.Notify(i.signals, s)
 		}
 	}
+	i.hold.Lock() // a signal from here on finds temp
+	defer i.hold.Unlock()
 	go func() {
 		s, ok := <-i.signals
 		if !ok {
 			return
 		}
 		i.hold.Lock()
-		_ = os.RemoveAll(temp)
+		_ = os.RemoveAll(i.temp)
 		tempdir.RemoveAll()
 		if s == syscall.SIGQUIT {
 			// Go prints what the process was doing.
@@ -242,10 +245,17 @@ func newInterruptible(temp string) *interruptible {
 		}
 		os.Exit(code)
 	}()
-	return i
+	var err error
+	//golyze:ignore local/tempdir the goroutine above removes it
+	if i.temp, err = os.MkdirTemp("", tempPrefix); err != nil {
+		i.end()
+		return nil, err
+	}
+	return i, nil
 }
 
 func (i *interruptible) end() {
+	_ = os.RemoveAll(i.temp) // while a signal still finds it
 	signal.Stop(i.signals)
 	signal.Stop(i.pipes)
 	close(i.signals)

@@ -155,14 +155,16 @@ func TestInterruptibleIgnoresWhatWasIgnored(t *testing.T) {
 		return
 	}
 	signal.Ignore(syscall.SIGHUP)
-	temp := t.TempDir()
-	stop := newInterruptible(temp)
+	stop, err := newInterruptible()
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer stop.end()
 	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
-	if _, err := os.Stat(temp); err != nil {
+	if _, err := os.Stat(stop.temp); err != nil {
 		t.Error(err)
 	}
 }

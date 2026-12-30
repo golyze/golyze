@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/tempdir"
 )
 
 // Header is a file that the C compiler read for the preambles of a package, with
@@ -176,11 +177,11 @@ func scanHeaders(ctx context.Context, g *Graph, o Options, p *Package, flags []s
 	// Like the cgo tool, compile a file outside the package directory, and name
 	// that directory last. From standard input, the compiler would look for "..."
 	// there first, and name another header than the one that cgo reads.
-	dir, err := os.MkdirTemp(o.TempDir, "golyze-headers-")
+	dir, remove, err := tempdir.MakeIn(o.TempDir, "golyze-headers-")
 	if err != nil {
 		return headerScan{}
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer remove()
 	system := map[string]bool{}
 	var mu sync.Mutex
 	var failed error

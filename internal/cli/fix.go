@@ -103,12 +103,10 @@ type fixing struct {
 // apply finds what the fixes of a run's findings change, and writes it unless
 // a diff was asked for. hold keeps signals from ending the process.
 func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer) (files []fix.File, fixed []report.Issue, err error) {
-	temp, err := os.MkdirTemp("", tempPrefix)
+	stop, err := newInterruptible()
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = os.RemoveAll(temp) }()
-	stop := newInterruptible(temp)
 	defer stop.end()
 	o := f.options
 	fx := &fixer{
@@ -120,7 +118,7 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 	}
 	fx.lint = func(edited map[string][]byte) (*passResult, error) {
 		return lintPass(passRequest{
-			passFiles: passFiles{Edited: edited, Temp: temp}, Patterns: o.Patterns, Config: f.config, CacheDir: o.CacheDir, Procs: o.Procs, Verbose: o.Log != nil,
+			passFiles: passFiles{Edited: edited, Temp: stop.temp}, Patterns: o.Patterns, Config: f.config, CacheDir: o.CacheDir, Procs: o.Procs, Verbose: o.Log != nil,
 			Compare: o.Compare, Baseline: o.Baseline && !f.flags.recorded, Rules: o.Rules,
 		}, stderr, f.warn)
 	}

@@ -50,7 +50,7 @@ func (d *draft) inCopy(pkgPath string) error {
 	if !slices.ContainsFunc(f.Require, func(r *modfile.Require) bool { return r.Mod.Path == copyModule }) {
 		return nil
 	}
-	queue, err := packages.Load(&packages.Config{
+	queue, err := loadAll(&packages.Config{
 		Mode:       packages.NeedName | packages.NeedImports | packages.NeedDeps,
 		Dir:        d.dir,
 		Env:        goEnv(),

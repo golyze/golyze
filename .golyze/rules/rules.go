@@ -17,6 +17,7 @@ var Analyzers = []*analysis.Analyzer{
 	LinterInput,
 	ModuleRoot,
 	RawError,
+	TempDir,
 }
 
 // calls returns the Run of a rule that reports the calls that bad picks out.
