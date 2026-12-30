@@ -14,7 +14,9 @@ import (
 var Analyzers = []*analysis.Analyzer{
 	AdjustedPosition,
 	GlobDir,
+	GoCommand,
 	LinterInput,
+	MapOrder,
 	ModuleRoot,
 	RawError,
 	TempDir,

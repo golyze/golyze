@@ -13,7 +13,6 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
-	"github.com/golyze/golyze/internal/linters"
 )
 
 type prints struct{ Yes bool }
@@ -58,7 +57,7 @@ func printsRule(name string) *analysis.Analyzer {
 // that use those analyzers.
 func TestGoRuleNamedAsBuiltIn(t *testing.T) {
 	var every []*analysis.Analyzer
-	for _, l := range linters.All() {
+	for _, l := range builtIn() {
 		for _, c := range l.Checks {
 			every = append(every, c.Analyzer)
 		}

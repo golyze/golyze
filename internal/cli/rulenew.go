@@ -1,13 +1,13 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -21,6 +21,7 @@ import (
 	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/gocmd"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/rulemod"
@@ -301,9 +302,7 @@ func (p *rulePlace) write(c *rulemod.Change) error {
 // inWorkspace reports whether the go command takes dir for a part of a
 // workspace.
 func inWorkspace(dir string) bool {
-	cmd := exec.Command("go", "env", "GOWORK")
-	cmd.Dir = dir
-	out, err := cmd.Output()
+	out, err := gocmd.In{Dir: dir}.Output(context.Background(), "env", "GOWORK")
 	work := strings.TrimSpace(string(out))
 	return err == nil && work != "" && work != "off"
 }

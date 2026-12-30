@@ -23,6 +23,8 @@ func fillExported(t *testing.T, v reflect.Value) {
 			v.SetString(string(rune('a' + n)))
 		case reflect.Int, reflect.Int64:
 			v.SetInt(int64(n))
+		case reflect.Uint32, reflect.Uint64:
+			v.SetUint(uint64(n))
 		case reflect.Uint8:
 			v.SetUint(uint64(n%255 + 1))
 		case reflect.Bool:
@@ -33,6 +35,17 @@ func fillExported(t *testing.T, v reflect.Value) {
 			}
 			for i := range v.Len() {
 				fill(v.Index(i))
+			}
+		case reflect.Pointer:
+			v.Set(reflect.New(v.Type().Elem()))
+			fill(v.Elem())
+		case reflect.Map:
+			v.Set(reflect.MakeMap(v.Type()))
+			for range 2 {
+				key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+				fill(key)
+				fill(value)
+				v.SetMapIndex(key, value)
 			}
 		case reflect.Struct:
 			for i := range v.NumField() {

@@ -1,9 +1,11 @@
 package changed
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -75,7 +77,7 @@ func (g *gitNames) find(root, name string) string {
 // under a name that git does not have, or "".
 func (g *gitNames) otherName(root, dir, name string) string {
 	var here os.FileInfo
-	for other := range g.in[dir] {
+	for _, other := range slices.Sorted(maps.Keys(g.in[dir])) {
 		if !strings.EqualFold(name, other) && (isASCII(name) || isASCII(other)) {
 			continue
 		}

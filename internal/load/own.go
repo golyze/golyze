@@ -12,7 +12,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -286,10 +285,7 @@ func (c *ownContextCall) stop() {
 // go env does not show: the tool tags (experiments on by default, the
 // architecture level) and the release tags.
 func ownContext(ctx context.Context, o Options) (gobuild.Context, error) {
-	cmd := exec.CommandContext(ctx, "go", "list", "-e", "-f", "{{context.CgoEnabled}}|{{join context.ToolTags \",\"}}|{{join context.ReleaseTags \",\"}}", "unsafe")
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	out, err := cmd.Output()
+	out, err := o.goCommand().Output(ctx, "list", "-e", "-f", "{{context.CgoEnabled}}|{{join context.ToolTags \",\"}}|{{join context.ReleaseTags \",\"}}", "unsafe")
 	if err != nil {
 		return gobuild.Context{}, decline("reading the build context: %v", err)
 	}

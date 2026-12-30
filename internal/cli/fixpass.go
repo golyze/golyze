@@ -6,10 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -46,7 +48,7 @@ func (p passFiles) check() error {
 	if !filepath.IsAbs(p.Temp) || !strings.HasPrefix(filepath.Base(p.Temp), tempPrefix) {
 		return fmt.Errorf("%q is no directory for a pass", p.Temp)
 	}
-	for name := range p.Edited {
+	for _, name := range slices.Sorted(maps.Keys(p.Edited)) {
 		if !filepath.IsAbs(name) || filepath.Clean(name) != name {
 			return fmt.Errorf("%q is no path of a file with fixes", name)
 		}

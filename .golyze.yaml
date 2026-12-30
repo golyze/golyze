@@ -8,6 +8,8 @@ rules:
   # In .golyze/rules. Each stands for a mistake made here more than once.
   local/adjustedposition: error
   local/globdir: error
+  local/gocommand: error
+  local/maporder: error
   local/moduleroot: error
   local/rawerror: error
   local/tempdir: error
@@ -199,17 +201,20 @@ overrides:
     rules:
       local/adjustedposition: off
       local/globdir: off
+      local/gocommand: off
       local/linterinput: off
       local/tempdir: off
   # Neither prints for golyze: bench is run by hand on repositories that
   # corpus.json pins, and release by CI to build a release.
   - files: ["bench/**", "release/**"]
     rules:
+      local/gocommand: off
       local/rawerror: off
       local/tempdir: off
   # Tools for the work on golyze, which are not part of it.
   - files: ["internal/cachetest/**", "internal/crashcheck/**", "internal/upstream/**"]
     rules:
+      local/gocommand: off
       local/tempdir: off
 
 ignores:

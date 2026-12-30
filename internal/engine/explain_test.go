@@ -8,7 +8,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/config"
-	"github.com/golyze/golyze/internal/linters"
 )
 
 // Every option that Explain lists is one .golyze.yaml takes.
@@ -18,7 +17,7 @@ func TestExplainedOptionsAreAccepted(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := map[string]any{}
-	for _, l := range linters.All() {
+	for _, l := range builtIn() {
 		for _, chk := range l.Checks {
 			x, err := Explain(t.TempDir(), c, chk.ID())
 			if err != nil {

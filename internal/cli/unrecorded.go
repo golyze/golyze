@@ -199,7 +199,6 @@ func (u *nowUnrecorded) canBeStricter(pending []report.Issue) (bool, error) {
 func (u *nowUnrecorded) asConfigured(modules map[string]string) (*findings, error) {
 	run := u.tree
 	run.warn = func(string) {} // the run with the configuration of now has said it
-	args := []string{"-own", u.c.repo.Root}
 	if run.o.Config != nil {
 		given := run.o.Config.Path
 		if !filepath.IsAbs(given) {
@@ -210,9 +209,9 @@ func (u *nowUnrecorded) asConfigured(modules map[string]string) (*findings, erro
 				return &findings{}, nil // the change made it
 			}
 		}
-		args = append(args, "-config", given)
+		run.config = given
 	}
-	found, err := run.lint(func(*exec.Cmd) {}, args...)
+	found, err := run.lint(func(*exec.Cmd) {}, treeInput{Own: u.c.repo.Root})
 	if _, ok := errors.AsType[*engine.ConfigError](err); ok {
 		return &findings{}, nil // golyze run reported nothing then either
 	}

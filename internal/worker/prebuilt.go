@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -29,6 +28,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/gocmd"
 )
 
 const (
@@ -137,16 +137,13 @@ func archiveSettings() [][2]string {
 // goEnv returns what go env prints for names, outside any workspace and where no
 // go.mod asks for another Go.
 func goEnv(ctx context.Context, env []string, names ...string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "go", append([]string{"env"}, names...)...)
-	cmd.Dir, cmd.Env = string(filepath.Separator), append(slices.Clip(env), "GOWORK=off")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	in := gocmd.In{Dir: string(filepath.Separator), Env: append(slices.Clip(env), "GOWORK=off")}
+	out, err := in.Output(ctx, append([]string{"env"}, names...)...)
 	if ctx.Err() != nil {
 		return nil, context.Cause(ctx)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, err
 	}
 	values := strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(out), "\r", ""), "\n"), "\n")
 	if len(values) != len(names) {
@@ -487,13 +484,9 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 
 // listPackages lists the packages outside the standard library that pkgs need.
 func listPackages(dir string, pkgs, env []string) ([]listedPackage, error) {
-	cmd := exec.Command("go", append([]string{"list", "-e", "-deps", "-json=ImportPath,Standard,GoFiles,CgoFiles,Module"}, pkgs...)...)
-	cmd.Dir, cmd.Env = dir, env
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := gocmd.In{Dir: dir, Env: env}.Output(context.Background(), append([]string{"list", "-e", "-deps", "-json=ImportPath,Standard,GoFiles,CgoFiles,Module"}, pkgs...)...)
 	if err != nil {
-		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, err
 	}
 	var list []listedPackage
 	for dec := json.NewDecoder(bytes.NewReader(out)); dec.More(); {
@@ -552,13 +545,9 @@ func (p *prebuilt) spared(dir string, golyze *modfile.File, env, flags []string)
 	// the packages that have some for stale.
 	const format = "{{.Stale}} {{.Standard}} {{with .Module}}{{.Path}} {{with .Replace}}replaced{{end}}{{end}}"
 	args := slices.Concat([]string{"list", "-e", "-deps", "-f", format}, flags, []string{"."})
-	cmd := exec.Command("go", args...)
-	cmd.Dir, cmd.Env = dir, env
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := gocmd.In{Dir: dir, Env: env}.Output(context.Background(), args...)
 	if err != nil {
-		return 0, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return 0, err
 	}
 	shared := sharedModules(golyze)
 	own := map[string]bool{} // golyze's go.mod has them in a directory

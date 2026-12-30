@@ -19,10 +19,12 @@
 package rulescan
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -214,7 +216,8 @@ func (s *scan) load(o load.Options) error {
 		Refers: func(*load.Package) bool { return false },
 	})
 	scanned := map[*load.Package]*check.Unit{}
-	for p := range s.scanned {
+	byID := func(a, b *load.Package) int { return cmp.Compare(a.ID, b.ID) }
+	for _, p := range slices.SortedFunc(maps.Keys(s.scanned), byID) {
 		u := units[p]
 		if u != nil {
 			// The go command can be newer than golyze, and golang.org/x/tools has files

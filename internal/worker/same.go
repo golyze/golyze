@@ -2,6 +2,7 @@ package worker
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,11 +11,11 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/gocmd"
 	"golang.org/x/mod/modfile"
 )
 
@@ -71,8 +72,8 @@ func (p *builtPackage) notGo() []string {
 // golyze's, can differ between two checkouts at the same time. An error means that
 // the build cannot be compared with others.
 func contentOf(o Options, dir string, src source, mods []string, goLine string, golyze *modfile.File, env []string) (content, error) {
-	goEnv := map[string]string{}
-	out, err := goOutput(dir, env, "env", "-json")
+	goIn, goEnv := gocmd.In{Dir: dir, Env: env}, map[string]string{}
+	out, err := goIn.Output(context.Background(), "env", "-json")
 	if err == nil {
 		err = json.Unmarshal(out, &goEnv)
 	}
@@ -89,7 +90,7 @@ func contentOf(o Options, dir string, src source, mods []string, goLine string, 
 
 	// Without -e, a package that go refuses is an error.
 	const fields = "ImportPath,Dir,Standard,GoFiles,EmbedFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,Module"
-	if out, err = goOutput(dir, env, "list", "-deps", "-json="+fields, "."); err != nil {
+	if out, err = goIn.Output(context.Background(), "list", "-deps", "-json="+fields, "."); err != nil {
 		return content{}, err
 	}
 	// A file gets its stamp before it is read, and is as the stamp says until the one
@@ -169,18 +170,6 @@ func hashFiles(h io.Writer, dir string, names []string) error {
 
 func inDir(path, dir string) bool {
 	return dir != "" && strings.HasPrefix(path, dir+string(filepath.Separator))
-}
-
-func goOutput(dir string, env []string, args ...string) ([]byte, error) {
-	cmd := exec.Command("go", args...)
-	cmd.Dir, cmd.Env = dir, env
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("go %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
-	}
-	return out, nil
 }
 
 // takeSame links the binary of an entry in root whose Info.Same is same into dir, and

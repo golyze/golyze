@@ -1,13 +1,14 @@
 package load
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/golyze/golyze/internal/gocmd"
 	"golang.org/x/mod/modfile"
 )
 
@@ -140,7 +141,7 @@ func goFlags() string {
 	defer asked.Unlock()
 	if asked.from != from {
 		// A failure is not kept. go most likely fails the listing as well.
-		out, err := exec.Command("go", "env", "GOFLAGS").Output()
+		out, err := gocmd.In{}.Output(context.Background(), "env", "GOFLAGS")
 		if err != nil {
 			return ""
 		}

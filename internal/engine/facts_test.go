@@ -21,7 +21,6 @@ import (
 	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
-	"github.com/golyze/golyze/internal/linters"
 )
 
 // lossyFact loses its note when encoded, codedFact keeps it, and nilFact
@@ -236,7 +235,7 @@ func TestKnownFactsEncodeWhole(t *testing.T) {
 		}
 	}
 	var every []*analysis.Analyzer
-	for _, l := range linters.All() {
+	for _, l := range builtIn() {
 		for _, c := range l.Checks {
 			every = append(every, c.Analyzer)
 		}
