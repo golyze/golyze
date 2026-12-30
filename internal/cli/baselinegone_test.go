@@ -96,6 +96,14 @@ func TestRunInASparseCheckout(t *testing.T) {
 	}
 	put(t, map[string]string{"app/b.go": in(remove("New", "c"))})
 	wantRun(t, "new code", 1, "app/b.go:6 govet/unusedresult\n1 finding (1 in the baseline not shown)\n")
+	// A run without other changes sees what changed in git's index, both ways.
+	put(t, map[string]string{"app/b.go": "package app\n"})
+	wantRun(t, "left out", 0, "0 findings (1 in the baseline not shown)\n")
+	git(t, "rm", "-q", "--cached", "--sparse", "lib/lib.go")
+	wantRun(t, "gone from git", 0, goneIn+"0 findings (1 in the baseline not shown)\n")
+	git(t, "reset", "-q", "--", "lib/lib.go")
+	git(t, "update-index", "--skip-worktree", "lib/lib.go")
+	wantRun(t, "back in git", 0, "0 findings (1 in the baseline not shown)\n")
 	// What is really gone is named as ever, and not the other one.
 	put(t, map[string]string{"app/a.go": "package app\n", "app/b.go": in(remove("Inner", "b") + remove("Out", "a"))})
 	wantRun(t, "renamed", 1, "app/b.go:6 govet/unusedresult\n"+gone("In", "app/a.go")+"app/b.go:10 govet/unusedresult\n"+goneIn)

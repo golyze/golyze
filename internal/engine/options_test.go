@@ -170,6 +170,7 @@ func TestLocalOptionDeclarations(t *testing.T) {
 	writeTree(t, dir, map[string]string{".golyze.yaml": "rules:\n  local/go-rule: error\n"})
 	rule := &analysis.Analyzer{Name: "go-rule", Doc: "go-rule", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 	rule.Flags.Int("max", 3, "")
+	rule.Flags.Bool("strict", false, "")
 	GoRules = []*analysis.Analyzer{rule}
 	t.Cleanup(func() { GoRules = nil })
 	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
@@ -190,8 +191,12 @@ func TestLocalOptionDeclarations(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	if want := []string{"local/go-rule max int 3"}; !slices.Equal(got, want) {
+	if want := []string{"local/go-rule max int 3", "local/go-rule strict bool false"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+	err = checks[0].Linter.Configure(map[string]map[string]any{checks[0].Name: {"strict": "yes"}})
+	if want := `local/go-rule: option "strict": want true or false`; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
 

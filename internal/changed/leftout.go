@@ -38,35 +38,59 @@ func (r *Repo) LeftOut() *LeftOut {
 	return l
 }
 
-// LeftOutFiles returns a function that reports whether the file of an entry in the baseline
-// of a module is one that git tracks and leaves out of the working tree. It does not look
-// into the file, unlike Has: a partial clone would have to fetch it. It asks git only for
-// a file that is not there.
-func LeftOutFiles() func(module string, e baseline.Entry) bool {
-	of, by := map[string]*LeftOut{}, map[string]*LeftOut{} // by module, and by repository
-	return func(module string, e baseline.Entry) bool {
-		if e.Older() {
-			return false
-		}
-		if _, err := os.Lstat(filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName())); err == nil {
-			return false
-		}
-		l, known := of[module]
-		if !known {
-			if repo, err := OpenForBase(module); err == nil {
-				if by[repo.Root] == nil {
-					by[repo.Root] = repo.LeftOut()
-				}
-				l = by[repo.Root]
-			}
-			of[module] = l
-		}
-		if l == nil {
-			return false
-		}
-		dir, ok := l.dirOf(module, e)
-		return ok && slices.Contains(l.dirs[dir], path.Join(dir, e.FileName()))
+// LeftOutFiles tells of the entries in the baselines of modules whose file git tracks and
+// leaves out of the working tree. It does not look into the file, unlike LeftOut.Has: a
+// partial clone would have to fetch it. It asks git only for a file that is not there.
+type LeftOutFiles struct {
+	of, by  map[string]*LeftOut // by module, and by repository
+	indexes []baseline.File
+}
+
+// NewLeftOutFiles returns one that has not asked git yet.
+func NewLeftOutFiles() *LeftOutFiles {
+	return &LeftOutFiles{of: map[string]*LeftOut{}, by: map[string]*LeftOut{}}
+}
+
+// Absent reports whether the file of an entry is such a file.
+func (f *LeftOutFiles) Absent(module string, e baseline.Entry) bool {
+	if e.Older() {
+		return false
 	}
+	if _, err := os.Lstat(filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName())); err == nil {
+		return false
+	}
+	l, known := f.of[module]
+	if !known {
+		if repo, err := OpenForBase(module); err == nil {
+			if f.by[repo.Root] == nil {
+				f.stampIndex(repo)
+				f.by[repo.Root] = repo.LeftOut()
+			}
+			l = f.by[repo.Root]
+		}
+		f.of[module] = l
+	}
+	if l == nil {
+		return false
+	}
+	dir, ok := l.dirOf(module, e)
+	return ok && slices.Contains(l.dirs[dir], path.Join(dir, e.FileName()))
+}
+
+// Read returns the index files that git has answered from, as they were before.
+func (f *LeftOutFiles) Read() []baseline.File { return f.indexes }
+
+func (f *LeftOutFiles) stampIndex(repo *Repo) {
+	name, err := repo.gitPath("index")
+	if err != nil {
+		return
+	}
+	index := baseline.File{Path: name}
+	if info, err := os.Stat(name); err == nil {
+		index.Info = info
+		index.Data, _ = os.ReadFile(name)
+	}
+	f.indexes = append(f.indexes, index)
 }
 
 // dirOf returns the directory of an entry in the repository.

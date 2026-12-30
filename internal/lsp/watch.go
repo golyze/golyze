@@ -50,7 +50,7 @@ func readsOf(dir string) reads {
 			r.watchers = append(r.watchers, watcher{records, everything})
 		}
 	}
-	if work := workFile(root); work != "" {
+	if work := load.WorkFile(root); work != "" {
 		work = resolved(work)
 		r.files = append(r.files, work)
 		r.watchers = append(r.watchers, watcher{filepath.Dir(work), "*"})

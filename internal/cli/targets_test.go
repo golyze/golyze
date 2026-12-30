@@ -96,6 +96,7 @@ func TestTargetPathThroughLinks(t *testing.T) {
 	put(t, map[string]string{
 		"repo/.git/HEAD": "", "repo/go.mod": "module m\n", "repo/lib/a/a.go": "package a\n", "repo/f/f.go": "package f\n",
 		"repo/other/go.mod": "module other\n", "repo/other/x/x.go": "package x\n", "outside/o.go": "package o\n",
+		"ws/.git/HEAD": "", "ws/go.work": "go 1.27\n\nuse ./w\n", "ws/w/go.mod": "module w.test\n", "ws/w/a/a.go": "package a\n",
 	})
 	link(t, map[string]string{
 		entry:         "repo",
@@ -106,7 +107,10 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		"repo/ox":     "other/x",
 		"repo/out":    "../outside",
 		"repo/loop":   "loop",
+		"ws/w/al":     "a",
 	})
+	ws := filepath.Join(top, "ws")
+	t.Setenv("GOWORK", "")
 	for _, tc := range []struct{ dir, arg, want string }{
 		{repo, "al", "./lib"},
 		{repo, "al/a", "./lib/a"},
@@ -127,6 +131,15 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{filepath.Join(repo, "al"), "a", "../lib/a"},
 		{filepath.Join(repo, "al"), "./...", "../lib/..."},
 		{filepath.Join(repo, "oa"), "a.go", filepath.Join(repo, "lib", "a") + "/a.go"},
+		{repo, "m/al", "./lib"},
+		{repo, "m/al/a", "./lib/a"},
+		{repo, "m/al/...", "./lib/..."},
+		{repo, "m/al/a...", "./lib/a..."},
+		{repo, "m/ox", "./other/x"},
+		{filepath.Join(repo, "f"), "m/al/a", "../lib/a"},
+		{entry, "m/al/a", "./lib/a"},
+		{ws, "w.test/al", "./w/a"},
+		{filepath.Join(ws, "w", "a"), "w.test/al", "."},
 
 		// As they were typed.
 		{repo, "", ""},
@@ -137,6 +150,18 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{repo, "lib/a/", "lib/a/"},
 		{repo, filepath.Join(repo, "lib") + "/...", filepath.Join(repo, "lib") + "/..."},
 		{repo, "m/lib/a", "m/lib/a"},
+		{entry, "m/lib/a", "m/lib/a"},
+		{repo, "m/lib/...", "m/lib/..."},
+		{repo, "m/...", "m/..."},
+		{repo, "m", "m"},
+		{repo, "m/al...", "m/al..."},
+		{repo, "m/al/a/a.go", "m/al/a/a.go"},
+		{repo, "m/none", "m/none"},
+		{repo, "m/out", "m/out"},
+		{repo, "n/al/a", "n/al/a"},
+		{ws, "w.test/a", "w.test/a"},
+		{ws, "work", "work"},
+		{repo, "std", "std"},
 		{repo, "loop", "loop"},
 		{repo, "g/g.go", "g/g.go"},
 		{repo, "out", "out"},
@@ -189,8 +214,9 @@ func TestLinkToADirectoryAsTargetInEveryCommand(t *testing.T) {
 	wantRun(t, "a file", 0, hidden, "al/a/a.go")
 	wantRun(t, "a link beside another configuration", 0, hidden, "beside/s")
 	wantRun(t, "a link to a file", 0, hidden, "g/g.go")
+	wantRun(t, "an import path", 0, hidden, "example.com/m/al/a")
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "al/...")
-	for _, target := range []string{"al/...", "al/a"} {
+	for _, target := range []string{"al/...", "al/a", "example.com/m/al/a"} {
 		if code, stdout, stderr := run("baseline", "update", target); code != 0 || read(t, record) != was {
 			t.Errorf("baseline update %s: exit %d\n%s%srecord\n%s", target, code, stdout, stderr, read(t, record))
 		}
@@ -204,6 +230,7 @@ func TestLinkToADirectoryAsTargetInEveryCommand(t *testing.T) {
 
 	put(t, map[string]string{"lib/a/a.go": code + added, "f/f.go": "package f\n\n" + old + added})
 	wantSinceHead(t, 1, "lib/a/a.go:7 modernize/any\n1 new since HEAD (1 existing not shown)\n", "al/...")
+	wantSinceHead(t, 1, "lib/a/a.go:7 modernize/any\n1 new since HEAD (1 existing not shown)\n", "example.com/m/al/a")
 	// Both names of the file changed, and only one is the target.
 	wantSinceHead(t, 1, "g/g.go:5 modernize/any\n1 new since HEAD (1 existing not shown)\n", "g/g.go")
 	wantSinceHead(t, 1, "f/f.go:5 modernize/any\n1 new since HEAD (1 existing not shown)\n", "f/f.go")

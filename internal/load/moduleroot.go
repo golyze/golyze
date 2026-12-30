@@ -24,3 +24,24 @@ func ModuleRoot(dir string) string {
 		}
 	}
 }
+
+// WorkFile returns the go.work that go reads in dir, or "". It finds it without go,
+// which takes longer to say so than golyze takes for a run without changes.
+func WorkFile(dir string) string {
+	switch file := os.Getenv("GOWORK"); file { // go env -w cannot set it
+	case "off":
+		return ""
+	case "":
+		for ; ; dir = filepath.Dir(dir) {
+			file := filepath.Join(dir, "go.work")
+			if fi, err := os.Stat(file); err == nil && !fi.IsDir() {
+				return file
+			}
+			if dir == filepath.Dir(dir) {
+				return ""
+			}
+		}
+	default:
+		return file
+	}
+}

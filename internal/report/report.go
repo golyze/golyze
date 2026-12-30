@@ -311,6 +311,9 @@ type Changes struct {
 	Weaker []Weaker `json:",omitempty"`
 	// Recorded are the rules of which the baseline has more than before.
 	Recorded []RuleCount `json:",omitempty"`
+	// Behind is there when commits of the revision that the change does not have decide
+	// what is listed.
+	Behind *Behind `json:",omitempty"`
 	// RaisedGo has the old issues that only a raised `go` line shows.
 	RaisedGo []RaisedGo `json:",omitempty"`
 	// IntoBuild has the old issues that only show since the change brought files into the
@@ -325,6 +328,15 @@ type Changes struct {
 	NewSuppressions []Suppression
 	NotChecked      []NotChecked
 	NotCompared     []NotCompared
+}
+
+// Behind is a change that does not have some commits of the revision that it is compared
+// with. What only those did is not in Weaker, Recorded, BroughtBack and NewSuppressions.
+type Behind struct {
+	Commits   int
+	MergeBase string
+	// Findings are the new issues in code that only those commits changed.
+	Findings []Position `json:",omitempty"`
 }
 
 // Unedited are the places of new issues in code that the change did not edit, and the

@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -130,7 +132,7 @@ func (t *Targets) NotLinted(scope, mains []string) report.NotLinted {
 	env := sync.OnceValue(func() map[string]string { return load.ReadGoEnv(load.Options{Dir: t.o.Dir}) })
 	b := &buildOf{t.o.Dir, t.o.lookup(), env, t.Tags}
 	if len(t.o.Patterns) == 0 {
-		return unlintedDirs(b.dir, env()["GOMODCACHE"], scope, mains, b.lints)
+		return unlintedDirs(b.dir, env(), scope, mains, b.lints)
 	}
 	return t.t.unlintedDirs(b, t.o.Patterns, mains)
 }
@@ -253,6 +255,20 @@ func patternRegexp(pattern string) *regexp.Regexp {
 	// A path can hold bytes that are not UTF-8, which regexp refuses in an
 	// expression and matches in a name as U+FFFD, as []rune turns them.
 	return regexp.MustCompile("^" + string([]rune(re)) + "$")
+}
+
+// ReadsAssembly reports whether a rule of those that has accepts is on for an assembly
+// file and reads the assembly of a build. govet/buildtag and govet/directive read files
+// that the build leaves out too, so no other build finds more with them.
+func (t *Targets) ReadsAssembly(name string, has func(rule string) bool) bool {
+	c, err := t.o.lookup().In(filepath.Dir(name))
+	return err == nil && slices.ContainsFunc(c.Enabled(), func(id string) bool {
+		if !has(id) || c.LevelFor(id, name) <= config.Shadow {
+			return false
+		}
+		chk, err := linters.Lookup(id)
+		return err != nil || reportsInAssembly(chk) && id != "govet/buildtag" && id != "govet/directive"
+	})
 }
 
 // Lints reports whether a run checks the Go file name of the module, were it

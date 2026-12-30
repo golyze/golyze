@@ -24,7 +24,8 @@ type Times struct {
 	// timed are the packages that were linted, and all those of the run.
 	timed, all map[string]bool
 	others     []*TimeTable // of the other golyzes
-	took       time.Duration
+	// loaded is how long the run took until it began to lint, and took is all of it.
+	loaded, took time.Duration
 }
 
 // TimeTable is what the rules cost, which the parts of a run send.

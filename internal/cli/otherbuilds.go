@@ -8,13 +8,15 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
 // otherBuilds returns the Go files of some modules of a run that only another build has,
-// each with one. targets are those whose files count.
-func otherBuilds(res *engine.Result, modules []string, targets *engine.Targets) ([]load.OtherBuild, error) {
+// each with one, and the assembly files that one of the rules reads there. targets are
+// those whose files count.
+func otherBuilds(res *engine.Result, modules []string, targets *engine.Targets, rules func(string) bool) ([]load.OtherBuild, error) {
 	var files []string
 	for _, m := range modules {
 		excluded, err := res.ExcludedIn(m, targets)
@@ -24,7 +26,7 @@ func otherBuilds(res *engine.Result, modules []string, targets *engine.Targets) 
 		for _, f := range excluded {
 			if ok, err := targets.CoversFile(f); err != nil {
 				return nil, err
-			} else if ok && strings.HasSuffix(f, ".go") {
+			} else if ok && (strings.HasSuffix(f, ".go") || report.IsAssembly(f) && targets.ReadsAssembly(f, rules)) {
 				files = append(files, f)
 			}
 		}
@@ -65,7 +67,7 @@ func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) strin
 	files = list(names, "and") + " (excluded by its build constraints)"
 	switch {
 	case len(names) > most:
-		files = fmt.Sprintf("%d Go files, such as %s (excluded by their build constraints)", len(names), list(names[:most], "and"))
+		files = fmt.Sprintf("%s, such as %s (excluded by their build constraints)", countFiles(slices.Concat(first, others)), list(names[:most], "and"))
 	case len(names) > 1:
 		files = list(names, "and") + " (excluded by their build constraints)"
 	}
@@ -73,6 +75,24 @@ func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) strin
 		return files, "another setting, such as " + list(settings[:most], "or")
 	}
 	return files, list(settings, "or")
+}
+
+// countFiles says how many Go and assembly files there are.
+func countFiles(files []load.OtherBuild) string {
+	asm := 0
+	for _, o := range files {
+		if report.IsAssembly(o.File) {
+			asm++
+		}
+	}
+	var kinds []string
+	if n := len(files) - asm; n > 0 {
+		kinds = append(kinds, count(n, "Go file"))
+	}
+	if asm > 0 {
+		kinds = append(kinds, count(asm, "assembly file"))
+	}
+	return list(kinds, "and")
 }
 
 // list joins words as a sentence does.
@@ -123,9 +143,4 @@ func goFlagsSetting(tags []string) string {
 }
 
 // envSetting sets a variable for the command behind it in a POSIX shell.
-func envSetting(name, value string) string {
-	if !plainFlag.MatchString(value) {
-		value = baseline.ShellQuote(value)
-	}
-	return name + "=" + value
-}
+func envSetting(name, value string) string { return escape.Setting(name, value) }

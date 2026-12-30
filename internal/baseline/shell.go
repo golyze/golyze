@@ -3,13 +3,13 @@ package baseline
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
 
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
 )
 
 // ShellQuote quotes an argument for a POSIX shell.
-func ShellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+func ShellQuote(s string) string { return escape.ShellQuote(s) }
 
 // ModuleRoot returns the directory of the module that dir is in, whose
 // baseline a command there is about.

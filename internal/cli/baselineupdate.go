@@ -103,6 +103,9 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		writeMisnamed(inv.stderr, lookup, packageDirs(u.now), relativeTo(dir))
+		if err := u.writeUnmatched(relativeTo(dir)); err != nil {
+			return fail(err)
+		}
 		if len(u.now.Errors) > 0 {
 			for _, e := range u.now.Errors {
 				printError(inv.stderr, e)
@@ -131,7 +134,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			}
 			updates = append(updates, update)
 		}
-		others, err := otherBuilds(u.now, moduleDirs(u.modules), u.targets)
+		others, err := otherBuilds(u.now, moduleDirs(u.modules), u.targets, u.has)
 		if err != nil {
 			return fail(err)
 		}
@@ -283,6 +286,31 @@ func (u *recordUpdate) lint(o engine.Options, since newFlag, modules []string) e
 	for _, e := range c.before {
 		fmt.Fprintf(u.stderr, "golyze: at %s: %s\n", c.reference.Name, printableLines(e, "  "))
 	}
+	return nil
+}
+
+// writeUnmatched names the globs that match no file, as golyze run of the same targets
+// does. u.now has the whole module, and a glob can be about what the targets leave out.
+func (u *recordUpdate) writeUnmatched(rel func(string) string) error {
+	var dirs, paths []string
+	for module, in := range u.now.Packages {
+		for _, d := range in {
+			ok, err := u.targets.CoversFile(filepath.Join(d, "_.go"))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+			dirs = append(dirs, d)
+			for _, path := range []string{u.lookup.Path(d), u.lookup.GoModPath(module)} {
+				if path != "" && !slices.Contains(paths, path) {
+					paths = append(paths, path)
+				}
+			}
+		}
+	}
+	writeUnmatched(u.stderr, u.lookup.Unmatched(paths, dirs), rel)
 	return nil
 }
 
@@ -765,7 +793,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		case 0:
 			of := ""
 			if len(done.others) > 0 {
-				of = " of this build, which leaves out " + count(len(done.others), "Go file")
+				of = " of this build, which leaves out " + countFiles(done.others)
 			}
 			fmt.Fprintf(w, "golyze: pass: the record matches the code%s\n", of)
 		case 1:
@@ -834,9 +862,11 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		notChecked = u.change.notChecked
 		all = slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
 	}
-	loweredIn := map[string]bool{} // by directory
+	loweredIn, inAssembly := map[string]bool{}, map[string]bool{} // by directory
 	lower := func(m *moduleUpdate, e baseline.Entry) {
-		loweredIn[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
+		dir := real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
+		loweredIn[dir] = true
+		inAssembly[dir] = inAssembly[dir] || report.IsAssembly(e.FileName())
 	}
 	for _, m := range u.modules {
 		more, fewer, _ := m.changes()
@@ -856,7 +886,11 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		}
 	}
 	for _, o := range others {
-		if loweredIn[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+		in := loweredIn
+		if report.IsAssembly(o.File) { // which has nothing that moves to or from Go code
+			in = inAssembly
+		}
+		if in[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
 			first = append(first, o)
 		} else if all {
 			rest = append(rest, o)

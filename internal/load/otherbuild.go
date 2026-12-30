@@ -6,6 +6,7 @@ import (
 	gobuild "go/build"
 	"go/build/constraint"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"io"
 	"math/bits"
@@ -15,7 +16,7 @@ import (
 	"strings"
 )
 
-// OtherBuild is a build that has a Go file which this one leaves out.
+// OtherBuild is a build that has a Go or assembly file which this one leaves out.
 type OtherBuild struct {
 	File string
 	// Env has the settings of go that differ, such as GOOS=linux.
@@ -52,31 +53,118 @@ var ports = []port{
 
 // OtherBuilds returns, for each of the files that the build with these tags of the
 // configuration leaves out, the one nearest to it that has the file. It passes over a
-// file with nothing but imports, such as a tools.go, and one that no build has which
-// this go can make, as with the tag ignore or for an older release of go.
+// file with nothing but imports, such as a tools.go, assembly without a function, and a
+// file that no build has which this go can make, as with the tag ignore or for an older
+// release of go.
 func OtherBuilds(tags, files []string) []OtherBuild {
 	if len(files) == 0 {
 		return nil
 	}
 	this := fileContext(ReadGoEnv(Options{}), tags)
+	goFiles := map[string][]excluded{} // by directory
 	var out []OtherBuild
 	for _, path := range files {
-		if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		f, ok := readExcluded(path)
+		if !ok {
 			continue
 		}
-		src, err := os.ReadFile(path)
-		if err != nil {
-			continue
+		if strings.HasSuffix(path, ".s") {
+			comments, function := scanAssembly(f.text)
+			if !function {
+				continue
+			}
+			f.constraints = constraintsAmong(comments)
+			dir := filepath.Dir(path)
+			if _, ok := goFiles[dir]; !ok {
+				goFiles[dir] = goFilesIn(dir)
+			}
+			f.beside = goFiles[dir]
+			for _, g := range f.beside {
+				f.constraints = append(f.constraints, g.constraints...)
+			}
+		} else {
+			parsed := f.parse(0)
+			if parsed == nil || !slices.ContainsFunc(parsed.Decls, declares) {
+				continue
+			}
+			f.constraints = constraintLines(parsed)
 		}
-		f, _ := parser.ParseFile(token.NewFileSet(), path, src, parser.ParseComments|parser.SkipObjectResolution)
-		if f == nil || !slices.ContainsFunc(f.Decls, declares) {
-			continue
-		}
-		if b, ok := otherBuild(this, path, src, f); ok {
+		if b, ok := otherBuild(this, f); ok {
+			b.File = path
 			out = append(out, b)
 		}
 	}
 	return out
+}
+
+// excluded is a file that a build leaves out.
+type excluded struct {
+	name string // without its directory
+	text []byte
+	// constraints are the constraint lines that can name a tag it needs.
+	constraints []string
+	// beside are the Go files in the directory of assembly. go builds none without one
+	// of them.
+	beside []excluded
+}
+
+func readExcluded(path string) (excluded, bool) {
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return excluded{}, false
+	}
+	text, err := os.ReadFile(path)
+	return excluded{name: filepath.Base(path), text: text}, err == nil
+}
+
+// goFilesIn returns the files in dir that go takes for Go files.
+func goFilesIn(dir string) []excluded {
+	entries, _ := os.ReadDir(dir)
+	var out []excluded
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		if f, ok := readExcluded(filepath.Join(dir, name)); ok {
+			if parsed := f.parse(parser.PackageClauseOnly); parsed != nil {
+				f.constraints = constraintLines(parsed)
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func (f *excluded) parse(mode parser.Mode) *ast.File {
+	parsed, _ := parser.ParseFile(token.NewFileSet(), f.name, f.text, mode|parser.ParseComments|parser.SkipObjectResolution)
+	return parsed
+}
+
+// in reports whether a build has the file.
+func (f *excluded) in(ctxt gobuild.Context) bool {
+	return builds(ctxt, f.name, f.text) &&
+		(f.beside == nil || slices.ContainsFunc(f.beside, func(g excluded) bool { return g.in(ctxt) }))
+}
+
+// scanAssembly returns the comments in front of the code of an assembly file, and
+// whether it has a function. The tokens of Go are near enough for both.
+func scanAssembly(text []byte) (comments []string, function bool) {
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(text)), text, func(token.Position, string) {}, scanner.ScanComments)
+	for header := true; ; {
+		switch _, tok, lit := s.Scan(); {
+		case tok == token.EOF:
+			return comments, false
+		case tok == token.COMMENT:
+			if header {
+				comments = append(comments, lit)
+			}
+		case lit == "TEXT":
+			return comments, true
+		default:
+			header = false
+		}
+	}
 }
 
 // declares reports whether a declaration is more than an import.
@@ -85,12 +173,12 @@ func declares(d ast.Decl) bool {
 	return !ok || g.Tok != token.IMPORT
 }
 
-func otherBuild(this gobuild.Context, path string, src []byte, f *ast.File) (OtherBuild, bool) {
+func otherBuild(this gobuild.Context, f excluded) (OtherBuild, bool) {
 	try := func(ctxt gobuild.Context, withTags bool) (OtherBuild, bool) {
-		b := OtherBuild{File: path}
-		if !builds(ctxt, filepath.Base(path), src) {
+		var b OtherBuild
+		if !f.in(ctxt) {
 			if withTags {
-				b.Tags = tagsFor(ctxt, filepath.Base(path), src, f)
+				b.Tags = tagsFor(ctxt, f)
 			}
 			if len(b.Tags) == 0 {
 				return OtherBuild{}, false
@@ -163,11 +251,11 @@ func portsNear(this gobuild.Context) []gobuild.Context {
 // mostTags is the number of tags whose sets tagsFor tries.
 const mostTags = 8
 
-// userTags returns the tags to pass with -tags that a file names and ctxt does not
-// have, up to mostTags, or none when go cannot read a line of them.
-func userTags(ctxt gobuild.Context, f *ast.File) []string {
+// userTags returns the tags to pass with -tags that the constraint lines of a file name
+// and ctxt does not have, up to mostTags, or none when go cannot read one of the lines.
+func userTags(ctxt gobuild.Context, constraints []string) []string {
 	var tags []string
-	for _, line := range constraintLines(f) {
+	for _, line := range constraints {
 		x, err := constraint.Parse(line)
 		if err != nil {
 			return nil
@@ -185,8 +273,8 @@ func userTags(ctxt gobuild.Context, f *ast.File) []string {
 
 // tagsFor returns all tags of the build that has a file which ctxt leaves out and that
 // differs from it only in the fewest tags more, or nil when tags do not bring it in.
-func tagsFor(ctxt gobuild.Context, name string, src []byte, f *ast.File) []string {
-	tags := userTags(ctxt, f)
+func tagsFor(ctxt gobuild.Context, f excluded) []string {
+	tags := userTags(ctxt, f.constraints)
 	var out []string
 	fewest := mostTags + 1
 	for set := uint(1); set < 1<<len(tags); set++ {
@@ -200,7 +288,7 @@ func tagsFor(ctxt gobuild.Context, name string, src []byte, f *ast.File) []strin
 				with.BuildTags = append(with.BuildTags, tag)
 			}
 		}
-		if builds(with, name, src) {
+		if f.in(with) {
 			out, fewest = with.BuildTags, bits.OnesCount(set)
 		}
 	}
@@ -229,18 +317,27 @@ func Builds(tags []string) func(name string, text []byte) bool {
 // constraintLines returns the //go:build line of a file or, without one, its
 // lines of the older form.
 func constraintLines(f *ast.File) []string {
-	var old []string
+	var comments []string
 	for _, g := range f.Comments {
 		if g.Pos() > f.Package {
 			break
 		}
 		for _, c := range g.List {
-			if constraint.IsGoBuild(c.Text) {
-				return []string{c.Text}
-			}
-			if constraint.IsPlusBuild(c.Text) {
-				old = append(old, c.Text)
-			}
+			comments = append(comments, c.Text)
+		}
+	}
+	return constraintsAmong(comments)
+}
+
+// constraintsAmong is constraintLines for the comments in front of the code of a file.
+func constraintsAmong(comments []string) []string {
+	var old []string
+	for _, c := range comments {
+		if constraint.IsGoBuild(c) {
+			return []string{c}
+		}
+		if constraint.IsPlusBuild(c) {
+			old = append(old, c)
 		}
 	}
 	return old
