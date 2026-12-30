@@ -5,7 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/modernize"
+
+	"github.com/golyze/golyze/internal/third_party/staticcheck/buildir"
 )
 
 // An entry for a rule that does not exist would leave it out without notice.
@@ -41,5 +44,33 @@ func TestModernHasWhatGoFixApplies(t *testing.T) {
 	slices.Sort(want)
 	if got := slices.Sorted(slices.Values(modern)); !slices.Equal(got, want) {
 		t.Errorf("golyze:modern has\n\t%s\nwant\n\t%s", strings.Join(got, " "), strings.Join(want, " "))
+	}
+}
+
+// TestRecommendedNeeds checks that each check of golyze:recommended that reads staticcheck's
+// IR says which functions it needs. One that does not has the IR of all functions built,
+// which makes a cold run about 10% slower.
+func TestRecommendedNeeds(t *testing.T) {
+	n := 0
+	var reads func(a *analysis.Analyzer) bool
+	reads = func(a *analysis.Analyzer) bool {
+		found := a == buildir.Analyzer
+		for _, r := range a.Requires {
+			found = reads(r) || found
+		}
+		if found && a != buildir.Analyzer && !buildir.Told(a) {
+			t.Errorf("%s does not say which functions it needs the IR of: see internal/third_party/staticcheck/needs.go", a.Name)
+		}
+		return found
+	}
+	for _, l := range All() {
+		for _, c := range l.Checks {
+			if c.Recommended() && reads(c.Analyzer) {
+				n++
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no check reads the IR")
 	}
 }

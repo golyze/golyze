@@ -55,6 +55,7 @@ type Check func(call *Call)
 func Install(a *analysis.Analyzer, rules map[string]Check) {
 	for name := range rules {
 		Want(name)
+		buildir.NeedsCallers(a, name)
 	}
 	a.Requires = append(a.Requires, Index)
 	a.Run = func(pass *analysis.Pass) (any, error) {
@@ -182,6 +183,11 @@ var Index = &analysis.Analyzer{
 	Run:        index,
 	Requires:   []*analysis.Analyzer{buildir.Analyzer},
 	ResultType: reflect.TypeFor[*Sites](),
+}
+
+// Index needs the functions that its own readers do.
+func init() {
+	buildir.Needs(Index, func(*buildir.Func) (bool, func(ast.Node) bool) { return false, nil })
 }
 
 // Sites are the call sites Index found, by callee name.

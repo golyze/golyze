@@ -9,12 +9,16 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
 	"honnef.co/go/tools/analysis/lint"
 	"honnef.co/go/tools/analysis/lint/testutil"
 	"honnef.co/go/tools/quickfix"
 	"honnef.co/go/tools/simple"
 	"honnef.co/go/tools/staticcheck"
 	"honnef.co/go/tools/stylecheck"
+
+	"github.com/golyze/golyze/internal/readers"
+	"github.com/golyze/golyze/internal/third_party/staticcheck/buildir"
 )
 
 // ownData has the directories in testdata with what upstream's data of a check lacks:
@@ -32,6 +36,14 @@ func TestUpstream(t *testing.T) {
 		t.Skip("runs every check's test data")
 	}
 	mod := upstreamDir(t)
+	// The data also goes through what a check does not need the IR of (needs.go).
+	var tested *analysis.Analyzer
+	build := buildir.Analyzer.Run
+	defer func() { buildir.Analyzer.Run = build }()
+	buildir.Analyzer.Run = func(pass *analysis.Pass) (any, error) {
+		readers.Tell(pass.ResultOf, pass.Analyzer, readersFor(tested))
+		return build(pass)
+	}
 	n := 0
 	for _, set := range []struct {
 		dir string
@@ -66,6 +78,7 @@ func TestUpstream(t *testing.T) {
 					}
 				}
 				t.Chdir(tmp)
+				tested = a.Analyzer
 				testutil.Run(t, a)
 			})
 		}
@@ -73,6 +86,31 @@ func TestUpstream(t *testing.T) {
 	if n < 150 {
 		t.Errorf("tested %d checks; expected all 150-odd", n)
 	}
+}
+
+// readersFor lists what reads the IR in a run of a alone.
+func readersFor(a *analysis.Analyzer) (out readers.List) {
+	reads := map[*analysis.Analyzer]bool{}
+	var visit func(a *analysis.Analyzer) bool
+	visit = func(a *analysis.Analyzer) bool {
+		if a == buildir.Analyzer {
+			return true
+		}
+		if _, ok := reads[a]; !ok {
+			reads[a] = false
+			for _, r := range a.Requires {
+				if visit(r) {
+					reads[a] = true
+				}
+			}
+			if reads[a] {
+				out = append(out, a)
+			}
+		}
+		return reads[a]
+	}
+	visit(a)
+	return out
 }
 
 // upstreamDir downloads the version of honnef.co/go/tools that golyze's
