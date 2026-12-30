@@ -78,6 +78,10 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 	if len(pkgs) == 0 {
 		return nil
 	}
+	o.cgoStart = time.Now()
+	if spec != nil {
+		o.cgoStart = spec.start
+	}
 	o, err := editedCgo(o, pkgs)
 	if err != nil {
 		return err
@@ -434,7 +438,7 @@ func isCgoImport(path string) bool {
 // store copies the files go list reports into the cgo cache, and returns
 // the cached paths in their place. A package whose files do not line up
 // with its cgo files keeps go list's paths and is not stored, nor is one of
-// which go's cache can be older than a header.
+// which go's cache can be older than a header, or whose files changed meanwhile.
 func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][]string {
 	out := maps.Clone(listed)
 	for _, j := range jobs {
@@ -447,7 +451,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 		if len(src) != len(j.files) {
 			continue
 		}
-		if j.scan != nil && !j.scan().storesGoList() {
+		if j.scan != nil && !j.scan().storesGoList() || j.changed() {
 			continue
 		}
 		// The tool makes root too, but may not have run.
@@ -690,6 +694,9 @@ type cgoJob struct {
 	// scan returns the headers that p reads. It runs the C compiler, so it is
 	// nil when unsure is set.
 	scan func() headerScan
+	// changed reports whether an input may have been changed since the cgo step
+	// began: cgo can have read other text then than the one that dir is for.
+	changed func() bool
 }
 
 // keepOutput renames the output in tmp to dir, in place of one of headers that
@@ -745,20 +752,40 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 	// The key covers what the generated Go files depend on: the cgo files,
 	// the package's C headers and sources, the flags and the compiler. The
 	// headers that are read from elsewhere are stored with the output.
-	h := sha256.New()
-	fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
-	for _, f := range append(slices.Clone(p.cgo.files), p.OtherFiles...) {
-		b, overlaid := o.overlay[f]
-		if !overlaid {
-			var err error
-			if b, err = os.ReadFile(f); err != nil {
-				return nil, fmt.Errorf("cgo %s: %w", p.PkgPath, err)
+	inputs := append(slices.Clone(p.cgo.files), p.OtherFiles...)
+	key := func() (string, error) {
+		h := sha256.New()
+		fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
+		for _, f := range inputs {
+			b, overlaid := o.overlay[f]
+			if !overlaid {
+				var err error
+				if b, err = os.ReadFile(f); err != nil {
+					return "", fmt.Errorf("cgo %s: %w", p.PkgPath, err)
+				}
 			}
+			fmt.Fprintf(h, "%s\x00%d\x00", f, len(b))
+			h.Write(b)
 		}
-		fmt.Fprintf(h, "%s\x00%d\x00", f, len(b))
-		h.Write(b)
+		return hex.EncodeToString(h.Sum(nil))[:32], nil
 	}
-	j := &cgoJob{p: p, dir: filepath.Join(root, hex.EncodeToString(h.Sum(nil))[:32])}
+	name, err := key()
+	if err != nil {
+		return nil, err
+	}
+	j := &cgoJob{p: p, dir: filepath.Join(root, name)}
+	j.changed = func() bool {
+		// The early listing has read them before the key, so the key alone
+		// does not tell.
+		if slices.ContainsFunc(inputs, func(f string) bool {
+			fi, err := os.Stat(f)
+			return o.overlay[f] == nil && (err != nil || !fi.ModTime().Before(o.cgoStart) && !fi.ModTime().After(time.Now()))
+		}) {
+			return true
+		}
+		now, err := key()
+		return err != nil || now != name
+	}
 	j.files = []string{filepath.Join(j.dir, "_cgo_gotypes.go")}
 	j.args = append([]string{"-objdir", "", "-importpath", p.PkgPath, "--", "-I", ""}, flags...)
 	since := time.Now()
@@ -863,7 +890,7 @@ func runCgo(ctx context.Context, g *Graph, o Options, tooldir, root string, j *c
 	_ = os.RemoveAll(overlaid)
 	_ = os.Remove(probe)
 	// Without the file of the headers, a later run runs the tool again.
-	if j.scan != nil && j.scan().ok {
+	if j.scan != nil && j.scan().ok && !j.changed() {
 		if err := writeHeaders(tmp, j.scan().headers); err != nil {
 			return "", err
 		}

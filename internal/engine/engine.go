@@ -69,6 +69,11 @@ type Options struct {
 	Baseline bool
 	// Fewer asks for Result.OfBaseline.Fewer. The run must cover whole modules.
 	Fewer bool
+	// Absent reports whether the file of an entry of a module's record is only left out
+	// of the working tree, so that what the entry counts is not gone for Baseline and
+	// Fewer. A nil one knows of none. It is not asked when nothing changed since the last
+	// run.
+	Absent func(module string, e baseline.Entry) bool
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
 	Fresh bool
@@ -292,7 +297,9 @@ type TypeError struct {
 	Newer bool
 }
 
-func contentHash(src []byte) cache.Key { return cache.NewHasher("file").Bytes(src).Sum() }
+// contentHash is report.IDOf, so that the ID of a text that was analyzed can be
+// compared with the hash of its file.
+func contentHash(src []byte) cache.Key { return cache.Key(report.IDOf(src)) }
 
 // ConfigError is a problem in the configuration (exit code 2).
 type ConfigError struct{ Err error }

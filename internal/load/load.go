@@ -332,6 +332,8 @@ type Options struct {
 	// overlay gives contents to compile cgo files from instead of those on
 	// disk, as editedCgo fills it.
 	overlay map[string][]byte
+	// cgoStart is when something in this load can first have read what cgo reads.
+	cgoStart time.Time
 	// Edited maps Go files to the files whose text the listing takes for
 	// theirs. A file need not be on disk. The names in the graph stay the
 	// original ones.
@@ -370,7 +372,12 @@ func Load(o Options) (*Graph, error) {
 	buildCache := hasBuildCache(o)
 	goEnv := make(chan map[string]string, 1)
 	var envCPU time.Duration
-	go func() { m, cpu := readGoEnv(o); envCPU = cpu; goEnv <- m }()
+	var noPort error
+	go func() {
+		var m map[string]string
+		m, envCPU, noPort = readGoEnv(o)
+		goEnv <- m
+	}()
 	// Started after this listing, the listing of cgo's files added its whole
 	// time to go-sqlite3's run; a scan for `import "C"` starts it now, and
 	// compileCgo checks it against this listing.
@@ -440,7 +447,12 @@ func Load(o Options) (*Graph, error) {
 		(<-specs).stop()
 		return nil, err
 	}
+	// Only here: golyze's own lister takes no other pairs than some that go has.
 	env := <-goEnv
+	if noPort != nil {
+		(<-specs).stop()
+		return nil, noPort
+	}
 	dropEndless(all, ModCacheOf(env))
 	g := build(all, o.Tests, o.Edited)
 	g.placeErrors(o)
@@ -676,13 +688,16 @@ var GoEnvNames = []string{
 
 // ReadGoEnv returns what Graph.GoEnv has, without a listing.
 func ReadGoEnv(o Options) map[string]string {
-	env, _ := readGoEnv(o)
+	env, _, _ := readGoEnv(o)
 	return env
 }
 
 // readGoEnv runs alongside go list; a failure leaves the map empty, which
-// only turns off what depends on it.
-func readGoEnv(o Options) (map[string]string, time.Duration) {
+// only turns off what depends on it. The error is only for a GOOS and GOARCH that
+// go has no port for: go list takes any names, and leaves out the files of the
+// system that a misspelled one was to be. go env refuses them, since the flags of
+// cgo are among GoEnvNames.
+func readGoEnv(o Options) (map[string]string, time.Duration, error) {
 	cmd := exec.Command("go", append([]string{"env", "-json"}, GoEnvNames...)...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env
@@ -695,7 +710,22 @@ func readGoEnv(o Options) (map[string]string, time.Duration) {
 	if cmd.ProcessState != nil {
 		cpu = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
 	}
-	return m, cpu
+	return m, cpu, unsupportedPort(err)
+}
+
+// unsupportedPort returns go's message that it has no port for GOOS and GOARCH,
+// when err, of a go command, has it.
+func unsupportedPort(err error) error {
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok {
+		return nil
+	}
+	for line := range strings.Lines(string(exit.Stderr)) {
+		if line = strings.TrimPrefix(strings.TrimSpace(line), "go: "); strings.HasPrefix(line, "unsupported GOOS/GOARCH pair ") {
+			return errors.New(line)
+		}
+	}
+	return nil
 }
 
 // decodeListing reads the JSON objects `go list -json` prints.

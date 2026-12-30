@@ -94,11 +94,11 @@ func (s *Source) Declares(e Entry) bool {
 }
 
 // Has reports whether the file is the one of an entry and has its declaration.
-func (f SourceFile) Has(e Entry) bool { return e.file() == f.Decls.file && f.declares(e) }
+func (f SourceFile) Has(e Entry) bool { return e.FileName() == f.Decls.file && f.declares(e) }
 
 // CanHave is Has, or whether the declaration can be in what of the file does not parse.
 func (f SourceFile) CanHave(e Entry) bool {
-	return f.Has(e) || f.Broken && e.file() == f.Decls.file
+	return f.Has(e) || f.Broken && e.FileName() == f.Decls.file
 }
 
 func (f SourceFile) declares(e Entry) bool {

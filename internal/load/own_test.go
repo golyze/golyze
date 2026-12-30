@@ -119,7 +119,7 @@ func realTempDir(t *testing.T) string {
 }
 
 func fixtureEnvMap(work, modcache, dir, cfg string, hdr map[string]string) map[string]string {
-	env, _ := readGoEnv(fixtureOptions(work, modcache, dir, cfg, hdr))
+	env := ReadGoEnv(fixtureOptions(work, modcache, dir, cfg, hdr))
 	return env
 }
 

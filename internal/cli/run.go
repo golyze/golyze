@@ -14,6 +14,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
@@ -158,7 +159,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			// the directory it works in, as in a test or a CI job.
 			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
 		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Named: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only}
+		o := engine.Options{Dir: dir, Patterns: inv.args, Named: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only, Absent: changed.LeftOutFiles()}
 		if fixes.on() {
 			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
 		}
@@ -407,8 +408,12 @@ func writeUnmatched(w io.Writer, globs []config.Unmatched, rel func(string) stri
 			n = len(globs)
 		}
 		file := escape.Text(rel(first.Source))
-		fmt.Fprintf(w, "golyze: %s:%d: the glob \"%s\" matches no file that golyze lints: it is only about files below the directory of %s, unless it starts with ../, as in \"%s\"",
-			file, first.Line, escape.Text(first.Pattern), file, escape.Text(first.Write))
+		fmt.Fprintf(w, "golyze: %s:%d: the glob \"%s\" matches no file that golyze lints: ", file, first.Line, escape.Text(first.Pattern))
+		if first.Anywhere != "" {
+			fmt.Fprintf(w, "it is relative to the directory of %s, so write \"%s\", or \"%s\" to match in every directory", file, escape.Text(first.Write), escape.Text(first.Anywhere))
+		} else {
+			fmt.Fprintf(w, "it is only about files below the directory of %s, unless it starts with ../, as in \"%s\"", file, escape.Text(first.Write))
+		}
 		var more []string
 		for _, g := range globs[1:min(n, 1+limit)] {
 			more = append(more, fmt.Sprintf("\"%s\" (line %d)", escape.Text(g.Pattern), g.Line))

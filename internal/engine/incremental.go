@@ -12,11 +12,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // pkgEntry is what the cache keeps per package: what dependents need (the
@@ -293,6 +296,12 @@ type files struct {
 	seen        map[string]*seenFile
 	sem         chan struct{} // bounds hashAll's reads across packages
 	sources     *load.Sources // the own lister's reads; nil reads from disk
+	start       time.Time     // of the run
+	edited      *edited       // whose files nothing else writes
+	// changed are the files of which the run may have read another text than the
+	// one it hashed.
+	changed    map[string]bool
+	anyChanged atomic.Bool
 }
 
 // lookupLimit bounds the package lookups and, across them, the files
@@ -313,7 +322,7 @@ type seenFile struct {
 const mtimeSlack = 2e9 // ns
 
 func newFiles(prev *manifest) *files {
-	f := &files{prev: map[string]fileStamp{}, seen: map[string]*seenFile{}, sem: make(chan struct{}, lookupLimit)}
+	f := &files{prev: map[string]fileStamp{}, seen: map[string]*seenFile{}, sem: make(chan struct{}, lookupLimit), edited: &edited{}, changed: map[string]bool{}}
 	if prev != nil {
 		f.written = prev.Written
 		for _, st := range prev.Files {
@@ -324,6 +333,11 @@ func newFiles(prev *manifest) *files {
 }
 
 func (f *files) hash(path string) (cache.Key, bool) {
+	e := f.see(path)
+	return e.st.Hash, e.ok
+}
+
+func (f *files) see(path string) *seenFile {
 	f.mu.Lock()
 	e := f.seen[path]
 	if e == nil {
@@ -357,7 +371,72 @@ func (f *files) hash(path string) (cache.Key, bool) {
 		}
 		e.st, e.ok = st, true
 	})
-	return e.st.Hash, e.ok
+	return e
+}
+
+// verify is called once the run has read files that are in a source hash, and
+// notes those that may have had another text then than when they were hashed.
+// texts has the IDs of texts that were read. An edit is told as between two
+// runs, by size and modification time, and one before the hash by a time after
+// the start of the run.
+func (f *files) verify(names []string, texts map[string]report.TextID) {
+	for _, name := range names {
+		if f.edited.wrote(name) {
+			continue
+		}
+		e := f.see(name)
+		if !e.ok { // it is in no key, and the manifest tells when it can be read
+			continue
+		}
+		text, read := texts[name]
+		fi, err := os.Stat(name)
+		if err == nil && e.st.holds(fi) && !during(e.st.MTime, f.start) && (!read || cache.Key(text) == e.st.Hash) {
+			continue
+		}
+		f.mu.Lock()
+		f.changed[name] = true
+		f.mu.Unlock()
+		f.anyChanged.Store(true)
+	}
+}
+
+// verifyHashed is verify for a file that need not be in a source hash.
+func (f *files) verifyHashed(name string) {
+	f.mu.Lock()
+	hashed := f.seen[name] != nil
+	f.mu.Unlock()
+	if hashed {
+		f.verify([]string{name}, nil)
+	}
+}
+
+// changedFile returns a file that verify noted, or "".
+func (f *files) changedFile() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name := range f.changed {
+		return name
+	}
+	return ""
+}
+
+// changedFor reports whether verify noted a file of p, or of a package that p
+// depends on. The result of p is not that of its key and its dependencies then.
+func (f *files) changedFor(p *load.Package, g *load.Graph, goMod bool) bool {
+	if !f.anyChanged.Load() {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(needed([]*load.Package{p}), func(d *load.Package) bool {
+		return slices.ContainsFunc(hashedFiles(d, g, goMod), func(name string) bool { return f.changed[name] })
+	})
+}
+
+// during reports whether a file with this modification time changed after start.
+// A time still to come is not from a change.
+func during(mtime int64, start time.Time) bool {
+	return start.UnixNano() <= mtime && mtime <= time.Now().UnixNano()
 }
 
 // hashAll hashes names, reading the files the previous run did not record
@@ -514,6 +593,32 @@ func (f *frozenAPIs) compute(p *load.Package) frozenKey {
 	return frozenKey{h.Sum(), true}
 }
 
+// hashedFiles are the files whose contents are in the source hash of p.
+func hashedFiles(p *load.Package, g *load.Graph, goMod bool) []string {
+	if p.Standard || g.ModCache().Immutable(p) {
+		return nil
+	}
+	names := slices.Concat(p.Sources, p.OtherFiles, p.Ignored, p.Embed)
+	if goMod {
+		names = append(names, goModsOf(p)...)
+	}
+	return names
+}
+
+// goModsOf returns the go.mod of p's module, and with -modfile also that file,
+// which a rule reads as pass.Module.GoMod.
+func goModsOf(p *load.Package) []string {
+	m := p.Module
+	if m == nil || m.Dir == "" {
+		return nil
+	}
+	names := []string{filepath.Join(m.Dir, "go.mod")}
+	if m.GoMod != "" && m.GoMod != names[0] {
+		names = append(names, m.GoMod)
+	}
+	return names
+}
+
 // sourceHash identifies a package's own inputs. goMod adds the contents of
 // its module's go.mod, for checks that may read the file.
 //
@@ -560,15 +665,11 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 		}
 		if m := p.Module; m != nil {
 			h.String(m.Path).String(m.Version).String(m.GoVersion)
-			if goMod && m.Dir != "" {
-				gomod := filepath.Join(m.Dir, "go.mod")
-				k, _ := f.hash(gomod)
+		}
+		if goMod {
+			for _, name := range goModsOf(p) {
+				k, _ := f.hash(name)
 				h.Key(k)
-				// With -modfile, a rule reads that file as pass.Module.GoMod.
-				if m.GoMod != "" && m.GoMod != gomod {
-					k, _ := f.hash(m.GoMod)
-					h.Key(k)
-				}
 			}
 		}
 		return h.Sum(), true
