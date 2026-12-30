@@ -440,7 +440,7 @@ func Load(o Options) (*Graph, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		(<-specs).stop()
-		return nil, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, &ListError{err, strings.TrimSpace(stderr.String())}
 	}
 	all, err := decodeListing(&stdout)
 	if err != nil {
@@ -537,6 +537,16 @@ func Dirs(o Options) ([]string, error) {
 	return dirs, nil
 }
 
+// ListError is a go list that failed as a whole, as it does outside of every module.
+type ListError struct {
+	Err    error
+	Stderr string
+}
+
+func (e *ListError) Error() string { return fmt.Sprintf("go list: %v: %s", e.Err, e.Stderr) }
+
+func (e *ListError) Unwrap() error { return e.Err }
+
 // Listed returns the directories of the packages with Go files for this build
 // that o's patterns match, or none when go cannot list them. A package that go
 // only reports an error for is not among them, unlike in Dirs.
@@ -578,7 +588,7 @@ func listedDirs(o Options, tests bool) ([]string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, &ListError{err, strings.TrimSpace(stderr.String())}
 	}
 	var dirs []string
 	for line := range strings.Lines(string(out)) {
@@ -609,7 +619,7 @@ func Excluded(o Options) ([]string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, &ListError{err, strings.TrimSpace(stderr.String())}
 	}
 	var files []string
 	for line := range strings.Lines(string(out)) {
@@ -649,7 +659,7 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 	// With -e a package's own problem is in .Error, so a failed command is
 	// the environment's, as it is for a run.
 	if err != nil {
-		return false, "", fmt.Errorf("go list: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return false, "", &ListError{err, strings.TrimSpace(stderr.String())}
 	}
 	// go builds no assembly where the constraints leave out every Go file.
 	var goBuilt, goIgnored, built bool

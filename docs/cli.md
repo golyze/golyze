@@ -370,7 +370,7 @@ All of these lines go to stderr, whatever `--format` says, and can change.
 
 What `golyze run`, `golyze baseline` and `golyze baseline update` cover depends only on the paths that you give:
 
-- **Without paths,** they cover the whole module that the current directory is in. At the root of a [`go.work` workspace](configuration.md#several-modules) without a `go.mod`, they cover all of its modules.
+- **Without paths,** they cover the whole module that the current directory is in. At the root of a [`go.work` workspace](configuration.md#several-modules) without a `go.mod`, they cover all of its modules. In any other directory without a module, `golyze run` fails, and the error has the commands for the modules below.
 - **With paths,** they cover those and nothing else. Paths start at the current directory, so `./...` is all below it.
 
 Flags do not change that. `golyze run --fix` therefore fixes files in the whole module, also when it runs in a directory below its root, and `golyze run --fix ./...` only those below the current directory. A `golyze baseline update` that a run prints has the paths and `--rules` of that run, and records nothing that the run left out.

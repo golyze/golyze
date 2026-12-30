@@ -118,6 +118,80 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 	}
 }
 
+// go proposes `go mod init` there, which would make a second module beside the one that
+// has the code. Each command that golyze names instead has to work as it is.
+func TestRunAboveAModuleNamesTheCommand(t *testing.T) {
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
+	files := map[string]string{
+		".golyze.yaml": "rules:\n  govet/printf: error\n", "c.yaml": "rules:\n  govet/printf: warning\n", ".gitignore": "/build/\n", "loose.go": "package loose\n",
+		"svc/go.mod": mod("svc"), "svc/a/a.go": "package a\n\nimport \"fmt\"\n\nfunc init() { fmt.Printf(\"%d\", \"x\") }\n", "svc/b/b.go": "package b\n",
+		"web/go.mod": mod("web"), "web/index.js": "",
+		"build/go.mod": mod("build"), "build/b.go": "package b\n", "node_modules/x/go.mod": mod("x"), "node_modules/x/x.go": "package x\n",
+	}
+	module(t, files)
+	git(t, "init", "-q")
+	git(t, "add", "-A")
+	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fail, only = "govet/printf", " or above it, only below it: run: "
+	for _, tc := range []struct {
+		args string
+		more map[string]string
+		want string // after the directory
+		out  string // of the command that it names
+	}{
+		{args: "run", want: only + "(cd 'svc' && golyze run)", out: fail},
+		{args: "run ./...", want: only + "(cd 'svc' && golyze run)", out: fail},
+		{args: "run .", want: only + "(cd 'svc' && golyze run)", out: fail},
+		{args: "run work", want: only + "(cd 'svc' && golyze run)", out: fail},
+		{args: "run loose.go", want: only + "(cd 'svc' && golyze run)", out: fail},
+		{args: "run --new=HEAD", want: only + "(cd 'svc' && golyze run --new=HEAD)", out: "0 new since HEAD"},
+		{args: "run svc", want: " or above it: run: (cd 'svc' && golyze run)", out: fail},
+		{args: "run svc/a/a.go", want: " or above it: run: (cd 'svc' && golyze run ./a/a.go)", out: fail},
+		{args: "run --config c.yaml svc/a", want: " or above it: run: (cd 'svc' && golyze run --config ../c.yaml ./a)", out: fail},
+		{args: "run --new=HEAD svc/b loose.go", want: " or above it: run: (cd 'svc' && golyze run --new=HEAD ./b); in no module: loose.go", out: "0 new since HEAD"},
+		{args: "run", more: map[string]string{"api/go.mod": mod("api"), "api/a.go": "package api\n"}, want: only + "(cd 'api' && golyze run); (cd 'svc' && golyze run)"},
+		{args: "run svc/b api", more: map[string]string{"api/go.mod": mod("api"), "api/a.go": "package api\n"}, want: " or above it: run: (cd 'svc' && golyze run ./b); (cd 'api' && golyze run)"},
+		{args: "run", more: map[string]string{"a/go.mod": mod("a"), "a/a.go": "package a\n", "b/go.mod": mod("b"), "b/a.go": "package b\n", "c/go.mod": mod("c"), "c/a.go": "package c\n"}, want: only + "(cd 'a' && golyze run); (cd 'b' && golyze run); (cd 'c' && golyze run), and the same in the other modules below"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			if put(t, tc.more); tc.more != nil {
+				defer func() {
+					for name := range tc.more {
+						if err := os.RemoveAll(filepath.Dir(name)); err != nil {
+							t.Error(err)
+						}
+					}
+				}()
+			}
+			code, _, stderr := run(strings.Fields(tc.args)...)
+			if want := "golyze: there is no go.mod in " + dir + tc.want + "\n"; code != 2 || !strings.HasPrefix(stderr, want) {
+				t.Fatalf("exit %d\n%swant\n%s", code, stderr, want)
+			}
+			if tc.out == "" {
+				return
+			}
+			_, use, _ := strings.Cut(tc.want, " && golyze ")
+			use, _, _ = strings.Cut(use, ")")
+			t.Chdir("svc")
+			if _, stdout, stderr := run(strings.Fields(use)...); !strings.Contains(stdout, tc.out) {
+				t.Errorf("golyze %s in svc: want %q\n%s%s", use, tc.out, stdout, stderr)
+			}
+		})
+	}
+	t.Run("no module", func(t *testing.T) {
+		module(t, map[string]string{"loose.go": "package loose\n", "web/go.mod": mod("web")})
+		for _, args := range [][]string{{"run"}, {"run", "loose.go"}} {
+			if code, _, stderr := run(args...); code != 2 || strings.Contains(stderr, "below it") {
+				t.Errorf("golyze %s: exit %d\n%s", strings.Join(args, " "), code, stderr)
+			}
+		}
+	})
+}
+
 // Without the settings of the run, the command would check another build and pass.
 func TestCommandsAboveTheModulesOfAWorkspaceKeepTheBuild(t *testing.T) {
 	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
@@ -212,7 +286,7 @@ func TestCommandsInNoModuleWithNothingToName(t *testing.T) {
 	for name, tc := range map[string]struct{ files, says map[string]string }{
 		"no workspace": {
 			map[string]string{"a/go.mod": mod, "a/a.go": "package a\n"},
-			map[string]string{"run": "golyze: ./... matches no packages: ", "baseline": record, "baseline update": record, "rule stats": "or above it\n"},
+			map[string]string{"run": "only below it: run: (cd 'a' && golyze run)\n", "baseline": record, "baseline update": record, "rule stats": "or above it\n"},
 		},
 		"a workspace without code": {
 			map[string]string{"go.work": workspaceOf("./a"), "a/go.mod": mod},

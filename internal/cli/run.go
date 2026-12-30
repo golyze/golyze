@@ -184,6 +184,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			if matchesNoneHere(err, dir) {
 				err = noModuleHere(err, dir, inv.flags)
 			}
+			err = inModulesBelow(err, dir, inv.flags, inv.args)
 			printError(stderr, err)
 			return 2
 		}

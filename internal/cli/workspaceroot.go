@@ -67,6 +67,11 @@ func noModuleHere(err error, dir string, flags []string) error {
 	if len(modulesWithCode(dir)) == 0 {
 		return err
 	}
+	return fmt.Errorf("there is no go.mod in %s or above it: for all modules of the workspace, run: %s", dir, runWith(dir, flags))
+}
+
+// runWith returns a golyze run with these flags and the build of this run.
+func runWith(dir string, flags []string) string {
 	line := buildOfThisRun(dir) + "golyze run"
 	for _, f := range flags {
 		if !plainFlag.MatchString(f) {
@@ -74,7 +79,107 @@ func noModuleHere(err error, dir string, flags []string) error {
 		}
 		line += " " + f
 	}
-	return fmt.Errorf("there is no go.mod in %s or above it: for all modules of the workspace, run: %s", dir, line)
+	return line
+}
+
+// inModulesBelow returns the error for a golyze run in a directory that is in no module
+// and no workspace, with the commands for the modules that the targets are in, or for
+// those below dir. go proposes to create a module in dir, which would be a second one
+// beside them. It is err where there are none, and for any other error.
+func inModulesBelow(err error, dir string, flags, targets []string) error {
+	_, failed := errors.AsType[*load.ListError](err)
+	if none, ok := errors.AsType[*engine.UsageError](err); ok && slices.Equal(none.Patterns, []string{"work"}) {
+		failed, targets = true, nil
+	}
+	if !failed && !matchesNoneHere(err, dir) || load.ModuleRoot(dir) != "" {
+		return err
+	}
+	if env := load.ReadGoEnv(load.Options{Dir: dir}); env["GOMOD"] != os.DevNull || env["GOWORK"] != "" && env["GOWORK"] != "off" {
+		return err
+	}
+	const most = 3
+	var modules, in, out []string // out are the targets that are in no module
+	for _, t := range targets {
+		start, _ := cutPattern(t)
+		at := absoluteIn(dir, start)
+		if _, err := os.Stat(at); err != nil {
+			out = append(out, t)
+		} else if m := load.ModuleRoot(at); m == "" {
+			out = append(out, t)
+		} else {
+			if sameFile(at, m) {
+				t = start + "/..." // its root need not have a package
+			}
+			in = append(in, t)
+			if !slices.Contains(modules, m) {
+				modules = append(modules, m)
+			}
+		}
+	}
+	where, more := "", ""
+	if len(modules) == 0 {
+		out = nil
+		modules = notIgnored(dir, engine.NearestModules(dir, 20))
+		if len(modules) == 0 {
+			return err
+		}
+		if len(modules) > most {
+			modules, more = modules[:most], ", and the same in the other modules below"
+		}
+		slices.Sort(modules)
+		where = ", only below it"
+	}
+	var commands []string
+	for _, m := range modules {
+		commands = append(commands, baseline.CommandAt(dir, m, runWith(dir, flagsFrom(dir, m, flags))+sameScope(dir, m, in, nil)))
+	}
+	if len(out) > 0 {
+		more = "; in no module: " + escape.Text(strings.Join(out, ", "))
+	}
+	return fmt.Errorf("there is no go.mod in %s or above it%s: run: %s%s", dir, where, strings.Join(commands, "; "), more)
+}
+
+// notIgnored returns those of the modules that git does not ignore.
+func notIgnored(dir string, modules []string) []string {
+	repo, err := changed.Open(dir)
+	if err != nil {
+		return modules
+	}
+	ignored, err := repo.Ignored(modules)
+	if err != nil {
+		return modules
+	}
+	return slices.DeleteFunc(modules, func(m string) bool {
+		return slices.ContainsFunc(ignored, func(i changed.Ignored) bool { return i.Path == m })
+	})
+}
+
+// flagsFrom returns the flags of a run in dir for one in another directory, from where a
+// relative path of a file is another.
+func flagsFrom(dir, to string, flags []string) []string {
+	out := slices.Clone(flags)
+	names := []string{"config", "cpuprofile", "memprofile", "trace"}
+	for i, f := range flags {
+		name, value, inline := strings.Cut(strings.TrimLeft(f, "-"), "=")
+		at := i
+		if !inline {
+			if at++; at == len(flags) {
+				break
+			}
+			value = flags[at]
+		}
+		if !strings.HasPrefix(f, "-") || !slices.Contains(names, name) || value == "" || filepath.IsAbs(value) {
+			continue
+		}
+		rel, err := filepath.Rel(to, filepath.Join(dir, value))
+		if err != nil {
+			continue
+		}
+		if out[at] = rel; inline {
+			out[at] = strings.TrimSuffix(f, value) + rel
+		}
+	}
+	return out
 }
 
 // buildOfThisRun returns what goes before a command in dir for the build of this run: the
