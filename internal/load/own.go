@@ -64,8 +64,13 @@ type ownLister struct {
 	ctxt gobuild.Context
 	mod  *moduleSet
 
+	// reading holds a place for each directory that is read at the same time. There are
+	// more places than CPUs, for a disk that has to be waited for.
+	reading chan struct{}
+
 	mu    sync.Mutex
 	pkgs  map[string]*ownPkg
+	loads map[string]*ownLoad
 	err   error
 	folds map[string]string // lower-cased import path → import path
 	found map[foundKey]found
@@ -73,6 +78,13 @@ type ownLister struct {
 	cwd   string // the go command's working directory, see goCwd
 	// added are the Options.Edited files that are not on disk, by directory.
 	added map[string][]fs.FileInfo
+}
+
+// ownLoad is a package that is read once, whoever asks for it first.
+type ownLoad struct {
+	once sync.Once
+	p    *ownPkg
+	err  error
 }
 
 // An import path resolves the same way from every importer but std,
@@ -172,7 +184,7 @@ func newOwnLister(o Options, env map[string]string, c *ownContextCall) (*ownList
 	ctx.GOOS = env["GOOS"]
 	ctx.GOARCH = env["GOARCH"]
 	ctx.BuildTags = buildTags(o.Tags, env["GOFLAGS"])
-	l := &ownLister{o: o, env: env, ctxt: ctx, mod: mod, pkgs: map[string]*ownPkg{}, folds: map[string]string{}, found: map[foundKey]found{}, src: &Sources{m: map[string]source{}}}
+	l := &ownLister{o: o, env: env, ctxt: ctx, mod: mod, pkgs: map[string]*ownPkg{}, loads: map[string]*ownLoad{}, reading: make(chan struct{}, 4*runtime.GOMAXPROCS(0)), folds: map[string]string{}, found: map[foundKey]found{}, src: &Sources{m: map[string]source{}}}
 	if l.cwd, err = goCwd(o); err != nil {
 		return nil, decline("working directory: %v", err)
 	}
@@ -356,9 +368,9 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 			return nil, decline("walking %s: %v", start, err)
 		}
 	}
-	var out []*ownPkg
-	held := map[string]bool{}
-	for _, dir := range dirs {
+	loads := make([]func() (*ownPkg, error), len(dirs))
+	paths := make([]string, len(dirs))
+	for i, dir := range dirs {
 		m := l.mod.mainFor(dir)
 		if m == nil {
 			return nil, decline("%s is outside the main modules", dir)
@@ -369,7 +381,14 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 			ip += "/" + filepath.ToSlash(rel)
 		}
 		mod := m.Module
-		p, err := l.load(ip, dir, &mod, false, true)
+		paths[i] = ip
+		loads[i] = started(func() (*ownPkg, error) { return l.load(ip, dir, &mod, false, true) })
+	}
+	var out []*ownPkg
+	held := map[string]bool{}
+	for i, dir := range dirs {
+		ip := paths[i]
+		p, err := loads[i]()
 		if err != nil {
 			if _, ok := errors.AsType[*gobuild.NoGoError](err); ok {
 				continue
@@ -475,18 +494,38 @@ func GoModIgnores(root string) ([]GoModIgnore, error) {
 	return out, nil
 }
 
+// started runs f in the background and returns a function that waits for its result.
+func started[T any](f func() (T, error)) func() (T, error) {
+	f = sync.OnceValues(f)
+	go func() { _, _ = f() }()
+	return f
+}
+
 // load reads the package at dir once; matched packages keep their test
-// files.
+// files. They are loaded before all others.
 func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg, error) {
 	l.mu.Lock()
-	if p := l.pkgs[ip]; p != nil {
-		l.mu.Unlock()
-		if matched {
-			p.matched = true
-		}
-		return p, nil
+	ld := l.loads[ip]
+	if ld == nil {
+		ld = &ownLoad{}
+		l.loads[ip] = ld
 	}
 	l.mu.Unlock()
+	ld.once.Do(func() { ld.p, ld.err = l.read(ip, dir, m, std, matched) })
+	if ld.err != nil {
+		// A matched directory without Go files is no error, an import of it is.
+		l.mu.Lock()
+		if l.loads[ip] == ld {
+			delete(l.loads, ip)
+		}
+		l.mu.Unlock()
+	}
+	return ld.p, ld.err
+}
+
+func (l *ownLister) read(ip, dir string, m *Module, std, matched bool) (*ownPkg, error) {
+	l.reading <- struct{}{}
+	defer func() { <-l.reading }()
 	ctxt := l.ctxt
 	if !matched {
 		// The tests of a dependency are not listed: skip reading them.
@@ -527,6 +566,9 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 			return io.NopCloser(bytes.NewReader(b)), nil
 		}
 	}
+	// go/build looks for the root that dir is below, which resolves the symbolic links of
+	// every directory on the way. Nothing here reads what it finds.
+	ctxt.HasSubdir = func(string, string) (string, bool) { return "", false }
 	if added := l.added[dir]; len(added) > 0 {
 		ctxt.ReadDir = withAdded(ctxt.ReadDir, added, matched)
 	}
@@ -568,9 +610,6 @@ func (l *ownLister) load(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if q := l.pkgs[ip]; q != nil {
-		return q, nil
-	}
 	low := strings.ToLower(ip)
 	if other, ok := l.folds[low]; ok && other != ip {
 		return nil, decline("case-insensitive import collision %s and %s", ip, other)
@@ -635,7 +674,6 @@ func checkFiles(ip string, bp *gobuild.Package) error {
 // dependencies included.
 func (l *ownLister) loadAll(matched []*ownPkg) error {
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 	var visit func(p *ownPkg)
 	done := map[*ownPkg]bool{}
 	var mu sync.Mutex
@@ -655,10 +693,7 @@ func (l *ownLister) loadAll(matched []*ownPkg) error {
 		done[p] = true
 		mu.Unlock()
 		wg.Go(func() {
-			sem <- struct{}{}
-			err := l.resolveImports(p)
-			<-sem
-			if err != nil {
+			if err := l.resolveImports(p); err != nil {
 				fail(err)
 				return
 			}
@@ -697,19 +732,27 @@ func (l *ownLister) loadAll(matched []*ownPkg) error {
 func (l *ownLister) resolveImports(p *ownPkg) error {
 	bp := p.bp
 	res := func(imps []string) ([]*ownPkg, error) {
-		var out []*ownPkg
-		for _, imp := range imps {
-			if imp == "C" {
-				continue
+		imps = slices.DeleteFunc(slices.Clone(imps), func(imp string) bool { return imp == "C" })
+		out := make([]*ownPkg, len(imps))
+		errs := make([]error, len(imps))
+		var wg sync.WaitGroup
+		for i, imp := range imps {
+			resolve := func() { out[i], errs[i] = l.resolve(p, imp) }
+			if l.loaded(imp, p.standard) {
+				resolve()
+			} else {
+				wg.Go(resolve)
 			}
-			q, err := l.resolve(p, imp)
+		}
+		wg.Wait()
+		for i, imp := range imps {
+			q, err := out[i], errs[i]
 			if err != nil {
 				return nil, err
 			}
 			if q.path != imp {
 				p.importMap[imp] = q.path
 			}
-			out = append(out, q)
 		}
 		return out, nil
 	}
@@ -835,6 +878,14 @@ func (l *ownLister) resolve(importer *ownPkg, imp string) (*ownPkg, error) {
 		return nil, decline("import of main package %s", f.ip)
 	}
 	return p, nil
+}
+
+// loaded reports whether resolve has nothing to wait for.
+func (l *ownLister) loaded(imp string, fromStd bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	f, ok := l.found[foundKey{imp, fromStd}]
+	return ok && l.pkgs[f.ip] != nil
 }
 
 // find locates the directory of imp, once per import path.

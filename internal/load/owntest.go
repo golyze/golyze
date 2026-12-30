@@ -19,6 +19,10 @@ type vnode struct {
 	// sorted: the record's Imports are sorted and unique, as for an
 	// ordinary package; a test variant keeps go's concatenation.
 	sorted bool
+
+	// copy stands for the node in the test that copied numbers (see recompileForTest).
+	copy                    *vnode
+	copied, walked, reached int
 }
 
 // output builds go list's records: the packages, the test variants of the
@@ -44,11 +48,11 @@ func (l *ownLister) output(matched []*ownPkg) ([]*listed, error) {
 		roots = append(roots, plain(p))
 	}
 	if l.o.Tests {
-		for _, p := range matched {
+		for i, p := range matched {
 			if len(p.bp.TestGoFiles)+len(p.bp.XTestGoFiles) == 0 {
 				continue
 			}
-			tn, err := l.testVariants(p, plain)
+			tn, err := l.testVariants(i+1, p, plain)
 			if err != nil {
 				return nil, err
 			}
@@ -139,7 +143,7 @@ func (l *ownLister) aligned(written []string, resolved []*ownPkg, plain func(*ow
 // package with its test files (p [p.test]), the external test package
 // (p_test [p.test]), the generated main (p.test), and copies of the
 // packages between them and p recompiled against the test variant.
-func (l *ownLister) testVariants(p *ownPkg, plain func(*ownPkg) *vnode) ([]*vnode, error) {
+func (l *ownLister) testVariants(test int, p *ownPkg, plain func(*ownPkg) *vnode) ([]*vnode, error) {
 	bp := p.bp
 	base := plain(p)
 	if slices.Contains(bp.TestImports, "C") {
@@ -214,7 +218,7 @@ func (l *ownLister) testVariants(p *ownPkg, plain func(*ownPkg) *vnode) ([]*vnod
 		pmain.imps = append(pmain.imps, pxtest)
 	}
 
-	if err := recompileForTest(p.path, base, ptest, pxtest, pmain); err != nil {
+	if err := recompileForTest(test, p.path, base, ptest, pxtest, pmain); err != nil {
 		return nil, err
 	}
 	for _, n := range []*vnode{ptest, pxtest} {
@@ -234,17 +238,18 @@ func (l *ownLister) testVariants(p *ownPkg, plain func(*ownPkg) *vnode) ([]*vnod
 
 // recompileForTest replaces, in pmain's dependencies, every package that
 // imports p with a copy that imports the test variant instead, and so up
-// the graph.
-func recompileForTest(forTest string, base, ptest, pxtest, pmain *vnode) error {
-	copies := map[*vnode]*vnode{base: ptest}
+// the graph. test numbers the call: what earlier ones left in the nodes counts no more.
+func recompileForTest(test int, forTest string, base, ptest, pxtest, pmain *vnode) error {
+	base.copy, base.copied = ptest, test
+	// The standard library imports nothing outside of it.
+	outside := func(n *vnode) bool { return n.rec.Standard && !base.rec.Standard }
 	var order []*vnode
-	seen := map[*vnode]bool{}
 	var walk func(n *vnode)
 	walk = func(n *vnode) {
-		if n == nil || seen[n] {
+		if n == nil || n.walked == test || outside(n) {
 			return
 		}
-		seen[n] = true
+		n.walked = test
 		for _, d := range n.imps {
 			walk(d)
 		}
@@ -269,12 +274,13 @@ func recompileForTest(forTest string, base, ptest, pxtest, pmain *vnode) error {
 			rec.ForTest = forTest
 			c := &vnode{rec: &rec, raw: n.raw, imps: slices.Clone(n.imps), extra: slices.Clone(n.extra), sorted: n.sorted}
 			rec.ImportPath = n.rec.ImportPath + " [" + forTest + ".test]"
-			copies[n] = c
+			n.copy, n.copied = c, test
 			cur = c
 		}
 		for _, list := range []*[]*vnode{&n.imps, &n.extra} {
 			for i, d := range *list {
-				if c := copies[d]; c != nil && c != d {
+				if d != nil && d.copied == test && d.copy != d {
+					c := d.copy
 					ensure()
 					if list == &n.imps {
 						cur.imps[i] = c
@@ -288,19 +294,18 @@ func recompileForTest(forTest string, base, ptest, pxtest, pmain *vnode) error {
 	// A test that imports, through its dependencies, the package under
 	// test is an import cycle go reports.
 	if ptest != base {
-		reach := map[*vnode]bool{}
 		var from func(n *vnode) bool
 		from = func(n *vnode) bool {
-			if n == nil {
+			if n == nil || outside(n) {
 				return false
 			}
 			if n == ptest {
 				return true
 			}
-			if reach[n] {
+			if n.reached == test {
 				return false
 			}
-			reach[n] = true
+			n.reached = test
 			if slices.ContainsFunc(n.imps, from) {
 				return true
 			}

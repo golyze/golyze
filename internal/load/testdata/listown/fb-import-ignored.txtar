@@ -1,0 +1,15 @@
+A matched directory whose Go files all belong to another build is left out, but the
+package that imports it cannot be listed. The import finds it after the pattern did.
+
+want: fallback: no buildable Go source files
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a/a.go --
+package a
+
+import _ "example.com/m/b"
+-- b/b_windows.go --
+package b
