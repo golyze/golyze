@@ -1022,6 +1022,7 @@ func run(o Options) (*Result, error) {
 	keepWritable(files, all)
 	keepCovering(o.read, commentedFiles(wholeUses, whole), all)
 	keepImportedOnce(o.read, all)
+	keepLiterals(g, o.read, all)
 	records, err := readBaselines()
 	if err != nil {
 		return nil, err
@@ -1102,6 +1103,11 @@ func run(o Options) (*Result, error) {
 		if o.Sole { // whether the others ran is up to the cache
 			res.Suppressions = slices.DeleteFunc(res.Suppressions, func(s Suppression) bool { return !slices.Contains(o.Rules, s.Rule) })
 			res.Unshown = slices.DeleteFunc(res.Unshown, func(u Unshown) bool { return !slices.Contains(o.Rules, u.Rule) })
+		}
+		for _, p := range g.Packages {
+			if p.Target && p.Dir != "" {
+				res.Linted = append(res.Linted, p.Dir)
+			}
 		}
 		if o.Held {
 			without, err := excludedAlone(o.Dir, g.GoEnv["GOMODCACHE"], lopts, res.Packages)
@@ -1406,6 +1412,7 @@ func nearName(name, from string) string {
 func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Diagnostic, sup *suppressions, again *reruns, generated func(file string) bool) ([]report.Issue, []error, []Unshown) {
 	unshown, atShadow := map[string]string{}, map[string]string{}
 	issues := append(sup.findings(), compileIssues(u, sup.placer)...)
+	lits := newLiterals(u, fset)
 	for _, d := range diags {
 		// A built-in check and a Go rule can have the same analyzer.
 		for _, chk := range linters.ChecksOf(d.Analyzer) {
@@ -1460,6 +1467,11 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 			}
 			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source}
 			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
+			if is.Rule == fieldAlignment && is.Fix() != nil {
+				if why := lits.swapped(d.Pos); why != "" {
+					is.LeaveOutFix(why)
+				}
+			}
 			main := len(issues)
 			issues = append(issues, is)
 			if chk.Linter.Name != "local" {

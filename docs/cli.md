@@ -388,7 +388,7 @@ A target is a path, with or without `./`. Several can be given together:
 - **A path wins over a package of the same name.** With a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path.
 - **A target that starts with `...`** names no directory, so it is matched against import paths, as the go command does.
 - **Letter case** is that of the disk. Where the file system ignores it, as on macOS, `./API` is the directory `api`, and findings, globs and the baseline have it by that name.
-- **A symbolic link to a directory of the repository** stands for that directory: with a link `alias` to `api`, `golyze run alias/...` is `golyze run api/...`, and findings, the configuration, and the baseline have `api`. A link that leads out of the repository keeps its name.
+- **A symbolic link to a directory of the repository** stands for that directory: with a link `alias` to `api`, `golyze run alias/...` is `golyze run api/...`, also as the import path `example.com/m/alias`, and findings, the configuration, and the baseline have `api`. A link that leads out of the repository keeps its name.
 - **A path that does not exist, that has no packages,** such as `empty/...`, **or that go cannot load from the current module** is a usage error (exit code 2). The message says what to type instead where golyze can tell.
 - **A directory or package whose Go files the build all leaves out,** such as one with only `x_windows.go` on Linux, has no packages, also beside other targets. With `--new` too. It passes when [`ignores`](configuration.md#files) matches all of those files, and a [named file](#single-files) that the build leaves out is no error.
 
@@ -731,6 +731,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `nothing to compare:` | No file differs from the revision, so the run could not have found anything new |
 | `weaker:` | The change makes golyze check less |
 | `recorded:` | The change recorded more old findings of a rule than there were |
+| `this branch does not have 1 commit of main` | The revision has commits that the change does not have, and they decide what is listed |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `x.go came into the build, which shows` | The change edited a build constraint or [`builds`](configuration.md#files), or renamed a file, so that the build has the file now, with its old issues |
 | `1 finding is not new (m.go:6): the change brings back code` | The change brings back code together with its entries in the baseline, [as a revert does](#reverts-of-a-fix). The line names the last commit that had both, and the one that changed them |
@@ -772,6 +773,17 @@ The files are those that git tracks or would add, and submodules are left out. T
 
 **`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
 
+**`this branch does not have 1 commit of main`** comes when `REV` has moved on since the branch was cut, as when you run the command of the CI workflow in a branch that is behind:
+
+```text
+this branch does not have 1 commit of main, and lines about what only that commit changed are left out; to compare with where the branch started, pass --new=1d7101035c1b
+golyze: pass: 0 findings in 1 package; new since main (1 existing not shown)
+```
+
+- **Left out** are the lines `weaker:`, `recorded:`, `new suppression:` and `the change brings back code` about what only commits of `REV` did, such as a rule that they turned on. What the branch did itself is still listed: golyze compares with the merge base for it.
+- **Issues** are still compared with `REV`. One that a commit of `REV` fixed counts as new in a branch without that commit, and the line names such code: `1 finding is in code that only that commit changed (m.go:3)`. Do not fix it again: merge the branch of `REV`, or pass the `--new` that the line ends with.
+- **No line** when none of this applies, or when the two branches have no merge base or several. Then the other lines have all that differs from `REV`.
+
 **`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already. It counts them as the baseline does:
 
 ```text
@@ -811,7 +823,7 @@ golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown
 
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 
-**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`, `x_amd64.s`). To check them, run golyze again for a build that has them, such as `GOOS=linux golyze run --new` or `GOFLAGS=-tags=integration golyze run --new`. Without `--new`, it would also report their old issues that are not in the [baseline](#with-a-baseline). A file that this build leaves out too is listed again. Generated files and files in `ignores` are not listed.
+**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`, `x_amd64.s`). To check them, run golyze again for a build that has them, such as `GOOS=linux golyze run --new` or `GOFLAGS=-tags=integration golyze run --new`. Without `--new`, it would also report their old issues that are not in the [baseline](#with-a-baseline). A file that this build leaves out too is listed again. Generated files, files in `ignores`, and files that golyze lints in no build, such as those in `vendor`, are not listed.
 
 **`not compared:`** is about a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old issues would look new.
 
@@ -844,6 +856,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `Existing` | The number of issues not shown |
 | `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
+| `Behind` | When commits of the revision that the change does not have decide what is listed: their number as `Commits`, the `MergeBase`, and the places of the new issues in code that only they changed as `Findings` |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `IntoBuild` | For each module with old issues that show since files came into the build: the `Files`, `Text` (what follows them) and `Rules` (a `Rule` and `Count` each) |
 | `BroughtBack` | For each commit whose code and entries in the baseline [the change brings back](#reverts-of-a-fix): the `Commit`, the one that changed them as `Until`, and the places of the issues as `Findings` |
@@ -884,6 +897,7 @@ golyze: pass: 0 findings in 1 package
 A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configuration.md#fixes) is built in, and `.golyze.yaml` can change it.
 
 - **Comments:** a fix can delete a comment along with the code that it replaces. A line on stderr gives each one, so that you can write it again. The same goes for the comments of an import that golyze removes because the fixes left it unused. There is none for a comment that the finding is about, such as an outdated `// +build` line.
+- **Field order:** golyze leaves out a fix of `govet/fieldalignment` when a literal without field names, such as `limit{3, 1000, 5}`, could give its values to other fields afterwards. That is so when the package has such a literal of the struct, when a file that the build or `ignores` leaves out can have one, and when another package can write one because every field is exported. A line on stderr says which. In the first case, the fix is made once the literal has field names.
 - **Advice:** a suggested fix without edits is no fix, and golyze does not print it.
 - **Formatting:** a file that `gofmt` accepts stays so, unless `gofmt` would sort another import under a `//golyze:ignore`. One with `\r\n` at the end of every line counts as accepted when only they are in the way, and keeps them. Other files are not reformatted: a fix that adds or removes blank lines keeps the indentation of the code, but the lines that another fix writes can lack theirs. Added lines end as those around them.
 - **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2. The same goes for a finding from the [cache](#cache) that is about another text of its file, which can happen when a file was replaced by one with the same size and modification time. Run the command again with `--no-cache` then.

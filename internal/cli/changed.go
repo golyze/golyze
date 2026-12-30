@@ -135,8 +135,13 @@ type comparison struct {
 	broughtBack []report.BroughtBack
 	// recorded are the rules of which the baseline has more findings than before.
 	recorded []report.RuleCount
-	diff     *changed.Diff
-	edits    *changed.Edits // set when the baseline is compared
+	// fork is set when the change lacks commits of the reference and golyze asked where it
+	// started.
+	fork *forkPoint
+	// suppressionsSince returns the comments that were added since a revision.
+	suppressionsSince func(ref changed.Reference, diff *changed.Diff, renamed func(name string, data []byte) []byte) ([]changed.Suppression, error)
+	diff              *changed.Diff
+	edits             *changed.Edits // set when the baseline is compared
 	// targets is what the run on the working tree found, narrowed to the targets
 	// in Checked, ModuleDirs, NotLinted, Unanalyzed and NotNeeded, to their
 	// modules in ModuleConfigs and Packages, and by Options.Within in RuleLevels.
@@ -214,6 +219,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, r := range c.recorded {
 		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", escape.Text(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
 	}
+	c.writeBehind(w, rel)
 	c.writeUnchanged(w)
 }
 
@@ -234,6 +240,7 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		Existing:        counted(c.existing),
 		Weaker:          c.weaker,
 		Recorded:        c.recorded,
+		Behind:          c.behind(),
 		BroughtBack:     c.broughtBack,
 		NewSuppressions: []report.Suppression{},
 		NotChecked:      []report.NotChecked{},
@@ -535,11 +542,26 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			return nil, err
 		}
 	}
-	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
+	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Linted); err != nil {
 		return nil, err
 	}
 	for i, f := range c.notChecked {
 		c.notChecked[i] = spell(f)
+	}
+	// Without REV, the reference is the merge base.
+	fork := sync.OnceValues(func() (*forkPoint, error) {
+		if since.base || since.rev == "" {
+			return nil, nil
+		}
+		return findFork(o, repo, c.reference, records)
+	})
+	if len(c.weaker)+len(c.recorded)+len(c.suppressions) > 0 {
+		if c.fork, err = fork(); err == nil && c.fork != nil {
+			err = c.fork.ownLines(c, o, records, spell)
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	for i, s := range c.suppressions {
 		c.suppressions[i].File = spell(s.File)
@@ -712,7 +734,16 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			c.ignored[i].Path = spell(f.Path)
 		}
 	}
-	c.broughtBack = describeBroughtBack(report.OnlyRules(toShow(slices.Clone(added)), o.Rules), back)
+	news := report.OnlyRules(toShow(slices.Clone(added)), o.Rules)
+	if len(news) > 0 {
+		if c.fork, err = fork(); err == nil && c.fork != nil {
+			news, err = c.fork.ownFindings(c.edits, news, back)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	c.broughtBack = describeBroughtBack(news, back)
 	added, recorded := records.divide(added, c.edits, back)
 	existing = append(existing, recorded...)
 	added = append(added, unanalyzed...)
@@ -766,15 +797,16 @@ func unparsed(files []string, found []report.Issue) []string {
 // changedFiles finds the changed Go and assembly files that are generated or that the build
 // leaves out, those of the latter that the targets cover, and the suppression
 // comments added to any.
-func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
+func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), linted []string) error {
 	diff, err := findDiff()
 	if err != nil {
 		return err
 	}
-	inBuild := map[string]bool{}
-	for _, f := range loaded {
-		if name, ok := repo.Rel(f); ok {
-			inBuild[name] = true
+	isLinted := map[string]bool{} // by the name of the directory
+	for _, d := range linted {
+		// Rel resolves the links above a file.
+		if name, ok := repo.Rel(filepath.Join(d, "go.mod")); ok {
+			isLinted[path.Dir(name)] = true
 		}
 	}
 	// Spelled as dir is, which can differ from repo.Root in case.
@@ -801,7 +833,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			c.unchecked = append(c.unchecked, name)
 		}
 		module, ok := moduleIn(file)
-		if !ok || !targets.Lints(module, file, inBuild[name]) {
+		if !ok || !targets.Lints(module, file, isLinted[path.Dir(name)]) {
 			continue
 		}
 		lintable = append(lintable, file)
@@ -840,7 +872,19 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 	}
 	slices.Sort(c.notChecked)
 	files = slices.DeleteFunc(files, report.IsAssembly)
-	c.suppressions, err = repo.NewSuppressions(c.reference, diff, all, files, renamed)
+	c.suppressionsSince = func(ref changed.Reference, diff *changed.Diff, renamed func(name string, data []byte) []byte) ([]changed.Suppression, error) {
+		// Of a file that is as it was at ref, every comment would count as added.
+		touched := map[string]bool{}
+		for _, name := range diff.Changed() {
+			touched[name] = true
+		}
+		since := slices.DeleteFunc(slices.Clone(all), func(file string) bool {
+			name, ok := repo.Rel(file)
+			return !ok || !touched[name]
+		})
+		return repo.NewSuppressions(ref, diff, since, files, renamed)
+	}
+	c.suppressions, err = c.suppressionsSince(c.reference, diff, renamed)
 	return err
 }
 

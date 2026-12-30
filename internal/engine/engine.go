@@ -185,6 +185,9 @@ type Kept struct {
 	// OfBaseline.Fewer. With Options.Held, those of directories without a package are
 	// among them.
 	Excluded []string
+	// Linted are the directories of the packages that the run lints, of a comparison,
+	// also of those that Packages lacks since a target names a dependency.
+	Linted []string
 	// Untyped are the files of the packages that did not parse or type-check,
 	// where findings can be missing.
 	Untyped []string
