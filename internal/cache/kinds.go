@@ -22,6 +22,7 @@ var (
 	DirNames = newKind("dirnames") // the names in each directory
 	Package  = newKind("pkg")      // the results of a package
 	Fixes    = newKind("fixes")    // the fixes of the issues of a run
+	Types    = newKind("types")    // the types of a package of another module
 	Answers  = newKind("answers")  // facts about the functions of a package of another module
 )
 

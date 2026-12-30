@@ -138,14 +138,20 @@ func (d *onDemand) callFact(a *analysis.Analyzer, on *node, fns []*types.Func, w
 	}
 	for _, fn := range fns {
 		f, ok := d.answered(a, on, fn, want, func() (analysis.Fact, bool) {
+			from := d.withBodies(on)
 			if !asked {
 				asked = true
-				d.findCalls(a, on, slices.DeleteFunc(slices.Clone(fns), func(fn *types.Func) bool {
-					_, ok := kept[d.question(a, on, fn, want)]
-					return ok
-				}))
+				var ask []*types.Func
+				for _, fn := range fns {
+					if _, ok := kept[d.question(a, on, fn, want)]; !ok {
+						if fn = d.sameFunc(from, fn); fn != nil {
+							ask = append(ask, fn)
+						}
+					}
+				}
+				d.findCalls(a, from, ask)
 			}
-			f := on.callsOf().get(fn)
+			f := from.callsOf().get(d.sameFunc(from, fn))
 			return f, f != nil
 		})
 		if ok {

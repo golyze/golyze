@@ -29,6 +29,8 @@ type onDemand struct {
 	types func(*load.Package) *types.Package
 	// wholePackage runs a on the bodies of a package that printf's facts can be from.
 	wholePackage func(a *analysis.Analyzer, on *node) map[objKey]analysis.Fact
+	// checkAgain returns a node of on's package whose types are from its source.
+	checkAgain func(on *node) *node
 }
 
 const (
@@ -169,6 +171,20 @@ func (q *asking) fact(from *askKey, a *analysis.Analyzer, on *node, obj types.Ob
 	}
 	if !ok {
 		return nil, false
+	}
+	if on.stored {
+		on = q.d.withBodies(on)
+		same := q.d.sameFunc(on, fn)
+		if same == nil {
+			return nil, false
+		}
+		if v, isVar := obj.(*types.Var); isVar {
+			i := slices.Index(slices.Collect(fn.Signature().Params().Variables()), v)
+			obj = same.Signature().Params().At(i)
+		} else {
+			obj = same
+		}
+		fn = same
 	}
 	byName := false
 	if on.unit.Pkg.Standard {

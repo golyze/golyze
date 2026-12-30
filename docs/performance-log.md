@@ -632,6 +632,32 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: an edit reads the types of other modules from the cache
+
+A run after an edit parsed and checked again the packages of other modules that the edited
+package imports. On gitea and others that was more than half of the work. Their types are now
+in the cache ([Cache](design.md#cache)).
+
+Runs after an edit, with `golyze:recommended`, 4 CPUs on linux/amd64, medians over random
+files. Each file was edited twice: the first time, the cache mostly lacks the types that it
+needs, and the run stores them.
+
+| Repository | files | first edit, before | after | second edit, before | after |
+|---|---|---|---|---|---|
+| prometheus | 11 | 0.33s | 0.32s | 0.34s | 0.22s |
+| gitea | 14 | 0.36s | 0.33s | 0.39s | 0.31s |
+| gh-cli | 12 | 0.23s | 0.18s | 0.23s | 0.18s |
+| lazygit | 9 | 0.27s | 0.27s | 0.29s | 0.27s |
+| tailscale | 4 | 0.27s | 0.27s | 0.27s | 0.25s |
+
+- Storing takes up to about 100ms of a first edit: the slowest one on gitea went from 0.53s to
+  0.62s, in one run each.
+- Cold runs store nothing.
+- After an edit of every file, the types take 23 MB on prometheus and 16 MB on tailscale. With
+  export data larger than the source kept as well, it was 57 and 162 MB, and the second edit
+  took 0.21s on prometheus and 0.23s on tailscale.
+- With the published analyzers nothing changes, since some of them read positions.
+
 ### 2026-12-30: a change of a widely used type takes fewer waves
 
 A package waited until all that it imports was decided, even when it refers to something

@@ -221,8 +221,9 @@ func cycle()     { low.Third(1); low.First(1) }
 `
 
 // runReach loads the module at dir and returns what reach was told in the package asker and
-// what it found. asked: its facts are those of the called functions.
-func runReach(t *testing.T, dir string, tests, asked bool) (told reachFact, found map[string]reachFact) {
+// what it found. asked: its facts are those of the called functions. fromStore: the types
+// of the other module are from an earlier run.
+func runReach(t *testing.T, dir string, tests, asked, fromStore bool) (told reachFact, found map[string]reachFact) {
 	t.Helper()
 	name := factType(&analysis.Analyzer{FactTypes: []analysis.Fact{new(reachFact)}})
 	if asked {
@@ -251,7 +252,12 @@ func runReach(t *testing.T, dir string, tests, asked bool) (told reachFact, foun
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := Run(g, Options{Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: []*analysis.Analyzer{a}, Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]), Prune: true})
+	var stored *StoredTypes
+	if fromStore {
+		stored, _ = storeTypes(t, g, "example.com/m/", []*analysis.Analyzer{a})
+		clear(found)
+	}
+	res := Run(g, Options{Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: []*analysis.Analyzer{a}, Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]), Prune: true, StoredTypes: stored})
 	for _, err := range res.Errors {
 		t.Error(err)
 	}
@@ -282,8 +288,8 @@ func TestFactsByCall(t *testing.T) {
 	asker := filepath.Join(dir, "asker")
 	writeFile(t, filepath.Join(asker, "go.mod"), "module example.com/asker\n\ngo 1.27\n\nrequire example.com/m v0.0.0\n\nreplace example.com/m => ../dep\n")
 	writeFile(t, filepath.Join(asker, "a.go"), callsAll)
-	want, _ := runReach(t, asker, false, false)
-	got, found := runReach(t, asker, false, true)
+	want, _ := runReach(t, asker, false, false, false)
+	got, found := runReach(t, asker, false, true, false)
 	compareReach(t, got, want)
 	if yes := strings.Count(fmt.Sprint(slices.Collect(maps.Values(want))), "true"); len(want) < 18 || yes < 10 {
 		t.Errorf("too little was compared: %d of these are true: %v", yes, want)
@@ -291,6 +297,8 @@ func TestFactsByCall(t *testing.T) {
 	if _, ok := found["example.com/m/low"]["example.com/m/low.Unused"]; ok {
 		t.Error("a function that nothing calls was analyzed")
 	}
+	got, _ = runReach(t, asker, false, true, true)
+	compareReach(t, got, want)
 }
 
 // TestFactsByCallWithTests has a package whose test imports a package that the package does
@@ -320,8 +328,8 @@ func take(ctx context.Context) {}
 	} {
 		writeFile(t, filepath.Join(dir, file), src)
 	}
-	want, _ := runReach(t, dir, true, false)
-	got, _ := runReach(t, dir, true, true)
+	want, _ := runReach(t, dir, true, false, false)
+	got, _ := runReach(t, dir, true, true, false)
 	compareReach(t, got, want)
 	if !want["example.com/asker/b.Direct"].Yes || want["example.com/asker/b.Through"].Yes {
 		t.Errorf("the test does not show the difference: %v", want)
