@@ -256,9 +256,10 @@ func patternRegexp(pattern string) *regexp.Regexp {
 }
 
 // Lints reports whether a run checks the Go file name of the module, were it
-// part of the build. loaded says that the run listed it, as it can also a file
-// that `./...` skips.
-func (t *Targets) Lints(module, name string, loaded bool) bool {
+// part of the build. linted says that the run lints the package in its directory, as it
+// can also where `./...` skips it. One that is only loaded, for an import, does not
+// count: a package in vendor is linted in no build.
+func (t *Targets) Lints(module, name string, linted bool) bool {
 	l := t.o.lookup()
 	reason, err := skipReason(t.o.Dir, l, name)
 	if err != nil || reason != "" {
@@ -268,8 +269,8 @@ func (t *Targets) Lints(module, name string, loaded bool) bool {
 		return false
 	}
 	rel, err := filepath.Rel(module, filepath.Dir(name))
-	if err != nil || !loaded && load.IgnoredByGoMod(module, filepath.Dir(name)) {
+	if err != nil || !linted && load.IgnoredByGoMod(module, filepath.Dir(name)) {
 		return false
 	}
-	return loaded || !leftOutByGo(rel)
+	return linted || !leftOutByGo(rel)
 }

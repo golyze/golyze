@@ -1092,6 +1092,9 @@ func run(o Options) (*Result, error) {
 		for _, p := range g.Packages {
 			if p.Target {
 				res.Excluded = append(res.Excluded, p.Ignored...)
+				if p.Dir != "" {
+					res.Linted = append(res.Linted, p.Dir)
+				}
 			}
 		}
 		if o.Held {

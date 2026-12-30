@@ -535,7 +535,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			return nil, err
 		}
 	}
-	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Files); err != nil {
+	if err := c.changedFiles(repo, text, dir, now.Tags, targets, findDiff, moduleIn, now.Linted); err != nil {
 		return nil, err
 	}
 	for i, f := range c.notChecked {
@@ -766,15 +766,16 @@ func unparsed(files []string, found []report.Issue) []string {
 // changedFiles finds the changed Go and assembly files that are generated or that the build
 // leaves out, those of the latter that the targets cover, and the suppression
 // comments added to any.
-func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), loaded []string) error {
+func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, data []byte) []byte, dir string, tags []string, targets *engine.Targets, findDiff func() (*changed.Diff, error), moduleIn func(string) (string, bool), linted []string) error {
 	diff, err := findDiff()
 	if err != nil {
 		return err
 	}
-	inBuild := map[string]bool{}
-	for _, f := range loaded {
-		if name, ok := repo.Rel(f); ok {
-			inBuild[name] = true
+	isLinted := map[string]bool{} // by the name of the directory
+	for _, d := range linted {
+		// Rel resolves the links above a file.
+		if name, ok := repo.Rel(filepath.Join(d, "go.mod")); ok {
+			isLinted[path.Dir(name)] = true
 		}
 	}
 	// Spelled as dir is, which can differ from repo.Root in case.
@@ -801,7 +802,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			c.unchecked = append(c.unchecked, name)
 		}
 		module, ok := moduleIn(file)
-		if !ok || !targets.Lints(module, file, inBuild[name]) {
+		if !ok || !targets.Lints(module, file, isLinted[path.Dir(name)]) {
 			continue
 		}
 		lintable = append(lintable, file)
