@@ -85,6 +85,10 @@ func (w *walk) check(n *yaml.Node, t reflect.Type, where string) error {
 	case t.Kind() == reflect.String && v.Decode(new(string)) == nil, t.Kind() == reflect.Bool && v.Decode(new(bool)) == nil:
 		return nil
 	}
+	// A name that is left out, as in builds: {tags: [e2e]}, reads as the name tags.
+	if builds, _ := reflect.TypeFor[file]().FieldByName("Builds"); t == builds.Type || t == builds.Type.Elem() {
+		return w.at(n, where, "want %s, as in builds: {default: {tags: [integration]}}", kindName(t))
+	}
 	return w.at(n, where, "want %s", kindName(t))
 }
 
