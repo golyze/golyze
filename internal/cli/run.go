@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
@@ -240,14 +239,12 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			}
 		}
 		fixing := fixes.on() || after != nil
-		var updates map[string]string
+		updates := &updateCommands{dir: dir, config: *cfgPath, rev: since.rev, targets: inv.args, rules: only, tags: res.Tags, c: cmp}
+		var renamed map[string][]string
 		if !fixing {
-			updates = updatesOfRenamed(res)
-			for module := range updates {
-				updates[module] += sameScope(dir, module, inv.args, only)
-			}
+			renamed = renamedFiles(res)
 			for _, g := range res.OfBaseline.Renamed {
-				res.Issues[g.Issue].AddNote(g.Hint(dir, updates[g.Module]))
+				res.Issues[g.Issue].AddNote(g.Hint(updates.in(g.Module).command(renamed[g.Module])))
 			}
 		}
 		var shown []report.Issue
@@ -273,11 +270,11 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
 		if cmp != nil {
-			cmp.describeRaisedGo(dir, *cfgPath)
+			cmp.describeRaisedGo(updates)
 			if !fixes.diff { // which shows no findings
-				cmp.describeIntoBuild(dir, *cfgPath)
-				cmp.describeUnrecorded(dir, *cfgPath)
-				cmp.unedited = cmp.findUnedited(dir, *cfgPath, since.rev)
+				cmp.describeIntoBuild(updates)
+				cmp.describeUnrecorded(updates)
+				cmp.unedited = cmp.findUnedited(updates)
 			}
 			extra.Changes = cmp.changes(rel)
 		}
@@ -335,19 +332,10 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			}
 		}
 		if fixes.recorded && fixed != nil && len(*fixed) > 0 && !fixes.diff && !isJSON {
-			command := baseline.UpdateCommand
-			if len(only) > 0 {
-				command += " --rules " + shellArg(strings.Join(only, ","))
-			}
-			for _, arg := range inv.args {
-				command += " " + baseline.ShellQuote(arg)
-			}
-			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(command))
+			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(updates.ofRun(*fixed)))
 		}
 		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
-			if edits, known := editsBefore(cmp, dir); known {
-				writeFewer(stdout, dir, res.OfBaseline, edits, updates)
-			}
+			writeFewer(stdout, res.OfBaseline, updates, renamed)
 		}
 		memory.Say(stderr)
 		extra.Outcome = out

@@ -226,9 +226,10 @@ func TestRunSaysThatAnotherBuildCanHaveWhatIsGone(t *testing.T) {
 	}
 	commitAll(t)
 	put(t, map[string]string{"lib/t_linux.go": "package lib\n"})
-	wantRun(t, "of this build alone", 0, gone)
+	onLinux := strings.NewReplacer("golyze baseline", "GOOS=linux golyze baseline")
+	wantRun(t, "of this build alone", 0, onLinux.Replace(gone))
 	put(t, map[string]string{"lib/lib.go": strings.Replace(call, "limit()", "_, _ = limit()", 1)})
-	wantRun(t, "of both", 0, strings.NewReplacer("1 recorded finding is", "2 recorded findings are", "have it", "have some of them", "it is gone", "they are gone").Replace(perhaps))
+	wantRun(t, "of both", 0, strings.NewReplacer("1 recorded finding is", "2 recorded findings are", "have it", "have some of them", "it is gone", "they are gone").Replace(onLinux.Replace(perhaps)))
 
 	// Nor is there another build to ask about.
 	git(t, "checkout", "-q", ".")

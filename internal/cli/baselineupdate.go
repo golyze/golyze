@@ -1023,20 +1023,25 @@ func sameFile(a, b string) bool {
 }
 
 // writeFewer says how many recorded violations are gone and golyze baseline update would
-// take out: all when no Go file is changed, which nil edits stand for, and else those of
-// the declarations that the change edited, removed or moved. dir is where golyze runs.
-// updates has the commands that updatesOfRenamed gave: without the settings of one, a
-// second command would take a renamed declaration out of the record and not put it back.
-// What is gone in this build can still be there in another one, and nothing here tells
+// take out: all when no Go file is changed, and else those of the declarations that the
+// change edited, removed or moved. renamed is that of renamedFiles: without the settings of
+// one, a second command would take a renamed declaration out of the record and not put it
+// back. What is gone in this build can still be there in another one, and nothing here tells
 // the two apart.
-func writeFewer(w io.Writer, dir string, of engine.OfBaseline, edits *changed.Edits, updates map[string]string) {
+func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, renamed map[string][]string) {
 	for _, module := range slices.Sorted(maps.Keys(of.Fewer)) {
 		record, err := baseline.Load(module)
 		if err != nil {
 			continue // the run has said so
 		}
+		update := updates.in(module)
+		edits, known := update.edits()
+		if !known {
+			continue
+		}
 		n, older, elsewhere := 0, 0, 0
 		var other load.OtherBuild
+		files := slices.Clone(renamed[module])
 		for _, entry := range slices.Sorted(maps.Keys(of.Fewer[module])) {
 			less := of.Fewer[module][entry]
 			if e, err := baseline.ParseEntry(entry); err == nil {
@@ -1053,8 +1058,12 @@ func writeFewer(w io.Writer, dir string, of engine.OfBaseline, edits *changed.Ed
 				if edits != nil {
 					left = edits.Left(module, e, recorded, left)
 				}
+				if left == recorded {
+					continue
+				}
 				n += recorded - left
-				if b, ok := of.Beside[module][entry]; ok && left < recorded {
+				files = append(files, filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName()))
+				if b, ok := of.Beside[module][entry]; ok {
 					elsewhere += recorded - left
 					if other.Env == nil && other.Tags == nil {
 						other = b
@@ -1062,24 +1071,26 @@ func writeFewer(w io.Writer, dir string, of engine.OfBaseline, edits *changed.Ed
 				}
 			}
 		}
+		if older == 0 && n == 0 {
+			continue
+		}
 		are, they, them := "are", "they", "them"
 		if n == 1 {
 			are, they, them = "is", "it", "it"
 		}
-		command := baseline.CommandIn(dir, module, cmp.Or(updates[module], baseline.UpdateCommand))
-		switch {
-		case older > 0:
+		command := update.command(files)
+		if older > 0 {
 			writeOlder(w, older, command)
-		case n > 0:
-			when := ";"
-			if elsewhere > 0 {
-				if elsewhere < n {
-					them = "some of them"
-				}
-				when = fmt.Sprintf(" in this build, but another one can still have %s, such as with %s; if your change is why %s %s gone, or golyze checks only this build,", them, buildSetting(other.Env, other.Tags), they, are)
-			}
-			fmt.Fprintf(w, "%s %s gone%s run: %s\n", count(n, "recorded finding"), are, when, command)
+			continue
 		}
+		when := ";"
+		if elsewhere > 0 {
+			if elsewhere < n {
+				them = "some of them"
+			}
+			when = fmt.Sprintf(" in this build, but another one can still have %s, such as with %s; if your change is why %s %s gone, or golyze checks only this build,", them, buildSetting(other.Env, other.Tags), they, are)
+		}
+		fmt.Fprintf(w, "%s %s gone%s run: %s\n", count(n, "recorded finding"), are, when, command)
 	}
 }
 
@@ -1126,33 +1137,6 @@ func coversRecord(dir string, targets []string) bool {
 		}
 		return inModule && isBelow(from, module) || load.IsModuleRoot(from) && recorded(from)
 	})
-}
-
-// editsBefore finds what the change did to the declarations, which a run that
-// compares knows. It is nil when no Go file is changed, and known is false when git
-// cannot tell.
-func editsBefore(c *comparison, dir string) (edits *changed.Edits, known bool) {
-	repo, ref, err := openForBase(dir, "")
-	switch {
-	// Compared with another commit than golyze baseline update does, nothing changed
-	// can still be a branch with changes.
-	case c != nil && (err != nil || c.reference.Commit == ref.Commit || !c.diff.Empty()):
-		if err == nil && c.reference.Commit == ref.Commit && c.diff.Empty() {
-			return nil, true
-		}
-		return c.edits, c.edits != nil
-	case err != nil:
-		return nil, false
-	}
-	diff, err := repo.Diff(ref)
-	if err != nil {
-		return nil, false
-	}
-	if diff.Empty() {
-		return nil, true
-	}
-	edits, err = repo.Edits(ref, diff, func(_ string, data []byte) []byte { return data })
-	return edits, err == nil
 }
 
 // openForBase finds the code before the change for the record. A repository without a
