@@ -29,18 +29,18 @@ func TestMain(m *testing.M) {
 		}
 	}
 	if len(os.Args) > 1 && (os.Args[1] == passName || os.Args[1] == fixedName) {
-		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(Main(os.Args[1:], worker.Stdout(os.Stdout), os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == findingsCommand.name {
 		checkOld = oldReads
 		if os.Getenv("TEST_SLOW_RULE") != "" {
 			carrySlowRule()
 		}
-		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(Main(os.Args[1:], worker.Stdout(os.Stdout), os.Stderr))
 	}
 	if os.Getenv(asGolyze) != "" {
 		signalWhenHeld()
-		os.Exit(Main(os.Args[1:], os.Stdout, os.Stderr))
+		os.Exit(Main(os.Args[1:], worker.Stdout(os.Stdout), os.Stderr))
 	}
 	// No test may write among the user's files, where golyze run --new does.
 	state, err := os.MkdirTemp("", "golyze-state-")

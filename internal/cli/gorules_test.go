@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -120,6 +121,116 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.P
 		if p.Signal(syscall.Signal(0)) == nil {
 			_ = p.Kill()
 			t.Errorf("%v: the process running the rule outlived golyze", sig)
+		}
+	}
+}
+
+// What a Go rule prints is not part of what golyze prints, whenever and however it does.
+func TestGoRulesPrintToStderr(t *testing.T) {
+	bin := goRuleModule(t, `package rules
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"strconv"
+	"syscall"
+
+	"golang.org/x/tools/go/analysis"
+)
+
+var logger = log.New(os.Stdout, "printed by a logger ", 0)
+
+func say(in string) {
+	fmt.Println("printed in", in)
+	logger.Println("in", in)
+	_, _ = syscall.Write(1, []byte("printed to file 1 in "+in+"\n"))
+	cmd := exec.Command("echo", "printed by a process in", in)
+	cmd.Stdout = os.Stdout
+	_ = cmd.Run()
+}
+
+func init() {
+	say("init")
+	if os.Args[1] == "explain" {
+		left := exec.Command("sleep", "30")
+		_ = left.Start()
+		_ = os.WriteFile("left", []byte(strconv.Itoa(left.Process.Pid)), 0o644)
+	}
+}
+
+var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+	say("Run")
+	done := make(chan bool)
+	go func() {
+		say("a goroutine")
+		close(done)
+	}()
+	<-done
+	pass.Reportf(pass.Files[0].Package, "found")
+	return nil, nil
+}}}
+`)
+	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: error\n  modernize/any: error\n"})
+	const code = "package main\n\nvar x interface{}\n\nfunc main() {}\n"
+	for _, tc := range []struct{ name, args string }{
+		{"run", "run --no-cache --format json"},
+		{"a run that starts golyze again", "run --no-cache --fix --format json"},
+		{"another command", "rule stats --format json"},
+	} {
+		put(t, map[string]string{"main.go": code})
+		cmd := exec.Command(bin, strings.Fields(tc.args)...)
+		var stdout, stderr strings.Builder
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		_ = cmd.Run()
+		if !json.Valid([]byte(stdout.String())) {
+			t.Errorf("%s: standard output is no JSON:\n%s", tc.name, &stdout)
+		}
+		for _, in := range []string{"init", "Run", "a goroutine"} {
+			for _, want := range []string{"printed in ", "printed by a logger in ", "printed to file 1 in ", "printed by a process in "} {
+				if !strings.Contains(stderr.String(), want+in+"\n") {
+					t.Errorf("%s: standard error lacks %q:\n%s", tc.name, want+in, &stderr)
+				}
+			}
+		}
+	}
+
+	// The process that init leaves behind does not hold the output open.
+	cmd := exec.Command(bin, "explain", "local/r")
+	cmd.WaitDelay = 5 * time.Second
+	if out, err := cmd.Output(); err != nil || bytes.Contains(out, []byte("printed")) {
+		t.Errorf("explain: %v\n%s", err, out)
+	}
+	left, err := strconv.Atoi(read(t, "left"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = syscall.Kill(left, syscall.SIGKILL)
+	for range 500 {
+		if syscall.Kill(left, 0) != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// As with golyze run | head -1.
+	for _, args := range []string{"run", "run --fix"} {
+		put(t, map[string]string{"main.go": code})
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = r.Close()
+		cmd := exec.Command(bin, strings.Fields(args)...)
+		cmd.Stdout = w
+		_ = cmd.Run()
+		_ = w.Close()
+		// The golyze that reports the fixes dies of the signal, and this one says so.
+		status, _ := cmd.ProcessState.Sys().(syscall.WaitStatus)
+		died := status.Signaled() && status.Signal() == syscall.SIGPIPE
+		if !died && status.ExitStatus() != 128+int(syscall.SIGPIPE) {
+			t.Errorf("%s without a reader: %v", args, cmd.ProcessState)
 		}
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/worker"
 )
 
 // fixFlags say which fixes a run applies.
@@ -175,7 +176,7 @@ func reportFixed(inv invocation, fixed []report.Issue) (int, error) {
 	}
 	cmd := exec.Command(exe, append([]string{fixedName, "-in", "3"}, inv.line...)...)
 	cmd.Stdin = os.Stdin
-	cmd.Stdout, cmd.Stderr = inv.stdout, inv.stderr
+	cmd.Stderr = inv.stderr
 	// The process ends when this one does. Its standard input would not do for
 	// that: a Go rule can wait for the end of it.
 	in, alive, err := os.Pipe()
@@ -185,6 +186,7 @@ func reportFixed(inv invocation, fixed []report.Issue) (int, error) {
 	defer func() { _ = in.Close() }()
 	defer func() { _ = alive.Close() }()
 	cmd.ExtraFiles = []*os.File{in}
+	worker.GiveStdout(cmd, inv.stdout)
 	if err := cmd.Start(); err != nil {
 		return 0, err
 	}
