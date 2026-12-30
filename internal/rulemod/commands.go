@@ -37,6 +37,7 @@ func run(cmd *exec.Cmd) error {
 }
 
 func command(args ...string) *exec.Cmd {
+	//golyze:ignore local/gocommand it ends in its own way, below
 	cmd := exec.CommandContext(notEnding, "go", args...)
 	// Killed, it would leave the commands that it runs.
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }

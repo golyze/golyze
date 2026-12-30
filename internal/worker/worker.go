@@ -11,7 +11,7 @@
 package worker
 
 import (
-	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -24,7 +24,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -34,6 +33,7 @@ import (
 	"golang.org/x/mod/semver"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/gocmd"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rulescan"
@@ -311,12 +311,12 @@ func (b *builder) flags() []string {
 
 // goBuild runs go build, and returns what it said.
 func (b *builder) goBuild(env []string, flags ...string) (string, error) {
-	var out bytes.Buffer
 	args := slices.Concat([]string{"build"}, b.flags(), flags, []string{"-o", binFile, "."})
-	cmd := exec.Command("go", args...)
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = b.real, env, &out, &out
-	err := cmd.Run()
-	return out.String(), err
+	r, err := gocmd.In{Dir: b.real, Env: env}.Run(context.Background(), args...)
+	if failed, ok := errors.AsType[*gocmd.Error](err); ok {
+		err = failed.Err // the caller shows what go said
+	}
+	return r.Stderr, err
 }
 
 // prebuilt returns the packages of the release, or why the build does not use them. The

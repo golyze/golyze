@@ -2,10 +2,10 @@ package worker
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -17,6 +17,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 
+	"github.com/golyze/golyze/internal/gocmd"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -124,16 +125,12 @@ func sayIfSlow(o Options) (stop func() bool) {
 
 // download returns the directories of modules, in the order given.
 func download(env []string, modules ...string) ([]string, error) {
-	cmd := exec.Command("go", append([]string{"mod", "download", "-json"}, modules...)...)
 	// The go command obeys the go line of a go.mod in any directory above, and
 	// others can write to the one for temporary files.
-	cmd.Dir = string(filepath.Separator)
-	cmd.Env = env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	in := gocmd.In{Dir: string(filepath.Separator), Env: env}
+	r, runErr := in.Run(context.Background(), append([]string{"mod", "download", "-json"}, modules...)...)
 	var dirs []string
-	dec := json.NewDecoder(&stdout)
+	dec := json.NewDecoder(bytes.NewReader(r.Stdout))
 	for {
 		var m struct{ Dir, Error string }
 		if err := dec.Decode(&m); err != nil {
@@ -145,7 +142,7 @@ func download(env []string, modules ...string) ([]string, error) {
 		dirs = append(dirs, filepath.FromSlash(m.Dir))
 	}
 	if runErr != nil || len(dirs) != len(modules) {
-		reason := strings.TrimSpace(stderr.String())
+		reason := r.Stderr
 		if reason == "" {
 			reason = fmt.Sprintf("go mod download printed %d of %d modules: %v", len(dirs), len(modules), runErr)
 		}

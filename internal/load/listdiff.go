@@ -2,8 +2,8 @@ package load
 
 import (
 	"bytes"
+	"context"
 	"fmt"
-	"os/exec"
 	"reflect"
 	"runtime"
 	"slices"
@@ -42,15 +42,11 @@ func CompareListings(o Options) (*ListingDiff, error) {
 	if listOptions.Patterns, err = expandSkipped(o); err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("go", goListArgs(listOptions)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
+	out, err := o.goCommand().Output(context.Background(), goListArgs(listOptions)...)
+	if err != nil {
+		return nil, err
 	}
-	want, err := decodeListing(&stdout)
+	want, err := decodeListing(bytes.NewReader(out))
 	if err != nil {
 		return nil, err
 	}
@@ -207,18 +203,14 @@ type ListerCost struct {
 func MeasureListers(o Options) (golist, own ListerCost, err error) {
 	env := ReadGoEnv(o)
 	start := time.Now()
-	cmd := exec.Command("go", goListArgs(o)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return golist, own, fmt.Errorf("go list: %v: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	if _, err := decodeListing(&stdout); err != nil {
+	r, err := o.goCommand().Run(context.Background(), goListArgs(o)...)
+	if err != nil {
 		return golist, own, err
 	}
-	golist = ListerCost{CPU: cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime(), Wall: time.Since(start)}
+	if _, err := decodeListing(bytes.NewReader(r.Stdout)); err != nil {
+		return golist, own, err
+	}
+	golist = ListerCost{CPU: r.CPU, Wall: time.Since(start)}
 
 	runtime.GC()
 	self0, child0 := rusage(syscall.RUSAGE_SELF), rusage(syscall.RUSAGE_CHILDREN)
