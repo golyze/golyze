@@ -1267,11 +1267,11 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 - when a `.go` or `.s` file, `go.mod`, `go.work`, `.golyze.yaml` or a file below `.golyze` changes on disk, or a directory with such files is renamed, moved or deleted, if the editor reports that;
 - when a configuration that [`extends`](configuration.md) leads to changes, or a file below the `.golyze` beside it, also when it lies elsewhere. This checks the modules that read it. On disk, golyze sees one with another name than `.golyze.yaml` when it ends in `.yaml` or `.yml`.
 
-golyze asks the editor to watch its workspace, and, outside of it, the directories that the last check read: those of configurations, such as a `.golyze.yaml` above the module, of a `go.work` above it, and of the modules that the `go.work` uses. An editor that cannot watch outside of its workspace (`relativePatternSupport` in the protocol) reports no change there, and golyze then sees it when a file of the module is opened or saved. So does a new `.golyze.yaml` in a directory above that no check has read.
+golyze asks the editor to watch its workspace, and, outside of it, the directories that the last check read: those of configurations, such as a `.golyze.yaml` above the module, of a `go.work` above it, and of the modules that the `go.work` uses or that `replace` takes from a directory. An editor that cannot watch outside of its workspace (`relativePatternSupport` in the protocol) reports no change there, and golyze then sees it when a file of the module is opened or saved. So does a new `.golyze.yaml` in a directory above that no check has read.
 
 A module where no Go file has a `.golyze.yaml` in its directory or above is not checked.
 
-**Workspaces.** When a `.go` or `.s` file or `go.mod` of a module in a `go.work` workspace changes, golyze then checks the modules that have an open file and depend on that module, directly or not: by a requirement in `go.mod` or by an import.
+**Several modules.** When a `.go` or `.s` file or `go.mod` of a module changes, golyze then checks the modules that have an open file and depend on that module, directly or not. That goes for the modules of a `go.work` workspace, by a requirement in `go.mod` or by an import, and for a module that `replace` in `go.mod` or `go.work` takes from a directory, by a requirement.
 
 - They are checked one at a time, after the module of the changed file, each trusted as above.
 - A module that depends on it and has no open file is not checked, and its findings are removed.
@@ -1293,7 +1293,7 @@ Findings stay on their lines while a file is edited, also when it is edited whil
 
 A quick fix is not always there:
 
-- **After an edit** there is none until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile.
+- **After an edit** there is none until the next check, also after an edit in another module that the check reads. The same goes for the findings that stay while code does not compile.
 - **In a file with unsaved changes**, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text.
 - **The editor** has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 

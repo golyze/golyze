@@ -34,21 +34,21 @@ func readFile(path string) ([]byte, error) {
 }
 
 // workspaceOf returns the modules of the workspace that go uses in dir, without
-// symbolic links, or none outside of a workspace, and the directories that
-// go.work replaces modules with. It reads the files itself, because no process
+// symbolic links, and the directories that go.work replaces modules with. Outside of a
+// workspace, found is false. It reads the files itself, because no process
 // may start for a module that is not trusted.
-func workspaceOf(dir string) (dirs []string, replaced map[string]string) {
+func workspaceOf(dir string) (dirs []string, replaced map[string]string, found bool) {
 	file := load.WorkFile(dir)
 	if file == "" {
-		return nil, nil
+		return nil, nil, false
 	}
 	data, err := readFile(file)
 	if err != nil {
-		return nil, nil
+		return nil, nil, true
 	}
 	work, err := modfile.ParseWork(file, data, nil)
 	if err != nil {
-		return nil, nil
+		return nil, nil, true
 	}
 	for _, use := range work.Use {
 		if at, ok := located(filepath.Dir(file), use.Path); ok {
@@ -57,7 +57,7 @@ func workspaceOf(dir string) (dirs []string, replaced map[string]string) {
 	}
 	replaced = map[string]string{}
 	replacements(filepath.Dir(file), work.Replace, replaced)
-	return dirs, replaced
+	return dirs, replaced, true
 }
 
 // located returns the directory that a path names in a file of base, without
@@ -82,43 +82,73 @@ func replacements(base string, directives []*modfile.Replace, into map[string]st
 	}
 }
 
-// dependencies returns the modules of its workspace that the module in root, a
-// path without symbolic links, depends on, directly or not: by a requirement in
-// go.mod, or by an import, which needs no requirement in a workspace. edited has
-// text of open files, whose imports count too.
+// modulesFor returns the modules that go takes from directories for a check of the
+// module in root, a path without symbolic links: the main ones, which are those of its
+// workspace or it alone, and by path those that a replace directive of one names.
+// Without root among the main ones, go does not load it.
+func modulesFor(root string) (mains []string, replaced map[string]string) {
+	mains, ofWork, found := workspaceOf(root)
+	if !found {
+		mains = []string{root}
+	}
+	replaced = map[string]string{}
+	for _, dir := range mains {
+		if mod := goMod(dir); mod != nil {
+			replacements(dir, mod.Replace, replaced)
+		}
+	}
+	maps.Copy(replaced, ofWork) // which wins over go.mod
+	return mains, replaced
+}
+
+// goMod returns the go.mod of the module in dir, or nil.
+func goMod(dir string) *modfile.File {
+	data, err := readFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return nil
+	}
+	mod, err := modfile.Parse("go.mod", data, nil)
+	if err != nil || mod.Module == nil {
+		return nil
+	}
+	return mod
+}
+
+// dependencies returns the modules in directories that the module in root, a path
+// without symbolic links, depends on, directly or not: by a requirement in go.mod, or in
+// a workspace by an import, which needs no requirement there. edited has text of open
+// files, whose imports count too.
 // scanned keeps the imports of the modules that it reads, for calls with the
 // same edited.
 func dependencies(root string, edited map[string][]byte, scanned map[string][]string) map[string]bool {
-	uses, ofWork := workspaceOf(root)
-	replaced := map[string]string{}
-	paths, requires := map[string]string{}, map[string][]string{}
-	listed := false
-	for _, dir := range uses {
-		listed = listed || dir == root
-		data, err := readFile(filepath.Join(dir, "go.mod"))
-		if err != nil {
-			continue
-		}
-		mod, err := modfile.Parse("go.mod", data, nil)
-		if err != nil || mod.Module == nil {
-			continue
-		}
-		paths[mod.Module.Mod.Path] = dir
-		for _, r := range mod.Require {
-			requires[dir] = append(requires[dir], r.Mod.Path)
-		}
-		replacements(dir, mod.Replace, replaced)
+	mains, replaced := modulesFor(root)
+	found := map[string]bool{}
+	if !slices.Contains(mains, root) || len(mains) == 1 && len(replaced) == 0 {
+		return found
 	}
-	maps.Copy(replaced, ofWork) // which wins over go.mod
-	// Other paths under which a module of the workspace is imported.
-	for path, dir := range replaced {
-		if slices.Contains(uses, dir) {
+	paths, requires := map[string]string{}, map[string][]string{}
+	read := func(dir string) (path string) {
+		mod := goMod(dir)
+		if mod == nil {
+			return ""
+		}
+		if requires[dir] == nil {
+			for _, r := range mod.Require {
+				requires[dir] = append(requires[dir], r.Mod.Path)
+			}
+		}
+		return mod.Module.Mod.Path
+	}
+	for _, dir := range mains {
+		if path := read(dir); path != "" {
 			paths[path] = dir
 		}
 	}
-	found := map[string]bool{}
-	if !listed {
-		return found
+	for path, dir := range replaced {
+		if paths[path] == "" { // go takes a main module over a replaced one
+			paths[path] = dir
+			read(dir)
+		}
 	}
 	queue := []string{root}
 	add := func(imported string) {
@@ -131,6 +161,9 @@ func dependencies(root string, edited map[string][]byte, scanned map[string][]st
 		dir := queue[i]
 		for _, path := range requires[dir] {
 			add(path)
+		}
+		if len(mains) == 1 || !slices.Contains(mains, dir) {
+			continue
 		}
 		imported, ok := scanned[dir]
 		if !ok {
