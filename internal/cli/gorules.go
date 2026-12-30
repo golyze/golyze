@@ -9,11 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/memory"
@@ -111,7 +109,7 @@ func goRuleNames(dirs []string, stderr io.Writer) ([]string, error) {
 	if err != nil {
 		return nil, &engine.ConfigError{Err: err}
 	}
-	found, err := readFindings(exec.Command(bin, findingsCommand.name, "-names"), findingsInput{}, stderr, func(string) {})
+	found, err := readFindings(exec.Command(bin, findingsCommand.name), findingsInput{Names: true}, stderr, func(string) {})
 	if err != nil {
 		return nil, fmt.Errorf("golyze with the Go rules of %s: %w", strings.Join(dirs, ", "), err)
 	}
@@ -122,10 +120,9 @@ func goRuleNames(dirs []string, stderr io.Writer) ([]string, error) {
 type golyzes struct {
 	stderr io.Writer
 	// The run is one of golyze internal-findings in a copy of the repository:
-	// these are its own flags, what it read, and the lock on the copy.
-	args   []string
-	places *changed.Places
-	lock   []*os.File
+	// what that one was told, and the lock on the copy.
+	tree *treeInput
+	lock []*os.File
 	// group is set for a run that must leave none of the processes that it
 	// started.
 	group *golyzeGroup
@@ -136,28 +133,12 @@ func (g *golyzes) Find(dirs []string) (string, error) { return findGolyze(dirs, 
 // Run cannot replace the process, which has files of its own to lint. The
 // other golyze ends with it all the same (see findingsCommand).
 func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engine.Part, error) {
-	args := []string{findingsCommand.name, "-part", "-cache", o.CacheDir, "-j", strconv.Itoa(o.Procs)}
-	if o.Log != nil {
-		args = append(args, "-v")
-	}
-	if o.Timing {
-		args = append(args, "-timing")
-	}
-	if o.Fresh || o.Fewer {
-		args = append(args, "-fresh")
-	}
-	if o.Sole {
-		args = append(args, "-sole", strings.Join(o.Rules, ","))
-	}
-	if o.Held {
-		args = append(args, "-held")
-	}
 	if g.group != nil {
 		var done func()
 		ctx, done = g.group.enter(ctx)
 		defer done()
 	}
-	cmd := exec.CommandContext(ctx, bin, slices.Concat(args, g.args, []string{"--"}, o.Patterns)...)
+	cmd := exec.CommandContext(ctx, bin, slices.Concat([]string{findingsCommand.name, "--"}, o.Patterns)...)
 	// The patterns are relative to it, and the default ./... is what is below it.
 	cmd.Dir = o.Dir
 	cmd.ExtraFiles = g.lock
@@ -166,11 +147,7 @@ func (g *golyzes) Run(ctx context.Context, bin string, o engine.Options) (*engin
 		ownGroup(cmd)
 		defer endGroup(cmd)
 	}
-	input := findingsInput{passFiles: passFiles{Edited: o.Edited, Temp: o.TempDir}, LeaveOutUnbuilt: o.LeaveOutUnbuilt, Listed: o.Listed}
-	if g.places != nil {
-		input.Places = *g.places
-	}
-	found, err := readFindings(cmd, input, g.stderr, func(warning string) {
+	found, err := readFindings(cmd, inputOfPart(o, g.tree), g.stderr, func(warning string) {
 		if o.Warn != nil {
 			_, _ = io.WriteString(o.Warn, warning)
 		}
