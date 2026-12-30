@@ -230,3 +230,41 @@ func (m *manifest) changedSince(start time.Time, configs []*config.Config) strin
 	}
 	return ""
 }
+
+// put writes m to the cache under k, and beside it what few runs read. g is written as the
+// listing unless it is from the cache.
+func (m *manifest) put(store *cache.Store, k cache.Key, g *load.Graph) {
+	if m.Listing == (cache.Key{}) {
+		if b, err := g.Listing(m.Tests); err == nil {
+			k := cache.NewHasher("listing").Bytes(b).Sum()
+			if store.Put(cache.Listing, k, b) == nil {
+				m.Listing = k
+			}
+		}
+	}
+	m.keepFixes(store)
+	if len(m.headers) > 0 {
+		m.Headers = putApart(store, cache.Headers, "headers", m.headers)
+	}
+	if len(m.dirNames) > 0 {
+		m.DirNames = putApart(store, cache.DirNames, "dirnames", m.dirNames)
+	}
+	var buf bytes.Buffer
+	if gob.NewEncoder(&buf).Encode(m) == nil {
+		_ = store.Put(cache.Run, k, buf.Bytes())
+	}
+}
+
+// putApart stores v under the key of its content, and returns the key, or zero if it
+// could not.
+func putApart(store *cache.Store, kind cache.Kind, name string, v any) cache.Key {
+	var buf bytes.Buffer
+	if gob.NewEncoder(&buf).Encode(v) != nil {
+		return cache.Key{}
+	}
+	k := cache.NewHasher(name).Bytes(buf.Bytes()).Sum()
+	if store.Put(kind, k, buf.Bytes()) != nil {
+		return cache.Key{}
+	}
+	return k
+}

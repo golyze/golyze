@@ -12,14 +12,7 @@ import (
 // analyzed. A package is settled once it finished and every package of the
 // wave it imports is settled, since its entry records their API and facts.
 type wave struct {
-	// finish runs once per package of the wave, as soon as it finished,
-	// without the lock.
-	finish func(p *load.Package, f driver.Finished) finished
-	// report runs once per package, before it settles, under the lock.
-	report func(p *load.Package, f finished) outcome
-	// settle runs once per package, after the packages of the wave it
-	// imports, under the lock.
-	settle func(p *load.Package, f finished, o outcome)
+	c *computation
 
 	in map[*load.Package]bool
 
@@ -42,8 +35,9 @@ type reported struct {
 	outcome
 }
 
-func newWave(misses []*load.Package) *wave {
+func newWave(misses []*load.Package, c *computation) *wave {
 	w := &wave{
+		c:         c,
 		in:        map[*load.Package]bool{},
 		reported:  map[*load.Package]reported{},
 		waiting:   map[*load.Package]int{},
@@ -71,10 +65,10 @@ func (w *wave) done(f driver.Finished) {
 	if !w.in[p] {
 		return
 	}
-	own := w.finish(p, f)
+	own := w.c.finish(p, f)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.reported[p] = reported{own, w.report(p, own)}
+	w.reported[p] = reported{own, w.c.report(p, own)}
 	w.release(p)
 }
 
@@ -83,7 +77,7 @@ func (w *wave) release(p *load.Package) {
 		return
 	}
 	r := w.reported[p]
-	w.settle(p, r.finished, r.outcome)
+	w.c.settle(p, r.finished, r.outcome)
 	delete(w.reported, p)
 	r.Release()
 	for _, imp := range w.importers[p] {
