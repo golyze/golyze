@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,6 +138,88 @@ func TestOutcomeNamesModulesInOtherModules(t *testing.T) {
 	// The workspace leaves out the one in between.
 	put(t, map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./sub/in\n)\n"})
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; not linted: 2 other modules (sub, sub/in/p/x), 1 directory that go cannot import (sub/in/a b)", "./...", "./sub/in/...")
+}
+
+// CI runs the target work to check all modules of a repository, so one that nobody
+// added to the go.work must not pass in silence.
+func TestOutcomeNamesModulesThatAWorkspaceLeavesOut(t *testing.T) {
+	const (
+		pass  = "golyze: pass: 0 findings in 1 package"
+		tools = "; not linted: 1 other module (tools)"
+	)
+	workspace := func(t *testing.T, more map[string]string) {
+		files := map[string]string{
+			"go.work":         "go 1.27\n\nuse (\n\t./app\n\t./empty\n)\n",
+			"app/go.mod":      "module example.com/app\n\ngo 1.27\n",
+			"app/a.go":        "package app\n",
+			"empty/go.mod":    "module example.com/empty\n\ngo 1.27\n",
+			"tools/go.mod":    "module example.com/tools\n\ngo 1.27\n\nignore ./left\n",
+			"tools/t.go":      "package tools\n",
+			"tools/a b/t.go":  "package t\n",
+			"docs/index.html": "",
+		}
+		for _, dir := range []string{"tools/left", "testdata", "vendor", ".dot", "_under", "node_modules"} {
+			files[dir+"/y/go.mod"] = "module example.com/y\n"
+		}
+		maps.Copy(files, more)
+		module(t, files)
+	}
+	t.Run("root without a module", func(t *testing.T) {
+		workspace(t, nil)
+		for range 2 { // the second run finds no change
+			wantOutcome(t, 0, pass+tools)
+			wantOutcome(t, 0, pass+tools, "work")
+		}
+		wantOutcome(t, 0, pass, "./app/...")
+		put(t, map[string]string{"docs/gen/go.mod": "module example.com/gen\n"})
+		wantOutcome(t, 0, pass+"; not linted: 2 other modules (docs/gen, tools)", "work")
+		if err := os.Remove("docs/gen/go.mod"); err != nil {
+			t.Fatal(err)
+		}
+		wantOutcome(t, 0, pass+tools, "work")
+		_, stdout, _ := printed("run", "--format", "json", "work")
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := fmt.Sprintf(`"OtherModules":[%q]`, filepath.Join(dir, "tools")); !strings.Contains(stdout, want) {
+			t.Errorf("no %s in\n%s", want, stdout)
+		}
+		t.Chdir("app")
+		wantOutcome(t, 0, pass+"; not linted: 1 other module (../tools)", "work")
+		wantOutcome(t, 0, pass)
+	})
+	t.Run("root with a module", func(t *testing.T) {
+		workspace(t, map[string]string{"go.mod": goMod + "\nignore ./node_modules\n", "a.go": "package m\n"})
+		for range 2 {
+			wantOutcome(t, 0, pass+"; not linted: 2 other modules (., tools)", "work")
+		}
+		put(t, map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./app\n)\n"})
+		wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; not linted: 2 other modules (empty, tools)", "work")
+	})
+	t.Run("new", func(t *testing.T) {
+		workspace(t, nil)
+		git(t, "init", "-q")
+		git(t, "add", "-A")
+		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+		wantOutcome(t, 0, pass+"; new since HEAD (0 existing not shown)"+tools, "--new=HEAD", "work")
+	})
+	t.Run("above several repositories", func(t *testing.T) {
+		workspace(t, map[string]string{"go.work": "go 1.27\n\nuse ./app\n", "app/in/go.mod": "module example.com/in\n"})
+		git(t, "init", "-q", "app")
+		git(t, "init", "-q", "tools")
+		for range 2 {
+			wantOutcome(t, 0, pass+"; not linted: 2 other modules (app/in, empty)")
+		}
+		if err := os.RemoveAll("tools/.git"); err != nil {
+			t.Fatal(err)
+		}
+		wantOutcome(t, 0, pass+"; not linted: 3 other modules (app/in, empty, tools)")
+	})
+	t.Run("no go.work", func(t *testing.T) {
+		module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "tools/go.mod": "module example.com/tools\n"})
+		wantOutcome(t, 0, pass+tools, "work")
+	})
 }
 
 // Without the names, a package looks clean but for its errors, and one that only

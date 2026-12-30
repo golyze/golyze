@@ -201,7 +201,7 @@ A `.golyze.yaml` applies to every module below it that has none of its own, so o
   golyze run ./api/... ./server/... # only these modules
   ```
 
-  `work` includes a module that is added to `go.work` later, and passes over one without Go packages, which is a usage error when a target such as `./tools/...` names it. When there is a file or directory with the name `work`, golyze takes the word for that path: name the modules instead.
+  `work` includes a module that is added to `go.work` later, and passes over one without Go packages, which is a usage error when a target such as `./tools/...` names it. The last line of `golyze run work` names the modules that `go.work` does not use. When there is a file or directory with the name `work`, golyze takes the word for that path: name the modules instead.
 
   At a root without a `go.mod`, `golyze run`, `golyze baseline` and `golyze baseline update` without targets cover all modules too. `golyze rule stats`, `held` and `sample` are about one module: run them in it. `golyze rule demote` runs at the root, for the levels in its `.golyze.yaml`, and counts the judgments of all modules that take them.
 
