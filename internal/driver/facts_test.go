@@ -136,7 +136,7 @@ func (*panicFact) GobDecode([]byte) error     { return errors.New("no") }
 // error that names the analyzer.
 func TestEncodeListPanic(t *testing.T) {
 	registerFacts([]*analysis.Analyzer{{Name: "p", FactTypes: []analysis.Fact{(*panicFact)(nil)}}})
-	_, _, err := encodeList([]gobFact{{"p", "", &panicFact{1}}}, nil)
+	_, _, err := encodeList([]gobFact{{"p", "", &panicFact{1}}})
 	const want = "p: encoding a fact of type *driver.panicFact (facts must be encodable with encoding/gob): panic: no"
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)

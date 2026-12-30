@@ -114,7 +114,7 @@ func (s *answers) encode() []byte {
 	for i, q := range some {
 		facts[i].Fact = all[q]
 	}
-	data, _, err := encodeList(facts, nil)
+	data, _, err := encodeList(facts)
 	if err != nil {
 		return nil
 	}

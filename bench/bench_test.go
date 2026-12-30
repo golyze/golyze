@@ -192,7 +192,7 @@ func TestLintAddsTheHeadDelay(t *testing.T) {
 
 func TestAddExportedFuncChangesTheAPI(t *testing.T) {
 	got := string(addExportedFunc([]byte(editSrc), "12-0-golyze"))
-	want := "\n// GolyzeBench120golyze is a golyze bench edit.\nfunc GolyzeBench120golyze() {}\n"
+	want := "\n// GolyzeBench120golyze is a golyze bench edit.\nfunc GolyzeBench120golyze(x int) int { return x + 1 }\n"
 	if !strings.HasPrefix(got, editSrc) || !strings.HasSuffix(got, want) {
 		t.Fatalf("unexpected result:\n%s", got)
 	}

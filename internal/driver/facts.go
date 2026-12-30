@@ -154,28 +154,39 @@ func (s factSet) list(a *analysis.Analyzer, enc *objectpath.Encoder) ([]gobFact,
 	return facts, keys
 }
 
-// encodeList encodes facts as one gob stream, and appends to content what
-// their digest covers. An error names the first fact that has one.
-func encodeList(facts []gobFact, content []byte) ([]byte, []byte, error) {
+// encodeList encodes facts as one gob stream, and returns what their digest covers. An
+// error names the first fact that has one.
+func encodeList(facts []gobFact) (data, content []byte, err error) {
+	if data, err = encodeStream(facts); err != nil {
+		return nil, nil, err
+	}
+	for _, gf := range facts {
+		if content, err = appendContent(content, gf); err != nil {
+			return nil, nil, factError(gf, "encoding", err)
+		}
+	}
+	return data, content, nil
+}
+
+func encodeStream(facts []gobFact) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := caught(func() error { return gob.NewEncoder(&buf).Encode(facts) }); err != nil {
 		for _, gf := range facts {
 			if err := caught(func() error { return gob.NewEncoder(io.Discard).Encode([]gobFact{gf}) }); err != nil {
-				return nil, nil, factError(gf, "encoding", err)
+				return nil, factError(gf, "encoding", err)
 			}
 		}
-		return nil, nil, err
+		return nil, err
 	}
-	for _, gf := range facts {
-		content = appendString(content, gf.Analyzer)
-		content = appendString(content, string(gf.Object))
-		content = appendString(content, reflect.TypeOf(gf.Fact).String())
-		var err error
-		if content, err = appendFact(content, gf.Fact); err != nil {
-			return nil, nil, factError(gf, "encoding", err)
-		}
-	}
-	return buf.Bytes(), content, nil
+	return buf.Bytes(), nil
+}
+
+// appendContent appends what the digest of a package's facts covers of one.
+func appendContent(b []byte, gf gobFact) ([]byte, error) {
+	b = appendString(b, gf.Analyzer)
+	b = appendString(b, string(gf.Object))
+	b = appendString(b, reflect.TypeOf(gf.Fact).String())
+	return appendFact(b, gf.Fact)
 }
 
 func factError(gf gobFact, doing string, err error) error {
@@ -229,7 +240,7 @@ func (n *node) share(a *analysis.Analyzer) {
 	if len(facts) == 0 {
 		return
 	}
-	data, content, err := encodeList(facts, nil)
+	data, content, err := encodeList(facts)
 	if err == nil {
 		var decoded []gobFact
 		if decoded, err = decodeList(bytes.NewReader(data)); err != nil {
@@ -255,39 +266,51 @@ func (n *node) share(a *analysis.Analyzer) {
 // result is one gob stream for the analyzers golyze knows and one for each
 // other analyzer. gob writes maps in random order and numbers types in the
 // order a process first meets them, so the digest covers the values gob
-// sends (appendFact) and not the bytes. It leaves out those of the analyzers of
-// entryPerFunction, which are in the list by object (entryDigests).
+// sends (appendFact) and not the bytes. It leaves out those that only an importer reads
+// that refers to their object: these have digests of their own.
 func encodeFacts(n *node) ([]byte, [32]byte, []ObjectFacts, error) {
-	var known []gobFact
+	fail := func(err error) ([]byte, [32]byte, []ObjectFacts, error) {
+		return nil, [32]byte{}, nil, fmt.Errorf("%s: %w", n.unit.Pkg.ID, err)
+	}
+	var all []gobFact
 	var data, content []byte
 	var enc objectpath.Encoder
-	others := make([]*analysis.Analyzer, 0, len(n.facts))
-	var byFunction []*analysis.Analyzer
-	var entries []gobFact
+	var known, others []*analysis.Analyzer
 	for _, a := range n.takes() {
 		n.take(a)
 	}
 	for _, a := range append(slices.Clip(n.run), n.takes()...) {
-		e := n.facts[a]
-		if e == nil {
-			continue
-		}
-		if hasEntries(a) {
-			facts, _ := e.own.list(a, &enc)
-			byFunction = append(byFunction, a)
-			entries = append(entries, facts...)
-		} else if KnownFacts(a) {
-			facts, _ := e.own.list(a, &enc)
-			known = append(known, facts...)
-		} else if len(e.data) > 0 {
+		if e := n.facts[a]; e != nil && KnownFacts(a) {
+			known = append(known, a)
+		} else if e != nil && len(e.data) > 0 {
 			others = append(others, a)
 		}
 	}
-	if len(known) > 0 {
-		slices.SortStableFunc(known, func(a, b gobFact) int { return strings.Compare(a.Analyzer, b.Analyzer) })
+	slices.SortStableFunc(known, func(a, b *analysis.Analyzer) int { return strings.Compare(a.Name, b.Name) })
+	byObject := objectDigests{pkg: n.unit.Types, listsPure: n.listsPure, content: map[string][]byte{}}
+	for _, a := range known {
+		facts, keys := n.facts[a].own.list(a, &enc)
+		all = append(all, facts...)
+		if hasEntries(a) {
+			if err := byObject.takeEntries(a, facts); err != nil {
+				return fail(err)
+			}
+			continue
+		}
+		for i, gf := range facts {
+			taken, err := byObject.take(a, gf, keys[i].obj)
+			if err == nil && !taken {
+				content, err = appendContent(content, gf)
+			}
+			if err != nil {
+				return fail(factError(gf, "encoding", err))
+			}
+		}
+	}
+	if len(all) > 0 {
 		var err error
-		if data, content, err = encodeList(known, nil); err != nil {
-			return nil, [32]byte{}, nil, fmt.Errorf("%s: %w", n.unit.Pkg.ID, err)
+		if data, err = encodeStream(all); err != nil {
+			return fail(err)
 		}
 	}
 	slices.SortFunc(others, func(a, b *analysis.Analyzer) int {
@@ -297,21 +320,10 @@ func encodeFacts(n *node) ([]byte, [32]byte, []ObjectFacts, error) {
 		data = append(data, n.facts[a].data...)
 		content = append(content, n.facts[a].content...)
 	}
-	var byObject []ObjectFacts
-	if len(entries) > 0 {
-		more, _, err := encodeList(entries, nil)
-		if err == nil {
-			byObject, err = n.entryDigests(byFunction)
-		}
-		if err != nil {
-			return nil, [32]byte{}, nil, fmt.Errorf("%s: %w", n.unit.Pkg.ID, err)
-		}
-		data = append(data, more...)
-	}
 	if len(content) == 0 {
-		return data, [32]byte{}, byObject, nil
+		return data, [32]byte{}, byObject.digests(), nil
 	}
-	return data, sha256.Sum256(content), byObject, nil
+	return data, sha256.Sum256(content), byObject.digests(), nil
 }
 
 // factObjects returns the objects that the facts are about, without those of

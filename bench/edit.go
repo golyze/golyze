@@ -120,7 +120,7 @@ func addExportedFunc(src []byte, nonce string) []byte {
 	if len(out) > 0 && out[len(out)-1] != '\n' {
 		out = append(out, '\n')
 	}
-	return append(out, "\n// "+name+" is a golyze bench edit.\nfunc "+name+"() {}\n"...)
+	return append(out, "\n// "+name+" is a golyze bench edit.\nfunc "+name+"(x int) int { return x + 1 }\n"...)
 }
 
 // saveFile writes data to path the way Claude Code and many editors save:

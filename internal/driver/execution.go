@@ -29,6 +29,7 @@ type execution struct {
 
 	exact     *exactCopies
 	withFacts []*analysis.Analyzer       // those with facts and what they require
+	listsPure bool                       // see listsPure
 	alone     map[*analysis.Analyzer]int // to its group
 	owners    map[factOwner]*analysis.Analyzer
 	enabled   map[*analysis.Analyzer]bool
@@ -105,6 +106,7 @@ func newExecution(g *load.Graph, o Options) *execution {
 	}
 	all := e.exact.closure(o.Analyzers)
 	e.withFacts = e.exact.closure(factsAmong(all))
+	e.listsPure = listsPure(all)
 	if o.FactsOnly {
 		all = e.withFacts
 	}
@@ -195,6 +197,7 @@ func (e *execution) newNode(p *load.Package, mode check.Mode, run []*analysis.An
 	n := &node{
 		unit:      &check.Unit{Pkg: p, Mode: mode},
 		root:      e.roots[p],
+		listsPure: e.listsPure,
 		run:       run,
 		results:   map[*analysis.Analyzer]any{},
 		failed:    map[*analysis.Analyzer]bool{},
