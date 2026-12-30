@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
@@ -85,30 +84,6 @@ func list(words []string, last string) string {
 		return strings.Join(words, "")
 	}
 	return strings.Join(words[:len(words)-1], ", ") + " " + last + " " + words[len(words)-1]
-}
-
-// updateFor returns the golyze baseline update that records these findings of a run with
-// tags, with the settings that it needs on another system, such as GOOS=linux.
-func updateFor(tags []string, found []report.Issue) string {
-	command := baseline.UpdateCommand
-	if setting := buildSetting(load.SettingsFor(tags, filesOf(found))); setting != "" {
-		command = setting + " " + command
-	}
-	return command
-}
-
-// updatesOfRenamed returns, by module, the updateFor of the findings that may be of
-// declarations with another name before.
-func updatesOfRenamed(res *engine.Result) map[string]string {
-	found := map[string][]report.Issue{}
-	for _, g := range res.OfBaseline.Renamed {
-		found[g.Module] = append(found[g.Module], res.Issues[g.Issue])
-	}
-	out := map[string]string{}
-	for module, issues := range found {
-		out[module] = updateFor(res.Tags, issues)
-	}
-	return out
 }
 
 // buildSetting is what goes before a command for a build with these settings of go and

@@ -225,7 +225,7 @@ func (r *Record) parse() error {
 			}
 		}
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", escape.Text(f.Path), err))
+			errs = append(errs, &fileError{escape.Text(f.Path), err})
 			continue
 		}
 		for e, n := range entries {
@@ -336,7 +336,44 @@ func ConflictOf(rule string) error {
 	if _, err := linters.Lookup(rule); err != nil && !IsLocal(rule) {
 		return fmt.Errorf("%w, and this golyze has no such rule: %s", errConflict, HowToResolveUnknown)
 	}
-	return fmt.Errorf("%w: run golyze baseline update in its module without paths or --rules, which resolves it", errConflict)
+	return &ConflictError{}
+}
+
+// ConflictError is that of a conflict which golyze baseline update resolves.
+type ConflictError struct {
+	base string // for --base, as a shell takes it
+}
+
+func (e *ConflictError) Error() string {
+	command := UpdateCommand
+	if e.base != "" {
+		command += " --base=" + e.base
+	}
+	return fmt.Sprintf("%v: run %s in its module without paths or --rules, which resolves it", errConflict, command)
+}
+
+// fileError names the file of an error. The text of fmt.Errorf would not have what
+// ResolveWith changes.
+type fileError struct {
+	path string
+	err  error
+}
+
+func (e *fileError) Error() string { return e.path + ": " + e.err.Error() }
+func (e *fileError) Unwrap() error { return e.err }
+
+// ResolveWith gives the command in each ConflictError of err a --base.
+func ResolveWith(err error, base string) {
+	switch e := err.(type) {
+	case *ConflictError:
+		e.base = base
+	case interface{ Unwrap() error }:
+		ResolveWith(e.Unwrap(), base)
+	case interface{ Unwrap() []error }:
+		for _, err := range e.Unwrap() {
+			ResolveWith(err, base)
+		}
+	}
 }
 
 // IsLocal reports whether a rule that does not exist is gone for good. The rules of the

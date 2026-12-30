@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"strings"
@@ -23,13 +24,23 @@ func selfIn(name string) string {
 	return "\nfunc " + name + "(x int) int {\n\tx = x\n\treturn x\n}\n"
 }
 
-// inOld is what follows the reason in a line about old findings.
+// inOld is what follows the reason in a line about old findings, with "" for no command.
 func inOld(findings, rules, command string) string {
-	them := "them"
+	them, theyAre := "them", "they are"
 	if strings.HasPrefix(findings, "1 ") {
-		them = "it"
+		them, theyAre = "it", "it is"
 	}
-	return findings + " in code from before this change (" + rules + "); golyze run fails on " + them + " until " + command + " records " + them + "\n"
+	until := command + " records " + them
+	if command == "" {
+		until = theyAre + " fixed or recorded"
+	}
+	return findings + " in code from before this change (" + rules + "); golyze run fails on " + them + " until " + until + "\n"
+}
+
+// canRefuse adds to such a line how many findings the command can refuse, since commits of
+// the branch edited their code.
+func canRefuse(n int, line string) string {
+	return strings.TrimSuffix(line, "\n") + fmt.Sprintf("; it can refuse %d of them, in code that commits since origin/main edited\n", n)
 }
 
 // runErrors returns the number of findings that golyze run fails on.

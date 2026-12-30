@@ -1,6 +1,7 @@
 package load
 
 import (
+	"bytes"
 	"go/ast"
 	gobuild "go/build"
 	"go/parser"
@@ -14,16 +15,21 @@ import (
 // build, or nil when none has to be set. There is nothing to set for files that every
 // build has. The tags of a configuration are in every build of it.
 func SettingsFor(tags, files []string) (env, withTags []string) {
-	if len(files) == 0 {
-		return nil, nil
+	texts := map[string][]byte{}
+	for _, path := range files {
+		if src, err := os.ReadFile(path); err == nil && !inEveryBuild(filepath.Base(path), src) {
+			texts[path] = src
+		}
+	}
+	if len(texts) == 0 {
+		return nil, nil // without the time that go env takes
 	}
 	this := fileContext(ReadGoEnv(Options{}), tags)
 	var stay settings
 	cgo := false
-	for _, path := range files {
+	for path, src := range texts {
 		name := filepath.Base(path)
-		src, err := os.ReadFile(path)
-		if err != nil || !builds(this, name, src) {
+		if !builds(this, name, src) {
 			continue // such as go.mod
 		}
 		s := needed(this, name, src)
@@ -49,6 +55,17 @@ func SettingsFor(tags, files []string) (env, withTags []string) {
 		withTags = append([]string{}, this.BuildTags...)
 	}
 	return env, withTags
+}
+
+// inEveryBuild reports whether nothing in the name and text of a file can leave it out of
+// a build. It can be false for one that every build has.
+func inEveryBuild(name string, src []byte) bool {
+	for _, constraint := range [][]byte{[]byte("//go:build"), []byte("+build"), quotedC} {
+		if bytes.Contains(src, constraint) {
+			return false
+		}
+	}
+	return builds(gobuild.Context{GOOS: "none", GOARCH: "none"}, name, src)
 }
 
 // settings says which of those of a build stay in another one.

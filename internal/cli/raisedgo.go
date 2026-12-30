@@ -149,7 +149,7 @@ type raisedLine struct {
 	report.RaisedGo
 	module  string
 	found   []report.Issue
-	command string // the one in Text
+	command string // the one in Text, if there is one
 }
 
 // shows divides the findings that only the raised lines show by line, without those of
@@ -173,19 +173,17 @@ func (r *raisedGo) shows(found []report.Issue, failed []string) []*raisedLine {
 	return out
 }
 
-// describeRaisedGo completes raisedGo for a run in dir with --config.
-func (c *comparison) describeRaisedGo(dir, config string) {
+func (c *comparison) describeRaisedGo(updates *updateCommands) {
 	for _, r := range c.raisedGo {
-		r.command = c.updateIn(dir, config, "", r.module, r.found)
-		rules, text := inOldCode(c.now, r.found, r.command)
-		r.Rules = rules
+		rules, text, command := inOldCode(c.now, r.found, updates.in(r.module))
+		r.Rules, r.command = rules, command
 		r.Text += text + orGoTest(rules)
 	}
 }
 
 // inOldCode says of findings that the code before the change has, but no run on it
-// would have shown, how many there are and that command records them.
-func inOldCode(now *engine.Result, found []report.Issue, command string) ([]report.RuleCount, string) {
+// would have shown, how many there are and which command records them, or "".
+func inOldCode(now *engine.Result, found []report.Issue, update *moduleRecording) (counts []report.RuleCount, text, command string) {
 	does, byRule := "lists", map[string]int{}
 	for _, is := range found {
 		if is.Level == "error" {
@@ -194,19 +192,26 @@ func inOldCode(now *engine.Result, found []report.Issue, command string) ([]repo
 		_, e, _ := now.EntryOf(is)
 		byRule[e.Rule]++
 	}
-	them := "them"
+	them, theyAre := "them", "they are"
 	if len(found) == 1 {
-		them = "it"
+		them, theyAre = "it", "it is"
 	}
-	var counts []report.RuleCount
 	var rules []string
 	for _, rule := range slices.Sorted(maps.Keys(byRule)) {
 		counts = append(counts, report.RuleCount{Rule: rule, Count: byRule[rule]})
 		rules = append(rules, fmt.Sprintf("%s %d", rule, byRule[rule]))
 	}
-	text := fmt.Sprintf("%s in code from before this change (%s); golyze run %s %s until %s records %s",
-		count(len(found), "finding"), strings.Join(rules, ", "), does, them, command, them)
-	return counts, text
+	text = fmt.Sprintf("%s in code from before this change (%s); golyze run %s %s until ", count(len(found), "finding"), strings.Join(rules, ", "), does, them)
+	recorded, others := update.takes(found)
+	if len(recorded) == 0 {
+		return counts, text + theyAre + " fixed or recorded", ""
+	}
+	command = update.command(filesOf(recorded))
+	text += command + " records " + them
+	if n := len(others); n > 0 {
+		text += fmt.Sprintf("; it can refuse %d of them, in code that commits since %s edited", n, update.older)
+	}
+	return counts, text, command
 }
 
 // orGoTest continues inOldCode after a change of the build: go test runs some of the checks

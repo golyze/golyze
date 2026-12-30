@@ -6,6 +6,41 @@ import (
 	"testing"
 )
 
+func TestIsOtherBranch(t *testing.T) {
+	r := newRepo(t, map[string]string{"a.go": "1\n"})
+	hash := r.ref.Commit
+	r.run("tag", "v1")
+	r.run("update-ref", "refs/remotes/origin/main", "HEAD")
+	r.run("update-ref", "refs/remotes/origin/feature", "HEAD")
+	r.run("checkout", "-q", "-b", "feature", "origin/main")
+	want := func(where string, others, own []string) {
+		t.Helper()
+		for i, revs := range [][]string{others, own} {
+			for _, rev := range revs {
+				if got := r.IsOtherBranch(rev); got != (i == 0) {
+					t.Errorf("%s: IsOtherBranch(%q) = %t", where, rev, got)
+				}
+			}
+		}
+	}
+	none := []string{"HEAD", "HEAD~0", "@", hash, hash[:12], "missing", "--all"}
+	want("on feature", []string{"main", "origin/main", "refs/heads/main", "v1"}, append([]string{"feature", "origin/feature"}, none...))
+	r.run("checkout", "-q", "--detach")
+	want("on no branch", []string{"main", "origin/main", "feature", "v1"}, none)
+
+	// main left the hash too, and feature has two more commits.
+	r.run("checkout", "-q", "main")
+	r.write(map[string]string{"main.go": "1\n"})
+	r.commit()
+	r.run("checkout", "-q", "feature")
+	r.write(map[string]string{"feature.go": "1\n"})
+	r.commit()
+	mine := strings.TrimSpace(r.run("rev-parse", "HEAD"))
+	r.run("update-ref", "refs/remotes/origin/feature", "HEAD")
+	r.commit()
+	want("where main left", []string{hash, hash[:12]}, []string{"HEAD~2", "HEAD~1", mine, mine[:12], "HEAD"})
+}
+
 func TestFork(t *testing.T) {
 	r := newRepo(t, map[string]string{"a.go": "1\n"})
 	base := r.ref.Commit

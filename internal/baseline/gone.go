@@ -22,10 +22,8 @@ type Renamed struct {
 	Old, New Entry
 }
 
-// Hint is the line about it for a run in dir. update is the UpdateCommand, with what
-// goes before it.
-func (g Renamed) Hint(dir, update string) string {
-	command := CommandIn(dir, g.Module, update)
+// Hint is the line about it, with the command that takes the violations along.
+func (g Renamed) Hint(command string) string {
 	if g.Old.Older() {
 		return "the record has " + g.Old.Decl + " without its file, as an older golyze wrote it. Run: " + command
 	}

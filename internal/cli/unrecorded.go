@@ -25,7 +25,7 @@ type unrecordedLine struct {
 	// lost: the baseline had them before the change. The others are of rules that the
 	// change turned on or made stricter.
 	lost    bool
-	command string // the one in Text
+	command string // the one in Text, if there is one
 }
 
 // nowUnrecorded finds the old findings that golyze run reports only since the change, but
@@ -330,11 +330,9 @@ func (u *nowUnrecorded) lines(found []report.Issue, lost map[report.Issue]bool) 
 	return out
 }
 
-// describeUnrecorded completes unrecorded for a run in dir with --config.
-func (c *comparison) describeUnrecorded(dir, config string) {
+func (c *comparison) describeUnrecorded(updates *updateCommands) {
 	for _, l := range c.unrecorded {
-		l.command = c.updateIn(dir, config, "", l.module, l.found)
-		l.Rules, l.Text = inOldCode(c.now, l.found, l.command)
+		l.Rules, l.Text, l.command = inOldCode(c.now, l.found, updates.in(l.module))
 		if l.lost {
 			l.Text = "the baseline no longer covers " + l.Text
 		} else {

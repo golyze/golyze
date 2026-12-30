@@ -52,7 +52,7 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 	put(t, map[string]string{".golyze.yaml": off, "a/a.go": "package a" + badF, "b/b.go": "package b" + badF, "b/.golyze.yaml": off})
 	commitAll(t)
 	turnedOn := func(findings, n string) string {
-		return checksMore + inOld(findings, "govet/unusedresult "+n, "golyze baseline update")
+		return checksMore + inOld(findings, "govet/unusedresult "+n, "")
 	}
 	none := func(what, line, existing string) {
 		t.Helper()
@@ -79,7 +79,7 @@ func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
 	}
 	none("one removed", turnedOn("1 finding", "1"), "1")
 	put(t, map[string]string{".golyze.yaml": on})
-	none("the root turned on", turnedOn("3 findings", "3"), "3")
+	none("the root turned on", checksMore+canRefuse(2, inOld("3 findings", "govet/unusedresult 3", "golyze baseline update")), "3")
 }
 
 // A directory that is new has no place in the state before the change, where
@@ -154,8 +154,7 @@ func TestRunChangedFollowsAMovedPackage(t *testing.T) {
 				out, err := golyzeProcess(append([]string{"run", "--new=HEAD"}, tc.args...)...)
 				want := "0 new since HEAD (" + tc.existing + " existing not shown)\n"
 				if tc.more {
-					command := strings.TrimSpace("golyze baseline update " + strings.Join(tc.args, " "))
-					want = checksMore + inOld("1 finding", "govet/unusedresult 1", command) + want
+					want = checksMore + inOld("1 finding", "govet/unusedresult 1", "") + want
 				}
 				if err != nil || withoutNote(withoutNoRule(out)) != want {
 					t.Errorf("%v\n%swant\n%s", err, out, want)
@@ -216,8 +215,8 @@ func TestRunChangedFindsAPackageThatFollowsItsDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"new/.golyze.yaml": on})
-	without := checksMore + inOld("1 finding", "govet/unusedresult 1", "golyze baseline update") + "0 new since HEAD (1 existing not shown)\n"
-	with := checksMore + inOld("2 findings", "govet/unusedresult 2", "golyze baseline update") + "0 new since HEAD (2 existing not shown)\n"
+	without := checksMore + inOld("1 finding", "govet/unusedresult 1", "") + "0 new since HEAD (1 existing not shown)\n"
+	with := checksMore + inOld("2 findings", "govet/unusedresult 2", "") + "0 new since HEAD (2 existing not shown)\n"
 	wantSinceHead(t, 0, without)
 	put(t, map[string]string{"new/util/u.go": "package util" + badF + "\ntype T struct{ A, B, C, D, E, F, G, H, I, J, K, L int }\n\nfunc (t T) Sum() int { return t.A + t.B + t.C + t.D + t.E + t.F + t.G }\n"})
 	wantSinceHead(t, 0, with)

@@ -247,7 +247,7 @@ type broughtIn struct {
 	report.IntoBuild
 	module  string
 	found   []report.Issue
-	command string // the one in Text
+	command string // the one in Text, if there is one
 }
 
 // shows divides old findings that the code as it was did not show: those that are due to
@@ -305,11 +305,9 @@ func (b *intoBuild) shows(repo *changed.Repo, found []report.Issue, raised *rais
 	return out, others
 }
 
-// describeIntoBuild completes intoBuild for a run in dir with --config.
-func (c *comparison) describeIntoBuild(dir, config string) {
+func (c *comparison) describeIntoBuild(updates *updateCommands) {
 	for _, b := range c.intoBuild {
-		b.command = c.updateIn(dir, config, "", b.module, b.found)
-		b.Rules, b.Text = inOldCode(c.now, b.found, b.command)
+		b.Rules, b.Text, b.command = inOldCode(c.now, b.found, updates.in(b.module))
 		b.Text = "came into the build, which shows " + b.Text + orGoTest(b.Rules)
 	}
 }
