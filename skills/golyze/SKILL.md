@@ -1,6 +1,6 @@
 ---
 name: golyze
-description: Lint Go code with golyze and fix what it reports. Use in a repository with a .golyze.yaml, after editing Go files and before adding a suppression comment or changing .golyze.yaml. Also use when the user asks to set up golyze. Do not use for other work in a repository without a .golyze.yaml.
+description: Lint Go code with golyze and fix what it reports. Use only in a repository with a .golyze.yaml, after editing Go files and before suppressing a finding or changing the rules, or when asked to set up golyze.
 ---
 
 # golyze
