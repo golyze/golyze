@@ -359,6 +359,13 @@ func TestOutcomeNamesAnImportedModule(t *testing.T) {
 	git(t, "add", "-A")
 	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown); not linted: 1 other module (sub)", "--new=HEAD")
+
+	// From a directory below the root, the last line is about the module too.
+	put(t, map[string]string{"docs/x.md": ""})
+	t.Chdir("docs")
+	const above = "; not linted: 1 other module (../sub)"
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package"+above)
+	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)"+above, "--new=HEAD")
 }
 
 // --fix and --new end with the outcome once, on stdout.

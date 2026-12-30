@@ -333,6 +333,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			}
 		}
 	}
+	scope := wholeModule(dir, o.Patterns)
 	o.Compare, o.Patterns = true, nil
 	for _, m := range modules {
 		o.Patterns = append(o.Patterns, below(dir, cmp.Or(m, dir)))
@@ -410,7 +411,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			shown.ModuleDirs = append(shown.ModuleDirs, module)
 		}
 	}
-	shown.NotLinted = targets.NotLinted(shown.ModuleDirs)
+	shown.NotLinted = targets.NotLinted(scope, shown.ModuleDirs)
 	spell := spelling(o.Dir, dir)
 	for _, f := range now.Unanalyzed {
 		ok, err := targets.CoversFile(f)

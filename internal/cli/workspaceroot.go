@@ -42,8 +42,7 @@ func modulesWithCode(dir string) []string {
 // workspaceTargets returns the targets that name all modules of the workspace for a
 // command in dir. modules are those that have code.
 func workspaceTargets(dir string, modules []string) string {
-	// golyze takes a word for a path when there is one.
-	if _, err := os.Lstat(filepath.Join(dir, "work")); errors.Is(err, os.ErrNotExist) {
+	if !hidesWork(dir) {
 		return "work"
 	}
 	return targetsOf(dir, modules)
@@ -76,17 +75,14 @@ func targetsOfRecorded(dir string, recorded []string, others []load.OtherBuild) 
 // plainFlag matches a flag or its value that a shell takes as it is.
 var plainFlag = regexp.MustCompile(`^[\w./-][\w./=,:@+-]*$`)
 
-// noModuleHere returns the error for a command without targets in a directory that is
-// in no module, with the command for all modules of the workspace. It is err where
-// there is no workspace, or one without code.
-func noModuleHere(err error, dir, command string, flags []string) error {
-	modules := modulesWithCode(dir)
-	if len(modules) == 0 {
+// noModuleHere returns the error for golyze run ./... in a directory that is in no
+// module, with the command for all modules of the workspace. It is err where there is no
+// workspace, or one without code.
+func noModuleHere(err error, dir string, flags []string) error {
+	if len(modulesWithCode(dir)) == 0 {
 		return err
 	}
-	// In front of the flags, since golyze refuses a word behind a bare --new that
-	// is also the name of a branch.
-	line := buildOfThisRun(dir) + "golyze " + command + " " + workspaceTargets(dir, modules)
+	line := buildOfThisRun(dir) + "golyze run"
 	for _, f := range flags {
 		if !plainFlag.MatchString(f) {
 			f = baseline.ShellQuote(f)
@@ -118,7 +114,7 @@ func buildOfThisRun(dir string) string {
 }
 
 // matchesNoneHere reports whether err only says that there is no package in dir and
-// below, which a run without targets lints.
+// below, as of golyze run ./...
 func matchesNoneHere(err error, dir string) bool {
 	none, ok := errors.AsType[*engine.UsageError](err)
 	return ok && len(none.Patterns) > 0 && !slices.ContainsFunc(none.Patterns, func(p string) bool {

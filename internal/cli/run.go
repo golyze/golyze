@@ -25,9 +25,10 @@ import (
 
 var runCommand = command{
 	takesPaths: true,
+	scoped:     true,
 	name:       "run",
 	usage:      "golyze run [flags] [paths, such as a.go, internal/db or internal/...]",
-	about:      "Lint. Without paths, ./...",
+	about:      "Lint. Without paths, the whole module",
 	maxArgs:    anyArgs,
 	setup:      setupRun,
 }
@@ -103,7 +104,8 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		// In the order of the outcome, each once.
 		slices.Sort(only)
 		only = slices.Compact(only)
-		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, inv.args), "run", inv.line, stderr); failed {
+		scope := wholeModule(dir, inv.args)
+		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, scope), "run", inv.line, stderr); failed {
 			return code
 		}
 		var times *engine.Times
@@ -169,18 +171,18 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		warn := o.Warn
 		var res *engine.Result
 		var cmp *comparison
-		o.Fewer = !fixes.on() && after == nil && *format == "text" && only == nil && coversRecord(dir, inv.args)
+		o.Fewer = !fixes.on() && after == nil && *format == "text" && only == nil && coversRecord(dir, scope)
 		if since.set {
 			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
 				res = cmp.result()
 			}
 		} else {
-			o.Baseline, o.Listed = true, fixes.recorded && after == nil
+			o.Patterns, o.Baseline, o.Listed = scope, true, fixes.recorded && after == nil
 			res, err = engine.Run(o)
 		}
 		if err != nil {
 			if matchesNoneHere(err, dir) {
-				err = noModuleHere(err, dir, "run", inv.flags)
+				err = noModuleHere(err, dir, inv.flags)
 			}
 			printError(stderr, err)
 			return 2
@@ -240,6 +242,9 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		var updates map[string]string
 		if !fixing {
 			updates = updatesOfRenamed(res)
+			for module := range updates {
+				updates[module] += sameScope(dir, module, inv.args, only)
+			}
 			for _, g := range res.OfBaseline.Renamed {
 				res.Issues[g.Issue].AddNote(g.Hint(dir, updates[g.Module]))
 			}
@@ -286,7 +291,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		switch {
 		case fixes.diff:
-			if err := writeDiff(stdout, stderr, files, dir); err != nil {
+			if err := writeDiff(stdout, stderr, files, dir, len(inv.args) > 0); err != nil {
 				printError(stderr, err)
 				return 2
 			}
@@ -329,6 +334,9 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		if fixes.recorded && fixed != nil && len(*fixed) > 0 && !fixes.diff && !isJSON {
 			command := baseline.UpdateCommand
+			if len(only) > 0 {
+				command += " --rules " + shellArg(strings.Join(only, ","))
+			}
 			for _, arg := range inv.args {
 				command += " " + baseline.ShellQuote(arg)
 			}

@@ -29,6 +29,9 @@ type command struct {
 	minArgs, maxArgs int
 	// takesPaths: they name files, which the command gets from targetPath.
 	takesPaths bool
+	// scoped: without paths, they stand for the whole module, or for all of the
+	// workspace above its modules.
+	scoped bool
 	// setup declares the command's flags on fs and returns what runs once
 	// they are parsed.
 	setup func(fs *flag.FlagSet) runFunc
@@ -171,6 +174,9 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage:", c.usage)
+		if c.scoped {
+			fmt.Fprintln(fs.Output(), "Without paths, it covers the whole module from any directory in it, with every flag. For the current directory and below, pass ./...")
+		}
 		fs.PrintDefaults()
 	}
 	run := c.setup(fs)
@@ -196,6 +202,9 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 		if dir, err := os.Getwd(); err == nil {
 			for i, target := range targets {
 				targets[i] = targetPath(dir, target)
+			}
+			if c.scoped && len(targets) == 0 {
+				targets = wholeWorkspace(dir)
 			}
 		}
 	}

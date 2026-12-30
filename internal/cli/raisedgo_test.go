@@ -44,7 +44,7 @@ func TestRunNewWithARaisedGoLine(t *testing.T) {
 	}
 	put(t, map[string]string{"go.mod": withGo("1.24")})
 	wantRaised(t, 0, raised("0"))
-	wantRaised(t, 0, line+"1 finding in code from before this change (modernize/forvar 1); golyze run fails on it until golyze baseline update records it\n"+
+	wantRaised(t, 0, line+"1 finding in code from before this change (modernize/forvar 1); golyze run fails on it until golyze baseline update --rules modernize/forvar records it\n"+
 		"0 new since HEAD (1 existing not shown)\n", "--rules", "modernize/forvar")
 
 	_, stdout, _ := run("run", "--new=HEAD", "--format", "json")

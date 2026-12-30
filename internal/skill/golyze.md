@@ -15,7 +15,7 @@ golyze run --new
 
 It shows only what was added since the remote's default branch, also in files you did not touch. `golyze run --new=HEAD` needs no remote, but misses what you already committed. `nothing to compare:` means that no file differs from the revision, as on the default branch after a push, so the run checked nothing new: compare with an earlier commit instead. Add files or directories to see less, as in `golyze run --new internal/db` or `internal/...` for all below it, but finish with a run of the whole module.
 
-At the root of a `go.work` workspace without a `go.mod`, run `golyze run work --new`, which covers all of its modules, and `golyze baseline update work` for the record. Without `work`, both exit with 2 there and print the command to run.
+Without paths, `golyze run` and `golyze baseline update` cover the whole module from any directory in it, whatever the flags, so `golyze run --fix` can also change files outside the current directory. At the root of a `go.work` workspace without a `go.mod`, they cover all of its modules.
 
 | Exit code | Meaning |
 |---|---|

@@ -350,8 +350,8 @@ func TestRunChangedReportsACallerInAnUntouchedFile(t *testing.T) {
 	const caller = "app/app.go:6:2: SA1019: example.com/m/lib.Load is deprecated: gone. (staticcheck/SA1019)\n"
 	line := unedited("golyze baseline update", "app/app.go:6")
 	wantChanged(t, 1, caller+line+"1 new since origin/main (1 existing not shown)\n")
-	wantChanged(t, 1, caller+line+"1 new since origin/main (0 existing not shown)\n", "./app")
-	wantChanged(t, 1, caller+line+"1 new since origin/main (0 existing not shown)\n", "app/app.go")
+	wantChanged(t, 1, caller+unedited("golyze baseline update ./app", "app/app.go:6")+"1 new since origin/main (0 existing not shown)\n", "./app")
+	wantChanged(t, 1, caller+unedited("golyze baseline update app/app.go", "app/app.go:6")+"1 new since origin/main (0 existing not shown)\n", "app/app.go")
 	wantChanged(t, 0, "0 new since origin/main (1 existing not shown)\n", "lib/lib.go")
 	t.Chdir("lib")
 	wantChanged(t, 1, "../"+caller+unedited("golyze baseline update", "../app/app.go:6")+"1 new since origin/main (1 existing not shown)\n")
@@ -920,9 +920,7 @@ func TestRunChangedAboveTheModulesOfAWorkspace(t *testing.T) {
 	git(t, "mv", "b", "c")
 	put(t, map[string]string{"go.work": "go 1.25\n\nuse (\n\t./a\n\t./c\n)\n"})
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./c/...")
-	if code, stdout, stderr := run("run", "--new=HEAD"); code != 2 || stdout != "" {
-		t.Errorf("as without the flag, there must be a target: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-	}
+	wantSinceHead(t, 1, one+"1 new since HEAD (3 existing not shown)\n")
 	put(t, map[string]string{"new/go.mod": "module example.com/new\n\ngo 1.25\n", "new/n.go": "package new" + badF, "only.work": "go 1.25\n\nuse ./new\n", ".gitignore": "*.work\n"})
 	top, err := os.Getwd()
 	if err != nil {

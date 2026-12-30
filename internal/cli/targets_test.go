@@ -100,6 +100,7 @@ func TestTargetPathThroughLinks(t *testing.T) {
 	link(t, map[string]string{
 		entry:         "repo",
 		"repo/al":     "lib",
+		"repo/oa":     "lib/a",
 		"repo/lib/up": "..",
 		"repo/g/g.go": "../f/f.go",
 		"repo/ox":     "other/x",
@@ -123,6 +124,9 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{entry, "al/a", "./lib/a"},
 		{entry, filepath.Join(repo, "al", "a"), "./lib/a"},
 		{filepath.Join(entry, "f"), "../al/a", "../lib/a"},
+		{filepath.Join(repo, "al"), "a", "../lib/a"},
+		{filepath.Join(repo, "al"), "./...", "../lib/..."},
+		{filepath.Join(repo, "oa"), "a.go", filepath.Join(repo, "lib", "a") + "/a.go"},
 
 		// As they were typed.
 		{repo, "", ""},
@@ -140,7 +144,7 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{repo, "out/o.go", "out/o.go"},
 		{entry, "lib/a", "lib/a"},
 		{entry, "./...", "./..."},
-		{filepath.Join(repo, "al"), "a", "a"},
+		{filepath.Join(repo, "al", "a"), "...", "..."},
 	} {
 		if got := targetPath(tc.dir, tc.arg); got != tc.want {
 			t.Errorf("in %s, %q: got %q, want %q", tc.dir, tc.arg, got, tc.want)
