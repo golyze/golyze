@@ -82,6 +82,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"honnef.co/go/tools/analysis/lint"
 	"honnef.co/go/tools/go/types/typeutil"
@@ -3522,8 +3523,12 @@ func (p *Package) build() {
 		defer logStack("build %s", p)()
 	}
 
-	b := builder{fns: p.created}
-	b.iterate()
+	if workers := min(runtime.GOMAXPROCS(0), len(p.created)/minCreated); workers > 1 {
+		p.buildCreated(workers)
+	} else {
+		b := builder{fns: p.created}
+		b.iterate()
+	}
 
 	// We no longer need transient information: ASTs or go/types deductions.
 	p.info = nil
@@ -3533,6 +3538,44 @@ func (p *Package) build() {
 
 	if p.Prog.mode&SanityCheckFunctions != 0 {
 		sanityCheckPackage(p)
+	}
+}
+
+// minCreated is how many functions are worth a goroutine (golyze).
+const minCreated = 256
+
+// buildCreated builds the functions of the package with several builders at once, as
+// those of several packages of a program can be (golyze). A builder that panics stops
+// alone, and the panic goes on here once all are done.
+func (p *Package) buildCreated(workers int) {
+	var next atomic.Int64
+	var panicked atomic.Pointer[any]
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Go(func() {
+			var b builder
+			defer func() {
+				if r := recover(); r != nil {
+					panicked.CompareAndSwap(nil, &r)
+					b.buildshared.markDone() // the others can wait for it
+				}
+			}()
+			for panicked.Load() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= len(p.created) {
+					break
+				}
+				b.enqueue(p.created[i])
+				for ; b.finished < len(b.fns); b.finished++ {
+					b.buildFunction(b.fns[b.finished])
+				}
+			}
+			b.iterate()
+		})
+	}
+	wg.Wait()
+	if r := panicked.Load(); r != nil {
+		panic(*r)
 	}
 }
 
