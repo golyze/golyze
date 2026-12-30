@@ -65,6 +65,11 @@ such as `slices.Compare`, which upstream reports although the code does not
 compile without the declared type.
 `internal/third_party/staticcheck/testdata/redundanttype` holds the example.
 
+SA1019 also reports what is deprecated in a package of a module whose path has
+no dot, such as `myapp/a`, which upstream takes for one of the standard library
+that its list does not know. The package itself says that it belongs to a module, with
+the fact `deprecated.InModule`.
+
 SA4013 offers "Remove double negation" before "Turn into single negation",
 which changes the value, since golyze applies the first fix. The removal
 keeps the parentheses of the operand. Its findings are the same.

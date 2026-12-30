@@ -41,7 +41,7 @@ copies:
       analysis/code/visit.go:
         change: Match uses a matcher that found nothing again.
       analysis/facts/deprecated/deprecated.go:
-        change: Analyzer takes the facts from Lazy.
+        change: Analyzer takes the facts from Lazy, which also says which packages belong to a module.
       analysis/facts/nilness/nilness.go:
         change: Collects the facts on first use.
       analysis/facts/purity/purity.go:
