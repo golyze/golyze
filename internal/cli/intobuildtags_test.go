@@ -115,3 +115,56 @@ func TestRunNewWithAChangeOfBuildsBesideOthers(t *testing.T) {
 		wantRaised(t, 0, in("a")+in("b")+"0 new since HEAD (2 existing not shown)\n", "work")
 	})
 }
+
+// A package that type-checked with the tags from before, or had no files with them, is
+// broken by the change. One that did not is not compared, as without a change of `builds`.
+func TestRunNewWithAChangeOfBuildsThatBreaksAPackage(t *testing.T) {
+	const (
+		tag     = "//go:build e2e\n\n"
+		printfs = "package p\n\nimport \"fmt\"\n\nfunc G() { fmt.Printf(\"%d\", \"x\") }\n"
+		bad     = "package p\n\nvar _ string = 1\n"
+		wrong   = "cannot use 1 (untyped int constant) as string value in variable declaration (golyze/typecheck)\n"
+		one     = "1 new since HEAD (0 existing not shown)\n"
+		not     = "not compared: p (does not type-check at HEAD)\n"
+	)
+	added := buildsOf("e2e") + printfRules
+	for _, test := range []struct {
+		name          string
+		before, after map[string]string
+		code          int
+		want          string
+	}{
+		{name: "all of it came into the build", before: map[string]string{"p/i.go": tag + bad}, after: map[string]string{".golyze.yaml": added}, code: 1,
+			want: "p/i.go:5:16: " + wrong + one},
+		{name: "and the change repairs it", before: map[string]string{"p/i.go": tag + bad}, after: map[string]string{".golyze.yaml": added, "p/i.go": tag + printfs}, code: 1,
+			want: "p/i.go:7:24: printf: fmt.Printf format %d has arg \"x\" of wrong type string (govet/printf)\n1 new since HEAD (0 existing not shown)\n"},
+		{name: "a file of it did, and the change repairs it", before: map[string]string{"p/x.go": printfs, "p/i.go": tag + bad}, after: map[string]string{".golyze.yaml": added, "p/i.go": tag + "package p\n"},
+			want: oneExisting},
+		{name: "a file of a package that it imports did", before: map[string]string{
+			"p/p.go": "package p\n\nimport \"example.com/m/q\"\n\nvar _ string = q.V\n",
+			"q/i.go": tag + "package q\n\nconst V = 1\n", "q/s.go": "//go:build !e2e\n\npackage q\n\nconst V = \"\"\n",
+		}, after: map[string]string{".golyze.yaml": added}, code: 1,
+			want: "p/p.go:5:16: cannot use q.V (untyped int constant 1) as string value in variable declaration (golyze/typecheck)\n" + one},
+		{name: "beside a raised go line", before: map[string]string{"go.mod": withGo("1.21"), "p/i.go": tag + bad}, after: map[string]string{"go.mod": withGo("1.24"), ".golyze.yaml": added}, code: 1,
+			want: "p/i.go:5:16: " + wrong + one},
+		{name: "broken before", before: map[string]string{"p/x.go": bad, "p/i.go": tag + "package p\n"}, after: map[string]string{".golyze.yaml": added},
+			want: not + oneExisting},
+		{name: "broken before in the same build", before: map[string]string{".golyze.yaml": added, "p/i.go": tag + bad}, after: map[string]string{".golyze.yaml": buildsOf("e2e, slow") + printfRules},
+			want: not + oneExisting},
+		{name: "broken before, with the tag renamed", before: map[string]string{".golyze.yaml": added, "p/i.go": tag + bad}, after: map[string]string{".golyze.yaml": buildsOf("slow") + printfRules, "p/i.go": strings.Replace(tag, "e2e", "slow", 1) + bad},
+			want: not + oneExisting},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": withGo("1.27"), "m.go": "package m\n", ".golyze.yaml": printfRules})
+			put(t, test.before)
+			commitAll(t)
+			put(t, test.after)
+			wantRaised(t, test.code, test.want)
+		})
+	}
+	t.Run("by the tags of each configuration", func(t *testing.T) {
+		repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": printfRules, "p/.golyze.yaml": added, "p/i.go": tag + bad, "q/i.go": tag + strings.Replace(bad, "package p", "package q", 1)})
+		put(t, map[string]string{".golyze.yaml": added})
+		wantRaised(t, 1, "q/i.go:5:16: "+wrong+not+"1 new since HEAD (1 existing not shown)\n")
+	})
+}

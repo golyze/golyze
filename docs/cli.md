@@ -778,7 +778,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 - **Still new:** what the change wrote in the file, and an issue that another part of the change causes there, such as a call of a function that it also deprecated.
 - **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated. After a change of `builds`, such an issue is an old one and has no line, since golyze lints the code before the change with the tags of now.
 - **A stub that the change took out of the build,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
-- **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, or when git does not take the file for a renamed one, since the change rewrote most of it.
+- **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, also by a change of `builds`, or when git does not take the file for a renamed one, since the change rewrote most of it.
 
 **`... in code that this change did not edit`** is about issues that the change caused elsewhere, such as in the callers of a function that it deprecated:
 
@@ -801,6 +801,7 @@ golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown
 
 - **Not reported:** the issues in its files, also those that the change did add there.
 - **Reported all the same:** issues in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
+- **After a change of [`builds`](configuration.md#files):** the tags from before the change decide. A package that does not type-check only with the new ones, or that they brought into the build, is compared, so its errors are new.
 - **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
 - **When the line is printed:** when there is an issue to compare that is not at `shadow`.
 - **Importers:** any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
