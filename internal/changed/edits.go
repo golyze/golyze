@@ -45,6 +45,10 @@ type Edits struct {
 	// Renames are the rules that the change renamed, by module. The record from before
 	// it has their old IDs.
 	Renames map[string]baseline.Renames
+	// Checked reports whether the findings of a file at the reference, by its path in the
+	// working tree, are known. Without it none are, and one in code of which the change
+	// left all but a name can be an old one: see Wrote.
+	Checked func(file string) bool
 	// comparable returns a file of the reference, or of its history, as it is to be compared.
 	comparable func(name string, data []byte) []byte
 }
@@ -73,8 +77,10 @@ type unit struct {
 	imported bool
 	pkg      string
 	lines    []string
+	numbers  []int // of the lines in the file
 	edited   bool
-	paired   bool // stands for one on the other side
+	paired   bool  // stands for one on the other side
+	was      *unit // that one, when this is of the working tree
 }
 
 // Edits compares the declarations of the Go files that the change touched. text
@@ -216,9 +222,9 @@ func unitsOf(name, old string, data []byte) []*unit {
 	add := func(s baseline.Span, was string, imported bool) {
 		u := &unit{file: name, oldFile: old, at: place{path.Dir(name), decls.Test, s.Name}, old: place{path.Dir(old), decls.Test, was}, span: s, imported: imported, pkg: f.Name.Name}
 		from := min(max(s.From.Line-1, 0), len(text))
-		for _, line := range text[from:max(from, min(s.To.Line, len(text)))] { // a syntax error can leave no end
+		for i, line := range text[from:max(from, min(s.To.Line, len(text)))] { // a syntax error can leave no end
 			if line = strings.TrimSpace(line); line != "" {
-				u.lines = append(u.lines, line)
+				u.lines, u.numbers = append(u.lines, line), append(u.numbers, from+i+1)
 			}
 		}
 		out = append(out, u)
@@ -239,7 +245,7 @@ func unitsOf(name, old string, data []byte) []*unit {
 // pair finds what each declaration was, and marks the edited ones.
 func (e *Edits) pair(olds, news []*unit) {
 	take := func(u, was *unit, same bool) {
-		u.paired, was.paired, u.edited = true, true, !same
+		u.paired, was.paired, u.edited, u.was = true, true, !same, was
 		now, before := u.at.entry(u.file), was.at.entry(was.file)
 		if now != before {
 			e.movedFrom[now] = before
@@ -519,8 +525,37 @@ func ownName(decl string) []string {
 	return word().FindAllString(decl, -1)
 }
 
+// renamedAt reports whether a declaration that the change did not edit has another name
+// now, not counting the receiver of a method, or other names on a line.
+func (u *unit) renamedAt(line int) bool {
+	last := func(u *unit) []string {
+		words := ownName(u.at.decl)
+		return words[max(len(words)-1, 0):]
+	}
+	if !slices.Equal(last(u), last(u.was)) {
+		return true
+	}
+	i := slices.Index(u.numbers, line)
+	return i >= 0 && u.lines[i] != u.was.lines[i]
+}
+
 // names has, for each name that was renamed, the one that stands for all that it had.
 type names map[string]string
+
+// standing returns a function that reports whether a line that in returned has one of
+// the names that stand for others.
+func (n names) standing() func(line string) bool {
+	roots := map[string]bool{}
+	for name := range n {
+		roots[n.of(name)] = true
+	}
+	return func(line string) bool {
+		return slices.ContainsFunc(qualified().FindAllString(line, -1), func(w string) bool {
+			a, b, _ := strings.Cut(w, ".")
+			return roots[w] || roots[a] || roots[b]
+		})
+	}
+}
 
 func (n *names) join(was, now *unit) {
 	a, b := ownName(was.at.decl), ownName(now.at.decl)
@@ -583,7 +618,9 @@ func (n names) all(lines []string) []string {
 }
 
 // Wrote reports whether a finding of the working tree is in a declaration or import
-// that the change wrote or edited or, outside of both, in such a file.
+// that the change wrote or edited or, outside of both, in such a file. Of a finding that
+// the code before the change did not have, a new name is an edit too: of the whole
+// declaration that has it, and elsewhere of the line.
 func (e *Edits) Wrote(is report.Issue) bool {
 	at := is.Written()
 	name, ok := e.repo.Rel(at.Filename)
@@ -595,7 +632,7 @@ func (e *Edits) Wrote(is report.Issue) bool {
 		return false
 	}
 	if u, ok := e.unitAt(name, at); ok {
-		return u.edited
+		return u.edited || u.was != nil && e.Checked != nil && u.renamedAt(at.Line) && e.Checked(e.repo.path(u.was.file))
 	}
 	return f == nil || f.old == "" || len(f.hunks) > 0
 }

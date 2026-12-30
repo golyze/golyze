@@ -652,7 +652,7 @@ An issue is not new when the code before the change had:
 | What changed | What golyze reports |
 |---|---|
 | Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
-| A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one |
+| A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one. An issue that only the new name causes is new, as when a good name became a bad one |
 | The receiver of a method became a pointer, or no longer is one | Nothing new: it is the same declaration |
 | Code was moved here from another module | All of its issues, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](#golyze-baseline-update) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
@@ -1088,7 +1088,7 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 - **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule. Commit what `--base` recorded before the next update without it: the record alone does not show who wrote an entry, so the update takes out one that no commit has, and says so: `1 taken out that was not committed`.
 - **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
 
-A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
+A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote. A violation that it did not have under its old name is in new code.
 
 **With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, or `golyze baseline update work` for all of its modules, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package, since the record counts whole packages.
 

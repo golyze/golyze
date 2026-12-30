@@ -137,6 +137,7 @@ func (c *comparison) baseToRecord(module, rev string, found []report.Issue) (str
 	if err != nil {
 		return "", nil
 	}
+	edits.Checked = func(string) bool { return true } // the command refuses no others
 	return "", slices.DeleteFunc(found, edits.Wrote)
 }
 
