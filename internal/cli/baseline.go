@@ -19,7 +19,6 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -441,47 +440,6 @@ func rulesFlag(fs *flag.FlagSet, rules *[]string, usage string) {
 
 // unrecorded is a run whose findings can go into the baseline.
 type unrecorded struct{ *engine.Result }
-
-func findUnrecorded(o engine.Options, stderr io.Writer) (unrecorded, error) {
-	o.CacheDir, o.Compare, o.Golyzes = cache.DefaultDir(), true, &golyzes{stderr: stderr}
-	res, err := engine.Run(o)
-	return unrecorded{res}, err
-}
-
-// firstRecord is the record of all violations in the code of a module without one.
-type firstRecord struct {
-	module string
-	number int
-	// foreign is the number of comments for other linters among them.
-	foreign int
-	update  *baseline.Update
-}
-
-// first returns a record for each module with violations.
-func (u unrecorded) first() ([]firstRecord, error) {
-	entries := u.Entries()
-	var out []firstRecord
-	for _, module := range u.ModuleDirs {
-		r, err := baseline.Load(module)
-		if err != nil {
-			return nil, err
-		}
-		// Another module of the workspace can have one.
-		now := maps.Clone(r.Violations)
-		more := r.Above(entries[module])
-		for e, n := range more {
-			now[e] += n
-		}
-		update, err := r.With(now)
-		if err != nil {
-			return nil, err
-		}
-		if len(more) > 0 {
-			out = append(out, firstRecord{module, more.Total(), more.Totals()[linters.ForeignSuppression], update})
-		}
-	}
-	return out, nil
-}
 
 // hides reports whether errors in the code kept golyze from analyzing a package. An
 // error that only the compiler reports, such as a //go:embed without a file, does not.

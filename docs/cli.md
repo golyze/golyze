@@ -26,7 +26,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze explain <rule or linter>` | What a rule checks, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `.golyze.yaml` for editors |
-| [`golyze init`](#golyze-init) | Set golyze up in a module, or in those of a workspace: `.golyze.yaml`, a line for agents in `AGENTS.md`, and the record of what is there |
+| [`golyze init`](#golyze-init) | Write a first `.golyze.yaml` for a module, a workspace or the modules below |
 | [`golyze lsp`](#golyze-lsp) | Show the findings in an editor, as a language server on stdin and stdout |
 | `golyze skill list` | List the [instructions for agents](#golyze-skill) |
 | `golyze skill get <name>` | Print instructions for agents that match the installed version |
@@ -995,52 +995,33 @@ A table has the 8 rows with the most `cpu` and the 2 others with the most `elaps
 
 ```console
 $ golyze init
-Wrote .golyze.yaml.
-Added a line to AGENTS.md.
-Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
+Wrote .golyze.yaml, which applies to this module.
+To see what the code breaks, run:
+  golyze run
+To record what you do not fix now, run:
+  golyze baseline update
 To have agents lint the Go code that they edit, install the skill for those that you use:
   gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
   gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
 ```
 
-It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the line in `AGENTS.md` has agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. `AGENTS.md` is at the root of the Git working tree. At the root of a `go.work` workspace that has no `go.mod`, it writes the `.golyze.yaml` there and records each module of the workspace below it. It overwrites nothing and writes nothing through a symbolic link. When something fails, it writes nothing and exits with 2, apart from [code that does not compile](#golyze-init-with-code-that-does-not-compile).
+It writes a `.golyze.yaml` with `golyze:recommended`, and nothing else. It does not lint. What to do about the findings is your decision: fix them, or [record them](#golyze-baseline-update).
 
-After that, it says what is left to do:
-
-- **Comments for other linters.** When some of the recorded findings are `//nolint` and the like, it says how many. A repository that keeps the other linter lists its comments in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression`.
-- **Build tags.** When `GOFLAGS` has a `-tags`, the `.golyze.yaml` also has those tags in [`builds`](configuration.md#files), and golyze says so: a run without `GOFLAGS` then checks the code that the record is of. When one run also reads another `.golyze.yaml`, golyze leaves them out and says what to add to each, since all have to set the same tags.
-- **Files of other builds.** When the build leaves out Go files, golyze has recorded nothing of them, and names their number, the first three, and the `GOOS` or tags with which to run [`golyze baseline update`](#golyze-baseline-update) if golyze also checks that build.
-- **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
-- **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`. In a Git repository, it also names those below a directory that starts with `.` or `_`, such as `_examples`, which the last line of [`golyze run`](#targets) does not name. It does not look below `testdata`, `vendor`, `.golyze`, or a directory that git or an `ignore` directive leaves out.
-- **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.
-- **The skill for agents,** with the commands that [install it](#install-the-skill). `golyze init` neither writes nor changes a skill.
-
-| Flag | Meaning |
+| Where it runs | Where it writes |
 |---|---|
-| `--own-config` | Also write a `.golyze.yaml` in a module that one in a directory above applies to. The module then has none of the settings of that one. Without the flag, golyze writes nothing there and exits with 2 |
+| In a Go module | The root of the module |
+| In a `go.work` workspace, in none of its modules | The directory of the `go.work` |
+| Elsewhere, with Go modules below | The current directory |
+| Elsewhere, without any | Nothing, and it exits with 2 |
 
-It exits with 2 and writes nothing where a `.golyze.yaml` applies already, when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read, and when it cannot check the code.
+Its output has:
 
-### `golyze init` with code that does not compile
+- **The modules that the file applies to,** the first three and the number of all. Modules with a `.golyze.yaml` of their own are not among them, nor are those without Go code, as long as another one has some. In a Git repository, only the modules count that Git tracks or would add, not those in a `node_modules` that Git ignores.
+- **The next commands,** in the form that [the layout needs](configuration.md#several-modules): with the target `work` for the modules of a workspace, or a `cd` for one that no workspace has.
+- **The pattern, when Git ignores the file.** Other machines, such as CI, run without it then.
+- **The commands that [install the skill](#install-the-skill)** for agents.
 
-`golyze init` sets golyze up and records the rest of the code when a package does not compile, and exits with 1:
-
-```console
-$ golyze init
-golyze: errors in the code are not recorded, and hide other findings of their packages:
-api/api.go:3:12: error: undefined: missing (golyze/typecheck)
-Wrote .golyze.yaml.
-...
-Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
-Not all is recorded: golyze could not analyze 1 package (api) because of the errors above. Once the code compiles, run golyze baseline update to record what is there.
-golyze: fail: errors in the code are not recorded, and golyze run reports them until they are fixed
-```
-
-- **The errors are never recorded.** `golyze run` fails with them until they are fixed.
-- **Once the code compiles,** `golyze run` reports the old findings of the packages that golyze could not analyze. [`golyze baseline update`](#golyze-baseline-update) records them. When a declaration that you edited to fix the errors has one too, it writes nothing until you fix that one or your change is on the default branch.
-- **Some errors hide nothing,** such as a `//go:embed` of files that a frontend build makes. golyze [analyzes the package](#code-that-does-not-compile) and records its findings, so there is nothing to do later.
-
-It still writes nothing, and exits with 2, when a build tag that the output names would declare what is missing, since `.golyze.yaml` has to have the tag, and when no package can be analyzed.
+It overwrites nothing, and writes nothing and exits with 2 where a `.golyze.yaml` applies already, or when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read. [`golyze baseline update`](#golyze-baseline-update) needs a commit to compare with, so commit the code before you record what it breaks.
 
 ## `golyze baseline`
 
@@ -1122,6 +1103,7 @@ A violation is in new code when the code before the change did not have it, and 
   When the change is the revert of a fix, the entries that it brings back have to be [written by hand](#reverts-of-a-fix), as the output says.
 
   Resolve conflicts in the code first. With targets or `--rules`, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
+- **Comments for other linters:** when it records more findings of `golyze/foreign-suppression` than before, it names the option [`allow`](configuration.md#comments-of-other-tools). A repository that keeps the other linter lists its comments there, or each new one fails `golyze run`.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
 - **Code that git ignores:** golyze cannot tell whether the change wrote what is in such a file, so it records its issues instead of refusing them. When it records more of a file than before, it names the file, unless that is generated. Look at the issues with the command at the end of the line, and fix those that are new:
 

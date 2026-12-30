@@ -154,26 +154,3 @@ func TestBaselineUpdateSaysWhenEachBuildHasRun(t *testing.T) {
 		})
 	}
 }
-
-func TestInitSaysWhatOtherBuildsHave(t *testing.T) {
-	textFormat(t)
-	files := map[string]string{"go.mod": goMod, "a.go": "package m\n"}
-	module(t, files)
-	if code, stdout, stderr := run("init"); code != 0 || strings.Contains(stdout, "Not checked") {
-		t.Errorf("one build: exit %d\n%s%s", code, stdout, stderr)
-	}
-	files["a_windows.go"] = "package m\n\nfunc A() {}\n"
-	for _, name := range []string{"b", "c"} {
-		files[name+"/"+name+"_windows.go"] = "package " + name + "\n\nfunc F() {}\n"
-	}
-	const then = "Where golyze checks another build too, as CI may do, run golyze baseline update there, or here with GOOS=windows.\n"
-	module(t, files)
-	if code, stdout, stderr := run("init"); code != 0 || !strings.Contains(stdout, "Not checked: a_windows.go, b/b_windows.go and c/c_windows.go (excluded by their build constraints).\n"+then) {
-		t.Errorf("three files: exit %d\n%s%s", code, stdout, stderr)
-	}
-	files["d/d_windows.go"] = "package d\n\nfunc F() {}\n"
-	module(t, files)
-	if code, stdout, stderr := run("init"); code != 0 || !strings.Contains(stdout, "Not checked: 4 Go files, such as a_windows.go, b/b_windows.go and c/c_windows.go (excluded by their build constraints).\n"+then) {
-		t.Errorf("four files: exit %d\n%s%s", code, stdout, stderr)
-	}
-}

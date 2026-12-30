@@ -192,7 +192,3 @@ func outside(ctxt gobuild.Context, path string, src []byte, f *ast.File) (Outsid
 	}
 	return o, true
 }
-
-// GoFlagsTags returns the build tags of GOFLAGS, of the environment or of
-// go env -w.
-func GoFlagsTags() []string { return buildTags(nil, goFlags()) }

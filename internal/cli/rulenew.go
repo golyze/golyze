@@ -377,8 +377,8 @@ func (p *rulePlace) next(ids []string, todo string) string {
 	// golyze init writes .golyze.yaml at the root of a module, next to the rule
 	// only when that is where the rule is.
 	case p.cfg.Path == "" && isModuleRoot(p.home):
-		// Not indented: it goes below the one line that golyze init writes. init
-		// records what is there, which is the user's decision.
+		// Not indented: it goes below the one line that golyze init writes. That
+		// line turns on more rules, which is the user's decision.
 		return then + "ask the user, and after they agree run `golyze init` and add to .golyze.yaml:\n" +
 			"rules:\n" + lines(ids, "  ")
 	case p.cfg.Path == "":

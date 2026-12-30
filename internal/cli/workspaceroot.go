@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/load"
 )
@@ -54,22 +55,6 @@ func targetsOf(dir string, modules []string) string {
 		out = append(out, shellArg(below(dir, m)))
 	}
 	return strings.Join(out, " ")
-}
-
-// targetsOfRecorded returns the targets for the modules that golyze init recorded from
-// dir, to run in the builds that have the files of others. It leaves out modules that
-// have no code there either, which are an error as targets.
-func targetsOfRecorded(dir string, recorded []string, others []load.OtherBuild) string {
-	unrecorded := modulesWithCode(dir)
-	in := slices.DeleteFunc(slices.Clone(recorded), func(m string) bool {
-		n := len(unrecorded)
-		unrecorded = slices.DeleteFunc(unrecorded, func(w string) bool { return sameFile(w, m) })
-		return n == len(unrecorded) && !slices.ContainsFunc(others, func(o load.OtherBuild) bool { return isBelow(m, o.File) })
-	})
-	if len(unrecorded) == 0 {
-		return workspaceTargets(dir, in)
-	}
-	return targetsOf(dir, in)
 }
 
 // plainFlag matches a flag or its value that a shell takes as it is.
@@ -139,4 +124,29 @@ func moduleFor(dir, command string) (string, error) {
 		return "", err
 	}
 	return "", fmt.Errorf("%w: run %sgolyze %s in a module of the workspace, such as %s", err, buildOfThisRun(dir), command, list(names[:min(most, len(names))], "or"))
+}
+
+// outsideWorkspace reports whether a module is below a go.work that does not use it. The
+// go command loads such a module only without the workspace.
+func outsideWorkspace(module string) bool {
+	root, used := changed.Workspace(module)
+	return root != "" && !slices.ContainsFunc(used, func(d string) bool { return sameFile(d, module) })
+}
+
+// withoutWorkspace calls run with GOWORK=off in the environment of the process, which
+// all that a lint starts reads. The caller runs nothing beside it.
+func withoutWorkspace(run func()) error {
+	was, set := os.LookupEnv("GOWORK")
+	if err := os.Setenv("GOWORK", "off"); err != nil {
+		return err
+	}
+	defer func() {
+		if set {
+			_ = os.Setenv("GOWORK", was)
+		} else {
+			_ = os.Unsetenv("GOWORK")
+		}
+	}()
+	run()
+	return nil
 }

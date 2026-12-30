@@ -725,6 +725,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		}
 		m.writeRules(w, in, rel)
 	}
+	u.writeForeign(w)
 	writeIgnoredFiles(w, done.ignored, rel)
 	written := map[string][]string{}
 	for i, m := range u.modules {
@@ -777,6 +778,17 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		return max(code, 1)
 	}
 	return code
+}
+
+// writeForeign says what to do about recorded comments for other linters: in a
+// repository that keeps such a linter, each new one would fail golyze run.
+func (u *recordUpdate) writeForeign(w io.Writer) {
+	if !slices.ContainsFunc(u.modules, func(m *moduleUpdate) bool {
+		return m.want.Totals()[linters.ForeignSuppression] > m.record.Violations.Totals()[linters.ForeignSuppression]
+	}) {
+		return
+	}
+	fmt.Fprintf(w, "golyze run reports each new comment for another linter, such as //nolint; if the repository keeps that linter, list its comments in the option allow of %s: golyze explain %[1]s describes it\n", linters.ForeignSuppression)
 }
 
 // writeCompared says, after a refusal, how to compare with another commit than the

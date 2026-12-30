@@ -1,6 +1,6 @@
 # Configuration
 
-[`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
+[`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`. [`golyze baseline update`](cli.md#golyze-baseline-update) then [records](#old-violations) the violations that the code already has.
 
 Each file uses the nearest `.golyze.yaml`, in its directory or above it. A [target through a symbolic link](cli.md#targets) to a directory of the repository has the one of that directory. Where the path goes through another link, such as one that leads into the repository or out of it, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [Presets](#presets) says what is in it.
 
@@ -214,7 +214,7 @@ A `.golyze.yaml` applies to every module below it that has none of its own, so o
 
   At the root, `golyze run` does not lint `tools`, and `golyze run ./tools/...` is a usage error. In CI, add a step for each module.
 
-[`golyze init`](cli.md#golyze-init) at the root records that module, and prints the commands for the modules below it that have something to record. At the root of a `go.work` workspace without a `go.mod`, it records every module of the workspace that is below. In a module that a `.golyze.yaml` above applies to, `golyze baseline update` is all it takes: `golyze init` writes nothing there, since another `.golyze.yaml` would drop the rules of the first.
+[`golyze init`](cli.md#golyze-init) at the root writes one `.golyze.yaml` for all modules below, also where the root has neither a `go.mod` nor a `go.work`, and prints the commands to run for them. In a module that a `.golyze.yaml` above applies to, it writes nothing, since another one would drop the rules of the first. To record what such a module breaks, run `golyze baseline update` in it.
 
 ## Several configurations
 

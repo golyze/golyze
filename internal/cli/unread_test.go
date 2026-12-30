@@ -47,9 +47,6 @@ func TestInitRefusesBesideAConfigurationThatIsNotRead(t *testing.T) {
 	if _, err := os.Stat(".golyze.yaml"); err == nil {
 		t.Error("golyze init wrote a .golyze.yaml")
 	}
-	if code, _, stderr := run("init", "--own-config"); code != 0 {
-		t.Errorf("--own-config: exit %d, %s", code, stderr)
-	}
 }
 
 func TestLSPNamesAConfigurationThatIsNotRead(t *testing.T) {

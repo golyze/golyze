@@ -76,7 +76,7 @@ Ask, and wait for the answer, before you:
 - add a suppression comment;
 - edit the files in `.golyze/` by hand;
 - run `golyze rule demote`, which lowers rules from `error` to `warning`;
-- run `golyze init`, which records the findings that are there;
+- run `golyze init`, which turns golyze on for the repository;
 - change a rule that is `warning` or `error`: its level, its options, its `style` mark, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 
