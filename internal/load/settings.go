@@ -90,7 +90,7 @@ func tagsIn(name string, src []byte) []string {
 	if f == nil {
 		f = &ast.File{}
 	}
-	return userTags(gobuild.Context{}, f)
+	return userTags(gobuild.Context{}, constraintLines(f))
 }
 
 func subsets(tags []string) [][]string {
