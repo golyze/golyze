@@ -76,6 +76,16 @@ go install ./cmd/golyze
 
 ## Getting started
 
+[Install golyze](#installation), and tell your coding agent:
+
+```text
+Run `golyze skill get golyze-setup` and follow it to set up golyze in this repository.
+```
+
+It writes a first `.golyze.yaml` and looks at the repository. Then it proposes what to fix, how your team and CI get golyze, and what to tell agents, and waits for your answer.
+
+### By hand
+
 [`golyze init`](https://golyze.dev/cli#golyze-init) writes a first `.golyze.yaml`, for the Go module that you are in or, at the root of a repository with several, for all of them. Look at what the code breaks, fix what you want to fix now, and record the rest:
 
 ```sh
@@ -88,7 +98,7 @@ Commit `.golyze.yaml` and `.golyze`. Where the modules need another command, suc
 
 golyze leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression` before you record, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](https://golyze.dev/golangci-lint) says which checks of golangci-lint golyze has, and which it lacks.
 
-From then on, lint your module:
+### Lint your module
 
 ```sh
 golyze run                # everything

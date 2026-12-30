@@ -5,7 +5,7 @@ description: Lint Go code with golyze and fix what it reports. Use after editing
 
 # golyze
 
-This is about the code you change. To write a rule for the repository, run `golyze skill get golyze-rule`.
+This is about the code you change. To write a rule for the repository, run `golyze skill get golyze-rule`. To set golyze up in one, run `golyze skill get golyze-setup`, and follow that instead.
 
 After you edit Go code, run this in its module, fix what it reports, and repeat until no finding is left:
 
@@ -76,7 +76,7 @@ Ask, and wait for the answer, before you:
 - add a suppression comment;
 - edit the files in `.golyze/` by hand;
 - run `golyze rule demote`, which lowers rules from `error` to `warning`;
-- run `golyze init`, which turns golyze on for the repository;
+- run `golyze init`, unless they asked you to set golyze up;
 - change a rule that is `warning` or `error`: its level, its options, its `style` mark, the files it applies to (`overrides`, `ignores`), or its definition in `.golyze/rules`;
 - take code out of the check in another way, such as `builds` or a `Code generated` header.
 

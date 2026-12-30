@@ -30,8 +30,11 @@ var initCommand = command{
 // initConfig is the .golyze.yaml that golyze init writes.
 const initConfig = "extends: [golyze:recommended]\n"
 
-// initSkills installs the skill in skills/golyze, which has agents run golyze.
-const initSkills = `To have agents lint the Go code that they edit, install the skill for those that you use:
+// initSkills has an agent do the rest of the setup or, by hand, installs the skill in
+// skills/golyze, which has agents run golyze.
+const initSkills = `To have an agent look at the repository and propose the rest of the setup, tell it:
+  Run ` + "`golyze skill get golyze-setup`" + ` and follow it to set up golyze in this repository.
+Or do it by hand. To have agents lint the Go code that they edit, install the skill for those that you use:
   gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
   gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
 `
