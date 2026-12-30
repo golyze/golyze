@@ -216,6 +216,11 @@ func TestDependencies(t *testing.T) {
 		"f/go.mod": "module example.com/f\n\nrequire example.org/old v1.0.0\n\nreplace example.org/old v1.0.0 => ../c\n",
 		"g/go.mod": "module example.com/g\n\nrequire example.org/x v1.0.0\n\nreplace example.org/x => ../e\n",
 		"d/go.mod": "module example.com/d\n\nrequire example.com/c v0.0.0\n",
+		// In no workspace, with a replace directive that no requirement uses.
+		"h/go.mod": "module example.com/h\n\nrequire example.com/i v0.0.0\n\nreplace example.com/i => ../i\n\nreplace example.com/j => ../j\n\nreplace example.com/c => ../c\n",
+		// The replace directive of a module that is not the main one does not count.
+		"i/go.mod": "module example.com/i\n\nrequire example.com/j v0.0.0\n\nrequire example.com/d v0.0.0\n\nreplace example.com/d => ../d\n",
+		"j/go.mod": "module example.com/j\n",
 	} {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -233,7 +238,7 @@ func TestDependencies(t *testing.T) {
 	if want := []string{filepath.Join(root, "a/b"), filepath.Join(root, "c")}; !slices.Equal(got, want) {
 		t.Errorf("d depends on %q, want %q", got, want)
 	}
-	for module, want := range map[string]string{"e": "a", "f": "c a/b", "g": "c a/b"} {
+	for module, want := range map[string]string{"e": "a", "f": "c a/b", "g": "c a/b", "h": ""} {
 		var dirs []string
 		for name := range strings.FieldsSeq(want) {
 			dirs = append(dirs, filepath.Join(root, name))
@@ -249,7 +254,21 @@ func TestDependencies(t *testing.T) {
 		t.Errorf("a depends on %v", got)
 	}
 	t.Setenv("GOWORK", "off")
-	if got := dependencies(filepath.Join(root, "d"), nil, map[string][]string{}); len(got) != 0 {
-		t.Errorf("without a workspace, d depends on %v", got)
+	for module, want := range map[string][]string{
+		"d": nil,
+		"f": {filepath.Join(root, "c")},
+		"h": {filepath.Join(root, "i"), filepath.Join(root, "j")},
+	} {
+		if got := slices.Sorted(maps.Keys(dependencies(filepath.Join(root, module), nil, map[string][]string{}))); !slices.Equal(got, want) {
+			t.Errorf("without a workspace, %s depends on %v, want %v", module, got, want)
+		}
+	}
+	// A module of the workspace takes one from outside of it.
+	if err := os.WriteFile(filepath.Join(root, "go.work"), []byte("go 1.27\n\nuse ./h\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", "")
+	if got := dependencies(filepath.Join(root, "h"), nil, map[string][]string{}); len(got) != 2 {
+		t.Errorf("in a workspace, h depends on %v", got)
 	}
 }
