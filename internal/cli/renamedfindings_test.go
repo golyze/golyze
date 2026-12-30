@@ -15,6 +15,7 @@ func TestFindingsOfRenamedDeclarations(t *testing.T) {
 		recorded = "staticcheck/ST1003: "
 		gone     = "1 recorded finding is gone; run: golyze baseline update\n"
 	)
+	left := uncovered + inOld("1 finding", "staticcheck/ST1003 1", "golyze baseline update")
 	load := func(name, param string) string {
 		return "package m\n\nfunc " + name + "(" + param + " int) int {\n\tprintln(1)\n\tprintln(2)\n\treturn " + param + "\n}\n"
 	}
@@ -29,20 +30,20 @@ func TestFindingsOfRenamedDeclarations(t *testing.T) {
 	}{
 		"from one bad name to another": {
 			before: map[string]string{"a.go": load("Load_user", "id")}, after: map[string]string{"a.go": load("Load_account", "id")},
-			lines: gone, existing: 1, updated: recorded + "1 moved\n",
+			lines: left + gone, existing: 1, updated: recorded + "1 moved\n",
 		},
 		"a constant of a group": {
 			before: map[string]string{"a.go": "package m\n\nconst (\n\tA     = 1\n\tB_two = 2\n)\n"}, after: map[string]string{"a.go": "package m\n\nconst (\n\tA       = 1\n\tC_three = 2\n)\n"},
-			lines: gone, existing: 1, updated: recorded + "1 moved\n",
+			lines: left + gone, existing: 1, updated: recorded + "1 moved\n",
 		},
 		"moved to another package too": {
 			before: map[string]string{"a/a.go": inPackage("a", load("Load_user", "id")), "b/b.go": "package b\n"},
 			after:  map[string]string{"a/a.go": "package a\n", "b/b.go": inPackage("b", load("Load_account", "id"))},
-			lines:  gone, existing: 1, updated: recorded + "1 moved\n",
+			lines:  left + gone, existing: 1, updated: recorded + "1 moved\n",
 		},
 		"edited elsewhere too": {
 			before: map[string]string{"a.go": load("Load_user", "id")}, after: map[string]string{"a.go": strings.Replace(load("Load_account", "id"), "\tprintln(1)", "\tnew_v := 1\n\tprintln(new_v)", 1)},
-			found: "a.go:4: staticcheck/ST1003\n", lines: gone, existing: 1, updated: recorded + "1 moved\n",
+			found: "a.go:4: staticcheck/ST1003\n", lines: left + gone, existing: 1, updated: recorded + "1 moved\n",
 		},
 		"from a good name to a bad one": {
 			before: map[string]string{"a.go": load("Load", "id")}, after: map[string]string{"a.go": load("Load_user", "id")},
@@ -50,12 +51,12 @@ func TestFindingsOfRenamedDeclarations(t *testing.T) {
 		},
 		"from a good name to a bad one beside an old violation": {
 			before: map[string]string{"a.go": load("Load", "my_id")}, after: map[string]string{"a.go": load("Load_user", "my_id")},
-			found: "a.go:3: staticcheck/ST1003\n", lines: gone, existing: 1, updated: recorded + "1 moved\n",
+			found: "a.go:3: staticcheck/ST1003\n", lines: left + gone, existing: 1, updated: recorded + "1 moved\n",
 		},
 		"beside a copy": {
 			before: map[string]string{"a.go": load("Load_user", "id")},
 			after:  map[string]string{"a.go": load("Load_account", "id") + strings.TrimPrefix(load("Load_other", "id"), "package m\n")},
-			found:  "a.go:9: staticcheck/ST1003\n", lines: gone, existing: 1, updated: recorded + "1 moved\n",
+			found:  "a.go:9: staticcheck/ST1003\n", lines: left + gone, existing: 1, updated: recorded + "1 moved\n",
 		},
 		// The new name is the cause, and the line of the finding has none.
 		"on a line without the name": {

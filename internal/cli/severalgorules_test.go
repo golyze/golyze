@@ -386,14 +386,17 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		}
 	}
 	put(t, map[string]string{".golyze.yaml": on, "a/.golyze.yaml": on})
-	want("rules turned on", 0, "0 new since HEAD (3 existing not shown)\n")
+	old := func(n string) string {
+		return checksMore + inOld(n+" findings", "local/call "+n, "golyze baseline update")
+	}
+	want("rules turned on", 0, old("3")+"0 new since HEAD (3 existing not shown)\n")
 	put(t, map[string]string{"a/new.go": "package a\n\nfunc G() { print(1) }\n", "new.go": "package main\n\nfunc G() { println(1) }\n"})
-	const added = "a/new.go:3:12: in a (local/call)\nnew.go:3:12: at the root (local/call)\n2 new since HEAD (3 existing not shown)\n"
+	added := "a/new.go:3:12: in a (local/call)\nnew.go:3:12: at the root (local/call)\n" + old("3") + "2 new since HEAD (3 existing not shown)\n"
 	want("new files", 1, added)
 	want("again", 1, added)
 	// The rule applies to the go.mod before, but not to that of now.
 	put(t, map[string]string{"go.mod": goMod("1.27"), "a/.golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n"})
-	want("a rule that is not needed", 1, "new.go:3:12: at the root (local/call)\n1 new since HEAD (2 existing not shown)\n")
+	want("a rule that is not needed", 1, "new.go:3:12: at the root (local/call)\n"+old("2")+"1 new since HEAD (2 existing not shown)\n")
 	put(t, map[string]string{"go.mod": goMod("1.21"), "a/.golyze.yaml": on})
 	// Only the state before has a file under a's configuration.
 	commit()

@@ -163,15 +163,13 @@ var configFiles = []string{":(top,glob)**/" + config.FileName, ":(top,glob)**/go
 // more is what else the ones now depend on, which the copy has too.
 func (r *Repo) ConfigsAt(ref Reference, more Depends) (*Configs, error) {
 	deps := r.dependencies(more)
-	specs := append(slices.Clone(configFiles), deps.specs()...)
-	touched, err := r.git(call{}, append([]string{"diff-index", "--name-only", "-z", "--no-renames", "--no-relative", "--ignore-submodules=all", ref.Commit, "--"}, specs...)...)
-	if err != nil {
-		return nil, err
+	differ, added := r.touched(ref, deps)
+	touched, err := differ()
+	if err == nil && len(touched) == 0 {
+		touched, err = added()
 	}
-	if len(touched) == 0 {
-		if touched, err = r.git(call{}, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, specs...)...); err != nil || len(touched) == 0 {
-			return nil, err
-		}
+	if err != nil || len(touched) == 0 {
+		return nil, err
 	}
 	dir, remove, err := tempdir.Make("golyze-configs-")
 	if err != nil {
@@ -189,6 +187,31 @@ func (r *Repo) ConfigsAt(ref Reference, more Depends) (*Configs, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// TouchedConfigs returns the names of the files for which ConfigsAt makes a copy.
+func (r *Repo) TouchedConfigs(ref Reference, more Depends) ([]string, error) {
+	differ, added := r.touched(ref, r.dependencies(more))
+	names, err := differ()
+	if err != nil {
+		return nil, err
+	}
+	others, err := added()
+	return append(names, others...), err
+}
+
+// touched returns the functions that ask git which configurations, and what else they
+// depend on, differ from ref, and which are new and not added.
+func (r *Repo) touched(ref Reference, deps dependencies) (differ, added func() ([]string, error)) {
+	specs := append(slices.Clone(configFiles), deps.specs()...)
+	ask := func(args ...string) func() ([]string, error) {
+		return func() ([]string, error) {
+			out, err := r.git(call{}, slices.Concat(args, []string{"--"}, specs)...)
+			return strings.FieldsFunc(string(out), func(c rune) bool { return c == 0 }), err
+		}
+	}
+	return ask("diff-index", "--name-only", "-z", "--no-renames", "--no-relative", "--ignore-submodules=all", ref.Commit),
+		ask("ls-files", "-z", "--others", "--exclude-standard", "--full-name")
 }
 
 // Close removes the copy.

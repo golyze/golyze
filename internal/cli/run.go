@@ -276,6 +276,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			cmp.describeRaisedGo(dir, *cfgPath)
 			if !fixes.diff { // which shows no findings
 				cmp.describeIntoBuild(dir, *cfgPath)
+				cmp.describeUnrecorded(dir, *cfgPath)
 				cmp.unedited = cmp.findUnedited(dir, *cfgPath, since.rev)
 			}
 			extra.Changes = cmp.changes(rel)

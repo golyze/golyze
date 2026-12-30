@@ -179,7 +179,7 @@ func (c *comparison) describeRaisedGo(dir, config string) {
 		r.command = c.updateIn(dir, config, "", r.module, r.found)
 		rules, text := inOldCode(c.now, r.found, r.command)
 		r.Rules = rules
-		r.Text += text
+		r.Text += text + orGoTest(rules)
 	}
 }
 
@@ -194,7 +194,7 @@ func inOldCode(now *engine.Result, found []report.Issue, command string) ([]repo
 		_, e, _ := now.EntryOf(is)
 		byRule[e.Rule]++
 	}
-	them, vet := "them", false
+	them := "them"
 	if len(found) == 1 {
 		them = "it"
 	}
@@ -203,13 +203,25 @@ func inOldCode(now *engine.Result, found []report.Issue, command string) ([]repo
 	for _, rule := range slices.Sorted(maps.Keys(byRule)) {
 		counts = append(counts, report.RuleCount{Rule: rule, Count: byRule[rule]})
 		rules = append(rules, fmt.Sprintf("%s %d", rule, byRule[rule]))
-		vet = vet || strings.HasPrefix(rule, "govet/")
 	}
 	text := fmt.Sprintf("%s in code from before this change (%s); golyze run %s %s until %s records %s",
 		count(len(found), "finding"), strings.Join(rules, ", "), does, them, command, them)
-	if vet {
-		// It runs some of these checks itself, whatever golyze has recorded.
-		text += ", and go test can fail on " + them + " too"
-	}
 	return counts, text
+}
+
+// orGoTest continues inOldCode after a change of the build: go test runs some of the checks
+// of govet itself, whatever golyze has recorded.
+func orGoTest(rules []report.RuleCount) string {
+	n, vet := 0, false
+	for _, r := range rules {
+		n += r.Count
+		vet = vet || strings.HasPrefix(r.Rule, "govet/")
+	}
+	switch {
+	case !vet:
+		return ""
+	case n == 1:
+		return ", and go test can fail on it too"
+	}
+	return ", and go test can fail on them too"
 }

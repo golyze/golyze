@@ -54,11 +54,9 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 			continue
 		}
 		u := uneditedCode{Unedited: report.Unedited{Command: c.updateIn(dir, config, base, module, found)}}
-		// The order is that of writeText.
-		if n := len(c.intoBuild); len(out) == 0 && n > 0 {
-			u.named = u.Command == c.intoBuild[n-1].command && module == c.intoBuild[n-1].module
-		} else if n := len(c.raisedGo); len(out) == 0 && n > 0 {
-			u.named = u.Command == c.raisedGo[n-1].command && module == c.raisedGo[n-1].module
+		if len(out) == 0 {
+			of, command := c.lastUpdate()
+			u.named = u.Command == command && module == of
 		}
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})
@@ -66,6 +64,21 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 		out = append(out, u)
 	}
 	return out
+}
+
+// lastUpdate returns the command in the last of the lines about old findings, and the
+// module that it is for. The order is that of writeText.
+func (c *comparison) lastUpdate() (module, command string) {
+	if n := len(c.unrecorded); n > 0 {
+		return c.unrecorded[n-1].module, c.unrecorded[n-1].command
+	}
+	if n := len(c.intoBuild); n > 0 {
+		return c.intoBuild[n-1].module, c.intoBuild[n-1].command
+	}
+	if n := len(c.raisedGo); n > 0 {
+		return c.raisedGo[n-1].module, c.raisedGo[n-1].command
+	}
+	return "", ""
 }
 
 // updateIn returns the golyze baseline update that records these findings of a module

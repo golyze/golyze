@@ -40,6 +40,7 @@ var (
 	phrases = []string{
 		"golyze and fix what it reports",
 		"golyze check less",
+		"golyze check more",
 		"golyze rules of this repository",
 	}
 
