@@ -59,8 +59,7 @@ func writeBroughtBack(w io.Writer, back []report.BroughtBack, rel func(string) s
 	}
 }
 
-// lostEntry is the entry of a refused violation in code that the branch had with it, while
-// the file of its rule was in conflict.
+// lostEntry is the entry of a refused violation in code that the branch had with it.
 type lostEntry struct {
 	until string // the commit that changed the code
 	edit  string // what puts the entry back
@@ -74,27 +73,28 @@ func (u *recordUpdate) lostEntries(rel func(string) string) map[report.Issue]los
 		var sought []changed.Sought
 		edits := map[baseline.Entry]string{}
 		found := u.now.Entries()[m.dir]
+		// Without a conflict there is seldom a revert, and a new violation needs no
+		// history.
+		warn := io.Discard
 		for _, is := range m.refused {
 			_, e, _ := u.now.EntryOf(is)
-			i := slices.IndexFunc(m.record.Conflicts, func(path string) bool {
-				rule, err := m.record.RuleOf(path)
-				return err == nil && rule == e.Rule
-			})
-			if i < 0 {
-				continue
-			}
+			path := m.record.FileOf(e.Rule)
 			sought = append(sought, changed.Sought{Issue: is, Module: m.dir, Entry: e, Count: found[e]})
-			file, line := rel(m.record.Conflicts[i]), baseline.Line(e, found[e])
+			file, line := rel(path), baseline.Line(e, found[e])
 			edits[e] = "write the line " + line + " into "
 			if n := m.want[e]; n > 0 {
 				edits[e] = "change the line " + baseline.Line(e, n) + " to " + line + " in "
 			}
-			edits[e] += escape.Text(file) + ", run git add " + escape.Text(baseline.ShellQuote(file))
+			edits[e] += escape.Text(file)
+			if slices.Contains(m.record.Conflicts, path) {
+				warn = u.stderr
+				edits[e] += ", run git add " + escape.Text(baseline.ShellQuote(file))
+			}
 		}
 		if len(sought) == 0 {
 			continue
 		}
-		back := lookBack(u.change.repo, u.change.reference, u.change.edits, sought, u.stderr)
+		back := lookBack(u.change.repo, u.change.reference, u.change.edits, sought, warn)
 		// The number stands for all that the code has, so one new violation among them
 		// keeps the rest from passing with it.
 		for _, s := range sought {
