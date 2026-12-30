@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/version"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -38,17 +37,26 @@ func newerThanGolyze(v string) bool {
 }
 
 // newerGo says what golyze cannot do and how to get it done, with otherwise
-// as what else helps.
-func newerGo(cannot, needs, otherwise string) error {
-	// A golyze with the Go rules of a repository is built by the installed go,
-	// whatever built golyze itself, and stays in the cache when go changes.
-	if IsWorker {
-		binary, err := os.Executable()
-		if err == nil {
-			return fmt.Errorf("golyze was built with the Go rules of this repository by %s and cannot %s: install %s or newer, with which golyze builds the rules, and delete %s, which holds the earlier build%s", builtWith, cannot, goLang(needs), filepath.Dir(binary), otherwise)
-		}
+// as what else helps. toolchain is the Go of the run.
+func newerGo(cannot, needs, toolchain, otherwise string) error {
+	// The rules are built outside the module, whose go and toolchain lines do not
+	// count there, and the earlier build stays in the cache when go changes. Only
+	// the go line of the rules has them built again, with that Go.
+	if IsWorker && len(GoRuleModules) > 0 {
+		return fmt.Errorf("golyze was built with the Go rules of this repository by %s and cannot %s: set the go line of %s to %s, and golyze builds the rules with that Go%s", builtWith, cannot, filepath.Join(GoRuleModules[0], "go.mod"), lineFor(needs, toolchain), otherwise)
 	}
 	return fmt.Errorf("golyze was built with %s and cannot %s: install a golyze built with %s or newer, or build golyze with that Go%s", builtWith, cannot, goLang(needs), otherwise)
+}
+
+// lineFor is the go line that has go build with toolchain, which exists, unlike a
+// go1.28 that a build constraint names. It is needs when that is later.
+func lineFor(needs, toolchain string) string {
+	toolchain, _, _ = strings.Cut(toolchain, " ")
+	toolchain, _, _ = strings.Cut(toolchain, "-") // what a vendor of Go appends
+	if version.Compare(needs, toolchain) > 0 {
+		toolchain = needs
+	}
+	return strings.TrimPrefix(toolchain, "go")
 }
 
 // moduleNeedsNewer fails for a module whose go line is newer than golyze.
@@ -70,7 +78,7 @@ func moduleNeedsNewer(g *load.Graph) error {
 		return nil
 	}
 	v := "go" + found.GoVersion
-	return newerGo(fmt.Sprintf("check module %s, which needs %s", found.Path, v), v, "")
+	return newerGo(fmt.Sprintf("check module %s, which needs %s", found.Path, v), v, g.Toolchain, "")
 }
 
 // unreadable collects what the checks of a run could not read. One package
@@ -88,7 +96,7 @@ func (r *unreadable) add(u *check.Unit, toolchain string, fset *token.FileSet) {
 	if u.Pkg.Standard {
 		why = unreadableStandard(u, toolchain, fset)
 	} else {
-		why = fileNeedsNewer(u, fset)
+		why = fileNeedsNewer(u, toolchain, fset)
 	}
 	if why == nil {
 		return
@@ -121,7 +129,7 @@ func unreadableStandard(u *check.Unit, toolchain string, fset *token.FileSet) er
 	if first == "" {
 		return nil
 	}
-	return newerGo(fmt.Sprintf("read package %s of the standard library of %s (%s)", u.Pkg.PkgPath, toolchain, first), toolchain,
+	return newerGo(fmt.Sprintf("read package %s of the standard library of %s (%s)", u.Pkg.PkgPath, toolchain, first), toolchain, toolchain,
 		fmt.Sprintf(". To run it with the Go it has, set GOTOOLCHAIN=%s", strings.Fields(builtWith)[0]))
 }
 
@@ -143,14 +151,14 @@ func firstFailure(u *check.Unit, fset *token.FileSet) string {
 // than golyze, which go builds with a newer toolchain although the go line of
 // the module is older. Such a file of a dependency matters only when golyze
 // cannot read it: the libraries gate files on each release as it comes.
-func fileNeedsNewer(u *check.Unit, fset *token.FileSet) error {
+func fileNeedsNewer(u *check.Unit, toolchain string, fset *token.FileSet) error {
 	if !u.Pkg.Target && firstFailure(u, fset) == "" {
 		return nil
 	}
 	for _, f := range u.Files {
 		if newerThanGolyze(f.GoVersion) {
 			name := fset.PositionFor(f.Package, false).Filename
-			return newerGo(fmt.Sprintf("check %s, whose build constraint needs %s", name, f.GoVersion), f.GoVersion, "")
+			return newerGo(fmt.Sprintf("check %s, whose build constraint needs %s", name, f.GoVersion), f.GoVersion, toolchain, "")
 		}
 	}
 	return nil
