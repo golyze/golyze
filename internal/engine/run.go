@@ -566,6 +566,7 @@ func run(o Options) (*Result, error) {
 		res.Times.timer.From = t0.Add(LongAfter / 2)
 	}
 	if res.Times != nil {
+		res.Times.loaded = time.Since(t0)
 		defer func() { res.Times.took = time.Since(t0) }()
 	}
 	var all []report.Issue
