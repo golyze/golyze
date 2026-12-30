@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
@@ -101,7 +100,7 @@ func Show(dir string, c *config.Config, file string) (*Shown, error) {
 		r, override := c.RuleFor(id, file)
 		// Without an override, a rule that is off and has no file is one that no
 		// entry applies to here.
-		if r.Level == config.Off && override == nil && (r.Source == "" || strings.HasPrefix(r.Source, "golyze:")) {
+		if r.Level == config.Off && override == nil && (r.Source == "" || config.IsPreset(r.Source)) {
 			continue
 		}
 		chk, err := options.find(c, id)
@@ -193,7 +192,7 @@ func definitions(c *config.Config) (map[string]string, error) {
 }
 
 func placeOf(c *config.Config, r config.Rule, o *config.Override) Place {
-	p := Place{Source: r.Source, Line: r.Line, Extended: r.Source != "" && !strings.HasPrefix(r.Source, "golyze:") && r.Source != c.Path}
+	p := Place{Source: r.Source, Line: r.Line, Extended: r.Source != "" && !config.IsPreset(r.Source) && r.Source != c.Path}
 	if o != nil {
 		for _, g := range o.Files {
 			p.Overrides = append(p.Overrides, g.Pattern)
