@@ -1,12 +1,14 @@
 package check
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 	"unsafe"
 
@@ -87,6 +89,16 @@ func CheckFunction(fset *token.FileSet, p *load.Package, s *Source, fn *types.Fu
 	for tp := range sig.RecvTypeParams().TypeParams() {
 		outer.Insert(tp.Obj())
 	}
+	for _, obj := range outside {
+		file.Insert(obj)
+	}
+	typ := fd.Type
+	if hidesType(fd) {
+		var err error
+		if typ, err = apartTypes(fset, pkg, fd, outer, info); err != nil {
+			return nil, err
+		}
+	}
 	if fd.Recv != nil && !define(info, outer, fd.Recv, sig.Recv()) {
 		return nil, errors.New("another receiver")
 	}
@@ -97,14 +109,14 @@ func CheckFunction(fset *token.FileSet, p *load.Package, s *Source, fn *types.Fu
 	if !define(info, outer, fd.Type.Params, params...) {
 		return nil, errors.New("other parameters")
 	}
-	for _, obj := range outside {
-		file.Insert(obj)
-	}
-
 	// Without the names, so that the body refers to those above. The types are there for
 	// info to have them.
 	unnamed := &ast.FieldList{Opening: fd.Type.Params.Opening, Closing: fd.Type.Params.Closing}
-	for _, l := range []*ast.FieldList{fd.Recv, fd.Type.Params} {
+	fields := []*ast.FieldList{typ.Params}
+	if typ == fd.Type {
+		fields = []*ast.FieldList{fd.Recv, typ.Params}
+	}
+	for _, l := range fields {
 		if l != nil {
 			for _, f := range l.List {
 				unnamed.List = append(unnamed.List, &ast.Field{Type: f.Type})
@@ -132,7 +144,7 @@ func CheckFunction(fset *token.FileSet, p *load.Package, s *Source, fn *types.Fu
 		}
 		delete(info.Types, constraints)
 	}
-	lit := &ast.FuncLit{Type: &ast.FuncType{Func: fd.Type.Func, Params: unnamed, Results: fd.Type.Results}, Body: fd.Body}
+	lit := &ast.FuncLit{Type: &ast.FuncType{Func: fd.Type.Func, Params: unnamed, Results: typ.Results}, Body: fd.Body}
 	if err := types.CheckExpr(fset, pkg, fd.Body.Lbrace, lit, info); err != nil {
 		return nil, err
 	}
@@ -140,6 +152,87 @@ func CheckFunction(fset *token.FileSet, p *load.Package, s *Source, fn *types.Fu
 	f := &ast.File{Package: start, Name: ast.NewIdent(pkg.Name()), Decls: []ast.Decl{fd}, FileStart: start, FileEnd: end}
 	info.FileVersions[f] = p.GoVersion()
 	return &Function{f, fd, info}, nil
+}
+
+// hidesType reports whether the receiver or a parameter has a name that the types of the
+// signature mention, as in func f(url *url.URL). They refer to what is outside.
+func hidesType(fd *ast.FuncDecl) (yes bool) {
+	names := map[string]bool{}
+	lists := []*ast.FieldList{fd.Recv, fd.Type.Params, fd.Type.Results}
+	for _, l := range lists[:2] {
+		if l != nil {
+			for _, f := range l.List {
+				for _, id := range f.Names {
+					names[id.Name] = true
+				}
+			}
+		}
+	}
+	for _, l := range lists {
+		if l != nil {
+			for _, f := range l.List {
+				ast.Inspect(f.Type, func(n ast.Node) bool {
+					id, ok := n.(*ast.Ident)
+					yes = yes || ok && names[id.Name]
+					return !yes
+				})
+			}
+		}
+	}
+	return yes
+}
+
+// apartTypes checks the types of the signature of fd before scope, which is around its body,
+// has the parameters. It returns the signature with other names for them, declared in scope.
+func apartTypes(fset *token.FileSet, pkg *types.Package, fd *ast.FuncDecl, scope *types.Scope, info *types.Info) (*ast.FuncType, error) {
+	out := &ast.FuncType{Func: fd.Type.Func, Params: &ast.FieldList{}}
+	var named []*types.TypeName
+	apart := func(l *ast.FieldList) (*ast.FieldList, error) {
+		if l == nil {
+			return nil, nil
+		}
+		list := &ast.FieldList{Opening: l.Opening, Closing: l.Closing}
+		for _, f := range l.List {
+			t, dots := f.Type, false
+			if e, ok := t.(*ast.Ellipsis); ok {
+				t, dots = e.Elt, true
+			}
+			if err := types.CheckExpr(fset, pkg, fd.Body.Lbrace, t, info); err != nil {
+				return nil, err
+			}
+			tv := info.Types[t]
+			if !tv.IsType() {
+				return nil, errors.New("no type")
+			}
+			// No name in a source has a space.
+			obj := types.NewTypeName(token.NoPos, pkg, fmt.Sprintf("type %d", len(named)), tv.Type)
+			named = append(named, obj)
+			var id ast.Expr = &ast.Ident{NamePos: t.Pos(), Name: obj.Name()}
+			if dots {
+				info.Types[f.Type] = types.TypeAndValue{Type: types.NewSlice(tv.Type)}
+				id = &ast.Ellipsis{Ellipsis: f.Type.Pos(), Elt: id}
+			}
+			list.List = append(list.List, &ast.Field{Names: f.Names, Type: id})
+		}
+		return list, nil
+	}
+	for _, l := range []*ast.FieldList{fd.Recv, fd.Type.Params} {
+		a, err := apart(l)
+		if err != nil {
+			return nil, err
+		}
+		if a != nil {
+			out.Params.List = append(out.Params.List, a.List...)
+		}
+	}
+	var err error
+	if out.Results, err = apart(fd.Type.Results); err != nil {
+		return nil, err
+	}
+	for _, obj := range named {
+		scope.Insert(obj)
+	}
+	return out, nil
 }
 
 // define gives the names of fields the objects vars, and declares them in scope.
@@ -306,4 +399,26 @@ func (s *Source) bodyEnd(start int) int {
 		}
 	}
 	return -1
+}
+
+// Doc returns the comment of whole lines right above the declaration that Parse returned,
+// or nil.
+func (s *Source) Doc(fd *ast.FuncDecl) *ast.CommentGroup {
+	end := int(fd.Pos()) - s.base // the start of a line
+	var list []*ast.Comment
+	for end > 0 {
+		start := bytes.LastIndexByte(s.src[:end-1], '\n') + 1
+		line := s.src[start:end]
+		at := start + len(line) - len(bytes.TrimLeft(line, " \t"))
+		if !bytes.HasPrefix(s.src[at:end], []byte("//")) {
+			break
+		}
+		list = append(list, &ast.Comment{Slash: token.Pos(s.base + at), Text: string(bytes.TrimRight(s.src[at:end], "\r\n"))})
+		end = start
+	}
+	if list == nil {
+		return nil
+	}
+	slices.Reverse(list)
+	return &ast.CommentGroup{List: list}
 }

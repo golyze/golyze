@@ -632,6 +632,41 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: contextcheck reads the bodies of called functions only
+
+With contextcheck as a Go rule, golyze type-checked the bodies of every dependency that
+imports `context`, built their SSA forms and ran contextcheck on them. contextcheck has one
+fact for a package, a map with an entry for each function, but looks up only the functions
+that the analyzed package calls. So golyze now computes the entries of those, and of the
+functions that these call, as it does since #1323 for the facts about single functions.
+
+Cold runs with `golyze:recommended` and the 11 published analyzers, 4 CPUs on
+linux/amd64, one or two runs that take turns with the previous commit:
+
+| Repository | Time before | after | CPU time before | after | Peak memory before | after |
+|---|---|---|---|---|---|---|
+| prometheus | 13.6s | 6.1s | 49.3s | 21.8s | 3.9 GB | 3.0 GB |
+| tailscale | 13.3s | 7.3s | 43.0s | 26.5s | 3.0 GB | 3.0 GB |
+| gitea | 9.5s | 6.7s | 34.5s | 23.8s | 3.0 GB | 3.0 GB |
+| rclone | 6.3s | 4.3s | 23.4s | 15.9s | 3.0 GB | 3.0 GB |
+| goreleaser | 4.4s | 2.6s | 16.2s | 9.0s | 3.0 GB | 2.9 GB |
+| xtext | 3.5s | 3.0s | 12.2s | 11.0s | 3.0 GB | 3.0 GB |
+| gh-cli | 3.5s | 2.9s | 12.7s | 10.3s | 2.9 GB | 2.9 GB |
+| helm | 3.2s | 2.4s | 10.9s | 7.2s | 2.9 GB | 2.6 GB |
+| containerd | 3.2s | 2.7s | 11.9s | 9.6s | 2.9 GB | 2.9 GB |
+| coredns | 3.0s | 2.3s | 10.7s | 8.0s | 2.9 GB | 2.9 GB |
+| otel | 2.6s | 2.7s | 9.9s | 10.0s | 2.9 GB | 3.0 GB |
+| caddy | 2.6s | 1.8s | 9.6s | 6.3s | 2.9 GB | 2.5 GB |
+| controller-runtime | 2.4s | 1.9s | 9.0s | 7.0s | 2.9 GB | 2.9 GB |
+| lazygit | 1.9s | 1.6s | 6.9s | 5.8s | 2.7 GB | 2.2 GB |
+
+The findings are the same on these and on seven smaller repositories, whose times differ by
+0.2s at most. Runs without contextcheck do not change.
+
+The comparison found a mistake in the facts on demand of #1323: golyze could not check a
+function apart when a parameter has the name of a type or package in the signature, as in
+`func f(url *url.URL)`. It then had no fact.
+
 ### 2026-12-30: a fact no longer keeps the package that it is about
 
 contextcheck exports its fact as a pointer to a field of the struct that it works with.

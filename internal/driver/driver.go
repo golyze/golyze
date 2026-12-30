@@ -341,6 +341,10 @@ type node struct {
 	askOnce  sync.Once
 	asked    *asked
 	asks     map[*load.Package]bool
+	// callsTo has the functions that the package refers to, and callFacts what the
+	// analyzers of entryPerFunction read about them.
+	callsTo   func() map[*types.Package][]*types.Func
+	callFacts map[*node]func() analysis.Fact
 	// works says what each run is counted as, with Options.Timer.
 	works map[*analysis.Analyzer]*Work
 	plan  *workPlan
@@ -363,7 +367,7 @@ func Run(g *load.Graph, o Options) *Result {
 			e.mark(p)
 		}
 	}
-	e.importers = planPrune(e.order, e.nodes, slices.Concat(o.Roots, o.Compute), o.Prune)
+	e.importers = planPrune(e.order, e.nodes, slices.Concat(o.Roots, o.Compute, e.readByCalls()), o.Prune)
 	e.height = heights(e.order, e.nodes, g.Sources)
 	if o.Finished != nil {
 		fixFactTypeIDs(e.withFacts)
@@ -731,6 +735,9 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 		}
 		read := func(a *analysis.Analyzer) (analysis.Fact, bool) {
 			f, ok := on.readFacts(n, a).pkg[reflect.TypeOf(fact)]
+			if !ok && on != n && hasEntries(a) && n.onDemand.eligible(a, on) {
+				return n.askCalls(a, on, fact)
+			}
 			return f, ok
 		}
 		compare(on, read)

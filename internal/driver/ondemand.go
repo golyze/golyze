@@ -54,6 +54,9 @@ type asked struct {
 	whole  func() map[objKey]analysis.Fact
 	params map[*types.Var]*types.Func
 
+	callsOnce sync.Once
+	calls     *callFacts
+
 	keptOnce sync.Once
 	answers  *answers
 }
@@ -153,6 +156,9 @@ func (n *node) asksOfAll() (out []*load.Package) {
 }
 
 func (q *asking) fact(from *askKey, a *analysis.Analyzer, on *node, obj types.Object, want analysis.Fact) (analysis.Fact, bool) {
+	if hasEntries(a) {
+		return nil, false // it is about the package
+	}
 	if factType(a) == printfFact && onlyPackageTells(obj) {
 		return q.d.packageFact(a, on, obj, want)
 	}

@@ -111,7 +111,10 @@ func (n *node) take(a *analysis.Analyzer) {
 		return // as when the analyzers run on n itself
 	}
 	src := n.source
-	if b.untyped = src.root && src.unit.Untyped(); b.untyped || src.root && changedByTests(b.fset, src, a) {
+	if lacksImport(a, n.unit.Pkg) {
+		return // its tests can have the import
+	}
+	if b.untyped = src.root && src.unit.Untyped(); b.untyped || src.root && changedByTests(b.fset, src, a) || src.root && hasEntries(a) && testsAddCalls(b.fset, n, src) {
 		src = b.runAlone(a)
 	}
 	e := src.facts[a]
@@ -151,7 +154,7 @@ func nameable(obj types.Object, path objectpath.Path) bool {
 // runAlone runs a and what it takes on a unit for the bodies of the package.
 func (b *bodyFacts) runAlone(a *analysis.Analyzer) *node {
 	if b.own == nil {
-		b.own = b.alone(!b.untyped)
+		b.own = b.alone(!b.untyped && !slices.ContainsFunc(b.facts, hasEntries))
 	}
 	var act func(a *analysis.Analyzer)
 	act = func(a *analysis.Analyzer) {
@@ -241,7 +244,10 @@ func (n *node) parseBodies(g *load.Graph, o check.Options, printf bool) {
 	o.Preparse = nil
 	check.Parse(o, n.unit)
 	n.syntax = newBodySyntax(n.unit.Pkg, n.unit.Files)
-	n.factless = !n.syntax.trim(printf)
+	// Every body can lead to an entry of a function.
+	if printf || !slices.ContainsFunc(n.run, func(a *analysis.Analyzer) bool { return hasEntries(a) && !lacksImport(a, n.unit.Pkg) }) {
+		n.factless = !n.syntax.trim(printf)
+	}
 	if n.prunable && len(n.unit.ParseErrors) == 0 {
 		n.kept, n.pruned = keptImports(n.unit), true
 	}
