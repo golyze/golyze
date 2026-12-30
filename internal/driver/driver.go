@@ -92,6 +92,9 @@ type Options struct {
 	FactsOnly bool
 	// ExportFacts fills Result.Facts.
 	ExportFacts bool
+	// Parsed, when set, is called after the files of a package were read, and
+	// before a package that imports it is checked.
+	Parsed func(*load.Package)
 	// Finished, when set, is called once per package of the run as soon
 	// as its check and analyzers are done, from the goroutine that
 	// finished the last of them, so the caller can store a package while
@@ -774,6 +777,13 @@ func Run(g *load.Graph, o Options) *Result {
 				return
 			}
 			parse(n)
+			if o.Parsed != nil {
+				of := n
+				if n.of != nil {
+					of = n.of
+				}
+				o.Parsed(of.unit.Pkg)
+			}
 		})}
 		n.check = &task{priority: 3*h + 2, run: timed(p, "check", func() {
 			// A unit for bodies of which none is left has nothing to check.
