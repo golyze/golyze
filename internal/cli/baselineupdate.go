@@ -103,6 +103,9 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		writeMisnamed(inv.stderr, lookup, packageDirs(u.now), relativeTo(dir))
+		if err := u.writeUnmatched(relativeTo(dir)); err != nil {
+			return fail(err)
+		}
 		if len(u.now.Errors) > 0 {
 			for _, e := range u.now.Errors {
 				printError(inv.stderr, e)
@@ -283,6 +286,31 @@ func (u *recordUpdate) lint(o engine.Options, since newFlag, modules []string) e
 	for _, e := range c.before {
 		fmt.Fprintf(u.stderr, "golyze: at %s: %s\n", c.reference.Name, printableLines(e, "  "))
 	}
+	return nil
+}
+
+// writeUnmatched names the globs that match no file, as golyze run of the same targets
+// does. u.now has the whole module, and a glob can be about what the targets leave out.
+func (u *recordUpdate) writeUnmatched(rel func(string) string) error {
+	var dirs, paths []string
+	for module, in := range u.now.Packages {
+		for _, d := range in {
+			ok, err := u.targets.CoversFile(filepath.Join(d, "_.go"))
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+			dirs = append(dirs, d)
+			for _, path := range []string{u.lookup.Path(d), u.lookup.GoModPath(module)} {
+				if path != "" && !slices.Contains(paths, path) {
+					paths = append(paths, path)
+				}
+			}
+		}
+	}
+	writeUnmatched(u.stderr, u.lookup.Unmatched(paths, dirs), rel)
 	return nil
 }
 
