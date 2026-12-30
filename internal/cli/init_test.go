@@ -9,13 +9,6 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-
-	"github.com/golyze/golyze/internal/skill"
-)
-
-const (
-	claudeSkill = ".claude/skills/golyze/SKILL.md"
-	codexSkill  = ".agents/skills/golyze/SKILL.md"
 )
 
 // initRepo makes a Git working tree with these files, and leaves the test in it.
@@ -86,26 +79,6 @@ func wantFile(t *testing.T, path, want string) {
 	}
 }
 
-// The stub does not say what to do, but has the description that decides when an
-// agent reads it.
-func TestInitSkillStub(t *testing.T) {
-	skills, err := skill.All()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range skills {
-		if s.Name != "golyze" {
-			continue
-		}
-		want := "---\nname: golyze\ndescription: " + s.Description + "\n---\n"
-		if stub := string(initSkill); !strings.HasPrefix(stub, want) || !strings.Contains(stub, "`golyze skill get golyze`") {
-			t.Errorf("initskill.md is\n%swant it to start with\n%sand to name golyze skill get golyze", stub, want)
-		}
-		return
-	}
-	t.Error("there is no skill golyze")
-}
-
 // golyze run passes right after golyze init, whatever the code already has, and
 // still reports what is added.
 func TestInit(t *testing.T) {
@@ -118,11 +91,11 @@ func TestInit(t *testing.T) {
 		"sub/now.go":       "package sub\n\nimport \"time\"\n\nfunc Now() time.Time { return time.Now() }\n",
 		"sub/" + rulesFile: noCalls("nonow", "time.Now"),
 	})
-	wantInit(t, 0, "Wrote .golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.",
-		"Recorded 4 findings in .golyze/baseline")
+	wantInit(t, 0, "Wrote .golyze.yaml.\nWrote AGENTS.md.\nRecorded 4 findings in .golyze/baseline", initSkills)
+	if _, err := os.Stat(".claude"); err == nil {
+		t.Error("golyze init wrote a skill, which gh skill installs")
+	}
 	wantFile(t, ".golyze.yaml", "extends: [golyze:recommended]\n")
-	wantFile(t, claudeSkill, string(initSkill))
-	wantFile(t, codexSkill, string(initSkill))
 	wantFile(t, "AGENTS.md", initAgentsLine+"\n")
 	wantRun(t, "after init", 0, "0 findings (4 in the baseline not shown)\n")
 
@@ -185,7 +158,7 @@ func TestInitInASecondModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir("one")
-	wantInit(t, 0, "Wrote .golyze.yaml.", "Wrote ../"+claudeSkill, "Wrote ../AGENTS.md.")
+	wantInit(t, 0, "Wrote .golyze.yaml.", "Wrote ../AGENTS.md.")
 	t.Chdir(filepath.Join(root, "two"))
 	if out := wantInit(t, 0, "Wrote .golyze.yaml.", "Recorded 1 finding"); strings.Count(out, "Wrote ")+strings.Count(out, "Added ") != 1 {
 		t.Errorf("the second module got more than a .golyze.yaml:\n%s", out)
@@ -216,10 +189,10 @@ func initGit(t *testing.T, files map[string]string) {
 
 func TestInitNamesWhatGitIgnores(t *testing.T) {
 	old := "package m\n\nimport \"errors\"\n\nfunc A() {\n\terrors.New(\"a\")\n}\n"
-	initGit(t, map[string]string{"go.mod": goMod, "a.go": old, ".gitignore": "/*.yaml\n!/other.yaml\n.claude/\n"})
+	initGit(t, map[string]string{"go.mod": goMod, "a.go": old, ".gitignore": "/*.yaml\n!/other.yaml\nAGENTS.md\n"})
 	out := wantInit(t, 0,
 		"git ignores .golyze.yaml, by the pattern /*.yaml in .gitignore:1. Other machines, such as CI, run without it",
-		"git ignores "+claudeSkill+", by the pattern .claude/ in .gitignore:3.\n")
+		"git ignores AGENTS.md, by the pattern AGENTS.md in .gitignore:3.\n")
 	if n := strings.Count(out, "git ignores"); n != 2 {
 		t.Errorf("%d lines about git, want 2:\n%s", n, out)
 	}
@@ -458,10 +431,8 @@ func TestInitRefuses(t *testing.T) {
 		want  string
 	}{
 		{"a .golyze.yaml", with(map[string]string{".golyze.yaml": ""}), 2, ".golyze.yaml already exists"},
-		{"another skill", with(map[string]string{codexSkill: "mine\n"}), 2, codexSkill + " exists with other content"},
 		{"a type error", with(map[string]string{"b.go": "package m\n\nfunc F() { x() }\n"}), 2, "nothing was written"},
 		{"a syntax error", with(map[string]string{"b.go": "package m\n\nfunc (\n"}), 2, "golyze/syntax"},
-		{"a file for a directory", with(map[string]string{".agents": ""}), 2, "nothing was written"},
 		{"a record that cannot be read", with(map[string]string{".golyze/baseline/govet/unusedresult.yaml": "x: 1\n"}), 2, "nothing was written"},
 		{"a rule that cannot be read", with(map[string]string{".golyze/rules/a.yaml": "x: 1\n"}), 2, "nothing was written"},
 	} {
@@ -505,8 +476,8 @@ func TestInitWithCodeThatDoesNotCompile(t *testing.T) {
 		initGit(t, with(nil))
 		commitAll(t)
 		wantInit(t, 1, "are not recorded, and hide other findings of their packages:\nbad/b.go:3:12: undefined: x",
-			"Wrote .golyze.yaml.", "Wrote "+claudeSkill, "Wrote "+codexSkill, "Wrote AGENTS.md.", of,
-			"\nNot all is recorded: golyze could not analyze 1 package (bad) because of the errors above. Once the code compiles, run golyze baseline update to record what is there."+notRecorded)
+			"Wrote .golyze.yaml.", "Wrote AGENTS.md.", of,
+			"\n"+initSkills+"Not all is recorded: golyze could not analyze 1 package (bad) because of the errors above. Once the code compiles, run golyze baseline update to record what is there."+notRecorded)
 		if code, stdout, _ := run("run"); code != 1 || !strings.Contains(stdout, "undefined: x") {
 			t.Errorf("golyze run after init: exit %d\n%s", code, stdout)
 		}
@@ -561,12 +532,12 @@ func TestInitAgents(t *testing.T) {
 	}
 }
 
-// A skill that git checked out with other line endings is the same skill.
-func TestInitSkillWithCRLF(t *testing.T) {
-	crlf := strings.ReplaceAll(string(initSkill), "\n", "\r\n")
-	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", claudeSkill: crlf})
-	wantInit(t, 0, "Wrote "+codexSkill)
-	wantFile(t, claudeSkill, crlf)
+// The skill is there from gh skill, which adds to its text, or from an earlier golyze init.
+func TestInitLeavesInstalledSkills(t *testing.T) {
+	const name = ".claude/skills/golyze/SKILL.md"
+	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", name: "mine\n"})
+	wantInit(t, 0, "Wrote .golyze.yaml.", initSkills)
+	wantFile(t, name, "mine\n")
 }
 
 func TestInitWritesNothingThroughALink(t *testing.T) {
@@ -594,30 +565,6 @@ func TestInitWritesNothingThroughALink(t *testing.T) {
 		wantInit(t, 0, "Did not add a line")
 		if _, err := os.Lstat(out); err == nil {
 			t.Error("golyze init wrote through the link")
-		}
-	})
-	// The skills of one agent are often a link to those of the other.
-	for _, c := range []struct{ to, name, written string }{
-		{"../.agents/skills", ".claude/skills", codexSkill},
-		{"../.claude/skills", ".agents/skills", claudeSkill},
-	} {
-		t.Run(c.name+" to the other", func(t *testing.T) {
-			initRepo(t, code)
-			link(t, c.to, c.name)
-			if out := wantInit(t, 0, "Wrote "+c.written); strings.Contains(out, "symbolic link") {
-				t.Errorf("golyze init printed\n%s", out)
-			}
-			wantFile(t, claudeSkill, string(initSkill))
-			wantFile(t, codexSkill, string(initSkill))
-		})
-	}
-	t.Run("skills elsewhere", func(t *testing.T) {
-		initRepo(t, code)
-		out := t.TempDir()
-		link(t, out, ".claude")
-		wantInit(t, 0, "Did not write "+claudeSkill+", because .claude is a symbolic link", "Wrote "+codexSkill)
-		if got := files(t, out); len(got) != 1 {
-			t.Errorf("golyze init wrote through the link: %q", got)
 		}
 	})
 	t.Run(".golyze", func(t *testing.T) {
@@ -651,11 +598,6 @@ func TestInitWriteChecksAgain(t *testing.T) {
 				t.Skip(err)
 			}
 		}, "AGENTS.md is no regular file"},
-		{"a directory is a link", func(t *testing.T) {
-			if err := os.Symlink(t.TempDir(), ".claude"); err != nil {
-				t.Skip(err)
-			}
-		}, ".claude is no directory, and golyze writes through no symbolic link"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initRepo(t, map[string]string{"go.mod": goMod, "AGENTS.md": "a\n"})

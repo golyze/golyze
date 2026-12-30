@@ -43,6 +43,7 @@ To try a change on another module, install your build with `go install ./cmd/gol
 | `cmd/golyze`, `golyzemain`, `internal` | golyze itself: loading, type checking, the analysis driver, the cache, built-in and custom rules |
 | `bench` | The benchmark corpus and the harness that measures golyze on it, and compares it with go vet and staticcheck ([README](bench/README.md)) |
 | `release` | The scripts that build a release and check its installation, and the test of which files call for one ([Releases](#releases)) |
+| `skills` | The skill that `gh skill` installs for agents ([Documentation](#documentation)) |
 | `docs` | Documentation ([contents](docs/README.md)) |
 | `site` | The configuration of the site that shows the pages of `docs` |
 
@@ -64,7 +65,7 @@ go test ./internal/doctest -run TestRulesPage -update
 go test ./internal/doctest -run TestThirdPartyLicenses -update
 ```
 
-`internal/skill` has the instructions for agents that `golyze skill get` prints, one Markdown file for each skill. Update them when you change a command or what an agent should do with a finding. A test runs every command they name.
+`internal/skill` has the instructions for agents that `golyze skill get` prints, one Markdown file for each skill. Update them when you change a command or what an agent should do with a finding. A test runs every command they name. `skills/golyze/SKILL.md` is what users [install for their agents](docs/cli.md#install-the-skill). It only says when to use golyze and names the command that prints the instructions, so that no copy of them goes stale.
 
 A test loads the YAML examples and the complete Go files in the README, `docs` and `internal/skill`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
@@ -350,7 +351,7 @@ A release is built with the Go of the `toolchain` line in `go.mod`, which is the
 
 ### What calls for a release
 
-A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. The input `paths` in `release.yaml` lists them. Other commits are part of the next release.
+A commit calls for a release when it is a `feat`, `fix`, `perf`, `revert` or breaking change, and changes a file that reaches users: `cmd`, `golyzemain`, `internal`, `skills`, `go.mod` or `go.sum`, except for tests and the packages in `internal` that golyze does not link. The input `paths` in `release.yaml` lists them. Other commits are part of the next release.
 
 | Version | Meant for | Next version |
 |---|---|---|

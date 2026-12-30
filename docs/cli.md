@@ -26,7 +26,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 | `golyze explain <rule or linter>` | What a rule checks, its options and its level |
 | `golyze config show <file>` | The configuration in effect for a file, and where each value comes from |
 | `golyze config schema` | Print a JSON Schema of `.golyze.yaml` for editors |
-| [`golyze init`](#golyze-init) | Set golyze up in a module, or in those of a workspace: `.golyze.yaml`, the instructions for agents, and the record of what is there |
+| [`golyze init`](#golyze-init) | Set golyze up in a module, or in those of a workspace: `.golyze.yaml`, a line for agents in `AGENTS.md`, and the record of what is there |
 | [`golyze lsp`](#golyze-lsp) | Show the findings in an editor, as a language server on stdin and stdout |
 | `golyze skill list` | List the [instructions for agents](#golyze-skill) |
 | `golyze skill get <name>` | Print instructions for agents that match the installed version |
@@ -989,13 +989,14 @@ A table has the 8 rows with the most `cpu` and the 2 others with the most `elaps
 ```console
 $ golyze init
 Wrote .golyze.yaml.
-Wrote .claude/skills/golyze/SKILL.md.
-Wrote .agents/skills/golyze/SKILL.md.
 Added a line to AGENTS.md.
 Recorded 9 findings in .golyze/baseline, which golyze run leaves out from now on.
+To have agents lint the Go code that they edit, install the skill for those that you use:
+  gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
+  gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
 ```
 
-It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the skills and the line in `AGENTS.md` have agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. The skills and `AGENTS.md` are at the root of the Git working tree. At the root of a `go.work` workspace that has no `go.mod`, it writes the `.golyze.yaml` there and records each module of the workspace below it. It overwrites nothing and writes nothing through a symbolic link. When something fails, it writes nothing and exits with 2, apart from [code that does not compile](#golyze-init-with-code-that-does-not-compile).
+It sets golyze up in the module that the current directory is in. The `.golyze.yaml` has `golyze:recommended` alone, the line in `AGENTS.md` has agents run golyze, and the [record](configuration.md#old-violations) has what the code already breaks. `AGENTS.md` is at the root of the Git working tree. At the root of a `go.work` workspace that has no `go.mod`, it writes the `.golyze.yaml` there and records each module of the workspace below it. It overwrites nothing and writes nothing through a symbolic link. When something fails, it writes nothing and exits with 2, apart from [code that does not compile](#golyze-init-with-code-that-does-not-compile).
 
 After that, it says what is left to do:
 
@@ -1005,12 +1006,13 @@ After that, it says what is left to do:
 - **Files that git ignores**, with the pattern and its place. Without `.golyze.yaml` or `.golyze/` in the repository, other machines run without them.
 - **Other modules** below this one that the new `.golyze.yaml` applies to and that have findings to record, with the [commands for it](configuration.md#several-modules). For this, it lints them too, one that `go.work` does not use with `GOWORK=off`. In a Git repository, it also names those below a directory that starts with `.` or `_`, such as `_examples`, which the last line of [`golyze run`](#targets) does not name. It does not look below `testdata`, `vendor`, `.golyze`, or a directory that git or an `ignore` directive leaves out.
 - **Other modules of the workspace** that no `.golyze.yaml` applies to, with the commands that set them up.
+- **The skill for agents,** with the commands that [install it](#install-the-skill). `golyze init` neither writes nor changes a skill.
 
 | Flag | Meaning |
 |---|---|
 | `--own-config` | Also write a `.golyze.yaml` in a module that one in a directory above applies to. The module then has none of the settings of that one. Without the flag, golyze writes nothing there and exits with 2 |
 
-Where a `.golyze.yaml` applies already, it only updates the two skills, when they are as an earlier golyze wrote them. It exits with 2 and writes nothing when they are not, when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read, and when it cannot check the code.
+It exits with 2 and writes nothing where a `.golyze.yaml` applies already, when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read, and when it cannot check the code.
 
 ### `golyze init` with code that does not compile
 
@@ -1304,9 +1306,25 @@ A skill tells a coding agent how to work with golyze. It is part of the binary, 
 - **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it adds a suppression, records a baseline or weakens a rule.
 - **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warning` or `error`.
 
-The skill that `golyze init` installs is `golyze`, whose text names the other one. To start with that, tell the agent to run `golyze skill get golyze-rule` and to follow it.
-
 Both commands work in any directory and without network access. An unknown name exits with code 2 and lists the skills.
+
+### Install the skill
+
+Agents find a skill in a directory of the repository. The one to install there is short: it says when to use golyze, and has the agent run `golyze skill get golyze`. [`gh skill`](https://cli.github.com/manual/gh_skill), in GitHub CLI 2.90.0 or later, installs it, once for each directory that your agents read:
+
+```sh
+gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
+gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
+```
+
+- **To update it,** run `gh skill update golyze`. It seldom changes, since the instructions are part of golyze.
+- **For all your repositories,** add `--scope user`. The agent uses golyze only in those with a `.golyze.yaml`, or when you ask it to set golyze up.
+- **Without `gh`,** run `npx skills add golyze/golyze`, which finds the same skill.
+- **A skill that an earlier `golyze init` wrote** keeps working, but `gh skill update` skips it, because it does not say where it came from. Install it once more with `--force` to have it updated from then on.
+
+Where golyze is not installed, the agent tells you that the code was not linted. It does not install golyze by itself.
+
+The skill `golyze` names `golyze-rule`. To start with that, tell the agent to run `golyze skill get golyze-rule` and to follow it.
 
 ## Output formats
 

@@ -60,12 +60,14 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         with:
           version-file: VERSION
-          # What golyze is built from. release/paths_test.go compares the
-          # packages with those that golyze links.
+          # What golyze is built from, and skills, which gh skill installs from
+          # the latest release. release/paths_test.go compares the packages with
+          # those that golyze links.
           paths: |
             cmd
             golyzemain
             internal
+            skills
             go.mod
             go.sum
             :(exclude)*_test.go

@@ -76,7 +76,7 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module, or at the root of a `go.work` workspace, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `.golyze.yaml` and the instructions that have Claude Code, Codex and other agents run golyze, and records the findings that are there:
+In a Go module, or at the root of a `go.work` workspace, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `.golyze.yaml`, adds a line for coding agents to `AGENTS.md`, and records the findings that are there:
 
 ```sh
 golyze init
@@ -125,7 +125,16 @@ golyze: pass: 0 findings in 2 packages; 4 in the baseline not shown
 
 ### With a coding agent
 
-`golyze init` adds this line to `AGENTS.md`. Add it by hand to any other file that your agent reads:
+A skill tells Claude Code, Codex and other agents when to run golyze. Install it with [`gh skill`](https://cli.github.com/manual/gh_skill), once for each directory that your agents read:
+
+```sh
+gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
+gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
+```
+
+[Install the skill](https://golyze.dev/cli#install-the-skill) says how to update it, and how to install it without `gh`.
+
+For agents without skills, `golyze init` adds this line to `AGENTS.md`. Add it by hand to any other file that your agent reads:
 
 ```md
 - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.

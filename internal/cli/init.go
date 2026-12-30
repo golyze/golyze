@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,17 +37,11 @@ var initCommand = command{
 // initConfig is the .golyze.yaml that golyze init writes.
 const initConfig = "extends: [golyze:recommended]\n"
 
-// initSkill is the skill that golyze init writes. It only names the command that
-// prints the instructions, so that no copy of them goes stale.
-//
-//go:embed initskill.md
-var initSkill []byte
-
-// oldInitSkill is the one that golyze init wrote up to v0.0.7.
-var oldInitSkill = bytes.ReplaceAll(initSkill, []byte(config.FileName), []byte("golyze.yaml"))
-
-// initSkillFiles are where Claude Code and the other agents look for skills.
-var initSkillFiles = []string{".claude/skills/golyze/SKILL.md", ".agents/skills/golyze/SKILL.md"}
+// initSkills installs the skill in skills/golyze, which has agents run golyze.
+const initSkills = `To have agents lint the Go code that they edit, install the skill for those that you use:
+  gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
+  gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
+`
 
 // initAgentsLine is for agents without skills. As a list item it does not join
 // the paragraph before it.
@@ -81,14 +74,6 @@ func runInit(inv invocation, own bool) int {
 	plan, err := planInit(place, repo, rel, own)
 	if err != nil {
 		return fail(fmt.Errorf("%w; nothing was written", err))
-	}
-	if plan.skillsOnly != "" {
-		if err := plan.write(nil); err != nil {
-			return fail(err)
-		}
-		plan.writeFiles(stdout, rel)
-		fmt.Fprintf(stdout, "Did nothing else, because %s applies here already.\n", rel(plan.skillsOnly))
-		return 0
 	}
 	lookup := config.NearestWith(place.config(), []byte(initConfig), engine.Presets)
 	var patterns, recorded, kept []string
@@ -211,6 +196,7 @@ func runInit(inv invocation, own bool) int {
 	writeOtherModules(stdout, place, lookup, inv.stderr)
 	writeNotSetUp(stdout, place, lookup)
 	writeMisnamed(stderr, lookup, place.modules, relativeTo(real))
+	fmt.Fprint(stdout, initSkills)
 	if !broken {
 		return 0
 	}
@@ -469,21 +455,15 @@ func repositoryRoot(module string) string {
 // initPlan is what golyze init writes besides the record.
 type initPlan struct {
 	repo  string     // has all files
-	files []fix.File // new ones, AGENTS.md with a line more, and skills of an earlier golyze
+	files []fix.File // new ones, and AGENTS.md with a line more
 	notes []string
-	// skillsOnly is the .golyze.yaml that applies already, when golyze init has
-	// nothing to do but to bring the skills up to date.
-	skillsOnly string
 }
 
 func (p *initPlan) writeFiles(w io.Writer, rel func(string) string) {
 	for _, f := range p.files {
-		switch {
-		case f.Before == nil:
+		if f.Before == nil {
 			fmt.Fprintf(w, "Wrote %s.\n", rel(f.Name))
-		case bytes.Equal(f.After, initSkill):
-			fmt.Fprintf(w, "Updated %s, which was from an older golyze.\n", rel(f.Name))
-		default:
+		} else {
 			fmt.Fprintf(w, "Added a line to %s.\n", rel(f.Name))
 		}
 	}
@@ -506,30 +486,11 @@ func (p *initPlan) setTags(path string, tags, others []string, rel func(string) 
 	p.notes = append(p.notes, fmt.Sprintf("%s are in builds of %s, so that golyze run without GOFLAGS checks the same code.", from, rel(path)))
 }
 
-// refresh plans only the skills that an earlier golyze wrote, where the
-// configuration applies already. It reports whether there are any.
-func (p *initPlan) refresh(applies string, rel func(string) string) bool {
-	old := &initPlan{repo: p.repo}
-	// A skill that cannot be read is no reason to stop, as nothing is set up.
-	if err := old.planSkills(p.repo, rel); err != nil {
-		return false
-	}
-	old.files = slices.DeleteFunc(old.files, func(f fix.File) bool { return f.Before == nil })
-	if len(old.files) == 0 {
-		return false
-	}
-	p.files, p.skillsOnly = old.files, applies
-	return true
-}
-
 // planInit checks everything that can keep golyze init from writing.
 func planInit(place initPlace, repo string, rel func(string) string, own bool) (*initPlan, error) {
 	p := &initPlan{repo: repo}
 	cfg := place.config()
 	if config.Exists(cfg) {
-		if p.refresh(cfg, rel) {
-			return p, nil
-		}
 		return nil, fmt.Errorf("%s already exists, and golyze init overwrites nothing", rel(cfg))
 	}
 	p.files = append(p.files, fix.File{Name: cfg, After: []byte(initConfig)})
@@ -557,73 +518,12 @@ func planInit(place initPlace, repo string, rel func(string) string, own bool) (
 		return nil, errors.New(notRead(rel(misnamed)) + ", or remove it")
 	}
 	if above != "" && !own {
-		if p.refresh(above, rel) {
-			return p, nil
-		}
 		return nil, fmt.Errorf("%s applies to %s already: run %s to record what is there; golyze init --own-config writes a .golyze.yaml of its own for %s, with none of those settings", rel(above), this, update, the)
 	}
 	if above != "" {
 		p.notes = append(p.notes, fmt.Sprintf("Until now %s applied to %s. The new .golyze.yaml takes its place, and has none of its settings.", rel(above), this))
 	}
-	if err := p.planSkills(repo, rel); err != nil {
-		return nil, err
-	}
 	return p, p.planAgents(filepath.Join(repo, "AGENTS.md"), rel)
-}
-
-func (p *initPlan) planSkills(repo string, rel func(string) string) error {
-	// A skill to write that a link leads to, and where that is. old: it is there, as
-	// an earlier golyze wrote it.
-	type linked struct {
-		path, link, to string
-		old            bool
-	}
-	var left []linked
-	direct := map[string]bool{}
-	for _, name := range initSkillFiles {
-		path := filepath.Join(repo, filepath.FromSlash(name))
-		to, link, err := follow(path)
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(path)
-		switch {
-		case err == nil:
-			data, err := readRegular(path, info)
-			if err != nil {
-				return err
-			}
-			// git can check a file out with other line endings.
-			switch text := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")); {
-			case bytes.Equal(text, initSkill):
-			case bytes.Equal(text, oldInitSkill) && link != "":
-				left = append(left, linked{path, link, to, true})
-			case bytes.Equal(text, oldInitSkill):
-				direct[to] = true
-				p.files = append(p.files, fix.File{Name: path, Before: data, After: initSkill})
-			default:
-				return fmt.Errorf("%s exists with other content, and golyze init overwrites nothing; move it away", rel(path))
-			}
-		case !errors.Is(err, fs.ErrNotExist):
-			return err
-		case link != "":
-			left = append(left, linked{path, link, to, false})
-		default:
-			direct[to] = true
-			p.files = append(p.files, fix.File{Name: path, After: initSkill})
-		}
-	}
-	for _, m := range left {
-		// Claude Code's directory is often a link to the other, which is written.
-		switch {
-		case direct[m.to]:
-		case m.old:
-			p.notes = append(p.notes, fmt.Sprintf("Did not update %s, because %s is a symbolic link. In its description, golyze.yaml has to be %s.", rel(m.path), rel(m.link), config.FileName))
-		default:
-			p.notes = append(p.notes, fmt.Sprintf("Did not write %s, because %s is a symbolic link. To have the skill there, create it with what `golyze skill get golyze` starts with, and tell the agent to run that command.", rel(m.path), rel(m.link)))
-		}
-	}
-	return nil
 }
 
 func (p *initPlan) planAgents(path string, rel func(string) string) error {
@@ -677,45 +577,6 @@ func readRegular(path string, info fs.FileInfo) ([]byte, error) {
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
 	return os.ReadFile(path)
-}
-
-// follow returns where path leads, also when nothing is there, and the first
-// symbolic link on the way, or "".
-func follow(path string) (to, link string, err error) {
-	volume := filepath.VolumeName(path)
-	to = volume + string(filepath.Separator)
-	rest := strings.Split(filepath.ToSlash(path[len(volume):]), "/")
-	for links := 0; len(rest) > 0; {
-		next := filepath.Join(to, rest[0])
-		rest = rest[1:]
-		info, err := os.Lstat(next)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			to = next
-		case err != nil:
-			return "", "", err
-		case info.Mode()&fs.ModeSymlink == 0:
-			to = next
-		default:
-			if links++; links > 40 {
-				return "", "", fmt.Errorf("%s: too many symbolic links", path)
-			}
-			if link == "" {
-				link = next
-			}
-			target, err := os.Readlink(next)
-			if err != nil {
-				return "", "", err
-			}
-			if !filepath.IsAbs(target) {
-				target = filepath.Join(to, target)
-			}
-			v := filepath.VolumeName(target)
-			to = v + string(filepath.Separator)
-			rest = append(strings.Split(filepath.ToSlash(target[len(v):]), "/"), rest...)
-		}
-	}
-	return to, link, nil
 }
 
 // write writes the files and the record, all of it or nothing. A signal does
