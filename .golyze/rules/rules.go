@@ -15,6 +15,7 @@ var Analyzers = []*analysis.Analyzer{
 	AdjustedPosition,
 	GlobDir,
 	LinterInput,
+	MapOrder,
 	ModuleRoot,
 	RawError,
 	TempDir,

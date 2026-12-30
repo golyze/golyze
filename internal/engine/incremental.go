@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -411,10 +412,10 @@ func (f *files) verifyHashed(name string) {
 func (f *files) changedFile() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for name := range f.changed {
-		return name
+	if len(f.changed) == 0 {
+		return ""
 	}
-	return ""
+	return slices.Min(slices.Collect(maps.Keys(f.changed)))
 }
 
 // changedFor reports whether verify noted a file of p, or of a package that p

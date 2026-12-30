@@ -6,9 +6,11 @@ package rename
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -74,7 +76,11 @@ func Config(data []byte, ids IDs) ([]byte, error) {
 		return data, nil
 	}
 	var edits []edit
-	for key, to := range renamed {
+	keys := slices.SortedFunc(maps.Keys(renamed), func(a, b *yaml.Node) int {
+		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+	})
+	for _, key := range keys {
+		to := renamed[key]
 		at, old, ok := written(data, key)
 		if !ok {
 			return nil, fmt.Errorf("line %d writes %s in a way that golyze cannot edit: write it plainly", key.Line, key.Value)

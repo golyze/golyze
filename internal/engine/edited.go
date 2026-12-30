@@ -158,8 +158,8 @@ func (e *edited) place(g *load.Graph, leaveOut bool) (placed map[*load.Package]b
 		return placed, slices.Sorted(maps.Keys(left)), nil
 	}
 	// The run would say nothing about the new text of such a file.
-	for name := range left {
-		return nil, nil, fmt.Errorf("%s is in no package of the run after its fixes", name)
+	if len(left) > 0 {
+		return nil, nil, fmt.Errorf("%s is in no package of the run after its fixes", slices.Min(slices.Collect(maps.Keys(left))))
 	}
 	return placed, nil, nil
 }
