@@ -237,7 +237,7 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 		case fc.Alone && !fc.Scope.WholeFile && len(fc.Scope.Covered) == 0:
 			do = "no code starts on the next line, so it can be removed"
 		case fc.Untyped || slices.ContainsFunc(failed, fc.namesRule):
-			do = "not every rule could run here: fix that first, and golyze then says what to do"
+			do = "not every rule could run here: fix that first, then run golyze again to see what to do"
 		default:
 			do = "this run has no error or warning that it is for, so it can be removed"
 		}

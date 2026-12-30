@@ -104,7 +104,7 @@ func TestForeignSuppression(t *testing.T) {
 		rule    = "golyze/foreign-suppression golyze does not honor "
 		nothing = "; this run has no error or warning that it is for, so it can be removed"
 		noCode  = "; no code starts on the next line, so it can be removed"
-		stopped = "; not every rule could run here: fix that first, and golyze then says what to do"
+		stopped = "; not every rule could run here: fix that first, then run golyze again to see what to do"
 	)
 	for name, tc := range map[string]struct {
 		yaml  string // added to identRules
@@ -516,7 +516,7 @@ func TestForeignSuppressionOfAFailedRule(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d %s", is.Pos.Line, is.Text))
 	}
 	want := []string{
-		"3 golyze does not honor //nolint; not every rule could run here: fix that first, and golyze then says what to do",
+		"3 golyze does not honor //nolint; not every rule could run here: fix that first, then run golyze again to see what to do",
 		"5 golyze does not honor //nolint; this run has no error or warning that it is for, so it can be removed",
 	}
 	if !slices.Equal(got, want) || len(res.Errors) == 0 {
