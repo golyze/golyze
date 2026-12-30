@@ -1000,7 +1000,9 @@ To see what the code breaks, run:
   golyze run
 To record what you do not fix now, run:
   golyze baseline update
-To have agents lint the Go code that they edit, install the skill for those that you use:
+To have an agent look at the repository and propose the rest of the setup, tell it:
+  Run `golyze skill get golyze-setup` and follow it to set up golyze in this repository.
+Or do it by hand. To have agents lint the Go code that they edit, install the skill for those that you use:
   gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
   gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
 ```
@@ -1019,7 +1021,7 @@ Its output has:
 - **The modules that the file applies to,** the first three and the number of all. Modules with a `.golyze.yaml` of their own are not among them, nor are those without Go code, as long as another one has some. In a Git repository, only the modules count that Git tracks or would add, not those in a `node_modules` that Git ignores.
 - **The next commands,** in the form that [the layout needs](configuration.md#several-modules): with the target `work` for the modules of a workspace, or a `cd` for one that no workspace has.
 - **The pattern, when Git ignores the file.** Other machines, such as CI, run without it then.
-- **The commands that [install the skill](#install-the-skill)** for agents.
+- **What to tell an agent** that is to propose [the rest of the setup](#golyze-skill), and the commands that [install the skill](#install-the-skill) by hand.
 
 It overwrites nothing, and writes nothing and exits with 2 where a `.golyze.yaml` applies already, or when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read. [`golyze baseline update`](#golyze-baseline-update) needs a commit to compare with, so commit the code before you record what it breaks.
 
@@ -1287,6 +1289,7 @@ It is not offered:
 ```console
 $ golyze skill list
 golyze-rule	Turn a convention of the repository into a golyze rule. Use when asked to write or improve a lint rule, or to find what a linter could check in AGENTS.md or CLAUDE.md.
+golyze-setup	Set up golyze in a repository. Use when asked to set up, add or adopt golyze, or to finish a setup that golyze init started.
 golyze	Lint Go code with golyze and fix what it reports. Use after editing Go files, and before adding a suppression comment or changing .golyze.yaml.
 $ golyze skill get golyze
 ```
@@ -1295,6 +1298,7 @@ A skill tells a coding agent how to work with golyze. It is part of the binary, 
 
 - **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it adds a suppression, records a baseline or weakens a rule.
 - **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warning` or `error`.
+- **`golyze-setup`** covers setting golyze up in a repository. The agent runs [`golyze init`](#golyze-init) and looks at the findings, the other linters, how the repository installs its tools, and its files for agents. Then it proposes in one message what to fix and record, the option [`allow`](configuration.md#comments-of-other-tools), golyze for the team and CI, the skill to install, and a line for `AGENTS.md`. It writes nothing but `.golyze.yaml` before you answer.
 
 Both commands work in any directory and without network access. An unknown name exits with code 2 and lists the skills.
 
@@ -1314,7 +1318,7 @@ gh skill install golyze/golyze golyze --agent codex         # .agents/skills, wh
 
 Where golyze is not installed, the agent tells you that the code was not linted. It does not install golyze by itself.
 
-The skill `golyze` names `golyze-rule`. To start with that, tell the agent to run `golyze skill get golyze-rule` and to follow it.
+The skill `golyze` names the other two. To start with one of them, tell the agent to run `golyze skill get golyze-setup` or `golyze skill get golyze-rule`, and to follow it.
 
 ## Output formats
 

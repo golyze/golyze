@@ -38,6 +38,7 @@ var (
 	// phrases are texts in which a word that could be the name of a command is
 	// none, so that the word is still checked everywhere else.
 	phrases = []string{
+		"golyze and fix what it reports",
 		"golyze check less",
 		"golyze rules of this repository",
 	}

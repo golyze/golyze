@@ -55,6 +55,7 @@ var filled = map[string][]string{
 	"golyze rule new <name>":                                          {"rule", "new", "no_sleep"},
 	"golyze rule rename <old> <new>":                                  {"rule", "rename", "local/no_time_now", "local/use_clock"},
 	"golyze rule sample <rule>":                                       {"rule", "sample", "local/no_time_now"},
+	`golyze run --new="origin/$GITHUB_BASE_REF"`:                      {"run", "--new=HEAD"},
 	"golyze run --new=<commit>":                                       {"run", "--new=HEAD"},
 	"golyze run --new --rules <rule>":                                 {"run", "--new", "--rules", "local/no_time_now"},
 	`golyze feedback local/no_time_now internal/db/db.go:42 --useful`: {"feedback", "local/no_time_now", "clock.go:5", "--useful"},
