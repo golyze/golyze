@@ -14,6 +14,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // sharedTree has something that each run of TestRunsShareACache reports otherwise.
@@ -131,7 +132,7 @@ func TestRunsShareACache(t *testing.T) {
 	renamed := func(to string) func(*Options) {
 		return func(o *Options) {
 			lookup := config.Every(one).For(func(d string, _ bool) string { return d }, to)
-			o.Config, o.Configs = nil, lookup.WithOldIDs(map[string]map[string]string{config.RealPath(one.Path): {"govet/gone": to}})
+			o.Config, o.Configs = nil, lookup.WithOldIDs(map[string]map[string]string{pathname.RealParent(one.Path): {"govet/gone": to}})
 		}
 	}
 	within := func(pattern string) *Targets {

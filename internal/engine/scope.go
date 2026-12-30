@@ -21,6 +21,7 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -496,7 +497,7 @@ func FirstDir(dir string, targets []string) string {
 	if len(targets) == 0 {
 		return dir
 	}
-	if file := absolute(dir, targets[0]); !isDir(file) && exists(file) {
+	if file := pathname.In(dir, targets[0]); !isDir(file) && exists(file) {
 		return filepath.Dir(file)
 	}
 	pattern := packagePattern(dir, targets[0])
@@ -504,7 +505,7 @@ func FirstDir(dir string, targets []string) string {
 		return dir
 	}
 	first, _, _ := strings.Cut(pattern, "...")
-	return filepath.Clean(absolute(dir, first))
+	return filepath.Clean(pathname.In(dir, first))
 }
 
 // guessBuilds returns the builds a run most likely has: those of the last
@@ -662,7 +663,7 @@ func leftOut(o load.Options, lookup *config.Lookup, modules map[string]string) (
 			return
 		}
 		for _, module := range modules {
-			if rel, err := filepath.Rel(module, dir); err == nil && filepath.IsLocal(rel) && load.IgnoredByGoMod(module, dir) {
+			if pathname.Within(module, dir) && load.IgnoredByGoMod(module, dir) {
 				return
 			}
 		}

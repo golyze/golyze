@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -57,7 +58,7 @@ func (r *Result) Findings(root, rule string, lines func(file string) ([]string, 
 		// The two can spell the directory with other symbolic links.
 		at := fmt.Sprintf("%s:%d", is.Pos.Filename, is.Pos.Line)
 		module, e, ok := entryIn(is, modules)
-		if seen[at] || !ok || !sameDir(module, root) {
+		if seen[at] || !ok || !pathname.Same(module, root) {
 			continue
 		}
 		seen[at] = true

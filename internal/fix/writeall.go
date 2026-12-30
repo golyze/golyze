@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // Batch is files to write together.
@@ -79,8 +80,8 @@ func WriteAll(b Batch) (err error) {
 				return fmt.Errorf("%s is in no module", f.Name)
 			}
 		}
-		rel, err := filepath.Rel(top, f.Name)
-		if err != nil || !filepath.IsLocal(rel) {
+		rel, ok := pathname.Below(top, f.Name)
+		if !ok {
 			return fmt.Errorf("%s is outside %s", f.Name, top)
 		}
 		// A root follows no symbolic link that leaves it.

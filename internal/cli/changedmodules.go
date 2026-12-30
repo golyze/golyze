@@ -11,6 +11,7 @@ import (
 
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -26,7 +27,7 @@ func (b *changedBaseline) linted() []string {
 func (b *changedBaseline) lintedAbove(dir string) string {
 	in := ""
 	for _, module := range b.linted() {
-		if isBelow(module, dir) && len(module) > len(in) {
+		if pathname.Within(module, dir) && len(module) > len(in) {
 			in = module
 		}
 	}
@@ -79,7 +80,7 @@ func changedModules(repo *changed.Repo, diff *changed.Diff, modules []string) []
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(modules), func(m string) bool {
-		name, ok := repo.Rel(filepath.Join(real(m), "go.mod"))
+		name, ok := repo.Rel(filepath.Join(pathname.Real(m), "go.mod"))
 		return !ok || !touched[path.Dir(name)]
 	})
 }
@@ -105,15 +106,15 @@ func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 	at := dir
 	for _, module := range b.now.ModuleDirs {
 		// Rel resolves the links above a file, not one that is the directory.
-		name, ok := repo.Rel(real(module))
+		name, ok := repo.Rel(pathname.Real(module))
 		if !ok {
 			continue
 		}
-		if rel, err := filepath.Rel(filepath.Join(repo.Root, filepath.FromSlash(name)), dir); err == nil && filepath.IsLocal(rel) {
+		if rel, ok := pathname.Below(filepath.Join(repo.Root, filepath.FromSlash(name)), dir); ok {
 			return filepath.Join(module, rel)
 		}
 		// A link above the module can have a name that the repository has too.
-		if root, ok := strings.CutSuffix(module, string(filepath.Separator)+filepath.FromSlash(name)); ok && sameFile(root, repo.Root) {
+		if root, ok := strings.CutSuffix(module, string(filepath.Separator)+filepath.FromSlash(name)); ok && pathname.Same(root, repo.Root) {
 			if rel, err := filepath.Rel(repo.Root, dir); err == nil {
 				at = filepath.Join(root, rel)
 			}
@@ -122,15 +123,10 @@ func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 	return at
 }
 
-func isBelow(dir, name string) bool {
-	rel, err := filepath.Rel(dir, name)
-	return err == nil && filepath.IsLocal(rel)
-}
-
 // nestedIn reports whether a directory below that of a module is in another one
 // that is none of except.
 func nestedIn(module, dir string, except ...string) bool {
-	for ; len(dir) > len(module) && isBelow(module, dir); dir = filepath.Dir(dir) {
+	for ; len(dir) > len(module) && pathname.Within(module, dir); dir = filepath.Dir(dir) {
 		if load.IsModuleRoot(dir) && !slices.Contains(except, dir) {
 			return true
 		}

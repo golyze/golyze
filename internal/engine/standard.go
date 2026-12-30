@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // refusedSets returns a usage error for the targets that mean the standard library
@@ -68,14 +69,7 @@ func (t *targets) standard(o load.Options, g *load.Graph) (msgs, patterns []stri
 
 // inGoSource reports whether dir is in the source tree of the go command.
 func inGoSource(dir, goroot string) bool {
-	real := func(name string) string {
-		if to, err := filepath.EvalSymlinks(name); err == nil {
-			return to
-		}
-		return filepath.Clean(name)
-	}
-	rel, err := filepath.Rel(real(filepath.Join(goroot, "src")), real(dir))
-	return err == nil && filepath.IsLocal(rel)
+	return pathname.Within(pathname.Real(filepath.Join(goroot, "src")), pathname.Real(dir))
 }
 
 func refusal(goroot, word string) string {

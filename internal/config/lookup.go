@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // FileName is the name of a configuration file.
@@ -154,7 +156,7 @@ func (l *Lookup) WithOldIDs(ids map[string]map[string]string) *Lookup {
 	}
 	put := func(c *Config) *Config {
 		old := *c
-		old.OldIDs = ids[RealPath(c.Path)]
+		old.OldIDs = ids[pathname.RealParent(c.Path)]
 		return &old
 	}
 	if l.every != nil {
@@ -210,14 +212,6 @@ func (l *Lookup) Everywhere(id string) *Lookup {
 	})
 	out.exists, out.place, out.placeKey, out.unsaved = l.exists, l.place, l.placeKey, true
 	return out
-}
-
-// RealPath returns the path of a file without symbolic links in its directory.
-func RealPath(path string) string {
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-		return filepath.Join(dir, filepath.Base(path))
-	}
-	return path
 }
 
 func (l *Lookup) placed(dir string, goMod bool) string {
@@ -349,7 +343,7 @@ func above(dir string) []string {
 		return nil
 	}
 	if fi, err := os.Lstat(dir); err == nil && fi.Mode()&fs.ModeSymlink != 0 {
-		if real := filepath.Dir(RealDir(dir)); real != parent {
+		if real := filepath.Dir(pathname.Real(dir)); real != parent {
 			return []string{parent, real}
 		}
 	}

@@ -12,6 +12,8 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // moduleSet resolves import paths to module directories the way go does,
@@ -456,7 +458,7 @@ func lookupReplace(m map[string]modfile.Replace, path, v string) (modfile.Replac
 func (ms *moduleSet) mainFor(dir string) *mainModule {
 	var best *mainModule
 	for _, m := range ms.mains {
-		if within(dir, m.Dir) && (best == nil || len(m.Dir) > len(best.Dir)) {
+		if pathname.Within(m.Dir, dir) && (best == nil || len(m.Dir) > len(best.Dir)) {
 			best = m
 		}
 	}

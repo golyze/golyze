@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // A build reads the rules between two calls of contentOf. An edit that is undone in
@@ -79,7 +81,7 @@ func (s *stamps) target(path string) string {
 		return path
 	}
 	if !filepath.IsAbs(to) {
-		to = filepath.Join(realDir(filepath.Dir(path)), to)
+		to = filepath.Join(pathname.Real(filepath.Dir(path)), to)
 	}
 	return to
 }

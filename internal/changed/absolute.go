@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // local resolves a path in a module or workspace file of the tree. An absolute
@@ -28,28 +30,16 @@ func (t *Tree) local(file, name string) string {
 		return dir
 	}
 	if _, in := t.repo.Rel(dir); !in {
-		if real := resolved(dir); real != dir {
+		if real := pathname.Resolved(dir); real != dir {
 			if _, in := t.repo.Rel(real); in {
 				return t.Path(real)
 			}
 		}
 		// Such as /tmp, which is a link on macOS. A relative path in the
 		// directory has to lead to the tree's copy of the repository.
-		dir = filepath.Join(resolved(filepath.Dir(dir)), filepath.Base(dir))
+		dir = filepath.Join(pathname.Resolved(filepath.Dir(dir)), filepath.Base(dir))
 	}
 	return t.Path(dir)
-}
-
-// resolved returns a path without symbolic links, as far as it exists.
-func resolved(name string) string {
-	for dir, rest := name, ""; ; dir, rest = filepath.Dir(dir), filepath.Join(filepath.Base(dir), rest) {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(real, rest)
-		}
-		if dir == filepath.Dir(dir) {
-			return name
-		}
-	}
 }
 
 // relativeAll makes the absolute paths relative in the files that decide which
@@ -96,7 +86,7 @@ func (t *Tree) relativeAll(in *os.Root) ([]string, error) {
 func (t *Tree) relative(in *os.Root, file, dir string) ([]dirPath, error) {
 	from, own := file, false
 	if isFile(file) {
-		_, own = relTo(t.root, resolved(file))
+		_, own = relTo(t.root, pathname.Resolved(file))
 	} else if _, inRepo := t.name(file); !inRepo {
 		from = t.Original(file)
 	}

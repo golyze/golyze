@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -200,7 +201,7 @@ func replacedDirs(rules string, out *changed.Depends) {
 		if !filepath.IsAbs(dir) {
 			dir = filepath.Join(rules, dir)
 		}
-		if isBelow(dir, rules) {
+		if pathname.Within(dir, rules) {
 			out.Links = append(out.Links, dir)
 		} else {
 			out.Trees = append(out.Trees, dir)
@@ -264,7 +265,7 @@ func (w *weakerChange) module(module, was string) error {
 			continue
 		}
 		paired[onDisk(now)] = true
-		if isBelow(module, now) && nestedIn(module, filepath.Dir(now)) {
+		if pathname.Within(module, now) && nestedIn(module, filepath.Dir(now)) {
 			continue // its files are those of the new module
 		}
 		if err := w.compare(module, was, before, now); err != nil {
@@ -277,7 +278,7 @@ func (w *weakerChange) module(module, was string) error {
 		}
 		dir := filepath.Dir(now)
 		in := was
-		if rel, err := filepath.Rel(module, dir); err == nil && filepath.IsLocal(rel) {
+		if rel, ok := pathname.Below(module, dir); ok {
 			in = filepath.Join(was, rel)
 		}
 		above := w.was.Path(in)
@@ -432,8 +433,8 @@ func (w *weakerChange) inModuleBefore(module, name string) bool {
 // checks reports whether a run in a module looks into a directory below it, other
 // modules aside.
 func checks(module, dir string) bool {
-	rel, err := filepath.Rel(module, dir)
-	return err == nil && filepath.IsLocal(rel) && !load.IgnoredByGoMod(module, dir) &&
+	rel, ok := pathname.Below(module, dir)
+	return ok && !load.IgnoredByGoMod(module, dir) &&
 		(rel == "." || !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), load.SkippedDir))
 }
 
@@ -476,7 +477,7 @@ func (w *weakerChange) configsIn(module string) []string {
 
 // onDisk returns the one name of a file that there are several names for, such as
 // that of the reference where a rename changed only the letter case.
-func onDisk(file string) string { return lettercase.OnDisk(config.RealPath(file)) }
+func onDisk(file string) string { return lettercase.OnDisk(pathname.RealParent(file)) }
 
 // original returns the name in the repository of a directory of the copy.
 func (w *weakerChange) original(dir string) string {
@@ -490,10 +491,10 @@ func (w *weakerChange) original(dir string) string {
 // now returns the name that a file of the copy has now, if it is still there. The
 // module can have moved, and what is in it with it.
 func (w *weakerChange) now(module, was, file string) string {
-	if rel, err := filepath.Rel(was, file); err == nil && filepath.IsLocal(rel) {
+	if rel, ok := pathname.Below(was, file); ok {
 		return filepath.Join(module, rel)
 	}
-	if !isBelow(w.then.Dir, file) {
+	if !pathname.Within(w.then.Dir, file) {
 		if at := w.then.At(file); at != file {
 			return at // above the repository
 		}
@@ -522,7 +523,7 @@ func (w *weakerChange) compare(module, was, before, now string) error {
 		Path:   func(file string) string { return w.now(module, was, file) },
 		OldIDs: w.renamed.byModule[module].IDsOf(engine.ConfigName(w.o, module, now)),
 		SameGoRules: func(dir string) bool {
-			return slices.ContainsFunc(w.renamed.rules, func(r changed.RenamedRule) bool { return sameFile(r.Dir, dir) })
+			return slices.ContainsFunc(w.renamed.rules, func(r changed.RenamedRule) bool { return pathname.Same(r.Dir, dir) })
 		},
 	}
 	rules := w.b.now.RuleReader()
@@ -539,7 +540,7 @@ func (w *weakerChange) newModules(added []string) error {
 		module := w.b.lintedAbove(dir)
 		// Files that were in another module before did not leave this one.
 		if module == "" || module == dir || nestedIn(module, filepath.Dir(dir), added...) ||
-			slices.ContainsFunc(told, func(above string) bool { return isBelow(above, dir) }) {
+			slices.ContainsFunc(told, func(above string) bool { return pathname.Within(above, dir) }) {
 			continue
 		}
 		rel, err := filepath.Rel(module, dir)
@@ -613,7 +614,7 @@ func hasGoFilesBelow(module, dir string) bool {
 		switch {
 		case err != nil:
 			return nil
-		case d.IsDir() && (isBelow(module, path) && ignored(path) || path != dir && load.SkippedDir(d.Name())):
+		case d.IsDir() && (pathname.Within(module, path) && ignored(path) || path != dir && load.SkippedDir(d.Name())):
 			return filepath.SkipDir
 		case !d.IsDir() && filepath.Ext(path) == ".go":
 			found = true

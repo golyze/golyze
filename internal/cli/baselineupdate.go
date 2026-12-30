@@ -21,6 +21,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -93,7 +94,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		}
 		since.load = func(module string) (*baseline.Record, error) {
 			for named, r := range records {
-				if sameFile(named, module) {
+				if pathname.Same(named, module) {
 					return r, nil
 				}
 			}
@@ -320,7 +321,7 @@ func (u *recordUpdate) findModules(records map[string]*baseline.Record, every bo
 	for _, dir := range u.now.ModuleDirs {
 		var record *baseline.Record
 		for named, r := range records {
-			if sameFile(named, dir) {
+			if pathname.Same(named, dir) {
 				record = r
 			}
 		}
@@ -694,7 +695,7 @@ func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 	modcache := load.ModCacheOf(load.ReadGoEnv(load.Options{Dir: o.Dir}))
 	for i, is := range found {
 		at := slices.IndexFunc(u.targets.Patterns(), func(p string) bool {
-			return slices.ContainsFunc(targets[p], func(d string) bool { return sameFile(d, is.Place.Dir) })
+			return slices.ContainsFunc(targets[p], func(d string) bool { return pathname.Same(d, is.Place.Dir) })
 		})
 		next := "fix the code that causes it, or ask the user whether to turn " + escape.Text(is.Rule) + " off"
 		if report.AboutGolyze(is.Linter, is.Rule) {
@@ -864,7 +865,7 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 	}
 	loweredIn, inAssembly := map[string]bool{}, map[string]bool{} // by directory
 	lower := func(m *moduleUpdate, e baseline.Entry) {
-		dir := real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
+		dir := pathname.Real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
 		from = append(from, filepath.Join(dir, cmp.Or(e.FileName(), "_.go")))
 		loweredIn[dir] = true
 		inAssembly[dir] = inAssembly[dir] || report.IsAssembly(e.FileName())
@@ -891,7 +892,7 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		if report.IsAssembly(o.File) { // which has nothing that moves to or from Go code
 			in = inAssembly
 		}
-		if in[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+		if in[pathname.Real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return pathname.Same(f, o.File) }) {
 			first = append(first, o)
 		} else if all {
 			rest = append(rest, o)
@@ -1012,16 +1013,6 @@ func (u *moduleUpdate) changes() (more, fewer, moved baseline.Counts) {
 	return more, fewer, moved
 }
 
-// sameFile reports whether two names are of one file or directory.
-func sameFile(a, b string) bool {
-	x, err := os.Stat(a)
-	if err != nil {
-		return false
-	}
-	y, err := os.Stat(b)
-	return err == nil && os.SameFile(x, y)
-}
-
 // writeFewer says how many recorded violations are gone and golyze baseline update would
 // take out: all when no Go file is changed, and else those of the declarations that the
 // change edited, removed or moved. renamed is that of renamedFiles: without the settings of
@@ -1135,7 +1126,7 @@ func coversRecord(dir string, targets []string) bool {
 		if rest != "/..." {
 			return false
 		}
-		return inModule && isBelow(from, module) || load.IsModuleRoot(from) && recorded(from)
+		return inModule && pathname.Within(from, module) || load.IsModuleRoot(from) && recorded(from)
 	})
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/outcomes"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -170,7 +171,7 @@ func (j *judging) sayGone(w io.Writer, judgments []baseline.Judgment) {
 func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 	var module string
 	for _, dir := range j.res.ModuleDirs {
-		if real(dir) == real(j.root) {
+		if pathname.Real(dir) == pathname.Real(j.root) {
 			module = dir
 		}
 	}
@@ -220,7 +221,7 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 	out := []ruleNumbers{}
 	// From the module root, as At of a reason: from a directory below, another
 	// rule's directory would read as .golyze/rules.
-	rel := relativeTo(real(j.root))
+	rel := relativeTo(pathname.Real(j.root))
 	for _, id := range ids {
 		r, rules, err := j.judgedFor(id, judgments, slices.Collect(maps.Keys(suppressed[id])))
 		if err != nil {
@@ -270,7 +271,7 @@ func (j *judging) measure(cfgPath string) ([]ruleNumbers, error) {
 // sayOutdated says how many judgments of a rule no longer count and why.
 func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, outdated []baseline.Judgment) string {
 	// From the module root, as the rest of what stats prints.
-	top := real(j.root)
+	top := pathname.Real(j.root)
 	rel := shownFrom(top)
 	source := slices.ContainsFunc(outdated, func(g baseline.Judgment) bool { return of.why[g.Path].source })
 	options := slices.ContainsFunc(outdated, func(g baseline.Judgment) bool { return of.why[g.Path].options })
@@ -283,7 +284,7 @@ func (j *judging) sayOutdated(n ruleNumbers, of *ofRule, outdated []baseline.Jud
 	}
 	var in []string
 	for _, g := range outdated {
-		if dir := rel(real(filepath.Dir(g.Path))); !slices.Contains(in, dir) {
+		if dir := rel(pathname.Real(filepath.Dir(g.Path))); !slices.Contains(in, dir) {
 			in = append(in, dir)
 		}
 	}
@@ -324,7 +325,7 @@ func (j *judging) sayAgain(n ruleNumbers, again []engine.Finding, lost bool, cfg
 // rules and not by the rows, since one of the two can have nothing to list.
 func (j *judging) shares(id string) bool {
 	homes := j.rules.HomesOf(id)
-	return slices.ContainsFunc(homes, func(home string) bool { return real(home) != real(homes[0]) })
+	return slices.ContainsFunc(homes, func(home string) bool { return pathname.Real(home) != pathname.Real(homes[0]) })
 }
 
 // judgedRules returns the ID of the rule of each judgment.
@@ -408,7 +409,7 @@ func (j *judging) judgedFor(id string, judgments []baseline.Judgment, more []str
 func (j *judging) level(home string) (config.Level, error) {
 	dirs := map[string]bool{}
 	for module, in := range j.res.Packages {
-		if real(module) == real(j.root) {
+		if pathname.Real(module) == pathname.Real(j.root) {
 			for _, dir := range in {
 				dirs[dir] = true
 			}

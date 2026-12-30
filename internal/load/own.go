@@ -22,6 +22,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // unsupported is the own lister declining an input it does not reproduce
@@ -347,7 +349,7 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		// go.work's order, whose tree holds the pattern's directory.
 		var root *mainModule
 		for _, m := range l.mod.mains {
-			if within(start, m.Dir) {
+			if pathname.Within(m.Dir, start) {
 				root = m
 			}
 		}
@@ -475,11 +477,6 @@ func GoModIgnores(root string) ([]GoModIgnore, error) {
 		out = append(out, GoModIgnore{ig.Path, ig.Syntax.Start.Line})
 	}
 	return out, nil
-}
-
-func within(dir, root string) bool {
-	rel, err := filepath.Rel(root, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // load reads the package at dir once; matched packages keep their test
@@ -743,7 +740,7 @@ func (l *ownLister) resolveImports(p *ownPkg) error {
 	// The patterns are resolved against the disk, which lacks the added files.
 	if len(bp.EmbedPatterns)+len(bp.TestEmbedPatterns)+len(bp.XTestEmbedPatterns) > 0 {
 		for dir := range l.added {
-			if within(dir, p.dir) {
+			if pathname.Within(p.dir, dir) {
 				return decline("%s: embeds beside a file that is not on disk", p.path)
 			}
 		}

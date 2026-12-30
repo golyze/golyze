@@ -12,6 +12,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -231,7 +232,7 @@ func (m *moduleRecording) command(files []string) string {
 	if m.base != "" {
 		command += " --base=" + shellArg(m.base)
 	}
-	from, to := real(m.u.dir), real(m.module)
+	from, to := pathname.Real(m.u.dir), pathname.Real(m.module)
 	if at := m.u.config; at != "" {
 		if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(at) {
 			at = filepath.Join(from, at)

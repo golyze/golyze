@@ -4,10 +4,11 @@ import (
 	"fmt"
 	gobuild "go/build"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // walkPattern calls add with each directory below start that a pattern such as
@@ -82,10 +83,10 @@ func skippedDirs(o Options, cwd, pattern string, modules []LocalModule) ([]strin
 		if !m.Main {
 			continue
 		}
-		if within(start, m.Dir) {
+		if pathname.Within(m.Dir, start) {
 			root = m.Dir
 		}
-		own = own || sameDir(m.Dir, nearest)
+		own = own || pathname.Same(m.Dir, nearest)
 	}
 	if root == "" || !own || !isDir(start) {
 		return nil, nil
@@ -99,10 +100,4 @@ func skippedDirs(o Options, cwd, pattern string, modules []LocalModule) ([]strin
 	}
 	o.Patterns = walked
 	return listedDirs(o, true)
-}
-
-func sameDir(a, b string) bool {
-	fa, errA := os.Stat(a)
-	fb, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(fa, fb)
 }

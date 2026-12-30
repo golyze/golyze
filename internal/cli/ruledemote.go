@@ -19,6 +19,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -167,7 +168,7 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 		_, err := moduleFor(dir, "rule demote")
 		return fail(err)
 	}
-	d = &demoter{realDir: real(dir), cfgPath: cfgPath, lookup: lookup, before: map[string][]byte{}, after: map[string][]byte{}}
+	d = &demoter{realDir: pathname.Real(dir), cfgPath: cfgPath, lookup: lookup, before: map[string][]byte{}, after: map[string][]byte{}}
 	top, files, err := changed.Committed(dir, func(file string) bool { return baseline.JudgedIn(file) != "" })
 	if err != nil {
 		return fail(err)
@@ -176,13 +177,13 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 	maps.DeleteFunc(files, func(file string, _ []byte) bool { return !rename.Within(top, file) })
 	var modules []string
 	if root != "" {
-		d.module = real(root)
+		d.module = pathname.Real(root)
 		modules = append(modules, root)
 	}
 	all, unreadable := baseline.JudgmentsIn(files)
 	for _, path := range slices.Sorted(maps.Keys(unreadable)) {
 		err := fmt.Errorf("%s: %w", escape.Text(path), unreadable[path])
-		if real(baseline.JudgedIn(path)) == d.module {
+		if pathname.Real(baseline.JudgedIn(path)) == d.module {
 			return fail(err)
 		}
 		printError(inv.stderr, fmt.Errorf("a judgment does not count: %w", err))
@@ -196,7 +197,7 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 		}
 	}
 	for _, module := range modules {
-		p := &judgedPart{own: real(module) == d.module, name: relativeTo(d.realDir)(real(module))}
+		p := &judgedPart{own: pathname.Real(module) == d.module, name: relativeTo(d.realDir)(pathname.Real(module))}
 		if p.own {
 			if code, ok := d.measure(inv, p, dir, module, all); !ok {
 				return nil, code, true
@@ -218,7 +219,7 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 			d.parts = append(d.parts, p)
 			continue
 		}
-		printError(inv.stderr, fmt.Errorf("the judgments of %s do not count, since golyze cannot lint it: %s says why; after a fix, run golyze rule demote again to count them", escape.Text(p.name), escape.Text(baseline.CommandAt(d.realDir, real(module), command))))
+		printError(inv.stderr, fmt.Errorf("the judgments of %s do not count, since golyze cannot lint it: %s says why; after a fix, run golyze rule demote again to count them", escape.Text(p.name), escape.Text(baseline.CommandAt(d.realDir, pathname.Real(module), command))))
 	}
 	if len(d.parts) == 0 && len(modules) > 0 {
 		return nil, 2, true
@@ -237,7 +238,7 @@ func (d *demoter) measure(inv invocation, p *judgedPart, dir, module string, all
 		if p.paths, err = p.configs(); err != nil {
 			return err
 		}
-		if p.judgments, err = p.judging.judgments(func(module string) ([]baseline.Judgment, error) { return all[real(module)], nil }); err != nil {
+		if p.judgments, err = p.judging.judgments(func(module string) ([]baseline.Judgment, error) { return all[pathname.Real(module)], nil }); err != nil {
 			return err
 		}
 		if p.own {
@@ -289,14 +290,14 @@ func (d *demoter) others(all map[string][]baseline.Judgment) []string {
 // changes reports whether an entry is in a file of the module, which d can change. Those
 // of another module are left to a run there, so that one place decides about an entry.
 func (d *demoter) changes(r config.Rule) bool {
-	path := config.RealPath(r.Source)
+	path := pathname.RealParent(r.Source)
 	return moduleAt(path) == d.module && rename.Within(d.top, path)
 }
 
 // moduleAt returns the directory of the module that a file is in, or "".
 func moduleAt(file string) string {
 	if module := load.ModuleRoot(filepath.Dir(file)); module != "" {
-		return real(module)
+		return pathname.Real(module)
 	}
 	return ""
 }
@@ -304,7 +305,7 @@ func moduleAt(file string) string {
 // configs returns the configurations that apply to the module.
 func (p *judgedPart) configs() ([]string, error) {
 	for _, module := range p.res.ModuleDirs {
-		if real(module) != real(p.root) {
+		if pathname.Real(module) != pathname.Real(p.root) {
 			continue
 		}
 		paths := slices.Clone(p.res.ModuleConfigs[module])
@@ -483,22 +484,22 @@ func (d *demoter) setElsewhere(rule oneRule) (bool, error) {
 // commandFor returns the command that lowers an entry of another module, which gives a
 // rule its level under a configuration, or "" when none does.
 func (d *demoter) commandFor(c *config.Config, id string, r config.Rule) string {
-	path := config.RealPath(r.Source)
+	path := pathname.RealParent(r.Source)
 	if !rename.Within(d.top, path) {
 		return ""
 	}
 	module := moduleAt(path)
 	to := cmp.Or(module, filepath.Dir(path))
 	// A module lowers all entries of its own configuration or none.
-	if config.RealPath(d.lookup.Path(to)) == config.RealPath(c.Path) &&
-		slices.ContainsFunc(atError(c, id), func(r config.Rule) bool { return moduleAt(config.RealPath(r.Source)) != module }) {
+	if pathname.RealParent(d.lookup.Path(to)) == pathname.RealParent(c.Path) &&
+		slices.ContainsFunc(atError(c, id), func(r config.Rule) bool { return moduleAt(pathname.RealParent(r.Source)) != module }) {
 		return ""
 	}
 	command := "golyze rule demote"
 	if d.cfgPath != "" {
 		cfg := d.cfgPath
 		if !filepath.IsAbs(cfg) {
-			if rel, err := filepath.Rel(real(to), filepath.Join(d.realDir, cfg)); err == nil {
+			if rel, err := filepath.Rel(pathname.Real(to), filepath.Join(d.realDir, cfg)); err == nil {
 				cfg = rel
 			}
 		}
@@ -526,7 +527,7 @@ func (d *demoter) split(lookup *config.Lookup, rule oneRule) (paths []string, sh
 				continue
 			}
 			for _, r := range atError(c, rule.id) {
-				shared[loweredAt{config.RealPath(r.Source), r.Line}] = true
+				shared[loweredAt{pathname.RealParent(r.Source), r.Line}] = true
 			}
 		}
 	}
@@ -642,7 +643,7 @@ func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[low
 			if !own && !d.changes(r) {
 				continue // an entry of that module, for some of its files
 			}
-			if shared[loweredAt{config.RealPath(r.Source), r.Line}] {
+			if shared[loweredAt{pathname.RealParent(r.Source), r.Line}] {
 				return false, notLoweredf("%s:%d sets it for another rule with this ID too", d.name(r.Source), r.Line)
 			}
 			if !d.changes(r) {
@@ -660,7 +661,7 @@ func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[low
 
 // name is the path of a file for a message, with its line unless that is 0.
 func (d *demoter) name(file string) string {
-	return relativeTo(d.realDir)(config.RealPath(file))
+	return relativeTo(d.realDir)(pathname.RealParent(file))
 }
 
 func (d *demoter) edit(file string, line int, before, after map[string][]byte, change func([]byte) ([]byte, error)) error {
@@ -668,7 +669,7 @@ func (d *demoter) edit(file string, line int, before, after map[string][]byte, c
 	if line > 0 {
 		at = fmt.Sprintf("%s:%d", at, line)
 	}
-	path := config.RealPath(file)
+	path := pathname.RealParent(file)
 	if info, err := os.Lstat(path); err != nil {
 		return err
 	} else if !info.Mode().IsRegular() {

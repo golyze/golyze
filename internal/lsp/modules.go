@@ -13,6 +13,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -50,7 +51,7 @@ func trusts(trusted []string, dir string) (string, bool) {
 		return "", false
 	}
 	for _, t := range trusted {
-		if t, err := filepath.EvalSymlinks(t); err == nil && within(t, real) {
+		if t, err := filepath.EvalSymlinks(t); err == nil && pathname.Within(t, real) {
 			return real, true
 		}
 	}
@@ -63,10 +64,10 @@ func trusts(trusted []string, dir string) (string, bool) {
 // outside of the trusted directories.
 func below(root, dir string) bool {
 	for ; dir != root; dir = filepath.Dir(dir) {
-		if !within(root, dir) {
+		if !pathname.Within(root, dir) {
 			return false
 		}
-		if info, err := os.Lstat(dir); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		if pathname.IsLink(dir) {
 			return false
 		}
 	}
@@ -119,16 +120,10 @@ func listedName(dir, name string) string {
 
 // moved returns where a path below from is when from is to. Others stay.
 func moved(path, from, to string) string {
-	if rel, err := filepath.Rel(from, path); err == nil && filepath.IsLocal(rel) {
+	if rel, ok := pathname.Below(from, path); ok {
 		return filepath.Join(to, rel)
 	}
 	return path
-}
-
-// within reports whether path is dir or lies below it.
-func within(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(rel)
 }
 
 // configured reports whether a Go file of the module in root has a .golyze.yaml in
@@ -185,8 +180,8 @@ func configurations(dir string) (files, records map[string]bool) {
 		if path != "" && !seen[path] {
 			for _, file := range config.Chain(path, readFile) {
 				seen[file] = true
-				files[resolved(file)] = true
-				records[resolved(filepath.Join(filepath.Dir(file), recordDir))] = true
+				files[pathname.Resolved(file)] = true
+				records[pathname.Resolved(filepath.Join(filepath.Dir(file), recordDir))] = true
 			}
 		}
 		return true
@@ -195,17 +190,6 @@ func configurations(dir string) (files, records map[string]bool) {
 	add(lookup.Path(root))
 	eachConfigured(root, lookup, add)
 	return files, records
-}
-
-// resolved returns where path is without symbolic links, as far as it exists.
-func resolved(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
-	}
-	if dir := filepath.Dir(path); dir != path {
-		return filepath.Join(resolved(dir), filepath.Base(path))
-	}
-	return path
 }
 
 // readers returns what tells whether a check of a module reads a file as a
@@ -219,7 +203,7 @@ func readers() func(module, path string) bool {
 			r.files, r.records = configurations(module)
 			modules[module] = r
 		}
-		at := resolved(path)
+		at := pathname.Resolved(path)
 		if r.files[at] {
 			return true
 		}
@@ -256,10 +240,10 @@ func changes(path string, reads func(module, path string) bool) (concerns func(m
 	switch {
 	case about != "":
 		// An event can name a file without the symbolic links of a module.
-		about = resolved(about)
+		about = pathname.Resolved(about)
 		return func(module string) bool {
-			at := resolved(module)
-			return within(about, at) || within(at, about) || reads(module, path)
+			at := pathname.Resolved(module)
+			return pathname.Within(about, at) || pathname.Within(at, about) || reads(module, path)
 		}
 	case isCode(path):
 		root := load.ModuleRoot(dir)
@@ -267,8 +251,8 @@ func changes(path string, reads func(module, path string) bool) (concerns func(m
 		if rel, err := filepath.Rel(root, path); err != nil || strings.Contains("/"+rel, "/.") {
 			return nowhere
 		}
-		root = resolved(root)
-		return func(module string) bool { return resolved(module) == root }
+		root = pathname.Resolved(root)
+		return func(module string) bool { return pathname.Resolved(module) == root }
 	}
 	return func(module string) bool { return reads(module, path) }
 }

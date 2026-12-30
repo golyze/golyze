@@ -18,6 +18,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -68,7 +69,7 @@ func resolveTargets(dir string, l *config.Lookup, args []string) (*targets, erro
 		if arg == "" {
 			return nil, &UsageError{Err: errors.New("an argument is empty (for the current directory, use .)")}
 		}
-		file := absolute(dir, arg)
+		file := pathname.In(dir, arg)
 		info, err := os.Stat(file)
 		if err != nil || info.IsDir() {
 			p := packagePattern(dir, arg)
@@ -131,19 +132,19 @@ func isPath(dir, word string) bool {
 	parent, prefix := path.Split(before)
 	switch {
 	case !wild:
-		return isDir(absolute(dir, word))
+		return isDir(pathname.In(dir, word))
 	case before == "":
 		return false
 	case prefix == "":
-		return isDir(absolute(dir, parent))
+		return isDir(pathname.In(dir, parent))
 	}
-	entries, err := os.ReadDir(absolute(dir, parent))
+	entries, err := os.ReadDir(pathname.In(dir, parent))
 	if errors.Is(err, fs.ErrPermission) {
 		return true
 	}
 	var level []string
 	for _, e := range entries {
-		if name := parent + e.Name(); strings.HasPrefix(e.Name(), prefix) && importable(name) == nil && walked(absolute(dir, name), e) {
+		if name := parent + e.Name(); strings.HasPrefix(e.Name(), prefix) && importable(name) == nil && walked(pathname.In(dir, name), e) {
 			level = append(level, name)
 		}
 	}
@@ -159,9 +160,9 @@ func isPath(dir, word string) bool {
 		}
 		var next []string
 		for _, name := range level {
-			entries, _ := os.ReadDir(absolute(dir, name))
+			entries, _ := os.ReadDir(pathname.In(dir, name))
 			for _, e := range entries {
-				if below := name + "/" + e.Name(); walked(absolute(dir, below), e) {
+				if below := name + "/" + e.Name(); walked(pathname.In(dir, below), e) {
 					next = append(next, below)
 				}
 			}
@@ -186,13 +187,6 @@ func isDir(name string) bool {
 func exists(name string) bool {
 	_, err := os.Stat(name)
 	return err == nil
-}
-
-func absolute(dir, name string) string {
-	if filepath.IsAbs(name) {
-		return name
-	}
-	return filepath.Join(dir, name)
 }
 
 // unlintedDirs returns the directories that the patterns reach into and the run
@@ -309,30 +303,21 @@ func ruleFile(file string) bool {
 
 // dirPattern is the pattern that names the package in d, from dir.
 func dirPattern(dir, d string) string {
-	rel, err := filepath.Rel(dir, d)
-	if err != nil || outside(rel) {
+	rel, below := pathname.Below(dir, d)
+	if !below {
 		// The two may reach the module through different symlinks.
-		a, errA := filepath.EvalSymlinks(dir)
-		b, errB := filepath.EvalSymlinks(d)
-		if errA == nil && errB == nil {
-			if r, err2 := filepath.Rel(a, b); err2 == nil && !outside(r) {
-				rel, err = r, nil
-			}
+		rel, below = pathname.Below(pathname.Real(dir), pathname.Real(d))
+	}
+	if !below {
+		var err error
+		if rel, err = filepath.Rel(dir, d); err != nil {
+			return d
 		}
 	}
-	if err != nil {
-		return d
-	}
-	rel = filepath.ToSlash(rel)
-	if rel == "." || outside(rel) {
+	if rel = filepath.ToSlash(rel); rel == "." || !below {
 		return rel
 	}
 	return "./" + rel
-}
-
-func outside(rel string) bool {
-	rel = filepath.ToSlash(rel)
-	return rel == ".." || strings.HasPrefix(rel, "../")
 }
 
 // unmatched returns a usage error when a pattern matched no package, or one of the
@@ -404,7 +389,7 @@ func unbuiltTarget(dir string, g *load.Graph, l *config.Lookup, pattern string) 
 	var pkgDir string
 	excluded := map[string]bool{}
 	for _, p := range g.Packages {
-		if !p.Target || p.Dir == "" || p.ID != pattern && (!isDirPattern(pattern) || !sameDir(p.Dir, absolute(dir, pattern))) {
+		if !p.Target || p.Dir == "" || p.ID != pattern && (!isDirPattern(pattern) || !pathname.Same(p.Dir, pathname.In(dir, pattern))) {
 			continue
 		}
 		pkgDir = p.Dir
@@ -487,7 +472,7 @@ func unreadReason(dir string, f load.UnreadFile) string {
 		return msg
 	}
 	name := f.Path
-	if rel, err := filepath.Rel(dir, name); err == nil && !outside(rel) {
+	if rel, ok := pathname.Below(dir, name); ok {
 		name = rel
 	}
 	return name + ": " + rest
@@ -520,7 +505,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 	var unbuilt []string
 	for _, f := range t.files {
 		holds := func(files []string) bool {
-			return slices.ContainsFunc(files, func(name string) bool { return sameFile(name, f.info) })
+			return slices.ContainsFunc(files, func(name string) bool { return pathname.Is(name, f.info) })
 		}
 		if slices.ContainsFunc(g.Roots, func(p *load.Package) bool { return holds(analyzedFiles(p)) }) ||
 			slices.ContainsFunc(g.Packages, func(p *load.Package) bool { return holds(p.Ignored) }) {
@@ -533,7 +518,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 		var errs []string
 		covered := false
 		for _, p := range g.Packages {
-			if p.Target && sameDir(p.Dir, f.dir) {
+			if p.Target && pathname.Same(p.Dir, f.dir) {
 				errs = append(errs, p.Errors...)
 				covered = covered || slices.Contains(g.Roots, p)
 			}
@@ -557,7 +542,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 	}
 	var roots []*load.Package
 	for _, p := range g.Roots {
-		inDir := func(d string) bool { return sameDir(p.Dir, d) }
+		inDir := func(d string) bool { return pathname.Same(p.Dir, d) }
 		switch {
 		// The strings differ only across symlinks, and comparing every
 		// root with every directory by stat grows with their product.
@@ -579,7 +564,7 @@ func (t *targets) narrow(o load.Options, g *load.Graph) error {
 func allExcluded(g *load.Graph, dir string) bool {
 	excluded := false
 	for _, p := range g.Packages {
-		if !p.Target || !sameDir(p.Dir, dir) {
+		if !p.Target || !pathname.Same(p.Dir, dir) {
 			continue
 		}
 		if len(p.Sources) > 0 {
@@ -590,21 +575,11 @@ func allExcluded(g *load.Graph, dir string) bool {
 	return excluded
 }
 
-func sameDir(a, b string) bool {
-	fi, err := os.Stat(b)
-	return err == nil && sameFile(a, fi)
-}
-
-func sameFile(name string, info fs.FileInfo) bool {
-	fi, err := os.Stat(name)
-	return err == nil && os.SameFile(fi, info)
-}
-
 func (t *targets) isNamed(name string) bool {
 	named, ok := t.named[name]
 	if !ok {
 		// A link to a file of another package is a file of its own there.
-		named = slices.ContainsFunc(t.files, func(f namedFile) bool { return sameFile(name, f.info) && sameDir(filepath.Dir(name), f.dir) })
+		named = slices.ContainsFunc(t.files, func(f namedFile) bool { return pathname.Is(name, f.info) && pathname.Same(filepath.Dir(name), f.dir) })
 		t.named[name] = named
 	}
 	return named

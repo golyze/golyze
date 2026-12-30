@@ -35,6 +35,7 @@ import (
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rulescan"
 )
 
@@ -444,9 +445,7 @@ func replacedDirs(mf *modfile.File, dir string) map[string]string {
 	for _, r := range mf.Replace {
 		if r.New.Version == "" { // a directory
 			to := filepath.FromSlash(r.New.Path)
-			if !filepath.IsAbs(to) {
-				to = filepath.Join(realDir(dir), to)
-			}
+			to = pathname.In(pathname.Real(dir), to)
 			dirs[r.Old.Path] = to
 		}
 	}
@@ -485,7 +484,7 @@ func quote(s string) string { return fmt.Sprintf("%q", s) }
 func useLines(dirs []string) string {
 	var b strings.Builder
 	for _, d := range dirs {
-		fmt.Fprintf(&b, "\t%s\n", quote(realDir(d)))
+		fmt.Fprintf(&b, "\t%s\n", quote(pathname.Real(d)))
 	}
 	return b.String()
 }
@@ -500,15 +499,6 @@ func replaceLines(dirs map[string]string) string {
 	return b.String()
 }
 
-// realDir returns dir without symbolic links, as go.work names a rule module
-// and as the go command resolves the relative paths in its go.mod.
-func realDir(dir string) string {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		return real
-	}
-	return dir
-}
-
 // ruleFiles lists go.mod, go.sum and every Go file under dir. golangci-lint
 // module plugins returned stale results when their key missed the source
 // in subdirectories.
@@ -518,7 +508,7 @@ func realDir(dir string) string {
 func ruleFiles(dir string) ([]string, error) {
 	var names []string
 	// WalkDir does not go into a root that is a symbolic link.
-	real := realDir(dir)
+	real := pathname.Real(dir)
 	err := filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

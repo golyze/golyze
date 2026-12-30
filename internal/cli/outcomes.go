@@ -19,6 +19,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/outcomes"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/suppress"
 )
@@ -36,7 +37,7 @@ func noteOutcomes(o engine.Options, cfgPath string, cmp *comparison, shown []rep
 		return errors.New("there is no directory for them")
 	}
 	if cfgPath != "" {
-		cfgPath = real(absoluteIn(o.Dir, cfgPath))
+		cfgPath = pathname.Real(pathname.In(o.Dir, cfgPath))
 	}
 	modules, err := modulesToNote(state, cmp.now, shown)
 	if len(modules) == 0 {
@@ -120,13 +121,6 @@ func hashOf(parts ...any) string {
 	return outcomes.Hash(string(data))
 }
 
-func absoluteIn(dir, name string) string {
-	if filepath.IsAbs(name) {
-		return name
-	}
-	return filepath.Join(dir, name)
-}
-
 // moduleToNote is a module with findings that are open or shown.
 type moduleToNote struct {
 	dir, checkout string
@@ -153,7 +147,7 @@ func modulesToNote(state string, now *engine.Result, shown []report.Issue) ([]mo
 			errs = append(errs, err)
 			continue
 		}
-		if m := (moduleToNote{dir, real(dir), in}); news[dir] || in.HasOpen(m.checkout) {
+		if m := (moduleToNote{dir, pathname.Real(dir), in}); news[dir] || in.HasOpen(m.checkout) {
 			out = append(out, m)
 		}
 	}
@@ -301,9 +295,9 @@ func (n *noting) settle(module string, found []*foundNow, open []outcomes.Open, 
 // update notes in an open finding that the run found it. It is false, and the
 // finding as it was, when the file is not as the run read it.
 func (n *noting) update(o *outcomes.Open, module string, f *foundNow) bool {
-	file, err := filepath.Rel(module, f.file)
+	file, ok := pathname.Below(module, f.file)
 	t := n.text(f.file)
-	if err != nil || !filepath.IsLocal(file) || t.err != nil {
+	if !ok || t.err != nil {
 		return false
 	}
 	rule, err := n.rule(f.entry.Rule, f.file)

@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -33,19 +34,19 @@ func unlintedDirs(dir string, env map[string]string, args, mains []string, lints
 	}
 	w := walker{main: map[string]bool{}, left: caches(env["GOMODCACHE"])}
 	for _, m := range mains {
-		w.main[real(m)] = true
+		w.main[pathname.Real(m)] = true
 	}
 	var work []string
 	if slices.Contains(args, workspaceTarget) {
 		// Also those without a package, which go passes over.
 		for _, m := range load.ReadModuleInputs(load.Options{Dir: dir}, env).Modules {
 			if m.Main {
-				work = append(work, real(m.Dir))
-				w.main[real(m.Dir)] = true
+				work = append(work, pathname.Real(m.Dir))
+				w.main[pathname.Real(m.Dir)] = true
 			}
 		}
 	}
-	here := real(dir)
+	here := pathname.Real(dir)
 	// spelled returns p under the spelling of dir, which the configurations and
 	// the other paths of a run follow.
 	spelled := func(p string) string {
@@ -94,7 +95,7 @@ func unlintedDirs(dir string, env map[string]string, args, mains []string, lints
 				pattern = filepath.Join(dir, pattern)
 			}
 			from := startOf(pattern)
-			start := real(from)
+			start := pathname.Real(from)
 			add(start, load.ModuleRoot(start), filepath.ToSlash(start+pattern[len(from):]), filepath.ToSlash)
 			continue
 		}
@@ -104,7 +105,7 @@ func unlintedDirs(dir string, env map[string]string, args, mains []string, lints
 			if err != nil || modfile.ModulePath(data) == "" {
 				continue
 			}
-			start := real(m)
+			start := pathname.Real(m)
 			add(start, start, pattern, func(dir string) string {
 				rel, _ := filepath.Rel(start, dir)
 				return path.Join(modfile.ModulePath(data), filepath.ToSlash(rel))
@@ -134,7 +135,7 @@ func OtherModules(dir string) []string {
 // can be one such as a home directory, and leaves out what a pattern of a module does.
 func NearestModules(dir string, most int) []string {
 	const limit = 2000
-	here, left := real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
+	here, left := pathname.Real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
 	type level struct {
 		dir, module string
 		ignored     func(dir string) bool // by the go.mod of the module
@@ -177,8 +178,8 @@ func ModulesOutsidePatterns(dir string, modules []string) []string {
 	}
 	left := caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
 	return slices.DeleteFunc(slices.Clone(modules), func(m string) bool {
-		rel, err := filepath.Rel(dir, m)
-		if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		rel, ok := pathname.Below(dir, m)
+		if !ok || rel == "." {
 			return true
 		}
 		outside, at, ignored := false, dir, load.Ignores(dir)
@@ -199,21 +200,13 @@ func ModulesOutsidePatterns(dir string, modules []string) []string {
 	})
 }
 
-// real returns p without symbolic links, or p when it cannot be read.
-func real(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		return r
-	}
-	return p
-}
-
 // caches are the directories of golyze's cache and of go's modules. One in a
 // module has modules of its own, those of golyze's Go rules or of go.
 func caches(modcache string) map[string]bool {
 	out := map[string]bool{}
 	for _, s := range []string{cache.DefaultDir(), modcache} {
 		if s != "" {
-			out[real(s)] = true
+			out[pathname.Real(s)] = true
 		}
 	}
 	return out
@@ -224,7 +217,7 @@ func caches(modcache string) map[string]bool {
 // lints those of a workspace when a target names them.
 func ConfigsBelow(dir string) []string {
 	// By go env, which knows the default below GOPATH and what go env -w set.
-	here, left := real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
+	here, left := pathname.Real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
 	var out []string
 	var walk func(start, root string)
 	walk = func(start, root string) {
@@ -264,9 +257,9 @@ func (r *Result) ExcludedIn(module string, t *Targets) ([]string, error) {
 	}
 	inPackage := map[string]bool{}
 	for _, d := range r.Packages[module] {
-		inPackage[real(d)] = true
+		inPackage[pathname.Real(d)] = true
 	}
-	return slices.DeleteFunc(append(slices.DeleteFunc(slices.Clone(r.Excluded), func(f string) bool { return !inPackage[real(filepath.Dir(f))] }), alone...), func(f string) bool {
+	return slices.DeleteFunc(append(slices.DeleteFunc(slices.Clone(r.Excluded), func(f string) bool { return !inPackage[pathname.Real(filepath.Dir(f))] }), alone...), func(f string) bool {
 		return !t.Lints(module, f, false)
 	}), nil
 }
@@ -307,14 +300,14 @@ func excludedAlone(dir, modcache string, o load.Options, packages map[string][]s
 	has := map[string]bool{}
 	for _, dirs := range packages {
 		for _, d := range dirs {
-			has[real(d)] = true
+			has[pathname.Real(d)] = true
 		}
 	}
 	root := load.ModuleRoot(dir)
 	if root == "" {
 		return nil, nil
 	}
-	here, left := real(root), caches(modcache)
+	here, left := pathname.Real(root), caches(modcache)
 	ignored := load.Ignores(here)
 	found := map[string]bool{}
 	var patterns []string
@@ -371,7 +364,7 @@ func workspaceRoot(env map[string]string) string {
 func (w walker) workspace(root string, modules []string) {
 	w.walked = map[string]bool{}
 	if root != "" {
-		root = real(root)
+		root = pathname.Real(root)
 		module := load.ModuleRoot(root)
 		if module == root {
 			w.walked[root] = true
@@ -401,7 +394,7 @@ func apart(dir string, used iter.Seq[string]) bool {
 		return false
 	}
 	for m := range used {
-		if m == dir || below(dir, m) {
+		if m == dir || pathname.Within(dir, m) {
 			return false
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // noPackages says that a pattern matched no package, why, and what to type
@@ -25,7 +26,7 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 		reason = ""
 	}
 	before, _, _ := strings.Cut(pattern, "...")
-	asWritten := absolute(o.Dir, before)
+	asWritten := pathname.In(o.Dir, before)
 	if !strings.HasSuffix(before, "/") && severalPackages(pattern) {
 		asWritten = filepath.Dir(asWritten)
 	}
@@ -62,8 +63,8 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 // instead proposes what to type for a directory that exists.
 func (t *targets) instead(o load.Options, g *load.Graph, pattern, word, reason string) string {
 	modules := load.ReadModuleInputs(o, g.GoEnv).Modules
-	root := load.ModuleRoot(absolute(o.Dir, startOf(pattern)))
-	if root != "" && root != load.ModuleRoot(o.Dir) && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && sameDir(m.Dir, root) }) {
+	root := load.ModuleRoot(pathname.In(o.Dir, startOf(pattern)))
+	if root != "" && root != load.ModuleRoot(o.Dir) && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && pathname.Same(m.Dir, root) }) {
 		there := o
 		there.Dir, there.Patterns = root, []string{"./..."}
 		if len(load.Listed(there)) > 0 {
@@ -71,7 +72,7 @@ func (t *targets) instead(o load.Options, g *load.Graph, pattern, word, reason s
 		}
 		return "it is in another module"
 	}
-	if root != "" && len(modules) > 0 && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && sameDir(m.Dir, root) }) {
+	if root != "" && len(modules) > 0 && !slices.ContainsFunc(modules, func(m load.LocalModule) bool { return m.Main && pathname.Same(m.Dir, root) }) {
 		const alone = "to lint the module by itself, run golyze with GOWORK=off"
 		switch {
 		case strings.HasPrefix(reason, "no Go files"):
@@ -135,7 +136,7 @@ func importPathDirs(dir string, modules []load.LocalModule, word string) []strin
 func fromModuleRoot(o load.Options, word string) string {
 	word = filepath.ToSlash(word)
 	root := load.ModuleRoot(o.Dir)
-	if root == "" || root == o.Dir || filepath.IsAbs(word) || outside(path.Clean(word)) {
+	if root == "" || root == o.Dir || filepath.IsAbs(word) || !filepath.IsLocal(path.Clean(word)) {
 		return ""
 	}
 	up, err := filepath.Rel(o.Dir, root)
@@ -144,7 +145,7 @@ func fromModuleRoot(o load.Options, word string) string {
 	}
 	use := path.Join(filepath.ToSlash(up), word)
 	o.Patterns = []string{use}
-	if info, err := os.Stat(absolute(o.Dir, use)); err == nil && !info.IsDir() {
+	if info, err := os.Stat(pathname.In(o.Dir, use)); err == nil && !info.IsDir() {
 		if !strings.HasSuffix(use, ".go") {
 			return ""
 		}

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/tempdir"
 )
 
@@ -199,7 +200,7 @@ func setHeaders(g *Graph, root string, jobs []*cgoJob, done map[string][]string,
 			s = j.scan()
 		}
 		// go's cache can hold files from before a header changed.
-		if s.goMayBeOlder && !strings.HasPrefix(files[0], root+string(filepath.Separator)) {
+		if s.goMayBeOlder && !pathname.Within(root, files[0]) {
 			s.ok = false
 		}
 		scans[j.p.PkgPath] = s

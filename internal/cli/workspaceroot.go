@@ -13,6 +13,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // modulesWithCode returns the modules of the workspace that have a package, for a
@@ -36,7 +37,7 @@ func modulesWithCode(dir string) []string {
 		}
 	}
 	return slices.DeleteFunc(modules, func(m string) bool {
-		return !slices.ContainsFunc(roots, func(root string) bool { return sameFile(root, m) })
+		return !slices.ContainsFunc(roots, func(root string) bool { return pathname.Same(root, m) })
 	})
 }
 
@@ -101,13 +102,13 @@ func inModulesBelow(err error, dir string, flags, targets []string) error {
 	var modules, in, out []string // out are the targets that are in no module
 	for _, t := range targets {
 		start, _ := cutPattern(t)
-		at := absoluteIn(dir, start)
+		at := pathname.In(dir, start)
 		if _, err := os.Stat(at); err != nil {
 			out = append(out, t)
 		} else if m := load.ModuleRoot(at); m == "" {
 			out = append(out, t)
 		} else {
-			if sameFile(at, m) {
+			if pathname.Same(at, m) {
 				t = start + "/..." // its root need not have a package
 			}
 			in = append(in, t)
@@ -235,7 +236,7 @@ func moduleFor(dir, command string) (string, error) {
 // go command loads such a module only without the workspace.
 func outsideWorkspace(module string) bool {
 	root, used := changed.Workspace(module)
-	return root != "" && !slices.ContainsFunc(used, func(d string) bool { return sameFile(d, module) })
+	return root != "" && !slices.ContainsFunc(used, func(d string) bool { return pathname.Same(d, module) })
 }
 
 // withoutWorkspace calls run with GOWORK=off in the environment of the process, which

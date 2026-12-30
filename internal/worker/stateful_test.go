@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // TestStatefulRule runs a rule that writes to a map in a package variable on many
@@ -86,7 +88,7 @@ func run(pass *analysis.Pass) (any, error) {
 				said = append(said, strings.TrimSpace(why))
 			}
 		}
-		want := "local/twice runs on one package at a time: " + filepath.Join(realDir(rules), "rules.go") + ":13: writes to the package variable seen, and in 1 more place"
+		want := "local/twice runs on one package at a time: " + filepath.Join(pathname.Real(rules), "rules.go") + ":13: writes to the package variable seen, and in 1 more place"
 		if len(said) != 1 || said[0] != want {
 			t.Fatalf("said %q, want %q\n%s", said, want, out)
 		}
