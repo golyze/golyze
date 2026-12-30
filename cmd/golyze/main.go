@@ -9,5 +9,8 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 0 {
+		os.Exit(2)
+	}
 	os.Exit(golyzemain.Main(os.Args[1:], os.Stdout, os.Stderr, nil))
 }
