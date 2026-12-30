@@ -433,6 +433,7 @@ golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 
 - **To lint such a module**, run golyze in it, as in `(cd sub && golyze run)`. Its files and directories are targets only [in a `go.work` workspace](configuration.md#several-modules). Without one, naming them is a usage error. Below a `go.work` file that does not use the module, add it with `go work use ./sub`, or run `(cd sub && GOWORK=off golyze run)`.
 - **Modules that are not named** are those in `testdata`, `vendor`, a directory that starts with `.` or `_`, one that an `ignore` directive leaves out, or the module cache of the `go` command. Where the directory of the `go.work` file has no `go.mod` for such a directive, those in `node_modules` and in other Git repositories without a module of the workspace are not named either. Of more than three, the line has the number and the first three.
+- **With `--new`,** the line has all of those with a Go file, assembly file or `go.mod` that the change added, edited or removed, before the others: `not linted: 1 changed module (sub), 4 other modules (a, b, c, ...)`. Run golyze in each changed one too.
 
 **What functions of other modules do.** Some built-in rules look at what a called function does in its body. golyze knows that for functions of the standard library and of the module that it lints, or of all modules of a `go.work` workspace. For functions of other modules it does not, also when `replace` takes the module from a directory: reading all of their bodies can make a run without a cache several times slower. The last line does not say that something was not checked:
 
@@ -1413,6 +1414,7 @@ A wrong flag, such as one that golyze does not have, prints the usage and no out
 | `NotShown` | The issues that `--max-diagnostics` left out |
 | `NotAnalyzed` | `Dir` of each package that errors in the code kept the rules from running on. `TestsOnly` is `true` when that is so only for its tests |
 | `OtherModules` | The directories of the modules that are not linted |
+| `ChangedModules` | With `--new`, those of `OtherModules` that the change has a file in |
 | `Unimportable` | The directories that go cannot import and that are not linted |
 | `NothingToLint` | `Filename` and `Reason` of each named file, when no package is linted |
 | `Incomplete` | `true` when not all that was asked for was done, so issues can be missing |

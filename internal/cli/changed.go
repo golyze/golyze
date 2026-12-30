@@ -504,6 +504,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	// The diff has only Go files, assembly and go.mod, and most changes are to
 	// one of them.
 	c.diff, c.unchanged = diff, diff.Empty() && repo.Unchanged(c.reference)
+	shown.NotLinted.ChangedModules = changedModules(repo, diff, shown.NotLinted.OtherModules)
 	renamed, err := records.renamedSince(o, repo, c.reference, diff)
 	if err != nil {
 		return nil, err

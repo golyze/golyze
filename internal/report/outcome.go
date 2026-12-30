@@ -47,6 +47,9 @@ type Outcome struct {
 type NotLinted struct {
 	// OtherModules are those of other modules.
 	OtherModules []string `json:",omitempty"`
+	// ChangedModules are those of OtherModules in which the change that a run with --new
+	// is about has a file.
+	ChangedModules []string `json:",omitempty"`
 	// Unimportable are those that go cannot import a package from, because of
 	// their names.
 	Unimportable []string `json:",omitempty"`
@@ -80,12 +83,12 @@ func NotAnalyzed(files []string) []Unanalyzed {
 // listed is how many names a line has before it gives up on the rest.
 const listed = 3
 
-func first(n int, name func(i int) string) string {
+func first(n, most int, name func(i int) string) string {
 	var names []string
-	for i := range min(listed, n) {
+	for i := range min(most, n) {
 		names = append(names, name(i))
 	}
-	if n > listed {
+	if n > most {
 		names = append(names, "...")
 	}
 	return strings.Join(names, ", ")
@@ -93,7 +96,7 @@ func first(n int, name func(i int) string) string {
 
 // DescribeNotAnalyzed returns the number of the packages, with the first names.
 func DescribeNotAnalyzed(packages []Unanalyzed, rel func(string) string) string {
-	return fmt.Sprintf("%s (%s)", plural(len(packages), "package"), first(len(packages), func(i int) string {
+	return fmt.Sprintf("%s (%s)", plural(len(packages), "package"), first(len(packages), listed, func(i int) string {
 		name := escape.Text(rel(packages[i].Dir))
 		if packages[i].TestsOnly {
 			return "tests of " + name
@@ -159,7 +162,7 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 		clauses = append(clauses, "not analyzed because of errors: "+DescribeNotAnalyzed(o.NotAnalyzed, rel))
 	}
 	var left []string
-	leave := func(dirs []string, one, several string) {
+	leave := func(dirs []string, most int, one, several string) {
 		n, what := len(dirs), several
 		switch n {
 		case 0:
@@ -167,10 +170,12 @@ func (o Outcome) Line(extra Extra, rel func(string) string) string {
 		case 1:
 			what = one
 		}
-		left = append(left, fmt.Sprintf("%d %s (%s)", n, what, first(n, func(i int) string { return name(dirs[i]) })))
+		left = append(left, fmt.Sprintf("%d %s (%s)", n, what, first(n, most, func(i int) string { return name(dirs[i]) })))
 	}
-	leave(o.OtherModules, "other module", "other modules")
-	leave(o.Unimportable, "directory that go cannot import", "directories that go cannot import")
+	// All of them: the code of the change is what the run was to check.
+	leave(o.ChangedModules, len(o.ChangedModules), "changed module", "changed modules")
+	leave(slices.DeleteFunc(slices.Clone(o.OtherModules), func(m string) bool { return slices.Contains(o.ChangedModules, m) }), listed, "other module", "other modules")
+	leave(o.Unimportable, listed, "directory that go cannot import", "directories that go cannot import")
 	if len(left) > 0 {
 		clauses = append(clauses, "not linted: "+strings.Join(left, ", "))
 	}

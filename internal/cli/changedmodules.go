@@ -2,6 +2,8 @@ package cli
 
 import (
 	"cmp"
+	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // linted lists the directories of the modules that the run lints packages of.
@@ -33,6 +36,52 @@ func (b *changedBaseline) lintedAbove(dir string) string {
 // addedModules returns the directories that the change gave a go.mod.
 func (b *changedBaseline) addedModules(repo *changed.Repo, ref changed.Reference, diff *changed.Diff) []string {
 	return b.modulesOf(repo, diff.Changed(), func(name, dir string) bool { return load.IsModuleRoot(dir) && !repo.Has(ref, name) })
+}
+
+// changedModules returns those of modules in which the change added, edited or removed a
+// file that a run there would read.
+func changedModules(repo *changed.Repo, diff *changed.Diff, modules []string) []string {
+	if len(modules) == 0 {
+		return nil
+	}
+	removed := map[string]bool{}
+	for _, name := range diff.Removed() {
+		removed[name] = true
+	}
+	names := diff.Changed()
+	for _, name := range names { // Removed has the edited ones too
+		delete(removed, name)
+	}
+	in := func(dir string) (string, bool) {
+		for at := dir; ; at = path.Dir(at) {
+			root := filepath.Join(repo.Root, filepath.FromSlash(at))
+			if load.IsModuleRoot(root) {
+				return at, !load.IgnoredByGoMod(root, filepath.Join(repo.Root, filepath.FromSlash(dir)))
+			}
+			// The files that are left of a removed module are in the one above now.
+			if _, err := os.Stat(root); err != nil && removed[path.Join(at, "go.mod")] {
+				return "", false
+			}
+			if at == "." || load.SkippedDir(path.Base(at)) {
+				return "", false
+			}
+		}
+	}
+	dirs, touched := map[string]bool{}, map[string]bool{}
+	for _, name := range slices.AppendSeq(names, maps.Keys(removed)) {
+		dir, base := path.Split(name)
+		if dir = path.Clean(dir); dirs[dir] || base != "go.mod" && (load.SkippedDir(base) || !strings.HasSuffix(base, ".go") && !report.IsAssembly(base)) {
+			continue
+		}
+		dirs[dir] = true
+		if module, ok := in(dir); ok {
+			touched[module] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(modules), func(m string) bool {
+		name, ok := repo.Rel(filepath.Join(real(m), "go.mod"))
+		return !ok || !touched[path.Dir(name)]
+	})
 }
 
 // modulesOf returns the directories of the go.mod files among names that want
