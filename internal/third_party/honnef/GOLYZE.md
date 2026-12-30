@@ -70,6 +70,10 @@ initializers out of the package's init function; golyze sets it for those of
 generated files. It also gains `Package.Declare`, for the objects that a function
 refers to when it is built without the rest of its package.
 
+`Package.Build` builds the functions of a package with 512 or more on several goroutines,
+each with a builder of its own. Upstream lets the packages of a program be built at once,
+so what builders share has locks already. The IR is the same (`TestBuildInParallel`).
+
 SA1016 offers no fix that would leave `signal.Notify`, `Ignore` or `Reset`
 without signals, since they then act on every signal, and offers `SIGTERM`
 in place of `SIGKILL` only for `Notify`. Its findings are the same.

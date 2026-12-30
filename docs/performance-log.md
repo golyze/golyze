@@ -369,7 +369,8 @@ Not worth doing now:
 
 - One index of nodes by type for staticcheck's checks: [no gain over
   candidate 2](https://github.com/golyze/golyze/actions/runs/50997872408),
-  and 1.3 to 1.6% more CPU time on opentelemetry-go and prometheus.
+  and 1.3 to 1.6% more CPU time on opentelemetry-go and prometheus. (Lists of the nodes
+  themselves, without an inspector, [do help](#2026-12-30-the-staticcheck-copy-shares-lists-of-nodes).)
 - A higher memory limit: GC is under 2% of CPU time.
 - Fewer allocations: about 20% of CPU time, spread over many callers, none
   above 1%.
@@ -630,6 +631,25 @@ raise that to 0.3 to 1.6% per scenario.
 Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
+
+### 2026-12-30: staticcheck's IR of a large package is built on several CPUs
+
+The `server` package of nats-server has 14MB of source with its tests. Building its IR
+took 2.5s of a cold run of 9s on one CPU, for which a third of the checks wait, while
+the other three CPUs had nothing left to do. The functions of a package are now built on several
+goroutines when there are 512 or more. Medians of cold runs that alternate with main, 4
+CPUs on linux/amd64:
+
+| Repository | before | after | CPU time |
+|---|---|---|---|
+| nats | 9.17s | 8.02s | +3% |
+| tailscale | 6.39s | 6.13s | -2% |
+| prometheus | 4.55s | 4.58s | +1% |
+| containerd | 2.27s | 2.25s | +1% |
+| lazygit | 1.59s | 1.56s | -1% |
+
+Elsewhere other packages keep the CPUs busy, so the time stays about the same. The
+findings are the same.
 
 ### 2026-12-30: the staticcheck copy shares lists of nodes
 
