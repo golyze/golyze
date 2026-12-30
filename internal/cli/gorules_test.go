@@ -134,6 +134,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/tools/go/analysis"
@@ -152,7 +153,11 @@ func say(in string) {
 
 func init() {
 	say("init")
-	_ = exec.Command("sleep", "30").Start()
+	if os.Args[1] == "explain" {
+		left := exec.Command("sleep", "30")
+		_ = left.Start()
+		_ = os.WriteFile("left", []byte(strconv.Itoa(left.Process.Pid)), 0o644)
+	}
 }
 
 var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
@@ -196,6 +201,17 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	cmd.WaitDelay = 5 * time.Second
 	if out, err := cmd.Output(); err != nil || bytes.Contains(out, []byte("printed")) {
 		t.Errorf("explain: %v\n%s", err, out)
+	}
+	left, err := strconv.Atoi(read(t, "left"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = syscall.Kill(left, syscall.SIGKILL)
+	for range 500 {
+		if syscall.Kill(left, 0) != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// As with golyze run | head -1.
