@@ -145,42 +145,30 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 
 - The first job builds both golyze binaries, `bench` and `benchstat`, and the other jobs download them. `JOBS` in `bench.yaml` says which repositories share a job. The jobs take about as long as each other, and there are no more of them than that needs, because all pull requests share the 20 jobs that GitHub runs at once. A repository that `JOBS` does not name runs in its own job. All samples of a row come from one runner, with both builds interleaved; the last job runs `benchstat` over all of them and `bench judge` on its CSV output. Absolute times are never compared: three runs of the same job got three CPU models (AMD EPYC 9V74, Intel Xeon Platinum 8573C, AMD EPYC 7763), and the same scenarios' geometric mean moved from 232ms to 293ms between them.
 - A pull request whose golyze is the same file at the head and at the base is not measured, since it cannot be slower. That holds for changes of tests, documents and other workflows: 18 of the last 40 commits on `main` before this rule. A change of `bench.yaml` or of anything in `bench` but Markdown is measured all the same, as are nightly and manual runs.
-- Pull requests measure `dev-cold`, `warm`, `edit-append`, `edit-api`, the `published-*` scenarios and `ci-cold`. The figures below are from before `edit-api` and `published-*` were added, when a run had 36 wall rows instead of 81, so a run without a slowdown now fails about twice as often as they say.
-- A row counts as changed when benchstat finds it significant (p < 0.05) and it moved by at least 3% (`-threshold`). In A/A runs benchstat finds about one row in 27 significant (8 of 216), each by at most 2.2%, so significance alone would flag a row in most pull requests.
-- A job measures a repository again at once, with as many samples, in the scenarios where its row is slower in wall time. The row fails the run when its median is still at least 1.5% slower then. CPU-time rows are reported only. The rows flagged without a cause so far were all CPU time (+3.3% on protobuf-go twice, once under a change that only slept), and some changes spend CPU time to cut wall time.
-- The error rates of the first measurement alone, measured on 2026-12-21 (`speed-short`, four scenarios, 10 samples, 36 wall rows a run):
-  - **False failures.** 21 runs where golyze's code was the same on both sides failed once:
-    - 8 runs were dispatched with head = base.
-    - 12 were pull requests that changed only docs, `bench` or workflows, judged again from their samples.
-    - 1 was #41, the run that failed: go-sqlite3 dev-cold, +4.55%, p = 0.009.
+- Pull requests measure `dev-cold`, `warm`, `edit-append`, `edit-api`, the `published-*` scenarios and `ci-cold`, 81 wall rows a run.
+- A row counts as changed when benchstat finds it significant (p < 0.05) and it moved by at least 2% (`-threshold`). CPU-time rows are reported only: some changes spend CPU time to cut wall time.
+- A job measures a row that is slower in wall time again at once, in up to four rounds of as many samples as the first measurement. It stops when the samples of these rounds together are less than 1% slower. The row fails the run when they are still at least 2% slower after the last round.
+- Why that many samples (pull request runs of 2026-12-25 to 2026-12-30, their samples judged again):
+  - Until 2026-12-30 a row had to be 3% slower, and 1.5% slower in one more round. Of 336 runs that hardly changed golyze (the median of all rows moved by under 0.5%, and none by 12%), 28 failed that way, or 8%, nearly all on a single row. At least one of those had a real slowdown.
+  - They failed on noise. The 170 rows that were measured again were 4.4% slower the first time and 0.0% (± 0.3) the second time. One in six is 1.5% slower in a second round by chance, and with 81 rows a third of the runs had a row to measure again.
+  - Two such failures, #1294 and #1301, were measured again on eight runners each, 60 samples of either binary per row and runner. The rows that had failed by 3 to 4% differed by -0.1% ± 0.8 (#1294, cobra `edit-api`), -0.1% ± 1.1 and +0.5% ± 0.5 (#1301, text `edit-append` and `edit-api`). Neither copies of a binary, nor the length of its path, nor another layout of its functions (`-ldflags=-randlayout`) moved the head against the base.
+  - The rule was chosen on half of the runs without a slowdown, split by branch, and these rates are from the other half. A slowdown is golyze's wall times multiplied, and the further rounds are taken from other runs of the same row:
 
-    That is about one run in 20, and one row in 756.
-  - **Detection.** The `head_delay` input adds a fraction of every head run's wall time to it. Each delay failed every run it was given:
-
-    | Delay | Runs failed | Wall rows flagged |
+    | | Until 2026-12-30 | Now |
     |---|---|---|
-    | 2% | 2 of 2 | 7 and 14 |
-    | 3% | 2 of 2 | 24 and 20 |
-    | 5% | 1 of 1 | 32 |
+    | Runs without a slowdown that fail | 9.4% | 0.8% |
+    | One row 2% slower fails | 10% | 15% |
+    | One row 3% slower fails | 36% | 52% |
+    | One row 5% slower fails | 80% | 82% |
+    | Every row 2% slower fails | 100% | 100% |
+    | Time to measure again, mean per run | 2s | 7s |
+    | The same in the slowest job, 95th percentile | 7s | 23s |
 
-    Multiplying golyze's wall times in the 12 pull request runs' samples gives the chance that one row is flagged: 11% at 2%, 42% at 3%, 75% at 4%, 91% at 5%. Every one of those runs failed from 2% on.
-  - **Conclusion.** A slowdown spread over every row fails the run from 2%. A slowdown confined to one row needs about 5% to be caught 9 times in 10.
-  - **Duration.** At the time a pull request's run took 7 minutes (median of 24), so the gate was not shortened. Since the binaries are built once per run, the first job, the longest measurement and the comparison take about 3.5 minutes together instead of 5.5, without the wait for runners. Since `JOBS` spreads the measurements, they take about 3 (median of 10 attempts, 2026-12-24).
-  - **Five jobs instead of eight.** Since the scenarios of a repository share their tool caches, five jobs measure in 13 minutes of runner time what eight took 16 for (medians of about 76 runs), and the longest takes 3 minutes as before. An A/A run flagged no row, and one with a `head_delay` of 3% failed with 39 of 81 wall rows slower in both measurements (2026-12-28).
-- Why slower rows are measured again (pull request runs of 2026-12-22 and 2026-12-23):
-  - The first measurement failed 25 of 108 runs, more than the A/A runs above suggest. 16 of them were run again in full, and none showed the same row slower.
-  - Noise does not carry over within a job: the change in the first five samples of a row and in the last five are uncorrelated (r from -0.02 to 0.15 by scenario).
-  - Replaying the samples of 103 runs, with a second measurement taken from another run and golyze's times multiplied, gives these rates:
-
-    | Slowdown | One row flagged, first measurement | Confirmed by the second |
-    |---|---|---|
-    | 3% | 39% | 34% |
-    | 4% | 69% | 66% |
-    | 5% | 84% | 82% |
-    | 7% | 94% | 93% |
-
-    Runs without a slowdown fail in 1.2% of cases instead of 6.8%. A slowdown of 3% in every row still fails every run, and one of 2% fails 91% instead of 97%. Asking for the full 3% and p < 0.05 again would confirm only 71% at 5%.
-  - On 2026-12-24, 2 of 29 runs without a slowdown failed, both on `edit-append` (zap and lo, about +2% the second time). That is more than 1.2%, but too few runs to tell.
+  - The rate of 0.8% takes the further rounds from other jobs. Noise that lasts through a job would raise it: 60 samples of either copy in one job varied as if there were little or none (0.2 to 0.4%, at most 0.6%), which gives 1 to 2%, at most 5%, against 9 to 14% for the rule before.
+  - The times count the samples alone. A round also takes about 5 seconds to prepare the repository.
+  - The `head_delay` input adds a fraction of every head run's wall time to it, to check on the runners that a slowdown fails the run. On 2026-12-30 one with a delay of 3% failed with 45 of 81 rows, after 53 looked slower the first time, and three A/A runs passed. With that many rows to measure again the slowest job takes 9.5 minutes instead of 3.
+- **Duration.** At the time a pull request's run took 7 minutes (median of 24), so the gate was not shortened. Since the binaries are built once per run, the first job, the longest measurement and the comparison take about 3.5 minutes together instead of 5.5, without the wait for runners. Since `JOBS` spreads the measurements, they take about 3 (median of 10 attempts, 2026-12-24).
+- **Five jobs instead of eight.** Since the scenarios of a repository share their tool caches, five jobs measure in 13 minutes of runner time what eight took 16 for (medians of about 76 runs), and the longest takes 3 minutes as before. An A/A run flagged no row, and one with a `head_delay` of 3% failed with 39 of 81 wall rows slower in both measurements (2026-12-28).
 - A failed sample fails its repository's job, and the run fails unless every repository was measured; the `bench-accept` label does not change that. Re-running the failed jobs measures those repositories again.
 - When only the comparison failed, re-running the failed jobs judges the same samples again. To measure everything again, re-run the job `plan`, which the others depend on.
 - To accept a slower row, add the `bench-accept` label to the pull request and then re-run the failed jobs, which judges the same samples again. The first attempt of a run ignores the label, and a label from before the run was created does not count, because it accepted an earlier commit; remove it and add it again.
