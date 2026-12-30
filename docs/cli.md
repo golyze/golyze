@@ -190,7 +190,7 @@ When several findings in one declaration have the same line, `nth` and `of` say 
 - **A judgment counts as long as the rule detects the same.** It no longer does, and its file can be deleted, when:
   - the source of the rules changes (not its `style`), for a rule of the repository;
   - the options in `.golyze.yaml` for the file change;
-  - the rule is turned off for the file.
+  - the rule is turned off for the file, or its [premise](custom-rules.md#premises) does not hold in the module.
 - **For a built-in rule**, the file has the golyze version instead of `detects`, and an upgrade does not end the judgment.
 - **After a rename**, [`golyze rule rename`](#golyze-rule-rename) keeps the judgments when only the `Name` changes.
 - **After a directory becomes a module of its own**, the judgments of its code count in that module, and no longer in the one above. The files can stay where they are: golyze also reads those of the modules above in the repository. New judgments go to `.golyze/feedback/` of the module that has the code.
@@ -252,7 +252,7 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 
 | Column | Meaning |
 |---|---|
-| `level` | The highest level of the rule in a linted file |
+| `level` | The highest level of the rule in a linted file, and `off` where its [premise](custom-rules.md#premises) does not hold in the module |
 | `findings` | The findings in the code as it is, as [`golyze rule sample`](#golyze-rule-sample) takes them |
 | `judged` | The findings with a judgment that still [counts](#golyze-feedback) and that `golyze rule sample` had picked, also those fixed or suppressed since |
 | `not useful` | Those of `judged` with a judgment that they are not. `too few` below 30 judged, unless every finding of the rule is judged, golyze can show all of them, and all of the module compiles |

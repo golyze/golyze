@@ -52,6 +52,12 @@ func premisedIn(pr *premise.Premise, dir string) Premised {
 	return out
 }
 
+// NotNeededIn reports whether the premise of a rule does not hold in the module in a
+// directory, where the rule then reports nothing.
+func NotNeededIn(module string, c *config.Config, id string) bool {
+	return strings.HasPrefix(id, "local/") && premisedIn(c.Rules[id].Premise, module).Unmet != nil
+}
+
 // checkPremise rejects a premise that .golyze.yaml cannot give a rule.
 func (f *fileOptions) checkPremise(c *config.Config, id string, chk *linters.Check) error {
 	switch {

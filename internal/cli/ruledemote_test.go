@@ -524,6 +524,23 @@ func TestRuleDemoteByTheModulesOfAnEntry(t *testing.T) {
 	}
 }
 
+// A module where the premise of the rule does not hold has nothing to say about it.
+func TestRuleDemoteWithoutThePremise(t *testing.T) {
+	const premised = "rules:\n  local/noprintln: { level: error, style: true, premise: { go: \"<1.26\" } }\n"
+	sharedEntry(t, map[string][2]int{"app": {30, 0}, "lib": {30, 10}}, map[string]string{".golyze.yaml": premised})
+	const both = "local/noprintln: error -> warning (10 of 60 judged findings are not useful: 0 of 30 in app, 10 of 30 in lib)\n  .golyze.yaml:2\n"
+	wantText(t, "where the premise holds", demote(t), both)
+	git(t, "checkout", "-q", ".")
+	put(t, map[string]string{"lib/go.mod": "module example.com/m/lib\n\ngo 1.26\n"})
+	commitAll(t)
+	wantText(t, "where it does not hold in lib", demote(t), nothingToLower)
+	t.Chdir("lib")
+	if got := stats(t, "local/noprintln").Rules; len(got) != 1 || got[0].Level != "off" || got[0].Judged != 0 {
+		t.Errorf("golyze rule stats local/noprintln in lib: %+v", got)
+	}
+	wantText(t, "stats in lib", succeed(t, "rule", "stats"), "no rule has a finding, a suppression or a judgment\n")
+}
+
 func TestRuleDemoteWhereNoModuleHasTheEntry(t *testing.T) {
 	sharedEntry(t, map[string][2]int{"a": {10, 0}, "b": {20, 4}}, nil)
 	git(t, "rm", "-q", "go.mod", "a.go")
