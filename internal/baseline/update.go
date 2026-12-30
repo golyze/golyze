@@ -40,7 +40,7 @@ func (r *Record) With(violations Counts) (*Update, error) {
 		rules[e.Rule][e] = n
 	}
 	for rule, entries := range rules {
-		want[r.fileOf(rule)] = format(entries)
+		want[r.FileOf(rule)] = format(entries)
 	}
 	u, had := &Update{record: r}, map[string]File{}
 	for _, f := range r.Files {

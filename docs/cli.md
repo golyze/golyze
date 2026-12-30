@@ -692,7 +692,7 @@ golyze: pass: 0 findings in 1 package; new since origin/main (1 existing not sho
 
 golyze looks for such a commit in the history of what the change is compared with, and follows only the first parent of a merge. The commit had the declaration with the same text, and an entry for as many violations. It does not matter whether the fix took the entry out. Without one, an entry in the change does not help, and the violation is reported. So it is also when:
 
-- the revert does not bring back the entry, or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
+- the revert does not bring back the entry, which `golyze baseline update` then [names](#golyze-baseline-update), or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
 - the file, the package or the rule got another name between the fix and the revert;
 - the package was split out into a module of its own between the fix and the revert, since its record is another file then;
 - the fix is from before golyze wrote the file of each declaration into the record;
@@ -700,7 +700,19 @@ golyze looks for such a commit in the history of what the change is compared wit
 
 To merge such code, turn the rule off for the file with an [override](configuration.md#files) in the same pull request, which shows a `weaker:` line to the reviewer. Remove the override in the next pull request, and run `golyze baseline update` there: the code is old then.
 
-When the revert conflicts in the record, resolve the conflicts in the code first, then run `golyze baseline update`. It takes the numbers from before the change, so it refuses the violations that come back, and says what to write for each into which file:
+**Without the entry,** as when the fix left it in the record and a later `golyze baseline update` took it out, the revert brings back the code alone. Run `golyze baseline update`: it refuses the violation, and when such a commit had it with an entry, says which line to write into which file:
+
+```console
+$ golyze baseline update
+a.go:6:9: error: ST1005: error strings should not end with punctuation or newlines (staticcheck/ST1005)
+	not recorded, since the code is new or edited since origin/main, but the record had it for the same code until ae774a0c16d7
+	next: if this change reverts ae774a0c16d7, write the line ".:A@a.go": 1 into .golyze/baseline/staticcheck/ST1005.yaml, and run this command again; if not, fix the code, or add a //golyze:ignore comment with a reason
+golyze: fail: 1 finding was not recorded
+```
+
+Create the file when it is gone, and commit it with the revert.
+
+**When the revert conflicts in the record,** resolve the conflicts in the code first, then run `golyze baseline update`. It takes the numbers from before the change, so it refuses the violations that come back in the same way:
 
 ```console
 $ golyze baseline update
