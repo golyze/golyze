@@ -84,7 +84,7 @@ fmt.Printf("%d\n", name) //nolint:govet,staticcheck // the format is wrong on pu
 This is worth it for a linter that you cannot turn on because of old findings, or that agents should hear from on every edit. Take one linter at a time:
 
 1. **Turn it on in golyze.** A built-in rule needs only a level in `.golyze.yaml`. The others are added first, for errcheck with `golyze rule add github.com/kisielk/errcheck/errcheck`. [Adopt an analyzer](adopt-an-analyzer.md) goes through all steps with it.
-2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. An option takes one value, so a setting with a list, as in importas and forbidigo, [needs some Go](#settings-with-several-entries). A default can differ from the one in golangci-lint, and golyze may then pass where golangci-lint fails: [these settings](#defaults-that-differ) match it for errorlint, mirror, nakedret and usetesting. To see such differences in another linter, compare the findings with those of `golangci-lint run --enable-only errcheck`.
+2. **Carry its settings over by hand**, before you record anything. `golyze explain local/errcheck` lists the options. An option takes one value, so a setting with a list, as in importas and forbidigo, [needs some Go](#settings-with-several-entries). Some settings [have another name](#settings-under-another-name). A default can differ from the one in golangci-lint, and golyze may then pass where golangci-lint fails: [these settings](#defaults-that-differ) match it for errorlint, mirror, nakedret, usetesting, sloglint and decorder. To see such differences in another linter, compare the findings with those of `golangci-lint run --enable-only errcheck`.
 3. **Record the old findings** with `golyze baseline update`. They include what `//nolint` comments and the exclusion presets of golangci-lint hid. In [cobra](https://github.com/spf13/cobra), errcheck has 65 findings in golyze, and none in golangci-lint with the presets of that repository.
 4. **Turn it off in `.golangci.yml`,** and remove its `//nolint` comments. Where a finding is to stay for good, write `//golyze:ignore local/errcheck <reason>`.
 
@@ -99,6 +99,17 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | `run.build-tags` | [`builds`](configuration.md#files) |
 | `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](cli.md#only-what-a-change-added) |
 | `formatters` | None |
+
+### Settings under another name
+
+These settings need no Go, though they look as if they had no counterpart:
+
+| In `.golangci.yml` | In `.golyze.yaml` |
+|---|---|
+| `exclude-functions` of errcheck | `local/errcheck: { level: error, options: { exclude: "${configDir}/errcheck-exclude.txt" } }`, with the functions in that file, one on each line |
+| `default-signifies-exhaustive: true` of exhaustive | `local/exhaustive: { level: error, options: { d: true } }` |
+
+Write the path of the file with [`${configDir}`](custom-rules.md#analyzers): a relative path works only where golyze starts in the directory of the file.
 
 ### Settings with several entries
 
@@ -209,6 +220,10 @@ With these settings, golyze reports what golangci-lint does when `.golangci.yml`
 | mirror | `options: { with-tests: true }` | Misses test files |
 | nakedret | `nakedret.NakedReturnAnalyzer(&nakedret.NakedReturnRunner{MaxLength: 30})` in the list `Analyzers` | Reports every naked return, also in short functions |
 | usetesting | `options: { ossetenv: true }` | Misses `os.Setenv` |
+| sloglint | `sloglint.New(&sloglint.Options{NoMixedArguments: true})` in the list `Analyzers` | Misses key-value pairs mixed with attributes |
+| decorder | `options: { disable-dec-num-check: true, disable-dec-order-check: true, disable-init-func-first-check: true }` | Reports the number and order of declarations, which golangci-lint does not check by default |
+
+golangci-lint keeps the three checks of decorder off also when `.golangci.yml` has other settings for it, so leave out only an option that it sets to `false`.
 
 ### Linters that `golyze rule add` cannot add
 
@@ -306,13 +321,14 @@ Then turn on `local/unconvert` in `.golyze.yaml`, and record the old findings wi
 
 ### gocritic as a rule
 
-This rule runs the checks that golangci-lint runs by default: all but those that gocritic tags as experimental, opinionated or about performance. `options` turn on others and turn some off, as in `options: { enable: hugeParam, disable: "unslice, elseif" }`. The rule has no settings for a single check.
+This rule runs the checks that golangci-lint runs by default: all but those that gocritic tags as experimental, opinionated or about performance. `options` turn on others and turn some off, as in `options: { enable: "performance, hugeParam", disable: "unslice, elseif" }`. The rule has no settings for a single check.
 
-The lists of checks in `.golangci.yml` become these options:
+The lists of checks and tags in `.golangci.yml` become these options. Each takes the names of checks and of tags as one string, separated by commas, not as a list:
 
-- **`disabled-checks`** is `disable`, which turns on nothing else: `disabled-checks: [exitAfterDefer]` becomes `options: { disable: exitAfterDefer }`.
-- **`enabled-checks`** is `enable`. With `disable-all: true`, also put the default checks that you do not want in `disable`.
-- **`enabled-tags` and `disabled-tags`** have no option. Name the checks of the tag instead.
+- **`enabled-checks` and `enabled-tags`** are `enable`. With `disable-all: true`, also put the default checks that you do not want in `disable`.
+- **`disabled-checks` and `disabled-tags`** are `disable`, which turns on nothing else: `disabled-checks: [exitAfterDefer]` becomes `options: { disable: exitAfterDefer }`.
+
+What `disable` names stays off, also when a name in `enable` has it too, as in golangci-lint. A name that is neither a check nor a tag of gocritic is an error.
 
 ```go
 // .golyze/rules/rules.go
@@ -337,8 +353,8 @@ var gocritic = &analysis.Analyzer{Name: "gocritic", Doc: "run the checks of gocr
 var enable, disable string
 
 func init() {
-	gocritic.Flags.StringVar(&enable, "enable", "", "checks that are off by default, separated by commas")
-	gocritic.Flags.StringVar(&disable, "disable", "", "checks to turn off, separated by commas")
+	gocritic.Flags.StringVar(&enable, "enable", "", "checks and tags to turn on, separated by commas")
+	gocritic.Flags.StringVar(&disable, "disable", "", "checks and tags to turn off, separated by commas")
 	// Without this, gocritic lacks the checks that it writes as ruleguard rules.
 	if err := checkers.InitEmbeddedRules(); err != nil {
 		panic(err)
@@ -346,26 +362,33 @@ func init() {
 }
 
 func runGocritic(pass *analysis.Pass) (any, error) {
+	infos := linter.GetCheckersInfo()
 	on := map[string]bool{}
-	for _, info := range linter.GetCheckersInfo() {
+	for _, info := range infos {
 		on[info.Name] = !slices.ContainsFunc(info.Tags, func(tag string) bool {
 			return tag == linter.ExperimentalTag || tag == linter.OpinionatedTag || tag == linter.PerformanceTag
 		})
 	}
-	for value, names := range map[bool]string{true: enable, false: disable} {
+	// disable comes last, so that what it names stays off.
+	for i, names := range []string{enable, disable} {
 		for name := range strings.SplitSeq(names, ",") {
 			if name = strings.TrimSpace(name); name == "" {
 				continue
 			}
-			if _, ok := on[name]; !ok {
-				return nil, fmt.Errorf("gocritic has no check %q", name)
+			known := false
+			for _, info := range infos {
+				if info.Name == name || slices.Contains(info.Tags, name) {
+					on[info.Name], known = i == 0, true
+				}
 			}
-			on[name] = value
+			if !known {
+				return nil, fmt.Errorf("gocritic has no check or tag %q", name)
+			}
 		}
 	}
 	ctx := linter.NewContext(pass.Fset, pass.TypesSizes)
 	ctx.SetPackageInfo(pass.TypesInfo, pass.Pkg)
-	for _, info := range linter.GetCheckersInfo() {
+	for _, info := range infos {
 		if !on[info.Name] {
 			continue
 		}

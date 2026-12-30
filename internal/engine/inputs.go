@@ -2,6 +2,7 @@ package engine
 
 import (
 	"io/fs"
+	"iter"
 	"maps"
 	"os"
 	"path"
@@ -25,6 +26,9 @@ type listingInputs struct {
 	// starts is where the patterns match directories. A path that a pattern
 	// does not match can be in it, but not the other way around.
 	starts []patternStart
+	// workspace is the directory of the go.work when all of its modules are a target. A
+	// run names the modules below it that it does not lint.
+	workspace string
 }
 
 type patternStart struct {
@@ -40,6 +44,9 @@ func newListingInputs(g *load.Graph, o load.Options) *listingInputs {
 	}
 	for _, p := range patterns {
 		in.starts = append(in.starts, in.startsOf(p)...)
+	}
+	if slices.Contains(patterns, workspaceTarget) {
+		in.workspace = workspaceRoot(g.GoEnv)
 	}
 	return in
 }
@@ -154,6 +161,13 @@ func (in *listingInputs) stampDirs(configs []*config.Config, cacheDir nameStamp)
 	for _, dir := range main {
 		w.walk(dir, true)
 	}
+	switch {
+	case in.workspace == "":
+	case load.ModuleRoot(in.workspace) != "":
+		w.walk(in.workspace, false)
+	default:
+		w.walkAbove(in.workspace)
+	}
 	// Those that start in testdata or in a directory with "_" or ".".
 	for _, s := range in.starts {
 		if module := in.mainModuleOf(s.dir); module != "" {
@@ -264,6 +278,36 @@ func (w *dirStamper) walk(dir string, matches bool) {
 	}
 	if module := w.in.mainModuleOf(dir); module == "" || !load.IgnoredByGoMod(module, dir) {
 		w.leftOut = append(w.leftOut, goFiles...)
+	}
+}
+
+// walkAbove stamps dir, which is in no module, and what walker goes through below it to
+// find the modules that the go.work leaves out.
+func (w *dirStamper) walkAbove(dir string) {
+	for _, e := range w.stamp(dir) {
+		if !e.IsDir() || load.SkippedDir(e.Name()) {
+			continue
+		}
+		switch at := filepath.Join(dir, e.Name()); {
+		case e.Name() == "node_modules":
+		case apart(at, w.mains()):
+			w.stamp(at) // which shows that its .git goes away
+		case load.IsModuleRoot(at):
+			w.walk(at, false)
+		default:
+			w.walkAbove(at)
+		}
+	}
+}
+
+// mains are the directories of the main modules, also of those without a package.
+func (w *dirStamper) mains() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, m := range w.in.Modules {
+			if m.Main && !yield(m.Dir) {
+				return
+			}
+		}
 	}
 }
 

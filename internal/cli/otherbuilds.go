@@ -8,6 +8,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -126,9 +127,4 @@ func goFlagsSetting(tags []string) string {
 }
 
 // envSetting sets a variable for the command behind it in a POSIX shell.
-func envSetting(name, value string) string {
-	if !plainFlag.MatchString(value) {
-		value = baseline.ShellQuote(value)
-	}
-	return name + "=" + value
-}
+func envSetting(name, value string) string { return escape.Setting(name, value) }

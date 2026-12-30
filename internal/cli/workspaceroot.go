@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -58,7 +58,7 @@ func targetsOf(dir string, modules []string) string {
 }
 
 // plainFlag matches a flag or its value that a shell takes as it is.
-var plainFlag = regexp.MustCompile(`^[\w./-][\w./=,:@+-]*$`)
+var plainFlag = escape.PlainWord
 
 // noModuleHere returns the error for golyze run ./... in a directory that is in no
 // module, with the command for all modules of the workspace. It is err where there is no

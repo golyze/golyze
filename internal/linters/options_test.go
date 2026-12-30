@@ -244,3 +244,20 @@ func TestConfigureRejectsWhatIsUnknown(t *testing.T) {
 		}
 	}
 }
+
+// The flag package says only "parse error" for a value that is no boolean.
+func TestBoolOptionError(t *testing.T) {
+	for _, l := range All() {
+		for _, c := range l.Checks {
+			for _, o := range c.Options() {
+				if o.Type != BoolType {
+					continue
+				}
+				err := configure(t, l, map[string]map[string]any{c.Name: {o.Name: "yes"}})
+				if want := c.ID() + `: option "` + o.Name + `": want true or false`; err == nil || err.Error() != want {
+					t.Errorf("got %v, want %s", err, want)
+				}
+			}
+		}
+	}
+}
