@@ -29,13 +29,19 @@ type Change struct {
 
 // slower reports whether the row fails the run.
 func (c Change) slower() bool {
-	return c.Unit == gatingUnit && c.DeltaPct > 0 && (c.AgainPct == nil || *c.AgainPct >= againPct)
+	return c.slowerAgain(againPct)
+}
+
+// slowerAgain reports whether golyze got slower in the row, by at least pct
+// percent in the second measurement if there is one.
+func (c Change) slowerAgain(pct float64) bool {
+	return c.Unit == gatingUnit && c.DeltaPct > 0 && (c.AgainPct == nil || *c.AgainPct >= pct)
 }
 
 // judge reads benchstat's CSV output (base column first) and returns the
-// rows that changed. benchstat alone flags about one row in 25 of an A/A run
-// as significant, each by under 2.2% on the CI runners, so a row counts only
-// when its change also reaches thresholdPct.
+// rows that changed. benchstat alone finds rows of an A/A run significant, so
+// a row counts only when its change also reaches thresholdPct. Noise still gets
+// a row that far in many runs, so a slower one is measured again.
 func judge(r io.Reader, thresholdPct float64) (changes []Change, geomeans map[string]float64, err error) {
 	cr := csv.NewReader(r)
 	cr.FieldsPerRecord = -1
@@ -91,16 +97,22 @@ const gatingUnit = "sec/op"
 const againDir = "again"
 
 // againPct is how much slower, in percent, a row has to be in its second
-// measurement to fail the run. It is under the threshold of the first one, so
-// that a real slowdown near that threshold is not lost to noise twice.
-const againPct = 1.5
+// measurement to fail the run. That one takes up to four times the samples of
+// the first (see bench.yaml): with as many as the first, one noisy row in six
+// came out 1.5% slower again.
+const againPct = 2.0
 
-// slowerScenarios lists the scenarios in which repo has a slower row of
-// gatingUnit.
+// openPct is how much slower, in percent, a row has to be in the samples of the
+// second measurement so far to be measured further. It is under againPct, so
+// that noise in the first of them does not clear a row that did get slower.
+const openPct = 1.0
+
+// slowerScenarios lists the scenarios to measure again, or further, for repo:
+// those with a row of gatingUnit that every measurement so far found slower.
 func slowerScenarios(changes []Change, repo string) (out []string) {
 	for _, sc := range slices.Concat(allScenarios, publishedScenarios) {
 		for _, c := range changes {
-			if c.slower() && strings.HasPrefix(c.Name, camel(sc)+"/repo="+repo+"/") {
+			if c.slowerAgain(openPct) && strings.HasPrefix(c.Name, camel(sc)+"/repo="+repo+"/") {
 				out = append(out, sc)
 				break
 			}
@@ -154,7 +166,7 @@ func addAgain(dir string, changes []Change) error {
 // writeJudgement prints the verdict as Markdown and reports whether a row
 // of gatingUnit got slower.
 func writeJudgement(w io.Writer, changes []Change, geomeans map[string]float64, thresholdPct float64) (regressed bool) {
-	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%. A slower %s (wall time) row is measured again and fails the run when it is at least %.1f%% slower then too; %s rows are reported only.\n\n", thresholdPct, gatingUnit, againPct, "cpu-sec/op")
+	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%. A slower %s (wall time) row is measured again, longer while it still looks slower, and fails the run when it is at least %.1f%% slower then too; %s rows are reported only.\n\n", thresholdPct, gatingUnit, againPct, "cpu-sec/op")
 	for _, u := range []string{"sec/op", "cpu-sec/op"} {
 		if g, ok := geomeans[u]; ok {
 			fmt.Fprintf(w, "- geomean %s: %+.2f%%\n", u, g)

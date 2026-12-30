@@ -270,21 +270,23 @@ jobs:
           "$RUNNER_TEMP/bin/bench" measure -complete -recommended="$RECOMMENDED" -repo "$REPOS" -tools golyze,golyze-base \
             -scenario "$SCENARIOS" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR" | tee "$RUNNER_TEMP/report.md"
           cp "$RUNNER_TEMP/report.md" "$RUN_DIR/"
-      # Most failures were noise that a second run did not show. Noise does not
-      # carry over within a job, so measuring here spares that run (see
-      # bench/README.md, "CI").
+      # Most rows that look slower are noise, which does not carry over within a
+      # job. Four rounds, because as few samples as the first measurement has
+      # confirm noise too often; most rows need only one, since `slower` leaves
+      # out what is no longer slower (see bench/README.md, "CI").
       - name: Measure again what looks slower
         run: |
           "$RUNNER_TEMP/bin/bench" benchfmt -run "$RUN_DIR"
           "$RUNNER_TEMP/bin/benchstat" -format csv \
             "golyze-base=$RUN_DIR/golyze-base.bench.txt" "golyze=$RUN_DIR/golyze.bench.txt" > "$RUN_DIR/benchstat.csv"
           for repo in ${REPOS//,/ }; do
-            slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR" -repo "$repo")
-            echo "slower on $repo: ${slower:-none}"
-            if [ -n "$slower" ]; then
+            for round in 1 2 3 4; do
+              slower=$("$RUNNER_TEMP/bin/bench" slower -run "$RUN_DIR" -repo "$repo")
+              echo "slower on $repo before round $round: ${slower:-none}"
+              if [ -z "$slower" ]; then break; fi
               "$RUNNER_TEMP/bin/bench" measure -complete -recommended="$RECOMMENDED" -repo "$repo" -tools golyze,golyze-base \
                 -scenario "$slower" -procs 0 -samples "$SAMPLES" -run "$RUN_DIR/again"
-            fi
+            done
           done
       - uses: actions/upload-artifact@v7.0.2
         if: always()

@@ -41,7 +41,7 @@ commands:
   stale     check that data against a run of golyze and golyze-base in -run, and write the report for the issue to -out
   cold      print how many times as long golyze takes on dev-cold with the published analyzers, and its peak memory (needs -run)
   judge     read benchstat.csv in a run and fail when golyze got slower in wall time
-  slower    read benchstat.csv in a run and print the scenarios in which -repo got slower in wall time, comma-separated
+  slower    read benchstat.csv and the second measurement in a run and print the scenarios of -repo to measure again, comma-separated
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
@@ -71,7 +71,7 @@ func run(args []string) error {
 	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
-	threshold := fs.Float64("threshold", 3, "judge, slower: smallest change in percent that counts")
+	threshold := fs.Float64("threshold", 2, "judge, slower: smallest change in percent that counts")
 	linterNames := fs.String("linters", "", "findings: run every rule of these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	recommended := fs.Bool("recommended", false, "measure: run golyze with golyze:recommended instead of the fixed rule set")
@@ -435,15 +435,15 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		if err := addAgain(*runDir, changes); err != nil {
+			return err
+		}
 		if cmd == "slower" {
 			if *names == "" || strings.Contains(*names, ",") {
 				return fmt.Errorf("slower needs one repository in -repo")
 			}
 			fmt.Println(strings.Join(slowerScenarios(changes, *names), ","))
 			return nil
-		}
-		if err := addAgain(*runDir, changes); err != nil {
-			return err
 		}
 		if writeJudgement(os.Stdout, changes, geomeans, *threshold) {
 			return fmt.Errorf("golyze got slower than golyze-base in wall time")
