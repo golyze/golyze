@@ -190,11 +190,12 @@ func TestMethodWithAnotherReceiver(t *testing.T) {
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "(t T) M(v int) {", "(t *T) M(w string) {", 1)})
 	const gone = "1 recorded finding is gone; run: golyze baseline update\n"
-	wantSinceHead(t, 0, gone+"0 new since HEAD (2 existing not shown)\n")
+	left := uncovered + inOld("1 finding", "govet/unusedresult 1", "golyze baseline update")
+	wantSinceHead(t, 0, left+gone+"0 new since HEAD (2 existing not shown)\n")
 	updates(t, 0, "govet/unusedresult: 1 moved\n"+matches, "lib:(*T).M@lib.go:govet/unusedresult 1\nlib:(T).Other@lib.go:govet/unusedresult 1\n")
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "\"a\") }\n\n", "\"a\"); errors.New(\"a\") }\n\n", 1)})
-	wantSinceHead(t, 1, "lib/lib.go:9 govet/unusedresult\n"+gone+"1 new since HEAD (2 existing not shown)\n")
+	wantSinceHead(t, 1, "lib/lib.go:9 govet/unusedresult\n"+left+gone+"1 new since HEAD (2 existing not shown)\n")
 }
 
 // The baseline moves with its module.

@@ -310,7 +310,7 @@ func (c *comparison) describeIntoBuild(dir, config string) {
 	for _, b := range c.intoBuild {
 		b.command = c.updateIn(dir, config, "", b.module, b.found)
 		b.Rules, b.Text = inOldCode(c.now, b.found, b.command)
-		b.Text = "came into the build, which shows " + b.Text
+		b.Text = "came into the build, which shows " + b.Text + orGoTest(b.Rules)
 	}
 }
 

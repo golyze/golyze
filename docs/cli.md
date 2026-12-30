@@ -669,7 +669,7 @@ An issue is not new when the code before the change had:
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
 | The change raised the `go` line of `go.mod` | The old issues that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](#lines-before-the-outcome) has their number |
 | The change brought a file into the build, by its build constraint, its name or [`builds`](configuration.md#files) | The old issues of the file are not new: the code before the change is linted with the file in the build too. [A line](#lines-before-the-outcome) has their number |
-| The change turned a rule on | Its old violations are not new, in a nested `.golyze.yaml` too |
+| The change turned a rule on | Its old violations are not new, in a nested `.golyze.yaml` too. [A line](#lines-before-the-outcome) has the number of those that are not in the baseline |
 | A declaration or import with an issue in the [baseline](#with-a-baseline) was written or edited | The issue, although the baseline has it, unless the change [brings back](#reverts-of-a-fix) code that had it |
 | The change caused an issue elsewhere, such as in a caller of a function that is deprecated now | The issue, until it is fixed or [recorded](#golyze-baseline-update) |
 | [cgo fails](#packages-that-use-cgo) on a package in the current code | That failure, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing |
@@ -725,6 +725,8 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `recorded:` | The change recorded more old findings of a rule than there were |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `x.go came into the build, which shows` | The change edited a build constraint or [`builds`](configuration.md#files), or renamed a file, so that the build has the file now, with its old issues |
+| `this change makes golyze check more, which shows` | The change turned a rule on, or made one stricter, and old code has issues of it that are not in the baseline |
+| `the baseline no longer covers` | The change took away entries of the baseline that old issues need, or renamed or moved the code of these issues |
 | `1 finding is not new (m.go:6): the change brings back code` | The change brings back code together with its entries in the baseline, [as a revert does](#reverts-of-a-fix). The line names the last commit that had both, and the one that changed them |
 | `2 findings are in code that this change did not edit` | The change caused issues elsewhere, and `golyze baseline update` can record them |
 | `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
@@ -784,9 +786,23 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 
 - **What to do:** the same as for a raised `go` line. Run the command as the line has it.
 - **Still new:** what the change wrote in the file, and an issue that another part of the change causes there, such as a call of a function that it also deprecated.
-- **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated. After a change of `builds`, such an issue is an old one and has no line, since golyze lints the code before the change with the tags of now.
+- **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated. After a change of `builds`, such an issue is an old one, since golyze lints the code before the change with the tags of now, and the line `this change makes golyze check more` has it.
 - **A stub that the change took out of the build,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
 - **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, also by a change of `builds`, or when git does not take the file for a renamed one, since the change rewrote most of it.
+
+**`this change makes golyze check more, which shows`** and **`the baseline no longer covers`** are about old issues on which `golyze run` did not fail before the change and does now, so that it would fail on the default branch after the merge:
+
+```text
+this change makes golyze check more, which shows 12 findings in code from before this change (modernize/any 12); golyze run fails on them until golyze baseline update records them
+the baseline no longer covers 1 finding in code from before this change (govet/assign 1); golyze run fails on it until golyze baseline update records it
+golyze: pass: 0 findings in 31 packages; new since origin/main (13 existing not shown)
+```
+
+- **What to do:** run the command as the line has it, and commit the files that it changes. Both lines name the same command for a module. If the change was not meant to touch the baseline, as in a conflict that was resolved the wrong way, undo that instead.
+- **What makes golyze check more:** a rule that is on now, or at `error` and no longer at `warning`, an override or a glob in `ignores` that is gone, other options or `builds`, code that moved to where more rules apply, an edited [rule of your own](custom-rules.md), and a [premise](custom-rules.md#premises) that holds now.
+- **What the number has:** each old issue that `golyze run` reports now and did not report before, with the configuration and the baseline of then. An issue on which it already failed before the change is not in it, so a repository that uses only `--new` sees the first line when it turns a rule on, and never the second. The lines above, about a raised `go` line and files that came into the build, have their issues alone.
+- **On a branch that lacks commits of `REV`,** only what the branch itself did counts, not what these commits did to the configuration and the baseline.
+- **When golyze cannot lint the code before the change with the configuration that it had,** it says so on stderr, and the lines are missing.
 
 **`... in code that this change did not edit`** is about issues that the change caused elsewhere, such as in the callers of a function that it deprecated:
 
@@ -838,6 +854,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `IntoBuild` | For each module with old issues that show since files came into the build: the `Files`, `Text` (what follows them) and `Rules` (a `Rule` and `Count` each) |
+| `Unrecorded` | For each module and reason with other old issues that `golyze run` reports only since the change: `Text`, which is the line, and `Rules` (a `Rule` and `Count` each) |
 | `BroughtBack` | For each commit whose code and entries in the baseline [the change brings back](#reverts-of-a-fix): the `Commit`, the one that changed them as `Until`, and the places of the issues as `Findings` |
 | `Unedited` | For each module with issues in code that the change did not edit: their places as `Findings`, and the `Command` that records them |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |

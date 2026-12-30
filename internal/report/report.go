@@ -316,6 +316,9 @@ type Changes struct {
 	// IntoBuild has the old issues that only show since the change brought files into the
 	// build, by module.
 	IntoBuild []IntoBuild `json:",omitempty"`
+	// Unrecorded has the other old issues that golyze run reports only since the change,
+	// by module and by what the change did.
+	Unrecorded []Unrecorded `json:",omitempty"`
 	// BroughtBack has the old issues that are not new since the change brings back their
 	// code together with their entries in the baseline.
 	BroughtBack     []BroughtBack `json:",omitempty"`
@@ -356,6 +359,13 @@ type RaisedGo struct {
 // findings in code from before the change that only show since then, by rule.
 type IntoBuild struct {
 	Files []string
+	Text  string
+	Rules []RuleCount
+}
+
+// Unrecorded are findings in code from before a change that golyze run reports since the
+// change, by rule, with what the change did and the command that records them.
+type Unrecorded struct {
 	Text  string
 	Rules []RuleCount
 }
