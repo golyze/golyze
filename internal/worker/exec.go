@@ -8,7 +8,10 @@ import (
 	"sync"
 	"syscall"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/worker/realstdout"
 )
 
 // heldEnv is the file that Exec leaves open for KeepHeld.
@@ -58,6 +61,18 @@ func Exec(bin string, args []string) error {
 	file := held.files[bin]
 	held.Unlock()
 	env := os.Environ()
+	out, err := syscall.Dup(realstdout.File)
+	if err != nil {
+		return err
+	}
+	if err := unix.Dup2(2, 1); err != nil {
+		return err
+	}
+	if realstdout.File == 1 {
+		// For what is printed about a failure.
+		defer func() { _ = unix.Dup2(out, 1) }()
+	}
+	env = append(env, realstdout.Env+"="+strconv.Itoa(out))
 	if file != nil {
 		// Unlike file, a duplicate stays open. A process that a rule's init
 		// leaves behind has it too, but keeps no other binary.

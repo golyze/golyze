@@ -32,6 +32,7 @@ func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer)
 		tuneGC()
 	}
 	worker.KeepHeld()
+	stdout = worker.Stdout(stdout)
 	if err := validateRules(goRules); err != nil {
 		cli.PrintError(stderr, err)
 		return 2

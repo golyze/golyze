@@ -1404,7 +1404,7 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
   - Asked for the total of 376 and of 1,349 findings, agents gave the right one in 6 of 6 runs, both without a cap and with 50. Without one they ran golyze 4 to 8 times instead of 2 or 3, because Claude Code cuts the output of a failed command to about 10,000 characters, and in a long one the last line is lost.
   - These were runs of one small model (Claude Haiku). Codex was not tested.
   - Rejected: a cap for agents alone. The same command would then print something else for the person next to the agent.
-- Diagnostics go to stdout. Progress and errors go to stderr. Color is used only on a terminal, and `NO_COLOR` is respected.
+- Diagnostics go to stdout. Progress and errors go to stderr, and so does what Go rules print to stdout ([#1233](https://github.com/golyze/golyze/issues/1233)). A rule can print when its package is initialized, before any code of golyze runs, and by a process that it starts. So a golyze with Go rules has stderr as file 1 from its start, and gets the real stdout as another file. Rejected: replacing `os.Stdout`, which a logger made earlier and a process do not see. Color is used only on a terminal, and `NO_COLOR` is respected.
 
 #### Changed files
 
