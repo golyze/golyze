@@ -34,14 +34,13 @@ commands:
   published  build the golyze of -tools with the analyzers of bench/published as Go rules, into the directory -out
   buildtime  time that build for golyze and golyze-base; fails when golyze takes much longer
   report    print Markdown tables for a measure run
-  benchfmt  write a measure run's samples for benchstat, one file per tool
   profile   profile golyze on dev-cold with phase timings, what each rule costs, a CPU profile and a trace
   times     print how long each tool took in each repository, for each scenario (needs -run)
   page      put the times of a Bench tools run in -run, whose URL is -url, into -out, the data of docs/benchmarks.md
   stale     check that data against a run of golyze and golyze-base in -run, and write the report for the issue to -out
   cold      print how many times as long golyze takes on dev-cold with the published analyzers, and its peak memory (needs -run)
-  judge     read benchstat.csv in a run and fail when golyze got slower in wall time
-  slower    read benchstat.csv and the second measurement in a run and print the scenarios of -repo to measure again, comma-separated
+  gate      time golyze against golyze-base until it is clear in which scenarios golyze got slower
+  judge     print the verdict on a gate run and fail when golyze got slower in wall time (needs -run)
   cachecheck  compare golyze runs on a cache from before an edit with fresh runs
   replay    replay recent single-file commits of each repository as edits, timing golyze's cached run and checking it against a fresh one
   latency   print golyze's p50, p95 and maximum on the no-change and edit scenarios (needs -run)
@@ -71,7 +70,10 @@ func run(args []string) error {
 	parallel := fs.Int("parallel", 4, "admit: repositories checked at once")
 	force := fs.Bool("force", false, "admit: recheck repositories whose inputs did not change")
 	runDir := fs.String("run", "", "measure output directory, or the run to report on")
-	threshold := fs.Float64("threshold", 2, "judge, slower: smallest change in percent that counts")
+	least := fs.Int("least", 0, "gate: samples of golyze and of golyze-base that every scenario gets at least")
+	threshold := fs.Float64("threshold", 0, "gate: smallest slowdown in percent that counts; those under 1 to 2 never do")
+	judgeAll := fs.Bool("all", false, "gate: go on after golyze got slower, until it is clear for every scenario")
+	export := fs.Bool("export", false, "fetch: also compile what the repositories with cgo need in the Go build cache")
 	linterNames := fs.String("linters", "", "findings: run every rule of these")
 	complete := fs.Bool("complete", false, "measure: fail when a scenario or one of its samples failed, after measuring the rest")
 	recommended := fs.Bool("recommended", false, "measure: run golyze with golyze:recommended instead of the fixed rule set")
@@ -100,7 +102,7 @@ func run(args []string) error {
 		return err
 	}
 	w := Workdir(absWork) // Go rejects a relative GOMODCACHE or GOCACHE
-	if cmd != "report" && cmd != "benchfmt" && cmd != "judge" && cmd != "slower" && cmd != "times" && cmd != "cold" && cmd != "page" && cmd != "stale" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
+	if cmd != "report" && cmd != "judge" && cmd != "times" && cmd != "cold" && cmd != "page" && cmd != "stale" && cmd != "differences" && cmd != "latency" && cmd != "published" && cmd != "buildtime" {
 		if err := useToolchain(c, w); err != nil {
 			return err
 		}
@@ -120,7 +122,15 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return fetch(c, w, repos)
+		if err := fetch(c, w, repos); err != nil || !*export {
+			return err
+		}
+		for _, r := range repos {
+			if err := (repoMeasurer{c: c, w: w, r: r}).fillBuildCache(); err != nil {
+				return fmt.Errorf("%s: %w", r.Name, err)
+			}
+		}
+		return nil
 	case "admit":
 		repos, err := selected()
 		if err != nil {
@@ -159,10 +169,8 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		for _, s := range split(*scenarios) {
-			if !slices.Contains(allScenarios, s) && !slices.Contains(publishedScenarios, s) {
-				return fmt.Errorf("unknown scenario %q", s)
-			}
+		if err := checkScenarios(split(*scenarios)); err != nil {
+			return err
 		}
 		out := *runDir
 		if out == "" {
@@ -177,6 +185,26 @@ func run(args []string) error {
 			return err
 		}
 		return report(out, os.Stdout)
+	case "gate":
+		if *runDir == "" {
+			return fmt.Errorf("gate needs -run")
+		}
+		repos, err := selected()
+		if err != nil {
+			return err
+		}
+		ts, err := linters(c, w, []string{"golyze", "golyze-base"})
+		if err != nil {
+			return err
+		}
+		if err := checkScenarios(split(*scenarios)); err != nil {
+			return err
+		}
+		golyze, published, err := configs(corpusDir, *recommended)
+		if err != nil {
+			return err
+		}
+		return gate(c, w, repos, ts, gateOpts{scenarios: split(*scenarios), golyze: golyze, published: published, out: *runDir, least: *least, threshold: *threshold, all: *judgeAll})
 	case "published":
 		ts, err := linters(c, w, split(*toolNames))
 		if err != nil {
@@ -347,11 +375,6 @@ func run(args []string) error {
 			return fmt.Errorf("report needs -run")
 		}
 		return report(*runDir, os.Stdout)
-	case "benchfmt":
-		if *runDir == "" {
-			return fmt.Errorf("benchfmt needs -run")
-		}
-		return benchfmt(*runDir)
 	case "profile":
 		repos, err := selected()
 		if err != nil {
@@ -422,30 +445,15 @@ func run(args []string) error {
 			return fmt.Errorf("cold needs -run")
 		}
 		return coldCmd(*runDir, os.Stdout)
-	case "judge", "slower":
+	case "judge":
 		if *runDir == "" {
-			return fmt.Errorf("%s needs -run", cmd)
+			return fmt.Errorf("judge needs -run")
 		}
-		f, err := os.Open(filepath.Join(*runDir, "benchstat.csv"))
+		slower, err := judgeRun(*runDir, os.Stdout)
 		if err != nil {
 			return err
 		}
-		defer func() { _ = f.Close() }()
-		changes, geomeans, err := judge(f, *threshold)
-		if err != nil {
-			return err
-		}
-		if err := addAgain(*runDir, changes); err != nil {
-			return err
-		}
-		if cmd == "slower" {
-			if *names == "" || strings.Contains(*names, ",") {
-				return fmt.Errorf("slower needs one repository in -repo")
-			}
-			fmt.Println(strings.Join(slowerScenarios(changes, *names), ","))
-			return nil
-		}
-		if writeJudgement(os.Stdout, changes, geomeans, *threshold) {
+		if slower {
 			return fmt.Errorf("golyze got slower than golyze-base in wall time")
 		}
 		return nil
@@ -482,4 +490,13 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+func checkScenarios(names []string) error {
+	for _, s := range names {
+		if !slices.Contains(allScenarios, s) && !slices.Contains(publishedScenarios, s) {
+			return fmt.Errorf("unknown scenario %q", s)
+		}
+	}
+	return nil
 }

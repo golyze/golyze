@@ -175,16 +175,11 @@ func stale(page *benchpage.Data, o staleOpts, out io.Writer) error {
 		return err
 	}
 	if len(failed) < len(o.repos) {
-		moved, unconfirmed, err := movedTimes(o.repos, o.dir)
+		moved, err := movedTimes(o.repos, o.dir)
 		if err != nil {
 			return err
 		}
 		reasons = append(reasons, moved...)
-		for _, u := range unconfirmed {
-			if !slices.ContainsFunc(failed, func(f scheduled.Failure) bool { return f.Key == u.Key }) {
-				failed = append(failed, u)
-			}
-		}
 	}
 	report := &scheduled.Report{
 		Check: "benchmarks-page", Subject: "repositories of the benchmarks page", Failed: failed,
@@ -240,36 +235,22 @@ func unmeasured(repos []Repo, dir string) ([]scheduled.Failure, error) {
 	return out, nil
 }
 
-// movedTimes has a line for each time on the page that moved by stalePct. One
-// that got slower has to be so in a second measurement, since noise rarely shows
-// in both, and is unconfirmed without one.
-func movedTimes(repos []Repo, dir string) (moved []string, unconfirmed []scheduled.Failure, err error) {
-	f, err := os.Open(filepath.Join(dir, "benchstat.csv"))
+// movedTimes has a line for each time on the page that moved by stalePct.
+func movedTimes(repos []Repo, dir string) (moved []string, err error) {
+	rows, _, err := readRows(dir)
 	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = f.Close() }()
-	changes, _, err := judge(f, stalePct)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := addAgain(dir, changes); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for _, r := range repos {
 		for _, s := range pageScenarios() {
-			for _, c := range changes {
-				if c.Unit != gatingUnit || c.Name != rowName(Sample{Repo: r.Name, Scenario: s}) {
-					continue
-				}
-				switch {
-				case c.DeltaPct > 0 && c.AgainPct == nil:
-					unconfirmed = append(unconfirmed, scheduled.Failure{Key: r.Name, Error: s + " got slower, and was not measured a second time"})
-				case c.DeltaPct < 0 || *c.AgainPct >= stalePct:
-					moved = append(moved, fmt.Sprintf("- %s, %s: %+.0f%%", r.Name, s, c.DeltaPct))
-				}
+			row := rows[rowKey{r.Name, s}]
+			if row == nil || len(row.head) == 0 || len(row.base) == 0 {
+				continue
+			}
+			if pct := changePct(row.head, row.base); math.Abs(pct) >= stalePct {
+				moved = append(moved, fmt.Sprintf("- %s, %s: %+.0f%%", r.Name, s, pct))
 			}
 		}
 	}
-	return moved, unconfirmed, nil
+	return moved, nil
 }

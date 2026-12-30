@@ -2,195 +2,164 @@ package main
 
 import (
 	"bufio"
-	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 )
 
-// Change is one benchstat row whose difference is both significant and at
-// least the threshold.
-type Change struct {
-	Unit, Name string
-	DeltaPct   float64
-	P          string
-	// AgainPct is the change in the second measurement of a slower row, nil
-	// for a row that was measured once.
-	AgainPct *float64
+// look is a point at which gate judges the rows that are still open, a row
+// being a scenario on a repository.
+type look struct {
+	samples   int     // of either build, counted from the first one
+	slowerPct float64 // a row stays open while golyze is at least this much slower
+	// openRows is the number of open rows that fails the run at once, whichever
+	// they are. Noise has never left as many open among the 81 rows of a pull
+	// request. It bounds the time that a run with a real slowdown takes.
+	openRows int
 }
 
-// slower reports whether the row fails the run.
-func (c Change) slower() bool {
-	return c.slowerAgain(againPct)
+// looks double the samples each time, so that a row without a slowdown, which
+// most are, costs few of them, and one that looks slower gets enough to tell.
+// The figures come from replaying past runs (see bench/README.md, "CI").
+var looks = []look{{4, 1, 60}, {8, 1.5, 32}, {16, 2, 16}, {32, 2, 6}, {64, 2, 4}, {128, 2, 0}}
+
+const (
+	// coldSamples are enough for a cold row: it takes up to ten times as long
+	// as the others, and has half their noise.
+	coldSamples = 64
+	// A row that is clearPct slower after clearSamples needs no more of them.
+	clearSamples = 32
+	clearPct     = 12
+)
+
+type rowKey struct{ Repo, Scenario string }
+
+type rowState int
+
+const (
+	rowOpen   rowState = iota // looks slower, and has samples to take
+	rowPassed                 // not slower
+	rowSlower                 // slower in every look
+)
+
+// rowTimes are the wall and CPU times of golyze (head) and golyze-base.
+type rowTimes struct {
+	head, base       []float64
+	headCPU, baseCPU []float64
 }
 
-// slowerAgain reports whether golyze got slower in the row, by at least pct
-// percent in the second measurement if there is one.
-func (c Change) slowerAgain(pct float64) bool {
-	return c.Unit == gatingUnit && c.DeltaPct > 0 && (c.AgainPct == nil || *c.AgainPct >= pct)
+// judge replays the looks on the samples of a row. The change is the one at
+// the look that decided, or at the last one with enough samples. One under
+// atLeast percent does not count.
+func (r rowTimes) judge(scenario string, atLeast float64) (state rowState, pct float64) {
+	last := looks[len(looks)-1].samples
+	if strings.HasSuffix(scenario, "cold") {
+		last = coldSamples
+	}
+	n := min(len(r.head), len(r.base))
+	for _, l := range looks {
+		if n < l.samples {
+			break
+		}
+		pct = changePct(r.head[:l.samples], r.base[:l.samples])
+		switch {
+		case pct < max(l.slowerPct, atLeast):
+			return rowPassed, pct
+		case l.samples >= last, l.samples >= clearSamples && pct >= clearPct:
+			return rowSlower, pct
+		}
+	}
+	return rowOpen, pct
 }
 
-// judge reads benchstat's CSV output (base column first) and returns the
-// rows that changed. benchstat alone finds rows of an A/A run significant, so
-// a row counts only when its change also reaches thresholdPct. Noise still gets
-// a row that far in many runs, so a slower one is measured again.
-func judge(r io.Reader, thresholdPct float64) (changes []Change, geomeans map[string]float64, err error) {
-	cr := csv.NewReader(r)
-	cr.FieldsPerRecord = -1
-	records, err := cr.ReadAll()
+func changePct(head, base []float64) float64 {
+	return (median(head)/median(base) - 1) * 100
+}
+
+// readRows returns the times of golyze and golyze-base in a run by row, and
+// the rows in the order in which they were first measured.
+func readRows(dir string) (rows map[rowKey]*rowTimes, order []rowKey, err error) {
+	f, err := os.Open(filepath.Join(dir, "samples.jsonl"))
 	if err != nil {
 		return nil, nil, err
 	}
-	geomeans = map[string]float64{}
-	unit := ""
-	for _, rec := range records {
-		if len(rec) < 7 {
-			continue
-		}
-		if rec[0] == "" {
-			if rec[1] != "" && rec[2] == "CI" {
-				unit = rec[1]
-			}
-			continue
-		}
-		if rec[0] == "geomean" {
-			base, err1 := strconv.ParseFloat(rec[1], 64)
-			head, err2 := strconv.ParseFloat(rec[3], 64)
-			if err1 == nil && err2 == nil && base > 0 {
-				geomeans[unit] = (head/base - 1) * 100
-			}
-			continue
-		}
-		delta, p := rec[5], rec[6]
-		if delta == "~" || delta == "" {
-			continue
-		}
-		pct, err := strconv.ParseFloat(strings.TrimSuffix(delta, "%"), 64)
-		if err != nil {
-			return nil, nil, fmt.Errorf("benchstat row %q: delta %q: %w", rec[0], delta, err)
-		}
-		if math.Abs(pct) >= thresholdPct {
-			changes = append(changes, Change{Unit: unit, Name: rec[0], DeltaPct: pct, P: p})
-		}
-	}
-	if unit == "" {
-		return nil, nil, fmt.Errorf("no benchstat table in the input")
-	}
-	return changes, geomeans, nil
-}
-
-// gatingUnit is the unit a slower row fails a run on. CPU time is only
-// reported: the rows flagged without a cause so far were all CPU time, and
-// some changes spend CPU time to cut wall time on purpose.
-const gatingUnit = "sec/op"
-
-// againDir is the directory of a run that holds the second measurement of
-// the scenarios that looked slower.
-const againDir = "again"
-
-// againPct is how much slower, in percent, a row has to be in its second
-// measurement to fail the run. That one takes up to four times the samples of
-// the first (see bench.yaml): with as many as the first, one noisy row in six
-// came out 1.5% slower again.
-const againPct = 2.0
-
-// openPct is how much slower, in percent, a row has to be in the samples of the
-// second measurement so far to be measured further. It is under againPct, so
-// that noise in the first of them does not clear a row that did get slower.
-const openPct = 1.0
-
-// slowerScenarios lists the scenarios to measure again, or further, for repo:
-// those with a row of gatingUnit that every measurement so far found slower.
-func slowerScenarios(changes []Change, repo string) (out []string) {
-	for _, sc := range slices.Concat(allScenarios, publishedScenarios) {
-		for _, c := range changes {
-			if c.slowerAgain(openPct) && strings.HasPrefix(c.Name, camel(sc)+"/repo="+repo+"/") {
-				out = append(out, sc)
-				break
-			}
-		}
-	}
-	return out
-}
-
-// addAgain sets AgainPct from the second measurement in dir, if there is
-// one. A slower row that it does not cover keeps failing the run.
-func addAgain(dir string, changes []Change) error {
-	f, err := os.Open(filepath.Join(dir, againDir, "samples.jsonl"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	defer func() { _ = f.Close() }()
-	head, base := map[string][]float64{}, map[string][]float64{}
+	rows = map[rowKey]*rowTimes{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		var s Sample
 		if err := json.Unmarshal(sc.Bytes(), &s); err != nil {
-			return err
+			return nil, nil, err
 		}
-		if s.Error != "" {
+		if s.Error != "" || s.Procs != 0 {
 			continue
 		}
-		switch s.Tool {
-		case "golyze":
-			head[rowName(s)] = append(head[rowName(s)], s.WallSec)
-		case "golyze-base":
-			base[rowName(s)] = append(base[rowName(s)], s.WallSec)
+		k := rowKey{s.Repo, s.Scenario}
+		if rows[k] == nil {
+			rows[k] = &rowTimes{}
+			order = append(order, k)
 		}
+		rows[k].add(s)
 	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
-	for i, c := range changes {
-		h, b := head[c.Name], base[c.Name]
-		if c.Unit != gatingUnit || c.DeltaPct <= 0 || len(h) == 0 || len(b) == 0 {
-			continue
-		}
-		pct := (median(h)/median(b) - 1) * 100
-		changes[i].AgainPct = &pct
-	}
-	return nil
+	return rows, order, sc.Err()
 }
 
-// writeJudgement prints the verdict as Markdown and reports whether a row
-// of gatingUnit got slower.
-func writeJudgement(w io.Writer, changes []Change, geomeans map[string]float64, thresholdPct float64) (regressed bool) {
-	fmt.Fprintf(w, "### Verdict\n\nRows count when benchstat finds them significant (p < 0.05) and they changed by at least %.0f%%. A slower %s (wall time) row is measured again, longer while it still looks slower, and fails the run when it is at least %.1f%% slower then too; %s rows are reported only.\n\n", thresholdPct, gatingUnit, againPct, "cpu-sec/op")
-	for _, u := range []string{"sec/op", "cpu-sec/op"} {
-		if g, ok := geomeans[u]; ok {
-			fmt.Fprintf(w, "- geomean %s: %+.2f%%\n", u, g)
+func (r *rowTimes) add(s Sample) {
+	switch s.Tool {
+	case "golyze":
+		r.head, r.headCPU = append(r.head, s.WallSec), append(r.headCPU, s.UserSec+s.SysSec)
+	case "golyze-base":
+		r.base, r.baseCPU = append(r.base, s.WallSec), append(r.baseCPU, s.UserSec+s.SysSec)
+	}
+}
+
+// judgeRun prints the verdict on the run in dir as Markdown and reports whether
+// golyze got slower in wall time. A row that is still open counts as slower:
+// gate leaves one only when it stopped because the run had failed.
+func judgeRun(dir string, w io.Writer) (slower bool, err error) {
+	rows, order, err := readRows(dir)
+	if err != nil {
+		return false, err
+	}
+	if len(order) == 0 {
+		return false, fmt.Errorf("%s: no successful samples", dir)
+	}
+	var wall, cpu float64
+	var failed, passed strings.Builder
+	for _, k := range order {
+		r := rows[k]
+		if len(r.head) == 0 || len(r.base) == 0 {
+			return false, fmt.Errorf("%s %s has samples of only one build", k.Repo, k.Scenario)
 		}
-	}
-	if len(changes) == 0 {
-		fmt.Fprintln(w, "\nNo row changed.")
-		return false
-	}
-	fmt.Fprintln(w, "\n| Unit | Benchmark | Change | p | Measured again |\n|---|---|---|---|---|")
-	for _, c := range changes {
-		mark := "faster"
-		if c.DeltaPct > 0 {
-			mark = "slower"
-			if c.slower() {
-				mark = "**slower**"
-				regressed = true
+		wall += math.Log(median(r.head) / median(r.base))
+		cpu += math.Log(median(r.headCPU) / median(r.baseCPU))
+		state, pct := r.judge(k.Scenario, 0)
+		b, mark := &passed, ""
+		if state != rowPassed {
+			slower = true
+			b, mark = &failed, " **slower**"
+			if state == rowOpen {
+				mark = " slower so far"
 			}
 		}
-		again := ""
-		if c.AgainPct != nil {
-			again = fmt.Sprintf("%+.2f%%", *c.AgainPct)
-		}
-		fmt.Fprintf(w, "| %s | %s | %+.2f%% %s | %s | %s |\n", c.Unit, c.Name, c.DeltaPct, mark, c.P, again)
+		fmt.Fprintf(b, "| %s | %s | %s | %s | %+.1f%%%s | %d |\n", k.Repo, k.Scenario, ms(median(r.base)), ms(median(r.head)), pct, mark, len(r.head))
 	}
-	return regressed
+	const header = "| Repo | Scenario | Base | Head | Change | Samples |\n|---|---|---|---|---|---|\n"
+	n := float64(len(order))
+	fmt.Fprintf(w, "### Verdict\n\nA row gets more samples for as long as golyze looks slower in wall time, and fails the run when it still does at the end. CPU time is only reported.\n\n- geomean wall time: %+.2f%%\n- geomean CPU time: %+.2f%%\n\n", 100*math.Expm1(wall/n), 100*math.Expm1(cpu/n))
+	if slower {
+		fmt.Fprintf(w, "golyze got slower:\n\n%s%s\n", header, failed.String())
+	} else {
+		fmt.Fprintf(w, "None of the %d rows got slower.\n\n", len(order))
+	}
+	if passed.Len() > 0 {
+		fmt.Fprintf(w, "<details><summary>Rows that did not get slower</summary>\n\nThe change is the one when the row passed. It is mostly noise, since a row passes after as few as %d samples.\n\n%s%s\n</details>\n", looks[0].samples, header, passed.String())
+	}
+	return slower, nil
 }
+
+func ms(sec float64) string { return fmt.Sprintf("%.0fms", sec*1000) }
