@@ -174,7 +174,7 @@ func TestCacheRemoval(t *testing.T) {
 	for _, e := range entries {
 		kinds = append(kinds, e.Name())
 	}
-	if want := []string{"_cgo", "dirnames", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
+	if want := []string{"_cgo", "answers", "dirnames", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
 		t.Errorf("one run stored %q, want each kind of entry, %q", kinds, want)
 	}
 

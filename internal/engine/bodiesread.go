@@ -33,6 +33,33 @@ func (b *bodiesRead) decode(from []byte) bool {
 	return true
 }
 
+// answers is driver.Options.Answers.
+func (c *computation) answers(p *load.Package) []byte {
+	k, ok := c.cut.sourcesKey([]*load.Package{p})
+	if !ok {
+		return nil
+	}
+	b, _ := c.store.Get(cache.Answers, k)
+	return b
+}
+
+// keepAnswers is driver.Options.KeepAnswers. Unlike other entries, one with the same key
+// can have more or fewer answers, and of runs at the same time the last one's stay.
+func (c *computation) keepAnswers(p *load.Package, answers []byte) {
+	k, ok := c.cut.sourcesKey([]*load.Package{p})
+	if !ok {
+		return
+	}
+	c.ft.verify(hashedFiles(p, c.g, c.goModInKey), nil)
+	c.writes.Go(func() {
+		c.writeSem <- struct{}{}
+		defer func() { <-c.writeSem }()
+		if !c.ft.changedFor(p, c.g, c.goModInKey) {
+			_ = c.store.Put(cache.Answers, k, answers) // without them, the next run finds them again
+		}
+	})
+}
+
 // bodies is what an entry of a package has to record that read bodies of asked. It
 // reports false when their sources have no key.
 func (c *refCutoff) bodies(asked []*load.Package) (b bodiesRead, ok bool) {
@@ -64,6 +91,11 @@ func (c *refCutoff) bodiesKey(ids []string) (cache.Key, bool) {
 		}
 		from = append(from, p)
 	}
+	return c.sourcesKey(from)
+}
+
+// sourcesKey is a key of the sources of packages and of those of all that they import.
+func (c *refCutoff) sourcesKey(from []*load.Package) (cache.Key, bool) {
 	h := cache.NewHasher("bodies")
 	for _, p := range needed(from) {
 		k := c.state[p].key

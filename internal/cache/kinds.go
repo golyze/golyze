@@ -22,6 +22,7 @@ var (
 	DirNames = newKind("dirnames") // the names in each directory
 	Package  = newKind("pkg")      // the results of a package
 	Fixes    = newKind("fixes")    // the fixes of the issues of a run
+	Answers  = newKind("answers")  // facts about the functions of a package of another module
 )
 
 // DirKind is a kind whose entries are directories. A new one is added to

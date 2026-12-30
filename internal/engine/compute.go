@@ -188,6 +188,9 @@ func (c *computation) run() error {
 			return nil, false
 		},
 	}
+	if c.store != nil {
+		settings.Answers, settings.KeepAnswers = c.answers, c.keepAnswers
+	}
 	importers := newImportersOfUnparsed(c.order, c.linted, c.state)
 	for {
 		misses := c.next(importers.compute())

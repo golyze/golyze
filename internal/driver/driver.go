@@ -88,6 +88,10 @@ type Options struct {
 	// KnownFacts, which also holds for a published analyzer that golyze knows
 	// by its fact type but does not build in.
 	Shipped func(a *analysis.Analyzer) bool
+	// Answers returns what KeepAnswers was given for a package of another module, which has
+	// to be as it was then, as have those that it imports.
+	Answers     func(p *load.Package) []byte
+	KeepAnswers func(p *load.Package, answers []byte)
 	// FactsOnly runs only analyzers with facts, and what they require, on
 	// the roots too.
 	FactsOnly bool
@@ -1010,6 +1014,7 @@ func Run(g *load.Graph, o Options) *Result {
 			res.Facts[p] = data
 		}
 	}
+	demand.keepAnswers(nodes)
 	return res
 }
 

@@ -53,6 +53,9 @@ type asked struct {
 	// their parameters.
 	whole  func() map[objKey]analysis.Fact
 	params map[*types.Var]*types.Func
+
+	keptOnce sync.Once
+	answers  *answers
 }
 
 // sourceFile is a file, with what its imports say about the functions in it.
@@ -110,8 +113,10 @@ func (d *onDemand) eligible(a *analysis.Analyzer, on *node) bool {
 // fact answers a question of an analyzer about obj, which on declares. want is the fact
 // that the analyzer reads the answer into.
 func (d *onDemand) fact(a *analysis.Analyzer, on *node, obj types.Object, want analysis.Fact) (analysis.Fact, bool) {
-	q := &asking{d: d, index: map[askKey]int{}, low: map[askKey]int{}, got: map[askKey]*answer{}}
-	return q.fact(nil, a, on, obj, want)
+	return d.answered(a, on, obj, want, func() (analysis.Fact, bool) {
+		q := &asking{d: d, index: map[askKey]int{}, low: map[askKey]int{}, got: map[askKey]*answer{}}
+		return q.fact(nil, a, on, obj, want)
+	})
 }
 
 // ask is fact for an analyzer that runs on n.
