@@ -724,6 +724,7 @@ Before the last line, `golyze run --new` says what the issues alone do not show.
 | `nothing to compare:` | No file differs from the revision, so the run could not have found anything new |
 | `weaker:` | The change makes golyze check less |
 | `recorded:` | The change recorded more old findings of a rule than there were |
+| `this branch does not have 1 commit of main` | The revision has commits that the change does not have, and they decide what is listed |
 | `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more issues |
 | `x.go came into the build, which shows` | The change edited a build constraint or [`builds`](configuration.md#files), or renamed a file, so that the build has the file now, with its old issues |
 | `1 finding is not new (m.go:6): the change brings back code` | The change brings back code together with its entries in the baseline, [as a revert does](#reverts-of-a-fix). The line names the last commit that had both, and the one that changed them |
@@ -764,6 +765,17 @@ The files are those that git tracks or would add, and submodules are left out. T
 - **When golyze cannot read the configuration from before the change,** it says so on stderr and lists nothing.
 
 **`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
+
+**`this branch does not have 1 commit of main`** comes when `REV` has moved on since the branch was cut, as when you run the command of the CI workflow in a branch that is behind:
+
+```text
+this branch does not have 1 commit of main, and lines about what only that commit changed are left out; to compare with where the branch started, pass --new=1d7101035c1b
+golyze: pass: 0 findings in 1 package; new since main (1 existing not shown)
+```
+
+- **Left out** are the lines `weaker:`, `recorded:`, `new suppression:` and `the change brings back code` about what only commits of `REV` did, such as a rule that they turned on. What the branch did itself is still listed: golyze compares with the merge base for it.
+- **Issues** are still compared with `REV`. One that a commit of `REV` fixed counts as new in a branch without that commit, and the line names such code: `1 finding is in code that only that commit changed (m.go:3)`. Do not fix it again: merge the branch of `REV`, or pass the `--new` that the line ends with.
+- **No line** when none of this applies, or when the two branches have no merge base or several. Then the other lines have all that differs from `REV`.
 
 **`go.mod:3: go went from ... to ..., which shows`** has the number of these issues by rule, without those that are in the baseline already. It counts them as the baseline does:
 
@@ -837,6 +849,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `Existing` | The number of issues not shown |
 | `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-violations) grew |
+| `Behind` | When commits of the revision that the change does not have decide what is listed: their number as `Commits`, the `MergeBase`, and the places of the new issues in code that only they changed as `Findings` |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old issues, when there is one |
 | `IntoBuild` | For each module with old issues that show since files came into the build: the `Files`, `Text` (what follows them) and `Rules` (a `Rule` and `Count` each) |
 | `BroughtBack` | For each commit whose code and entries in the baseline [the change brings back](#reverts-of-a-fix): the `Commit`, the one that changed them as `Until`, and the places of the issues as `Findings` |
