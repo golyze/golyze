@@ -129,6 +129,7 @@ func judgeRun(dir string, w io.Writer) (slower bool, err error) {
 		return false, fmt.Errorf("%s: no successful samples", dir)
 	}
 	var wall, cpu float64
+	open := false
 	var failed, passed strings.Builder
 	for _, k := range order {
 		r := rows[k]
@@ -143,7 +144,7 @@ func judgeRun(dir string, w io.Writer) (slower bool, err error) {
 			slower = true
 			b, mark = &failed, " **slower**"
 			if state == rowOpen {
-				mark = " slower so far"
+				open, mark = true, " slower so far"
 			}
 		}
 		fmt.Fprintf(b, "| %s | %s | %s | %s | %+.1f%%%s | %d |\n", k.Repo, k.Scenario, ms(median(r.base)), ms(median(r.head)), pct, mark, len(r.head))
@@ -153,6 +154,9 @@ func judgeRun(dir string, w io.Writer) (slower bool, err error) {
 	fmt.Fprintf(w, "### Verdict\n\nA row gets more samples for as long as golyze looks slower in wall time, and fails the run when it still does at the end. CPU time is only reported.\n\n- geomean wall time: %+.2f%%\n- geomean CPU time: %+.2f%%\n\n", 100*math.Expm1(wall/n), 100*math.Expm1(cpu/n))
 	if slower {
 		fmt.Fprintf(w, "golyze got slower:\n\n%s%s\n", header, failed.String())
+		if open {
+			fmt.Fprint(w, "For the rows that are slower so far, measuring stopped early: another row was slower to the end, or more rows looked slower than noise explains.\n\n")
+		}
 	} else {
 		fmt.Fprintf(w, "None of the %d rows got slower.\n\n", len(order))
 	}
