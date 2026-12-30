@@ -14,13 +14,14 @@ import (
 	"honnef.co/go/tools/internal/passes/buildir"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
 )
 
 var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "SA4006",
 		Run:      run,
-		Requires: []*analysis.Analyzer{buildir.Analyzer, generated.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, buildir.Analyzer, generated.Analyzer},
 	},
 	Doc: &lint.RawDocumentation{
 		Title:    `A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code?`,
@@ -49,15 +50,10 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 
 		switchTags := map[ir.Value]struct{}{}
-		ast.Inspect(node, func(node ast.Node) bool {
-			s, ok := node.(*ast.SwitchStmt)
-			if !ok {
-				return true
-			}
-			v, _ := fn.ValueForExpr(s.Tag)
+		for node := range code.Within(pass, node, (*ast.SwitchStmt)(nil)) {
+			v, _ := fn.ValueForExpr(node.(*ast.SwitchStmt).Tag)
 			switchTags[v] = struct{}{}
-			return true
-		})
+		}
 
 		// OPT(dh): don't use a map, possibly use a bitset
 		var hasUse func(v ir.Value, seen map[ir.Value]struct{}) bool
@@ -90,38 +86,35 @@ func run(pass *analysis.Pass) (any, error) {
 			return false
 		}
 
-		ast.Inspect(node, func(node ast.Node) bool {
+		for node := range code.Within(pass, node, (*ast.IncDecStmt)(nil), (*ast.AssignStmt)(nil)) {
 			inc, ok := node.(*ast.IncDecStmt)
 			if ok {
 				val, _ := fn.ValueForExpr(inc.X)
 				if val == nil {
-					return true
+					continue
 				}
 				if _, ok := val.(*ir.Const); ok {
 					// a zero-valued constant, for example in 'foo := []string(nil)'
-					return true
+					continue
 				}
 				if !hasUse(val, nil) {
 					report.Report(pass, inc, fmt.Sprintf("this value of %s is never used", inc.X))
 				}
-				return true
+				continue
 			}
 
-			assign, ok := node.(*ast.AssignStmt)
-			if !ok {
-				return true
-			}
+			assign := node.(*ast.AssignStmt)
 			if len(assign.Lhs) > 1 && len(assign.Rhs) == 1 {
 				// Either a function call with multiple return values,
 				// or a comma-ok assignment
 
 				val, _ := fn.ValueForExpr(assign.Rhs[0])
 				if val == nil {
-					return true
+					continue
 				}
 				refs := val.Referrers()
 				if refs == nil {
-					return true
+					continue
 				}
 				for _, ref := range *refs {
 					ex, ok := ref.(*ir.Extract)
@@ -136,7 +129,7 @@ func run(pass *analysis.Pass) (any, error) {
 						report.Report(pass, assign, fmt.Sprintf("this value of %s is never used", lhs))
 					}
 				}
-				return true
+				continue
 			}
 			for i, lhs := range assign.Lhs {
 				rhs := assign.Rhs[i]
@@ -161,8 +154,7 @@ func run(pass *analysis.Pass) (any, error) {
 					report.Report(pass, assign, fmt.Sprintf("this value of %s is never used", lhs))
 				}
 			}
-			return true
-		})
+		}
 	}
 	return nil, nil
 }

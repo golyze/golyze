@@ -4,19 +4,21 @@ import (
 	"fmt"
 	"go/ast"
 
+	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/lint"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/ir"
 	"honnef.co/go/tools/internal/passes/buildir"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
 )
 
 var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "SA4009",
 		Run:      run,
-		Requires: []*analysis.Analyzer{buildir.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, buildir.Analyzer},
 	},
 	Doc: &lint.RawDocumentation{
 		Title:    `A function argument is overwritten before its first use`,
@@ -30,7 +32,11 @@ var Analyzer = SCAnalyzer.Analyzer
 
 func run(pass *analysis.Pass) (any, error) {
 	for _, fn := range pass.ResultOf[buildir.Analyzer].(*buildir.IR).SrcFuncs {
-		cb := func(node ast.Node) bool {
+		source := fn.Source()
+		if source == nil {
+			continue
+		}
+		for node := range code.Within(pass, source, (*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)) {
 			var typ *ast.FuncType
 			var body *ast.BlockStmt
 			switch fn := node.(type) {
@@ -42,10 +48,7 @@ func run(pass *analysis.Pass) (any, error) {
 				body = fn.Body
 			}
 			if body == nil {
-				return true
-			}
-			if len(typ.Params.List) == 0 {
-				return true
+				continue
 			}
 			for _, field := range typ.Params.List {
 				for _, arg := range field.Names {
@@ -95,10 +98,6 @@ func run(pass *analysis.Pass) (any, error) {
 					}
 				}
 			}
-			return true
-		}
-		if source := fn.Source(); source != nil {
-			ast.Inspect(source, cb)
 		}
 	}
 	return nil, nil

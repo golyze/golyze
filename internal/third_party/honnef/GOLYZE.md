@@ -8,7 +8,7 @@ runs every check's test data from the upstream module in the module cache.
 The version, and the files that differ from upstream, are in
 [copies.yaml](../../upstream/copies.yaml).
 
-Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
+Changes in `pattern/match.go` keep what the pattern matcher matches:
 
 - The bindings map is made on the first binding, not for every node tried.
 - A pattern node's fields are found in the AST node's type through a table
@@ -17,6 +17,16 @@ Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
 - `Symbol` tests the identifier or selector a call names without building an
   `Or` pattern for every node, and rejects an object whose name is not the
   last element of the names it accepts before building its qualified name.
+- The patterns of calls and of binary expressions, the most common ones, are
+  matched without reflection, and the operator before the operands.
+
+`analysis/code/nodes.go` makes lists of the nodes of a package by type once, and
+`code.Preorder` and `code.Matches` go over those that a check asks for, in the order of
+the inspector. An inspector goes past every node of the package for each check, and about
+60 checks do that. `code.Within` does the same inside a function. Identifiers have no
+list: nearly half of the nodes are some, and few checks look at all of them.
+`code.Matches` also leaves out a pattern with a function that the package imports but does
+not use.
 
 One package is added: `golyze/typeindex` exposes the type index analyzer the
 checks share, so that golyze can build it again from fewer files for them
@@ -33,7 +43,7 @@ export, with the same types, and `go test ./internal/upstream` compares them.
 They may export more. The copy leaves out the packages that golyze does not use.
 
 The checks take the facts on purity and deprecation from `purity.Lazy` and
-`deprecated.Lazy`, whose results collect the facts the pass sees on first use
+`deprecated.Lazy`, whose results read a fact when a check asks for it
 (`Pure`, `Object`, `Package`), instead of building maps of every fact of every
 dependency for each package: only checks of root packages read them. The
 `Analyzer` of upstream in the same package makes these maps from `Lazy`, for

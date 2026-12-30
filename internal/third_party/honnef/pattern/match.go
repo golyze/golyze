@@ -5,8 +5,9 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
-	"sync"
+	"sync/atomic"
 )
 
 var tokensByString = map[string]Token{
@@ -366,6 +367,23 @@ func matchNodeAST(m *Matcher, a Node, b any) (any, bool) {
 		}
 		return match(m, a, b[0])
 	case ast.Node:
+		// golyze: the two most common ones without reflection, and with the operator
+		// first, as it differs most often.
+		switch a := a.(type) {
+		case BinaryExpr:
+			if b, ok := b.(*ast.BinaryExpr); !ok {
+				return nil, false
+			} else if a.X != nil && a.Op != nil && a.Y != nil {
+				return b, matches(m, a.Op, b.Op) && matches(m, a.X, b.X) && matches(m, a.Y, b.Y)
+			}
+		case CallExpr:
+			if b, ok := b.(*ast.CallExpr); !ok {
+				return nil, false
+			} else if a.Fun != nil && a.Args != nil {
+				return b, matches(m, a.Fun, b.Fun) && matches(m, a.Args, b.Args)
+			}
+		}
+
 		ra := reflect.ValueOf(a)
 		rb := reflect.ValueOf(b).Elem()
 
@@ -397,18 +415,28 @@ func matchNodeAST(m *Matcher, a Node, b any) (any, bool) {
 	}
 }
 
-type typePair struct{ a, b reflect.Type }
+func matches(m *Matcher, a Node, b any) bool {
+	_, ok := match(m, a, b)
+	return ok
+}
 
-var fieldMaps sync.Map // typePair -> []int, or nil when the names differ
+// typePair has the addresses of two types: hashing them is faster than hashing the
+// interfaces.
+type typePair struct{ a, b uintptr }
+
+// fieldMaps has a []int for each typePair, or nil when the names differ. It is never
+// changed, but replaced by a copy.
+var fieldMaps atomic.Pointer[map[typePair][]int]
 
 // fieldMap gives, for each field of the pattern node type a, the index of
 // the field of the same name in the AST node type b; ok is false when the
 // type names differ.
 func fieldMap(a, b reflect.Type) ([]int, bool) {
-	k := typePair{a, b}
-	if v, ok := fieldMaps.Load(k); ok {
-		idx := v.([]int)
-		return idx, idx != nil
+	k := typePair{reflect.ValueOf(a).Pointer(), reflect.ValueOf(b).Pointer()}
+	if known := fieldMaps.Load(); known != nil {
+		if idx, ok := (*known)[k]; ok {
+			return idx, idx != nil
+		}
 	}
 	var idx []int
 	if a.Name() == b.Name() {
@@ -422,8 +450,16 @@ func fieldMap(a, b reflect.Type) ([]int, bool) {
 			idx[i] = f.Index[0]
 		}
 	}
-	fieldMaps.Store(k, idx)
-	return idx, idx != nil
+	for {
+		known := fieldMaps.Load()
+		more := map[typePair][]int{k: idx}
+		if known != nil {
+			maps.Copy(more, *known)
+		}
+		if fieldMaps.CompareAndSwap(known, &more) {
+			return idx, idx != nil
+		}
+	}
 }
 
 // Match two AST nodes

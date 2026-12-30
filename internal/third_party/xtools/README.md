@@ -42,7 +42,9 @@ which analyze nothing in 16ms, 6 to 9% slower in CPU time on the runners.
 only when an interface method is a wrapper candidate, the one case that
 reads them: 2.3% of the CPU time in the Linux runners' profile, for
 packages that almost never have such a method. When golyze analyzes a function
-of another module for its fact (`importuse.Apart`), it checks no calls there. Its fact type keeps the
+of another module for its fact (`importuse.Apart`), it checks no calls there. It asks
+for the fact of a called function only when the last parameter is an `...any`, as only
+those have one. Its fact type keeps the
 name `*printf.isWrapper`, under which gob reads the standard library's
 embedded facts. `TestUpstream` runs upstream's test data through it, and
 fails when the walk never runs.

@@ -55,6 +55,9 @@ func CheckImpossibleGOOSGOARCH(pass *analysis.Pass) (any, error) {
 		}
 
 		ast.Inspect(f, func(node ast.Node) bool {
+			if _, ok := node.(*ast.BinaryExpr); !ok {
+				return true // the patterns are of nothing else
+			}
 			if m, ok := code.Match(pass, goosComparisonQ, node); ok {
 				tv := pass.TypesInfo.Types[m.State["lit"].(ast.Expr)]
 				goos := constant.StringVal(tv.Value)

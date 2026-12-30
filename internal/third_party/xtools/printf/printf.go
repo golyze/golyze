@@ -680,9 +680,13 @@ func callKind(pass *analysis.Pass, obj types.Object, res *Result) Kind {
 			// imported wrappers
 			// Facts are associated with generic declarations, not instantiations.
 			obj = origin(obj)
-			var fact isWrapper
-			if pass.ImportObjectFact(obj, &fact) {
-				kind = fact.Kind
+			// Only functions with a final "args ...any" have facts, and most
+			// calls are of others (golyze).
+			if sig, ok := obj.Type().Underlying().(*types.Signature); ok {
+				var fact isWrapper
+				if _, args := formatArgsParams(sig); args != nil && pass.ImportObjectFact(obj, &fact) {
+					kind = fact.Kind
+				}
 			}
 		}
 		res.funcs[obj] = kind // cache

@@ -105,6 +105,15 @@ func findEnclosingPackageLevelFunction(pkg *Package, path []ast.Node) *Function 
 // findNamedFunc returns the named function whose FuncDecl.Ident is at
 // position pos.
 func findNamedFunc(pkg *Package, pos token.Pos) *Function {
+	// golyze: the list has all but the functions of Declared, without method sets.
+	for _, fn := range pkg.Functions {
+		if fn.Pos() == pos {
+			if fn.Name() == "_" {
+				return nil // as below: it is not a member
+			}
+			return fn
+		}
+	}
 	// Look at all package members and method sets of named types.
 	// Not very efficient.
 	for _, mem := range pkg.Members {

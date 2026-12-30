@@ -631,6 +631,44 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: the staticcheck copy shares lists of nodes
+
+A CPU profile over cold runs on 22 modules showed that about 60 checks of the
+staticcheck copy each go past every node of a package. The copy now makes lists of the
+nodes by type once for each package, and the checks go over those they need. The
+profile also showed work for nothing, which is gone:
+
+- S1032 looked at every function of a package that never calls `sort.Sort`, and patterns
+  for functions that a package imports but does not use were tried on all its calls.
+- SA1019 collected the deprecations of all dependencies for each package.
+- SA4031 went over all method sets of the package for each `if` with a comparison to nil.
+- printf asked for the fact of every called function, also of those without an `...any`.
+- Patterns compared the operands of an expression before the operator.
+
+Together with facts on demand (the next entry), against the main before both, with 4 CPUs
+on linux/amd64, medians of 7 or 9 cold runs that alternate with main:
+
+| Repository | main | Both changes | CPU time |
+|---|---|---|---|
+| golangci-lint | 1.01s | 1.00s | -1% |
+| caddy | 1.40s | 1.33s | -5% |
+| helm | 1.44s | 1.42s | -4% |
+| prometheus | 4.30s | 4.20s | -4% |
+
+With all 208 rules of staticcheck, govet and unused, one cold run on each of the 22
+modules: 10% less wall time and 7% less CPU time in the geometric mean, and 20% less on
+nats (11.4s to 9.2s). The findings, up to 7,759 in one module, are the same in all of
+them.
+
+Facts on demand also cost an edit up to 4% more CPU time: each run after an edit analyzed
+the same functions of other modules again. The answers are now in the cache. An edit of
+`pkg/i18n` in lazygit takes 1% less CPU time than on main, and one of `zapcore` in zap 3%
+less. Keeping only the answers that took 200µs or more to find made no difference to a
+cold run, so all are kept.
+
+A new profile for PGO, from runs of the current code, brought nothing that 22 alternating
+runs could tell from noise.
+
 ### 2026-12-30: facts from the bodies of other modules, for the functions that are asked about
 
 This one buys findings, not time. A call of a printf wrapper in another module is now

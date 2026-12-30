@@ -4,7 +4,6 @@ import (
 	"go/types"
 	"reflect"
 	"strings"
-	"sync"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -33,53 +32,29 @@ func exportInModule(pass *analysis.Pass) {
 	}
 }
 
-// LazyResult holds the deprecation facts the pass sees. It collects them on
-// first use: only checks of root packages ask, and collecting every fact of
-// every dependency for each package was most of the analyzer's time.
+// LazyResult reads the deprecation facts the pass sees one at a time: only checks of
+// root packages ask, and collecting every fact of every dependency for each package was
+// most of the analyzer's time.
 type LazyResult struct {
-	once     sync.Once
+	object   func(types.Object, analysis.Fact) bool
+	pkg      func(*types.Package, analysis.Fact) bool
 	objFacts func() []analysis.ObjectFact
 	pkgFacts func() []analysis.PackageFact
-	objects  map[types.Object]*IsDeprecated
-	packages map[*types.Package]*IsDeprecated
-	inModule map[*types.Package]bool
-}
-
-func (r *LazyResult) collect() {
-	r.once.Do(func() {
-		r.objects = map[types.Object]*IsDeprecated{}
-		r.packages = map[*types.Package]*IsDeprecated{}
-		r.inModule = map[*types.Package]bool{}
-		for _, fact := range r.objFacts() {
-			r.objects[fact.Object] = fact.Fact.(*IsDeprecated)
-		}
-		for _, fact := range r.pkgFacts() {
-			switch f := fact.Fact.(type) {
-			case *IsDeprecated:
-				r.packages[fact.Package] = f
-			case *InModule:
-				r.inModule[fact.Package] = true
-			}
-		}
-	})
 }
 
 // Object returns obj's deprecation, if it is deprecated.
 func (r *LazyResult) Object(obj types.Object) (*IsDeprecated, bool) {
-	r.collect()
-	d, ok := r.objects[obj]
-	return d, ok
+	d := new(IsDeprecated)
+	return d, r.object(obj, d)
 }
 
 // Package returns pkg's deprecation, if it is deprecated.
 func (r *LazyResult) Package(pkg *types.Package) (*IsDeprecated, bool) {
-	r.collect()
-	d, ok := r.packages[pkg]
-	return d, ok
+	d := new(IsDeprecated)
+	return d, r.pkg(pkg, d)
 }
 
 // InModule reports whether pkg, which has a deprecation, has the InModule fact.
 func (r *LazyResult) InModule(pkg *types.Package) bool {
-	r.collect()
-	return r.inModule[pkg]
+	return r.pkg(pkg, new(InModule))
 }
