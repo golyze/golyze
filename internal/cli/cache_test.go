@@ -75,6 +75,27 @@ func ageCache(t *testing.T, dir string, d time.Duration) {
 	}
 }
 
+// waitForLocks waits until no process holds an entry of the cache dir, and fails when
+// one still does after a while. That its temporary files are gone does not tell: a
+// golyze that ends itself removes them first, and has its locks until the system has
+// taken the process down.
+func waitForLocks(t *testing.T, dir string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || d.Name() != "lock" {
+			return nil // what is gone meanwhile is held by nobody
+		}
+		held, err := cache.Lock(path, max(0, time.Until(deadline)))
+		if err == nil {
+			_ = held.Close()
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a process is left that uses %s: %v", path, err)
+		}
+		return nil
+	})
+}
+
 // checkRemoval fails when old entries stay in the cache dir. A new kind of
 // entry belongs in internal/cache/kinds.go.
 func checkRemoval(t *testing.T, dir string) {
@@ -82,6 +103,7 @@ func checkRemoval(t *testing.T, dir string) {
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		return
 	}
+	waitForLocks(t, dir)
 	ageCache(t, dir, 6*24*time.Hour)
 	_ = os.Remove(filepath.Join(dir, "golyze-trim.txt")) // the last run did not finish, perhaps
 	cache.Trim(dir, time.Hour)
