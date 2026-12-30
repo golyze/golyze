@@ -2,7 +2,6 @@ package nilness
 
 import (
 	"fmt"
-	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/dfa"
 	"honnef.co/go/tools/analysis/dfa/dense"
 	"honnef.co/go/tools/go/ir"
@@ -142,7 +142,7 @@ func run(pass *analysis.Pass) (any, error) {
 		}
 		return pass.ImportObjectFact(obj, fact)
 	}
-	alone := declaresOne(pass.Files)
+	alone := code.Apart(pass.Files)
 	inner.ExportObjectFact = func(obj types.Object, fact analysis.Fact) {
 		if alone || obj.Exported() {
 			pass.ExportObjectFact(obj, fact)
@@ -159,19 +159,6 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	return res, nil
-}
-
-// declaresOne reports whether files declare one function at most (golyze).
-func declaresOne(files []*ast.File) bool {
-	n := 0
-	for _, f := range files {
-		for _, d := range f.Decls {
-			if _, ok := d.(*ast.FuncDecl); ok {
-				n++
-			}
-		}
-	}
-	return n <= 1
 }
 
 type Nilness uint8

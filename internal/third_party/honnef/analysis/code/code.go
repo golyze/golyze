@@ -607,3 +607,10 @@ func RefersTo(pass *analysis.Pass, expr ast.Expr, ident types.Object) bool {
 	ast.Inspect(expr, fn)
 	return found
 }
+
+// Apart reports whether files are the one that golyze makes to analyze a function of
+// another module without its package. It starts where the declaration of the function
+// does. Only the facts are read then, so an analyzer can leave out its findings (golyze).
+func Apart(files []*ast.File) bool {
+	return len(files) == 1 && len(files[0].Decls) == 1 && files[0].Package == files[0].Decls[0].Pos()
+}

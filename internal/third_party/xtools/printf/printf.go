@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/golyze/golyze/internal/importuse"
 	"github.com/golyze/golyze/internal/third_party/xtools/internal/analyzerutil"
 	"github.com/golyze/golyze/internal/third_party/xtools/internal/astutil"
 	"github.com/golyze/golyze/internal/third_party/xtools/internal/fmtstr"
@@ -113,7 +114,9 @@ func run(pass *analysis.Pass) (any, error) {
 		funcs: make(map[types.Object]Kind),
 	}
 	findPrintLike(pass, res)
-	checkCalls(pass, res)
+	if !importuse.Apart(pass.Files) {
+		checkCalls(pass, res) // else only the facts are read
+	}
 	return res, nil
 }
 

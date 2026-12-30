@@ -46,7 +46,8 @@ func Referenced(pass *analysis.Pass) map[*types.Package][]types.Object {
 }
 
 // Apart reports whether files are the one that check.CheckFunction makes for a function,
-// which starts where its declaration does.
+// which starts where its declaration does. honnef.co/go/tools/analysis/code has the same,
+// since that module cannot import this one.
 func Apart(files []*ast.File) bool {
 	return len(files) == 1 && len(files[0].Decls) == 1 && files[0].Package == files[0].Decls[0].Pos()
 }

@@ -37,7 +37,7 @@ copies:
     version: v0.8.2
     files:
       analysis/code/code.go:
-        change: MayHaveSideEffects also takes a function that says what is pure.
+        change: MayHaveSideEffects also takes a function that says what is pure. Apart is new.
       analysis/code/visit.go:
         change: Match uses a matcher that found nothing again.
       analysis/facts/deprecated/deprecated.go:
@@ -288,7 +288,7 @@ copies:
           the internal packages.
       printf/printf.go:
         from: [go/analysis/passes/printf/printf.go]
-        change: Finds the implementations of interface methods only when a wrapper needs them.
+        change: Finds the implementations of interface methods only when a wrapper needs them, and checks no calls in a function that is analyzed for its fact.
       printf/types.go:
         from: [go/analysis/passes/printf/types.go]
         change: Imports the copy of typeparams.

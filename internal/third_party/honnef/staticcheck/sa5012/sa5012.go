@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/lint"
 	"honnef.co/go/tools/analysis/report"
 	"honnef.co/go/tools/go/ir"
@@ -278,7 +279,9 @@ func findIndirectSliceLenChecks(pass *analysis.Pass) {
 func run(pass *analysis.Pass) (any, error) {
 	findSliceLenChecks(pass)
 	findIndirectSliceLenChecks(pass)
-	flagSliceLens(pass)
+	if !code.Apart(pass.Files) {
+		flagSliceLens(pass) // else only the facts are read (golyze)
+	}
 
 	return nil, nil
 }
