@@ -632,6 +632,36 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: a new function no longer has every importer checked again
+
+contextcheck has one fact for a package, with an entry for each function. The digest of a
+package's facts covered it, so with contextcheck as a Go rule, a new function in a package
+that imports `context` had all packages checked again that import it, and those that
+import them, one level at a time. That took longer than a run without a cache. Now an importer
+depends on the entries of the functions and types that it refers to
+([design.md](design.md#cache)).
+
+A run after a new exported function, with `golyze:recommended` and the 11 published
+analyzers, 4 CPUs on linux/amd64. One run before, the median of 3 after. The function is
+added to a package that imports `context` and that many others import:
+
+| Repository | before | after |
+|---|---|---|
+| tailscale | 15.3s | 0.64s |
+| prometheus | 11.4s | 0.36s |
+| rclone | 11.2s | 0.73s |
+| containerd | 4.8s | 0.62s |
+| gh-cli | 4.7s | 0.43s |
+| helm | 4.5s | 0.56s |
+| coredns | 3.6s | 0.28s |
+| golangci-lint | 2.7s | 0.31s |
+| lazygit | 1.9s | 0.29s |
+| ent | 1.3s | 0.12s |
+
+Cold runs take as long as before. 54 random edits of helm, coredns, ent and golangci-lint,
+most of which put a call with a new context into a function, gave the same output with the
+cache as with `--no-cache` each time.
+
 ### 2026-12-30: contextcheck reads the bodies of called functions only
 
 With contextcheck as a Go rule, golyze type-checked the bodies of every dependency that

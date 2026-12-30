@@ -255,12 +255,15 @@ func (n *node) share(a *analysis.Analyzer) {
 // result is one gob stream for the analyzers golyze knows and one for each
 // other analyzer. gob writes maps in random order and numbers types in the
 // order a process first meets them, so the digest covers the values gob
-// sends (appendFact) and not the bytes.
-func encodeFacts(n *node) ([]byte, [32]byte, error) {
+// sends (appendFact) and not the bytes. It leaves out those of the analyzers of
+// entryPerFunction, which are in the list by object (entryDigests).
+func encodeFacts(n *node) ([]byte, [32]byte, []ObjectFacts, error) {
 	var known []gobFact
 	var data, content []byte
 	var enc objectpath.Encoder
 	others := make([]*analysis.Analyzer, 0, len(n.facts))
+	var byFunction []*analysis.Analyzer
+	var entries []gobFact
 	for _, a := range n.takes() {
 		n.take(a)
 	}
@@ -269,7 +272,11 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 		if e == nil {
 			continue
 		}
-		if KnownFacts(a) {
+		if hasEntries(a) {
+			facts, _ := e.own.list(a, &enc)
+			byFunction = append(byFunction, a)
+			entries = append(entries, facts...)
+		} else if KnownFacts(a) {
 			facts, _ := e.own.list(a, &enc)
 			known = append(known, facts...)
 		} else if len(e.data) > 0 {
@@ -280,7 +287,7 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 		slices.SortStableFunc(known, func(a, b gobFact) int { return strings.Compare(a.Analyzer, b.Analyzer) })
 		var err error
 		if data, content, err = encodeList(known, nil); err != nil {
-			return nil, [32]byte{}, fmt.Errorf("%s: %w", n.unit.Pkg.ID, err)
+			return nil, [32]byte{}, nil, fmt.Errorf("%s: %w", n.unit.Pkg.ID, err)
 		}
 	}
 	slices.SortFunc(others, func(a, b *analysis.Analyzer) int {
@@ -290,10 +297,21 @@ func encodeFacts(n *node) ([]byte, [32]byte, error) {
 		data = append(data, n.facts[a].data...)
 		content = append(content, n.facts[a].content...)
 	}
-	if len(data) == 0 {
-		return nil, [32]byte{}, nil
+	var byObject []ObjectFacts
+	if len(entries) > 0 {
+		more, _, err := encodeList(entries, nil)
+		if err == nil {
+			byObject, err = n.entryDigests(byFunction)
+		}
+		if err != nil {
+			return nil, [32]byte{}, nil, fmt.Errorf("%s: %w", n.unit.Pkg.ID, err)
+		}
+		data = append(data, more...)
 	}
-	return data, sha256.Sum256(content), nil
+	if len(content) == 0 {
+		return data, [32]byte{}, byObject, nil
+	}
+	return data, sha256.Sum256(content), byObject, nil
 }
 
 // factObjects returns the objects that the facts are about, without those of

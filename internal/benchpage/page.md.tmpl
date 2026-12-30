@@ -37,7 +37,7 @@ A new exported function at the end of the file, which changes what other package
 - A line inserted in the middle of the file takes golyze about as long as a comment at its end{{with shifted}}, except on {{.}}{{end}}.
 - The target of golyze is [0.3 seconds](design.md#goals).
   - With the rules of go vet and staticcheck, {{with above 0.3 "edit-api"}}these miss it after a new exported function: {{.}}{{else}}every repository here meets it{{end}}.
-  - With the published analyzers, {{with above 0.3 "published-edit-api"}}these do: {{.}}. The edited package of tailscale imports `context`, so contextcheck tells the packages that import it about each of its functions, and a new one has all of them checked again{{else}}every repository here meets it too{{end}}.
+  - With the published analyzers, {{with above 0.3 "published-edit-api"}}these do: {{.}}{{else}}every repository here meets it too{{end}}.
 
 golyze's own time also depends on the edit. [The performance log](performance-log.md#where-users-wait) has the times for 234 commits, replayed as edits.
 

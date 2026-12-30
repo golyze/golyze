@@ -379,7 +379,7 @@ func (e *execution) finish(n *node) {
 	f.Asked = n.asksOfAll()
 	var err error
 	if len(n.run)+len(n.takes()) > 0 && n.unit.Types != nil {
-		f.Facts, f.FactsDigest, err = encodeFacts(n)
+		f.Facts, f.FactsDigest, f.ObjectFacts, err = encodeFacts(n)
 		f.FactObjects = n.factObjects()
 	}
 	e.mu.Lock()
@@ -777,7 +777,7 @@ func (e *execution) exportFacts() {
 		if len(n.run)+len(n.takes()) == 0 || n.unit.Types == nil || n.of != nil {
 			continue
 		}
-		data, _, err := encodeFacts(n)
+		data, _, _, err := encodeFacts(n)
 		if err != nil {
 			e.res.Errors = append(e.res.Errors, err)
 			continue

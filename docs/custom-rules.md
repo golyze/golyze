@@ -192,7 +192,7 @@ A module that has a newer version in the second list is raised.
 **One module is golyze's own copy.** golyze links `honnef.co/go/tools`, the module of staticcheck, from a [copy that it changed](../internal/third_party/honnef/GOLYZE.md), so your analyzers get that copy in the version that golyze has, whatever version their `go.mod` requires. Its packages export what those of upstream do. It differs in this:
 
 - It has only the packages that golyze uses. A rule that imports another one, such as `analysis/dfa/sparse`, `go/gcsizes` or `lintcmd`, does not build, and golyze says that the module is its own copy. `golyze rule add` does not add a package that needs one.
-- The analyzers `purity` and `nilness` in `analysis/facts` know nothing about the functions of other modules, except for the standard library, unless your analyzer exports facts of its own. golyze leaves out [facts that need function bodies](design.md#facts-and-dependency-packages) there.
+- The result of the analyzer `purity` in `analysis/facts` lists no functions of other modules, except for the standard library, unless your analyzer exports facts of its own. golyze finds out [about single functions](design.md#facts-and-dependency-packages) there, when a rule asks.
 
 What a rule prints to standard output, such as with a `fmt.Println` left in, goes to standard error, so that the output of golyze stays what a script or an agent expects.
 

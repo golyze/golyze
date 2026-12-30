@@ -456,7 +456,7 @@ func (c *computation) finish(p *load.Package, f driver.Finished) finished {
 	st := c.state[p]
 	st.pruned, st.deps = f.Pruned, f.Kept
 	st.unparsed = !f.Skipped && (f.Unit.Types == nil || len(f.Unit.ParseErrors) > 0)
-	st.facts = factSet{f.Facts, f.FactsDigest}
+	st.facts = newFactSet(f)
 	if c.placed[p] {
 		st.errors = append(c.ed.typeErrors(c.fset, f.Unit.TypeErrors), c.ed.newer(c.fset, f.Unit)...)
 	} else if c.roots[p] && !c.ed.none() {

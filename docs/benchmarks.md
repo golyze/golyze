@@ -81,7 +81,7 @@ A new exported function at the end of the file, which changes what other package
 - A line inserted in the middle of the file takes golyze about as long as a comment at its end, except on fyne with the published analyzers (1.53).
 - The target of golyze is [0.3 seconds](design.md#goals).
   - With the rules of go vet and staticcheck, these miss it after a new exported function: tailscale (0.36) and sentry-go (0.36).
-  - With the published analyzers, these do: tailscale (19.2), golangci-lint (2.31), sentry-go (1.58), lazygit (0.33), ent (0.94), wireguard-go (0.43) and go-sqlite3 (0.36). The edited package of tailscale imports `context`, so contextcheck tells the packages that import it about each of its functions, and a new one has all of them checked again.
+  - With the published analyzers, these do: tailscale (19.2), golangci-lint (2.31), sentry-go (1.58), lazygit (0.33), ent (0.94), wireguard-go (0.43) and go-sqlite3 (0.36).
 
 golyze's own time also depends on the edit. [The performance log](performance-log.md#where-users-wait) has the times for 234 commits, replayed as edits.
 
