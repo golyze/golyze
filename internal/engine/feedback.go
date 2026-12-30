@@ -151,7 +151,8 @@ func JudgmentsOf(findings []Finding, judgments []baseline.Judgment) [][]baseline
 // RuleState is what a rule is for one file. A judgment of a finding there counts
 // as long as the rule detects the same.
 type RuleState struct {
-	// Off: the rule is turned off for the file.
+	// Off: the rule is turned off for the file, or its premise does not hold in the
+	// module.
 	Off bool
 	// Detects is what a rule of the repository detects, and "" for a built-in one.
 	Detects string

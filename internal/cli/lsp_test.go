@@ -1108,6 +1108,47 @@ func TestLSPWorkspace(t *testing.T) {
 	e.quit()
 }
 
+// Without a go.work, a module takes others from the directories that its go.mod names.
+func TestLSPReplacedModules(t *testing.T) {
+	t.Setenv("GOWORK", "")
+	files := maps.Clone(workspaceFiles)
+	delete(files, "go.work")
+	files["two/go.mod"] += "\nrequire example.com/one v0.0.0\n\nreplace example.com/one => ../one\n"
+	files["four/go.mod"] += "\nrequire (\n\texample.com/one v0.0.0 // indirect\n\texample.com/two v0.0.0\n)\n\nreplace (\n\texample.com/one => ../one\n\texample.com/two => ../two\n)\n"
+	module(t, files)
+	dir := workingDir(t)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	all := []string{"one", "two", "three", "four"}
+	e := startEditor(t, "", false, dir)
+	for _, name := range all {
+		e.opens(at(name+"/a.go"), files[name+"/a.go"])
+		e.settle()
+	}
+	e.wantRuns(dir, nil, all...)
+	const undeprecated = "package one\n\nfunc A() error { return nil }\n"
+	for _, text := range []string{undeprecated, files["one/a.go"]} {
+		line, before := len(e.logged), e.shows()
+		e.saves(at("one/a.go"), text)
+		e.settle()
+		e.wantRuns(dir, nil, all...)
+		if slices.Equal(e.shows(), before) {
+			t.Errorf("still shows %q", before)
+		}
+		if got := e.checkedSince(line); got[0] != "one" || slices.Contains(got, "three") {
+			t.Errorf("checked %q, want one first, then two and four", got)
+		}
+	}
+	// Unsaved text of one counts for two.
+	e.edits(at("one/a.go"), undeprecated)
+	e.saves(at("two/a.go"), files["two/a.go"])
+	e.settle()
+	e.wantRuns(dir, map[string]string{at("one/a.go"): undeprecated}, all...)
+	if len(e.messages) > 0 {
+		t.Errorf("messages %q", e.messages)
+	}
+	e.quit()
+}
+
 // A module of the workspace that depends on the saved one, but is not trusted.
 func TestLSPWorkspaceTrust(t *testing.T) {
 	module(t, workspaceFiles)

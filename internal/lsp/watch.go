@@ -3,6 +3,7 @@ package lsp
 import (
 	"cmp"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,8 +27,8 @@ type watcher struct{ base, pattern string }
 // disk concerns.
 type reads struct {
 	// files are the configuration files, go.mod and go.work, and a Go or assembly
-	// file of each package directory, also of the other modules of the workspace,
-	// by paths without symbolic links.
+	// file of each package directory, also of the other modules that go takes
+	// from directories, by paths without symbolic links.
 	files []string
 	// watchers cover them. Those outside of the workspace folders are asked for,
 	// since the client watches nothing else there.
@@ -55,10 +56,10 @@ func readsOf(dir string) reads {
 		r.files = append(r.files, work)
 		r.watchers = append(r.watchers, watcher{filepath.Dir(work), "*"})
 	}
-	modules, _ := workspaceOf(root)
-	if !slices.Contains(modules, root) {
-		modules = append(modules, root)
-	}
+	modules, replaced := modulesFor(root)
+	modules = slices.AppendSeq(append(modules, root), maps.Values(replaced))
+	slices.Sort(modules)
+	modules = slices.Compact(modules)
 	for _, module := range modules {
 		// Also of a module that is not trusted: the walk reads its go.mod, where a
 		// link to a device or a pipe would never end.

@@ -190,7 +190,7 @@ When several findings in one declaration have the same line, `nth` and `of` say 
 - **A judgment counts as long as the rule detects the same.** It no longer does, and its file can be deleted, when:
   - the source of the rules changes (not its `style`), for a rule of the repository;
   - the options in `.golyze.yaml` for the file change;
-  - the rule is turned off for the file.
+  - the rule is turned off for the file, or its [premise](custom-rules.md#premises) does not hold in the module.
 - **For a built-in rule**, the file has the golyze version instead of `detects`, and an upgrade does not end the judgment.
 - **After a rename**, [`golyze rule rename`](#golyze-rule-rename) keeps the judgments when only the `Name` changes.
 - **After a directory becomes a module of its own**, the judgments of its code count in that module, and no longer in the one above. The files can stay where they are: golyze also reads those of the modules above in the repository. New judgments go to `.golyze/feedback/` of the module that has the code.
@@ -252,7 +252,7 @@ It lints the module and lists the rules that have a finding, a suppression or a 
 
 | Column | Meaning |
 |---|---|
-| `level` | The highest level of the rule in a linted file |
+| `level` | The highest level of the rule in a linted file, and `off` where its [premise](custom-rules.md#premises) does not hold in the module |
 | `findings` | The findings in the code as it is, as [`golyze rule sample`](#golyze-rule-sample) takes them |
 | `judged` | The findings with a judgment that still [counts](#golyze-feedback) and that `golyze rule sample` had picked, also those fixed or suppressed since |
 | `not useful` | Those of `judged` with a judgment that they are not. `too few` below 30 judged, unless every finding of the rule is judged, golyze can show all of them, and all of the module compiles |
@@ -433,6 +433,7 @@ golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 
 - **To lint such a module**, run golyze in it, as in `(cd sub && golyze run)`. Its files and directories are targets only [in a `go.work` workspace](configuration.md#several-modules). Without one, naming them is a usage error. Below a `go.work` file that does not use the module, add it with `go work use ./sub`, or run `(cd sub && GOWORK=off golyze run)`.
 - **Modules that are not named** are those in `testdata`, `vendor`, a directory that starts with `.` or `_`, one that an `ignore` directive leaves out, or the module cache of the `go` command. Where the directory of the `go.work` file has no `go.mod` for such a directive, those in `node_modules` and in other Git repositories without a module of the workspace are not named either. Of more than three, the line has the number and the first three.
+- **With `--new`,** the line has all of those with a Go file, assembly file or `go.mod` that the change added, edited or removed, before the others: `not linted: 1 changed module (sub), 4 other modules (a, b, c, ...)`. Run golyze in each changed one too.
 
 **What functions of other modules do.** Some built-in rules look at what a called function does in its body. golyze knows that for functions of the standard library and of the module that it lints, or of all modules of a `go.work` workspace. For functions of other modules it does not, also when `replace` takes the module from a directory: reading all of their bodies can make a run without a cache several times slower. The last line does not say that something was not checked:
 
@@ -700,7 +701,7 @@ golyze: pass: 0 findings in 1 package; new since origin/main (1 existing not sho
 
 golyze looks for such a commit in the history of what the change is compared with, and follows only the first parent of a merge. The commit had the declaration with the same text, and an entry for as many violations. It does not matter whether the fix took the entry out. Without one, an entry in the change does not help, and the violation is reported. So it is also when:
 
-- the revert does not bring back the entry, or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
+- the revert does not bring back the entry, which `golyze baseline update` then [names](#golyze-baseline-update), or it brings back a declaration that is not as it was, such as one that was edited between the fix and the revert;
 - the file, the package or the rule got another name between the fix and the revert;
 - the package was split out into a module of its own between the fix and the revert, since its record is another file then;
 - the fix is from before golyze wrote the file of each declaration into the record;
@@ -708,7 +709,19 @@ golyze looks for such a commit in the history of what the change is compared wit
 
 To merge such code, turn the rule off for the file with an [override](configuration.md#files) in the same pull request, which shows a `weaker:` line to the reviewer. Remove the override in the next pull request, and run `golyze baseline update` there: the code is old then.
 
-When the revert conflicts in the record, resolve the conflicts in the code first, then run `golyze baseline update`. It takes the numbers from before the change, so it refuses the violations that come back, and says what to write for each into which file:
+**Without the entry,** as when the fix left it in the record and a later `golyze baseline update` took it out, the revert brings back the code alone. Run `golyze baseline update`: it refuses the violation, and when such a commit had it with an entry, says which line to write into which file:
+
+```console
+$ golyze baseline update
+a.go:6:9: error: ST1005: error strings should not end with punctuation or newlines (staticcheck/ST1005)
+	not recorded, since the code is new or edited since origin/main, but the record had it for the same code until ae774a0c16d7
+	next: if this change reverts ae774a0c16d7, write the line ".:A@a.go": 1 into .golyze/baseline/staticcheck/ST1005.yaml, and run this command again; if not, fix the code, or add a //golyze:ignore comment with a reason
+golyze: fail: 1 finding was not recorded
+```
+
+Create the file when it is gone, and commit it with the revert.
+
+**When the revert conflicts in the record,** resolve the conflicts in the code first, then run `golyze baseline update`. It takes the numbers from before the change, so it refuses the violations that come back in the same way:
 
 ```console
 $ golyze baseline update
@@ -1263,11 +1276,11 @@ The paths are absolute, and a symbolic link counts as the directory that it lead
 - when a `.go` or `.s` file, `go.mod`, `go.work`, `.golyze.yaml` or a file below `.golyze` changes on disk, or a directory with such files is renamed, moved or deleted, if the editor reports that;
 - when a configuration that [`extends`](configuration.md) leads to changes, or a file below the `.golyze` beside it, also when it lies elsewhere. This checks the modules that read it. On disk, golyze sees one with another name than `.golyze.yaml` when it ends in `.yaml` or `.yml`.
 
-golyze asks the editor to watch its workspace, and, outside of it, the directories that the last check read: those of configurations, such as a `.golyze.yaml` above the module, of a `go.work` above it, and of the modules that the `go.work` uses. An editor that cannot watch outside of its workspace (`relativePatternSupport` in the protocol) reports no change there, and golyze then sees it when a file of the module is opened or saved. So does a new `.golyze.yaml` in a directory above that no check has read.
+golyze asks the editor to watch its workspace, and, outside of it, the directories that the last check read: those of configurations, such as a `.golyze.yaml` above the module, of a `go.work` above it, and of the modules that the `go.work` uses or that `replace` takes from a directory. An editor that cannot watch outside of its workspace (`relativePatternSupport` in the protocol) reports no change there, and golyze then sees it when a file of the module is opened or saved. So does a new `.golyze.yaml` in a directory above that no check has read.
 
 A module where no Go file has a `.golyze.yaml` in its directory or above is not checked.
 
-**Workspaces.** When a `.go` or `.s` file or `go.mod` of a module in a `go.work` workspace changes, golyze then checks the modules that have an open file and depend on that module, directly or not: by a requirement in `go.mod` or by an import.
+**Several modules.** When a `.go` or `.s` file or `go.mod` of a module changes, golyze then checks the modules that have an open file and depend on that module, directly or not. That goes for the modules of a `go.work` workspace, by a requirement in `go.mod` or by an import, and for a module that `replace` in `go.mod` or `go.work` takes from a directory, by a requirement.
 
 - They are checked one at a time, after the module of the changed file, each trusted as above.
 - A module that depends on it and has no open file is not checked, and its findings are removed.
@@ -1289,7 +1302,7 @@ Findings stay on their lines while a file is edited, also when it is edited whil
 
 A quick fix is not always there:
 
-- **After an edit** there is none until the next check, also after an edit in another module of the workspace that the check reads. The same goes for the findings that stay while code does not compile.
+- **After an edit** there is none until the next check, also after an edit in another module that the check reads. The same goes for the findings that stay while code does not compile.
 - **In a file with unsaved changes**, golyze does not remove unused rule IDs from `//golyze:ignore` comments, because a few rules look at the path of a file and find nothing in unsaved text.
 - **The editor** has to support code action literals, and for quick fixes also `codeAction/resolve` for the edit.
 
@@ -1410,6 +1423,7 @@ A wrong flag, such as one that golyze does not have, prints the usage and no out
 | `NotShown` | The issues that `--max-diagnostics` left out |
 | `NotAnalyzed` | `Dir` of each package that errors in the code kept the rules from running on. `TestsOnly` is `true` when that is so only for its tests |
 | `OtherModules` | The directories of the modules that are not linted |
+| `ChangedModules` | With `--new`, those of `OtherModules` that the change has a file in |
 | `Unimportable` | The directories that go cannot import and that are not linted |
 | `NothingToLint` | `Filename` and `Reason` of each named file, when no package is linted |
 | `Incomplete` | `true` when not all that was asked for was done, so issues can be missing |
@@ -1435,7 +1449,7 @@ golyze parses and type-checks code with the Go that it was built with, which can
 - the `go` line of a module of the run, or the build constraint of one of its files, asks for a later release than golyze was built with;
 - the installed Go is of a later release, and a package of its standard library that the run needs does not parse or type-check. Much of a newer standard library can still be read, so a module with the `toolchain` line of a newer release is linted as long as nothing it imports is out of reach.
 
-Install a golyze built with that Go, or build golyze with it. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them with the installed `go`, so the message says to install that release and to delete the earlier build.
+Install a golyze built with that Go, or build golyze with it. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them outside your module, where its `go` and `toolchain` lines do not count. So the message says to set the `go` line in the `go.mod` of the rules, which has golyze build them again with that Go.
 
 ## Cache
 

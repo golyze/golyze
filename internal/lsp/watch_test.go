@@ -26,7 +26,8 @@ func TestWatchOutsideOfTheWorkspace(t *testing.T) {
 		"shared/base.yaml": "rules: {}\n",
 		"shared/.golyze/x": "",
 		"proj/go.work":     "go 1.27\n\nuse (\n\t./app\n\t../ext\n)\n",
-		"proj/app/go.mod":  "module example.com/app\n\ngo 1.27\n",
+		"proj/app/go.mod":  "module example.com/app\n\ngo 1.27\n\nreplace example.com/lib => ../../lib\n",
+		"lib/go.mod":       "module example.com/lib\n\ngo 1.27\n",
 		"proj/app/main.go": "package main\n",
 		"ext/go.mod":       "module example.com/ext\n\ngo 1.27\n",
 		"ext/sub/sub.go":   "package sub\n",
@@ -121,7 +122,7 @@ func TestWatchOutsideOfTheWorkspace(t *testing.T) {
 		base := strings.TrimPrefix(pathOf(w.GlobPattern.BaseURI), top)
 		got = append(got, base+" "+w.GlobPattern.Pattern)
 	}
-	if want := []string{" *", "/ext **", "/shared *", "/shared/.golyze **"}; !slices.Equal(got, want) {
+	if want := []string{" *", "/ext **", "/lib **", "/shared *", "/shared/.golyze **"}; !slices.Equal(got, want) {
 		t.Errorf("asked for %q, want %q", got, want)
 	}
 	checked()

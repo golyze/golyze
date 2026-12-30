@@ -436,7 +436,7 @@ func (j *judging) level(home string) (config.Level, error) {
 		if err != nil {
 			return out, err
 		}
-		if !c.Ignored(f) && (home == "" || j.homeIn(c, j.rule) == home) {
+		if !c.Ignored(f) && (home == "" || j.homeIn(c, j.rule) == home) && !engine.NotNeededIn(j.root, c, j.rule) {
 			out = max(out, c.LevelFor(j.rule, f))
 		}
 	}
