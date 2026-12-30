@@ -189,11 +189,37 @@ func decodeList(r *bytes.Reader) ([]gobFact, error) {
 	return in, err
 }
 
+// detach replaces each fact with a copy of the value that it points to. A fact
+// can point into something larger, which it would keep until the run ends:
+// contextcheck exports a field of what it holds the pass and the SSA form in.
+func (s factSet) detach() {
+	for k, f := range s.obj {
+		s.obj[k] = detached(f)
+	}
+	for t, f := range s.pkg {
+		s.pkg[t] = detached(f)
+	}
+}
+
+func detached(f analysis.Fact) analysis.Fact {
+	v := reflect.ValueOf(f)
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return f
+	}
+	c := reflect.New(v.Type().Elem())
+	c.Elem().Set(v.Elem())
+	return c.Interface().(analysis.Fact)
+}
+
 // share sets what importers read of the facts a exported about n, once its
 // run on n is over.
 func (n *node) share(a *analysis.Analyzer) {
 	e := n.facts[a]
-	if e == nil || KnownFacts(a) {
+	if e == nil {
+		return
+	}
+	e.own.detach()
+	if KnownFacts(a) {
 		return
 	}
 	shared := newFactSet()

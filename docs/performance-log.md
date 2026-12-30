@@ -632,6 +632,31 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: a fact no longer keeps the package that it is about
+
+contextcheck exports its fact as a pointer to a field of the struct that it works with.
+That struct has the analyzer's pass, so each fact kept the syntax, the types and the SSA
+form of its package until the end of the run. On prometheus with the published analyzers,
+no more than five SSA forms were in use at any time, while the live heap grew to 4.2 GB
+and collecting garbage took 30% of the CPU time. golyze now keeps a copy of the value
+that a fact points to, once the analyzer is done with the package.
+
+Cold runs with `golyze:recommended` and the 11 published analyzers, 4 CPUs on
+linux/amd64, medians of 1 or 2 that take turns with the previous commit:
+
+| Repository | Time before | after | Peak memory before | after |
+|---|---|---|---|---|
+| tailscale | 24.7s | 15.9s | 7.3 GB | 3.0 GB |
+| prometheus | 19.7s | 15.1s | 6.6 GB | 3.9 GB |
+| rclone | 10.6s | 6.5s | 5.6 GB | 3.0 GB |
+| goreleaser | 7.8s | 5.0s | 3.4 GB | 3.0 GB |
+| gh-cli | 4.4s | 3.6s | 3.1 GB | 2.9 GB |
+| helm | 4.0s | 3.5s | 2.9 GB | 2.9 GB |
+| coredns | 4.0s | 3.1s | 3.1 GB | 2.9 GB |
+| caddy | 3.0s | 2.9s | 3.0 GB | 3.0 GB |
+
+The findings are the same on all eight. Runs without contextcheck do not change.
+
 ### 2026-12-30: less runs alone between the listing and the analysis
 
 An execution trace shows one busy CPU of four between the end of the listing and the

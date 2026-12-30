@@ -517,7 +517,7 @@ This was measured for a design in which a Rust core hands packages to a separate
 
 ### Memory
 
-Memory is recorded, not a target (see [Goals](#goals)). golyze releases the AST and type information of a package once its analysis is done, its result is written, and every package that takes facts from its bodies has them. On Kubernetes, keeping them until the end of the run filled the 3 GiB limit, and collecting garbage took half of a cold run.
+Memory is recorded, not a target (see [Goals](#goals)). golyze releases the AST and type information of a package once its analysis is done, its result is written, and every package that takes facts from its bodies has them. On Kubernetes, keeping them until the end of the run filled the 3 GiB limit, and collecting garbage took half of a cold run. Facts stay to the end, so golyze keeps a copy of the value that each points to: contextcheck exports a field of a struct that also has its pass, which kept the syntax, types and SSA form of every package that it ran on.
 
 What importers do not need goes earlier:
 
