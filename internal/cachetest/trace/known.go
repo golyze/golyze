@@ -11,7 +11,6 @@ var known = []struct{ tree, change, step, why string }{
 	{"cgo", "forbid ", "after it", forbidden},
 	{"pkg-config", "forbid ", "after it", forbidden},
 	{"links", "replace by a directory gen/there.go", "after taking it back", "a link that leads to a directory is not among the Go files that golyze watches"},
-	{"module", "empty m/a/a.go", "after it", "an importer of an importer of a package without a package clause gets one more error"},
 }
 
 const (
