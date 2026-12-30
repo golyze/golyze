@@ -123,6 +123,53 @@ func TestRuleSampleAndFeedback(t *testing.T) {
 	wantJudged(t, "local/noprintln", "2 of 2 findings, 0 judged")
 }
 
+// A judgment replaces no other one, so golyze names those that say something else.
+func TestFeedbackNamesAnotherJudgment(t *testing.T) {
+	judgedModule(t, nil)
+	judge := func(verdict ...string) (wrote, stderr string) {
+		t.Helper()
+		code, stdout, stderr := printed(append([]string{"feedback", "local/noprintln", "a.go:6"}, verdict...)...)
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, stderr)
+		}
+		return strings.TrimSuffix(strings.TrimPrefix(stdout, "wrote "), "\n"), stderr
+	}
+	notUseful := []string{"--not-useful", "--reason", "meant for the other line"}
+	succeed(t, "feedback", "local/noprintln", "a.go:9", "--useful")
+	first, stderr := judge(notUseful...)
+	wantText(t, "the first judgment", stderr, "")
+	_, stderr = judge(notUseful...)
+	wantText(t, "the same again", stderr, "")
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	second := ""
+	for _, g := range judgments(t) {
+		if !g.Useful {
+			second = g.Path
+		}
+	}
+	useful, stderr := judge("--useful")
+	wantText(t, "another", stderr, "golyze: the finding is also judged not useful, in "+second+"; to take a judgment back, delete its file\n")
+	if err := os.Remove(second); err != nil {
+		t.Fatal(err)
+	}
+	if got := succeed(t, "rule", "sample", "local/noprintln"); strings.Contains(got, "not useful]") {
+		t.Errorf("after deleting the file:\n%s", got)
+	}
+	_, stderr = judge(notUseful...)
+	wantText(t, "the other way round", stderr, "golyze: the finding is also judged useful, in "+useful+"; to take a judgment back, delete its file\n")
+	// What no longer counts contradicts nothing.
+	change(t, rulesFile, "for debugging", "for tests")
+	_, stderr = judge("--useful")
+	wantText(t, "after a change of the rule", stderr, "")
+
+	put(t, map[string]string{".golyze/feedback/0123456789ab.yaml": "rule: [\n"})
+	if _, stderr := judge("--useful"); !strings.HasPrefix(stderr, "golyze: cannot tell whether the finding has another judgment: ") {
+		t.Errorf("beside a file that golyze cannot read: %q", stderr)
+	}
+}
+
 func TestFeedbackOfABuiltInRule(t *testing.T) {
 	const rule = "govet/unusedresult"
 	judgedModule(t, nil)

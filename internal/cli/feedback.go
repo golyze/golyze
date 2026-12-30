@@ -545,13 +545,34 @@ func setupFeedback(fs *flag.FlagSet) runFunc {
 			}
 			g.Golyze = version()
 		}
+		judged, unread := j.judged()
 		path, err := baseline.AddJudgment(root, g)
 		if err != nil {
 			return fail(err)
 		}
 		fmt.Fprintf(inv.stdout, "wrote %s\n", escape.Text(relativeTo(dir)(path)))
+		if unread != nil {
+			// The new judgment needs none of the others.
+			fmt.Fprintf(inv.stderr, "golyze: cannot tell whether the finding has another judgment: %s\n", escape.Line(unread.Error()))
+			return 0
+		}
+		sayOther(inv.stderr, g, judged[at], relativeTo(dir))
 		return 0
 	}
+}
+
+// sayOther names the judgments of a finding that contradict a new one, which
+// replaces none of them.
+func sayOther(w io.Writer, g baseline.Judgment, before []baseline.Judgment, rel func(string) string) {
+	other := slices.DeleteFunc(slices.Clone(before), func(b baseline.Judgment) bool { return b.Useful == g.Useful })
+	if len(other) == 0 {
+		return
+	}
+	var files []string
+	for _, b := range other {
+		files = append(files, escape.Text(rel(b.Path)))
+	}
+	fmt.Fprintf(w, "golyze: the finding is also judged %s, in %s; to take a judgment back, delete its file\n", verdicts(other), strings.Join(files, " and "))
 }
 
 // fromRoot is the path of a file of the module from its root, with slashes,
