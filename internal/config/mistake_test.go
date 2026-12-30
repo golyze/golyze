@@ -15,6 +15,9 @@ var goType = regexp.MustCompile(`struct \{|map\[|\[\]|interface \{|\bconfig\.|\b
 // oneEach ends the error for an entry of tags that is not one build tag.
 const oneEach = "write each tag as its own entry, without spaces, commas or quotes"
 
+// asBuilds ends the error for a value of builds that is not a mapping.
+const asBuilds = ", as in builds: {default: {tags: [integration]}}"
+
 // noClass ends the error for a glob with a bracket.
 const noClass = ", but [ab] is not supported: write {a,b}, or ? for such a character in a name"
 
@@ -40,6 +43,8 @@ func keys(t reflect.Type, path string) []string {
 }
 
 func TestMistakes(t *testing.T) {
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOENV", "off")
 	const top = "extends, rules, overrides, ignores or builds"
 	// By the key that has the mistake, "" being the file. want follows the
 	// name of the file.
@@ -111,8 +116,12 @@ func TestMistakes(t *testing.T) {
 			{"ignores: ['api/\\[id\\].go']", `: ignores: line 1: the glob "api/\[id\].go" has a [` + noClass},
 		},
 		"builds": {
-			{"builds: [a]", ":1: builds: want a mapping"},
-			{"builds:\n  linux: a", ":2: builds: linux: want a mapping"},
+			{"builds: [a]", ":1: builds: want a mapping" + asBuilds},
+			{"builds:\n  linux: a", ":2: builds: linux: want a mapping" + asBuilds},
+			{"builds: {tags: [integration]}", ":1: builds: tags: want a mapping" + asBuilds},
+			// Read after decoding.
+			{"builds:\n  default: {}\n  integration: {tags: [integration]}", ":3: builds: integration: builds can have one entry today: keep only default, and run GOFLAGS=-tags=integration golyze run for integration"},
+			{"builds:\n  b: {tags: [x, y]}\n  a: {}\n  c: {tags: [z]}", ":3: builds: a: builds can have one entry today: keep only b, and run GOFLAGS=-tags= golyze run for a, GOFLAGS=-tags=z golyze run for c"},
 			{"rules:\n  a/x: error\nbuilds:\n  linux: {os: linux}", `:4: builds: linux: unknown key "os" (want tags)`},
 			{"x: &a {os: linux}\nbuilds:\n  linux:\n    <<: *a", `:1: unknown key "x" (want ` + top + ")"},
 			{"builds:\n  linux:\n    <<: {os: linux}", `:3: builds: linux: unknown key "os" (want tags)`},
