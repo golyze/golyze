@@ -709,13 +709,20 @@ func decodeListing(r io.Reader) ([]*listed, error) {
 			return nil, fmt.Errorf("go list output: %w", err)
 		}
 		if l.DepOnly {
-			// The own lister does not read the tests of a dependency, and no
-			// result needs them.
-			l.TestEmbedPatterns, l.XTestEmbedPatterns = nil, nil
+			l.dropTests()
 		}
 		all = append(all, &l)
 	}
 	return all, nil
+}
+
+// dropTests takes what l has of the tests of a dependency out of it. No result needs
+// them, and the own lister reads them only if the package is also linted. A name that
+// one lister leaves in is in the hash of the package, and the next run, by the other
+// lister, lints all that depends on it again.
+func (l *listed) dropTests() {
+	l.TestEmbedPatterns, l.XTestEmbedPatterns = nil, nil
+	l.IgnoredGoFiles = slices.DeleteFunc(slices.Clone(l.IgnoredGoFiles), func(f string) bool { return strings.HasSuffix(f, "_test.go") })
 }
 
 func build(all []*listed, tests bool, edited map[string]string) *Graph {

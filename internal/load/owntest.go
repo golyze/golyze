@@ -84,6 +84,9 @@ func (l *ownLister) output(matched []*ownPkg) ([]*listed, error) {
 	for _, n := range all {
 		r := n.rec
 		r.DepOnly = !cmdline[n]
+		if r.DepOnly {
+			r.dropTests()
+		}
 		r.Imports = nil
 		r.ImportMap = nil
 		idx := make([]int, len(n.raw))
