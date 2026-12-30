@@ -55,8 +55,9 @@ func (e Entry) plain() bool { return plain(e.Dir) && plain(e.Decl) && plain(e.Fi
 // whose declaration is gone from the module, or that name no file. Each is there once,
 // for the entry of the same declaration in another file, or else for the one with the
 // most similar number and name. found has the numbers of the code that the run
-// linted.
-func (r *Record) Renamed(above, found Counts) []Renamed {
+// linted. absent reports whether the file of an entry is only left out of the working
+// tree.
+func (r *Record) Renamed(above, found Counts, absent func(Entry) bool) []Renamed {
 	if escape.Needed(r.root) {
 		return nil // it can be part of the command
 	}
@@ -88,7 +89,7 @@ func (r *Record) Renamed(above, found Counts) []Renamed {
 		if sources[old.Dir] == nil {
 			sources[old.Dir] = ReadSource(r.root, old.Dir)
 		}
-		if sources[old.Dir].Has(old) {
+		if sources[old.Dir].Has(old) || absent(old) {
 			continue
 		}
 		for _, e := range wanted[old.Rule] {

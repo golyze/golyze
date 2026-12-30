@@ -42,6 +42,11 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 	return read
 }
 
+// absent is Absent, also when it is nil.
+func (o Options) absent(module string, e baseline.Entry) bool {
+	return o.Absent != nil && o.Absent(module, e)
+}
+
 // modulePackages lists the directories of the targets, by that of their module.
 func modulePackages(g *load.Graph) map[string][]string {
 	out := map[string][]string{}
@@ -56,8 +61,8 @@ func modulePackages(g *load.Graph) map[string][]string {
 // hide leaves out, of the findings to report, those of the entries that are
 // within their allowance, and returns those too, and what the entries
 // that it leaves may have been before. counted has all the findings of the
-// packages, also when only a file of one is reported.
-func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report.Issue, renamed []baseline.Renamed) {
+// packages, also when only a file of one is reported. absent is Options.absent.
+func (b baselines) hide(reported, counted []report.Issue, absent func(module string, e baseline.Entry) bool) (left, hidden []report.Issue, renamed []baseline.Renamed) {
 	above := map[string]baseline.Counts{}
 	modules, empty := map[string]bool{}, true
 	for module, r := range b {
@@ -86,7 +91,7 @@ func (b baselines) hide(reported, counted []report.Issue) (left, hidden []report
 		}
 	}
 	for _, module := range slices.Sorted(maps.Keys(b)) {
-		renamed = append(renamed, b[module].Renamed(shown[module], found[module])...)
+		renamed = append(renamed, b[module].Renamed(shown[module], found[module], func(e baseline.Entry) bool { return absent(module, e) })...)
 	}
 	return left, hidden, renamed
 }
@@ -110,8 +115,9 @@ func (b baselines) at(renamed []baseline.Renamed, issues []report.Issue) []Renam
 }
 
 // fewer returns, by module, how many recorded violations the code no longer has.
-// see tells what the run could have missed, and is not asked when it has all.
-func (b baselines) fewer(counted []report.Issue, see func() *sight) map[string]baseline.Fewer {
+// see tells what the run could have missed, and is not asked when it has all. absent is
+// Options.absent.
+func (b baselines) fewer(counted []report.Issue, see func() *sight, absent func(module string, e baseline.Entry) bool) map[string]baseline.Fewer {
 	modules := map[string]bool{}
 	for module := range b {
 		modules[module] = true
@@ -131,7 +137,7 @@ func (b baselines) fewer(counted []report.Issue, see func() *sight) map[string]b
 				}
 				misses = s.missing(module)
 			}
-			if !misses(e) {
+			if !misses(e) && !absent(module, e) {
 				if out == nil {
 					out = map[string]baseline.Fewer{}
 				}

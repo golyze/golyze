@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -37,18 +38,54 @@ func (r *Repo) LeftOut() *LeftOut {
 	return l
 }
 
-// Has reports whether one of the files has the declaration of an entry in the
-// baseline of a module, or can have it.
-func (l *LeftOut) Has(module string, e baseline.Entry) bool {
+// LeftOutFiles returns a function that reports whether the file of an entry in the baseline
+// of a module is one that git tracks and leaves out of the working tree. It does not look
+// into the file, unlike Has: a partial clone would have to fetch it. It asks git only for
+// a file that is not there.
+func LeftOutFiles() func(module string, e baseline.Entry) bool {
+	of, by := map[string]*LeftOut{}, map[string]*LeftOut{} // by module, and by repository
+	return func(module string, e baseline.Entry) bool {
+		if e.Older() {
+			return false
+		}
+		if _, err := os.Lstat(filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName())); err == nil {
+			return false
+		}
+		l, known := of[module]
+		if !known {
+			if repo, err := OpenForBase(module); err == nil {
+				if by[repo.Root] == nil {
+					by[repo.Root] = repo.LeftOut()
+				}
+				l = by[repo.Root]
+			}
+			of[module] = l
+		}
+		if l == nil {
+			return false
+		}
+		dir, ok := l.dirOf(module, e)
+		return ok && slices.Contains(l.dirs[dir], path.Join(dir, e.FileName()))
+	}
+}
+
+// dirOf returns the directory of an entry in the repository.
+func (l *LeftOut) dirOf(module string, e baseline.Entry) (string, bool) {
 	if len(l.dirs) == 0 {
-		return false
+		return "", false
 	}
 	// Rel resolves the links above a name, and the entry's directory can be gone.
 	top, ok := l.repo.Rel(filepath.Join(module, "go.mod"))
+	return path.Join(path.Dir(top), e.Dir), ok
+}
+
+// Has reports whether one of the files has the declaration of an entry in the
+// baseline of a module, or can have it.
+func (l *LeftOut) Has(module string, e baseline.Entry) bool {
+	dir, ok := l.dirOf(module, e)
 	if !ok {
 		return false
 	}
-	dir := path.Join(path.Dir(top), e.Dir)
 	var names []string
 	for _, name := range l.dirs[dir] {
 		if strings.TrimPrefix(e.Decl, baseline.FileMark) == path.Base(name) {

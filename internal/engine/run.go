@@ -1012,7 +1012,7 @@ func run(o Options) (*Result, error) {
 	var hidden []report.Issue
 	var renamed []baseline.Renamed
 	if o.Baseline {
-		all, hidden, renamed = records.hide(report.OnlyRules(all, only), whole)
+		all, hidden, renamed = records.hide(report.OnlyRules(all, only), whole, o.absent)
 	} else {
 		all = report.OnlyRules(all, only)
 	}
@@ -1032,7 +1032,7 @@ func run(o Options) (*Result, error) {
 		res.sight = see()
 	}
 	if o.Fewer && !o.Part && len(res.Errors) == 0 {
-		res.OfBaseline.Fewer = records.fewer(whole, see)
+		res.OfBaseline.Fewer = records.fewer(whole, see, o.absent)
 	}
 	res.Tags, res.GoBuild, res.Toolchain = lopts.Tags, goBuild(g, lopts.Tags), g.Toolchain
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
@@ -1674,7 +1674,7 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(a)
 	}
 	h.Int(boolInt(o.Within != nil || o.KeepAtImports))
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Absent != nil)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
 	h.String(o.Files).Int(int64(len(o.RaiseGo)))
 	for _, module := range slices.Sorted(maps.Keys(o.RaiseGo)) {
 		h.String(module).String(o.RaiseGo[module])

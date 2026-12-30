@@ -64,9 +64,9 @@ func (e Entry) Anywhere() Entry {
 	return e
 }
 
-// file returns the base name of the file that an entry is about, or "" when it names
+// FileName returns the base name of the file that an entry is about, or "" when it names
 // none.
-func (e Entry) file() string {
+func (e Entry) FileName() string {
 	if e.File != "" {
 		return e.File
 	}
@@ -75,7 +75,7 @@ func (e Entry) file() string {
 }
 
 // Older reports whether an entry of a record names no file, as an older golyze wrote it.
-func (e Entry) Older() bool { return e.file() == "" }
+func (e Entry) Older() bool { return e.FileName() == "" }
 
 // ParseEntry reads what String writes of an entry with a rule.
 func ParseEntry(s string) (Entry, error) {
