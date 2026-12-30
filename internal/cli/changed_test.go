@@ -737,6 +737,46 @@ func TestRunChangedWithAnIgnoredVendorDirectory(t *testing.T) {
 	wantSinceHead(t, 0, none)
 }
 
+// golyze lints no vendored package, whatever the build, so no other build ends the line
+// for a file that this one leaves out. The same holds for testdata that code imports.
+func TestRunChangedSaysNothingOfCodeThatNoBuildLints(t *testing.T) {
+	const left, none, comment = " (excluded by its build constraints)\n", "0 new since HEAD (0 existing not shown)\n", "\n//golyze:ignore govet/printf because\nfunc g() {}\n"
+	for _, work := range []bool{false, true} {
+		t.Run(fmt.Sprintf("go.work %t", work), func(t *testing.T) {
+			changedRepo(t)
+			const ext = " => ./ext\n"
+			files := map[string]string{
+				"go.mod":     "module example.com/m\n\ngo 1.27\n\nrequire example.com/ext v1.0.0\n\nreplace example.com/ext" + ext,
+				"ext/go.mod": "module example.com/ext\n\ngo 1.27\n",
+				"app/ext.go": "package app\n\nimport (\n\t_ \"example.com/ext\"\n\t_ \"example.com/m/testdata/h\"\n)\n",
+				"cmd/a.go":   "package cmd\n", "testdata/h/h.go": "package h\n", "sub/vendor/y/y.go": "package y\n",
+				"vendor/modules.txt":          "# example.com/ext v1.0.0" + ext + "## explicit; go 1.27\nexample.com/ext\n# example.com/ext" + ext,
+				"vendor/example.com/ext/e.go": "package ext\n",
+			}
+			if work {
+				files["go.work"] = "go 1.27\n\nuse .\n"
+				files["vendor/modules.txt"] = "## workspace\n" + files["vendor/modules.txt"]
+			}
+			put(t, files)
+			commitAll(t)
+			put(t, map[string]string{
+				"vendor/example.com/ext/e.go": "package ext\n" + comment, "vendor/example.com/ext/e_plan9.go": "package ext\n",
+				"testdata/h/h.go": "package h\n" + comment, "testdata/h/h_plan9.go": "package h\n", "sub/vendor/y/y_plan9.go": "package y\n",
+			})
+			const one = "0 new since HEAD (1 existing not shown)\n" // that of changedRepo
+			wantSinceHead(t, 0, one)
+			put(t, map[string]string{"cmd/a_plan9.go": "package cmd\n"})
+			wantSinceHead(t, 0, "not checked: cmd/a_plan9.go"+left+one)
+			// As targets, they are linted.
+			for _, target := range []string{"./vendor/example.com/ext", "example.com/ext"} {
+				wantSinceHead(t, 0, "new suppression: vendor/example.com/ext/e.go:3: //golyze:ignore govet/printf because\nnot checked: vendor/example.com/ext/e_plan9.go"+left+none, target)
+			}
+			wantSinceHead(t, 0, "new suppression: testdata/h/h.go:3: //golyze:ignore govet/printf because\nnot checked: testdata/h/h_plan9.go"+left+none, "./testdata/...")
+			wantSinceHead(t, 0, "not checked: sub/vendor/y/y_plan9.go"+left+none, "./sub/vendor/y")
+		})
+	}
+}
+
 func TestRunChangedFollowsAMovedModule(t *testing.T) {
 	for _, work := range []string{"", "go 1.25\n\nuse ./new\n", "go 1.25\n\nuse (\n\t.\n\t./new\n)\n"} {
 		t.Run(work, func(t *testing.T) {
