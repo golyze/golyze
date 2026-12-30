@@ -734,7 +734,7 @@ func TestRunFixLeavesFilesWithLinks(t *testing.T) {
 		}
 	}
 	code, stdout, stderr := run("run", "--fix", "./...", "./linked")
-	if code != 1 || strings.Count(stdout, "fixed: ") != 2 || strings.Contains(stdout, "can be fixed") || !strings.HasPrefix(stderr, "golyze: the fixes of modernize/any are left out at dir/a.go:3, file/a.go:3, linked/a.go:3 and 1 more: it edits a file that golyze does not write") {
+	if code != 1 || strings.Count(stdout, "fixed: ") != 2 || strings.Contains(stdout, "can be fixed") || !strings.HasPrefix(stderr, "golyze: the fixes of modernize/any are left out at dir/a.go:3, file/a.go:3, test/x_test.go:3: it edits a file that golyze does not write") {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantFiles(t, map[string]string{"a.go": anyFixed, "lib/lib.go": anyFixed, "file/a.go": anyParam, "test/x_test.go": anyParam, "dir/a.go": anyParam})
