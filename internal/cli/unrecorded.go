@@ -65,12 +65,15 @@ func (u *nowUnrecorded) find(existing []report.Issue) ([]*unrecordedLine, error)
 		}
 	}
 	shown, hidden := reportedWith(was, recorded)
-	base, behind := u.c.repo.MergeBase(u.c.reference)
-	if behind {
+	fork, err := u.c.repo.Fork(u.c.reference)
+	if err != nil {
+		return nil, err
+	}
+	if fork != nil {
 		// Of the entries that the reference has got since, the branch lost none.
 		hidden = slices.DeleteFunc(hidden, func(is report.Issue) bool {
 			module, e, _ := was.entryOf(is)
-			had := u.c.edits.RecordIn(base.Commit, modules[module])[e] > 0
+			had := u.c.edits.RecordIn(fork.Commit, modules[module])[e] > 0
 			if !had {
 				shown = append(shown, is)
 			}
@@ -84,8 +87,8 @@ func (u *nowUnrecorded) find(existing []report.Issue) ([]*unrecordedLine, error)
 		lost[is] = true
 	}
 	pending = slices.DeleteFunc(pending, func(is report.Issue) bool { return !since[is] || slices.Contains(was.Failed, is.Rule) })
-	if behind {
-		level, done, err := u.levelsAt(base)
+	if fork != nil {
+		level, done, err := u.levelsAt(fork.Reference)
 		if err != nil {
 			return nil, err
 		}
