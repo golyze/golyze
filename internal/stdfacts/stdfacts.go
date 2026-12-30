@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"embed"
+	"encoding/binary"
 	"encoding/gob"
 	"flag"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -187,22 +189,31 @@ func LoadTypes(key string) (*Types, error) {
 	return t, nil
 }
 
-// Package returns the export data of the package with the import path, or
-// nil when the bundle does not have it.
-func (t *Types) Package(importPath string) []byte {
+// Package returns a function that decompresses the export data of the package with the
+// import path, or nil when the bundle does not have it.
+func (t *Types) Package(importPath string) func() ([]byte, error) {
 	z, ok := t.packages[importPath]
 	if !ok {
 		return nil
 	}
-	zr, err := gzip.NewReader(bytes.NewReader(z))
-	if err != nil {
-		return nil
+	return func() ([]byte, error) { return decompress(z) }
+}
+
+// decompressors are used again: a new one allocates 40KB, more than most packages take.
+var decompressors = sync.Pool{New: func() any { return new(gzip.Reader) }}
+
+func decompress(z []byte) ([]byte, error) {
+	zr := decompressors.Get().(*gzip.Reader)
+	defer decompressors.Put(zr)
+	if err := zr.Reset(bytes.NewReader(z)); err != nil {
+		return nil, err
 	}
-	out, err := io.ReadAll(zr)
-	if err != nil {
-		return nil
+	var out bytes.Buffer
+	if len(z) > 4 { // gzip ends with the size
+		out.Grow(int(binary.LittleEndian.Uint32(z[len(z)-4:])) + bytes.MinRead)
 	}
-	return out
+	_, err := out.ReadFrom(zr)
+	return out.Bytes(), err
 }
 
 // WriteTypes encodes export data, by import path, in the form LoadTypes

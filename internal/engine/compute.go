@@ -185,7 +185,7 @@ func (c *computation) run() error {
 		Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
 		// Export data leaves out what importers cannot reach, and a rule that
 		// looks past the references would miss it.
-		StdTypes: func(p *load.Package) []byte { return c.std.typesOf(p, c.cut.far()) },
+		StdTypes: func(p *load.Package) func() ([]byte, error) { return c.std.typesOf(p, c.cut.far()) },
 		StdFacts: func(p *load.Package) ([]byte, bool) { return c.std.factsOf(p, c.roots[p]) },
 		Shipped:  c.std.has,
 		Facts: func(p *load.Package) ([]byte, bool) {

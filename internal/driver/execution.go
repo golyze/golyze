@@ -404,6 +404,10 @@ func (e *execution) parse(n *node) {
 		return
 	}
 	if n.export != nil {
+		var err error
+		if n.exported, err = n.export(); err != nil {
+			e.fail(fmt.Errorf("%s: standard library types: %w", p.ID, err))
+		}
 		return
 	}
 	copts := e.copts
@@ -476,7 +480,7 @@ func (e *execution) readExport(n *node, find func(*load.Package) *node) {
 	pkg := e.std.types[p.PkgPath]
 	var err error
 	if pkg == nil || !pkg.Complete() {
-		pkg, err = gcexportdata.Read(bytes.NewReader(n.export), e.o.Fset, e.std.types, p.PkgPath)
+		pkg, err = gcexportdata.Read(bytes.NewReader(n.exported), e.o.Fset, e.std.types, p.PkgPath)
 		if pkg != nil {
 			// Export data lists as imports only the packages its
 			// API refers to; analyzers that walk Imports (musttag)
@@ -494,7 +498,7 @@ func (e *execution) readExport(n *node, find func(*load.Package) *node) {
 		}
 	}
 	e.std.Unlock()
-	n.export, n.fromExport = nil, true
+	n.export, n.exported, n.fromExport = nil, nil, true
 	if err != nil {
 		e.fail(fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
 	}

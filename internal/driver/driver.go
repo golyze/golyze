@@ -117,10 +117,10 @@ type Options struct {
 	// Prune checks a dependency against only the imports its checked
 	// source refers to, and leaves out packages only such imports reach.
 	Prune bool
-	// StdTypes returns the export data of a standard library package, or
-	// nil. A package with export data, and no facts to compute, is read
+	// StdTypes returns what reads the export data of a standard library package,
+	// at the same time as others, or nil. A package with export data, and no facts to compute, is read
 	// from it instead of being parsed and checked.
-	StdTypes func(p *load.Package) []byte
+	StdTypes func(p *load.Package) func() ([]byte, error)
 	// Skip reports whether the diagnostics in a root's file are dropped
 	// whatever they are. Local analyzers do not see such a file, unless it
 	// holds a line directive.
@@ -261,7 +261,8 @@ func factsAmong(all []*analysis.Analyzer) []*analysis.Analyzer {
 }
 
 type node struct {
-	export     []byte // see Options.StdTypes
+	export     func() ([]byte, error) // see Options.StdTypes
+	exported   []byte                 // what export read
 	fromExport bool
 	unit       *check.Unit
 	root       bool
