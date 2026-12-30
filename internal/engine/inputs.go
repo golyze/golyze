@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
 )
@@ -89,7 +90,9 @@ func (in *listingInputs) mainModuleOf(dir string) string {
 type stampedDirs struct {
 	stamps []dirStamp
 	names  []nameStamp
-	seen   map[string]bool // the directories of stamps
+	seen   map[string]bool // the directories of stamps, and those that cacheDir is for
+	// cacheDir is manifest.CacheDir.
+	cacheDir nameStamp
 	// configs are the .golyze.yaml files in the directories.
 	configs []string
 	// modules are the go.mod files of nested modules, whose ignore directives
@@ -107,7 +110,8 @@ type stampedDirs struct {
 
 // stampDirs records the rule directories and those that go reads to list the
 // packages, whose modification times change when files are added or removed.
-func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
+// cacheDir has the names from before the listing.
+func (in *listingInputs) stampDirs(configs []*config.Config, cacheDir nameStamp) stampedDirs {
 	w := &dirStamper{stampedDirs: stampedDirs{seen: map[string]bool{}}, in: in, roots: mainModuleDirs(in.g), listed: map[string]bool{}, walked: map[string]bool{}}
 	// Rule directories start with a dot, so the walks below skip them.
 	for _, c := range configs {
@@ -141,6 +145,11 @@ func (in *listingInputs) stampDirs(configs []*config.Config) stampedDirs {
 	main := slices.Collect(maps.Keys(w.roots))
 	for _, s := range in.starts {
 		w.roots[s.dir] = w.roots[s.dir] || s.below
+	}
+	// In a module's own directory, a new package can have the name of an entry, as
+	// pkg/db has.
+	if !w.roots[cacheDir.Path] {
+		w.cache = cacheDir
 	}
 	for _, dir := range main {
 		w.walk(dir, true)
@@ -195,9 +204,11 @@ type dirStamper struct {
 	// walked are the directories whose subdirectories are stamped, too. One
 	// that is only in seen still has to be walked when a pattern reaches it.
 	walked map[string]bool
+	cache  nameStamp // becomes cacheDir once a walk reaches it
 }
 
-// stamp records dir, unless it is recorded, and returns what it holds.
+// stamp records dir, unless it is recorded, and returns what it holds, without what
+// golyze stored there.
 func (w *dirStamper) stamp(dir string) []fs.DirEntry {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -206,6 +217,10 @@ func (w *dirStamper) stamp(dir string) []fs.DirEntry {
 	// One that cannot be read is stamped too: its permissions coming back
 	// change what go lists.
 	entries, err := os.ReadDir(dir)
+	if others, ok := cache.Others(w.cache.Path, dir, entries); ok {
+		w.seen[dir], w.cacheDir = true, w.cache
+		return others
+	}
 	if !w.seen[dir] {
 		w.seen[dir] = true
 		w.stamps = append(w.stamps, newDirStamp(dir, fi))

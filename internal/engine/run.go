@@ -60,6 +60,9 @@ type manifest struct {
 	Errors []string
 	Files  []fileStamp
 	Dirs   []dirStamp
+	// CacheDir is set when the cache is in a directory that Dirs would have. Its
+	// names are those of cache.OthersKey: golyze itself changes the modification time.
+	CacheDir nameStamp
 	// Tests is that of the build of the run: with Tags and Configs, what the
 	// next run of edited files need not find again.
 	Tests bool
@@ -166,6 +169,8 @@ func run(o Options) (*Result, error) {
 			store = nil
 		}
 	}
+	// Opening the cache can have made its directory in one that the run stamps.
+	began := time.Now()
 	t, err := resolveTargets(o.Dir, lookup, o.Patterns)
 	if err != nil {
 		return nil, err
@@ -196,6 +201,12 @@ func run(o Options) (*Result, error) {
 		}
 	}
 	manifests = manifests && ed.none()
+	// Before the listing: a modification time does not tell a file that is added
+	// there during the run from an entry that golyze stores.
+	var cacheDir nameStamp
+	if manifests && load.ModuleRoot(o.CacheDir) != "" {
+		cacheDir = nameStamp{o.CacheDir, cache.OthersKey(o.CacheDir)}
+	}
 	PrepareHeap()
 	build := guessBuilds(o.Dir, lookup, t, prev)
 	lopts := load.Options{Dir: o.Dir, Patterns: t.patterns, Tests: build.tests, Tags: build.tags, AsyncCgo: true, Edited: ed.files, TempDir: ed.root}
@@ -349,7 +360,7 @@ func run(o Options) (*Result, error) {
 		ft = newFiles(nil) // reads every file again, for its header
 	}
 	ft.prevHeaders = prevHeaders
-	ft.sources, ft.start, ft.edited = g.Sources, t0, ed
+	ft.sources, ft.start, ft.edited = g.Sources, began, ed
 	inputs := sync.OnceValue(func() *listingInputs { return newListingInputs(g, lopts) })
 	if manifests && !o.Part && len(full.elsewhere) > 0 {
 		// Before another golyze reads them: stamped at the end, a file edited
@@ -391,7 +402,7 @@ func run(o Options) (*Result, error) {
 	go func() {
 		var dirs stampedDirs
 		if manifests {
-			dirs = inputs().stampDirs(full.configs)
+			dirs = inputs().stampDirs(full.configs, cacheDir)
 			ft.hashAll(slices.Concat(dirs.leftOut, dirs.invalid, dirs.modules))
 			dirStamps <- dirs
 		}
@@ -1119,7 +1130,7 @@ func run(o Options) (*Result, error) {
 		m.CHeaders, m.CgoFailed = headers, m.CgoFailed || !known
 		dirs := <-dirStamps
 		m.record(inputs(), ft, full, dirs)
-		if name := cmp.Or(ft.changedFile(), m.changedSince(t0, full.configs)); name != "" {
+		if name := cmp.Or(ft.changedFile(), m.changedSince(began, full.configs)); name != "" {
 			// The stamps have what the file holds now, and the result can be of
 			// what it held before. The manifest of the run before is still right.
 			logf("not kept for the next run: %s changed during this one", name)
@@ -1807,8 +1818,12 @@ func (m *manifest) unchanged() bool {
 	// Beside the stamps, since each answer takes a process.
 	pkgConfig := make(chan bool, 1)
 	go func() { pkgConfig <- load.SamePkgConfig(m.PkgConfig) }()
-	return m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
+	return m.sameCacheDir() && m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
 		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() }) && load.SameHeaders(m.CHeaders) && <-pkgConfig
+}
+
+func (m *manifest) sameCacheDir() bool {
+	return m.CacheDir.Path == "" || cache.OthersKey(m.CacheDir.Path) == m.CacheDir.Names
 }
 
 func (m *manifest) unchangedAmong(files []fileStamp, dirs []dirStamp) bool {
@@ -1890,7 +1905,7 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 	for _, name := range slices.Concat(in.Absent, dirs.absent, s.absent()) {
 		absent[name] = true
 	}
-	m.Dirs = dirs.stamps
+	m.Dirs, m.CacheDir = dirs.stamps, dirs.cacheDir
 	for name := range absent {
 		fi, err := os.Lstat(name)
 		switch {
