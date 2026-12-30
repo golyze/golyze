@@ -80,7 +80,7 @@ func TestOnlyStandardLibraryIsShared(t *testing.T) {
 	list := func() map[string][]string {
 		t.Helper()
 		o := Options{Dir: dir, Patterns: []string{"."}}
-		env, _ := readGoEnv(o)
+		env := ReadGoEnv(o)
 		out, err := listOwn(o, env)
 		if err != nil {
 			t.Fatal(err)

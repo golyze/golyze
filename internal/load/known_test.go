@@ -46,7 +46,7 @@ func TestKnownAfterEdit(t *testing.T) {
 	}
 	writeFiles(t, root, files)
 	o := Options{Dir: filepath.Join(root, "m"), Patterns: []string{"./..."}, Tests: true, Env: append(os.Environ(), "GOWORK=off", "GOFLAGS=")}
-	env, _ := readGoEnv(o)
+	env := ReadGoEnv(o)
 	g, err := Load(o)
 	if err != nil {
 		t.Fatal(err)
