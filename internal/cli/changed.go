@@ -1050,7 +1050,8 @@ type findings struct {
 // line, it does so once more: with the later lines, as the code is judged now, and with
 // its own, for the number of the findings that only the raise shows and for the packages
 // that it breaks. When the change brought files into the build, it lints the code another
-// time with them, for the findings in these files.
+// time with them, for the findings in these files. With a package that does not type-check
+// after a change of `builds`, it asks the code with its own tags.
 func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, ref changed.Reference, run changed.Run, moved move, now conditions, warn func(string)) (*findings, *changed.Tree, error) {
 	run.Was = moved.before(run.Dir)
 	if o.CacheDir != "" {
@@ -1067,7 +1068,7 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 	if err != nil {
 		return nil, nil, err
 	}
-	once := func(toolchain string, more ...string) (*findings, error) {
+	once := func(set func(cmd *exec.Cmd), more ...string) (*findings, error) {
 		if !tree.Module() {
 			return &findings{}, nil // the change made the module
 		}
@@ -1087,9 +1088,7 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 		args = append(args, more...)
 		for len(patterns) > 0 {
 			cmd := tree.Command(exe, slices.Concat(args, []string{"--"}, patterns)...)
-			if toolchain != "" {
-				cmd.Env = append(cmd.Env, "GOTOOLCHAIN="+toolchain+"+auto")
-			}
+			set(cmd)
 			res, err := lintIn(tree, places, o.Log, warn, cmd)
 			if err != nil || len(res.Unmatched) == 0 {
 				return res, err
@@ -1107,10 +1106,7 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 		if err := errors.Join(now.raised.find(tree), now.into.find(tree)); err != nil {
 			return nil, err
 		}
-		later, toolchain := now.raised.later(), ""
-		if len(later) == 0 && len(now.into.Files) == 0 {
-			return once("")
-		}
+		later := now.raised.later()
 		var oldArgs, args []string
 		if len(later) > 0 {
 			lines, err := json.Marshal(later)
@@ -1119,25 +1115,35 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 			}
 			oldArgs, args = []string{"-old-go"}, []string{"-raise-go", string(lines)}
 		}
-		old, err := once("", oldArgs...)
+		asIs := func(*exec.Cmd) {}
+		old, err := once(asIs, oldArgs...)
 		if err != nil {
 			return nil, err
 		}
+		withTags := func(tags []string) (*findings, error) {
+			return once(func(cmd *exec.Cmd) { tree.SetTags(cmd, tags) }, oldArgs...)
+		}
+		if len(later) == 0 && len(now.into.Files) == 0 {
+			return now.into.whereTagsBreak(old, tree, withTags)
+		}
+		inToolchain := asIs
 		// go can have taken another toolchain for the later line, whose standard
 		// library has findings of its own.
 		if len(later) > 0 && old.Toolchain != "" && old.Toolchain != now.raised.now.Toolchain {
-			toolchain = now.raised.now.Toolchain
+			inToolchain = func(cmd *exec.Cmd) {
+				cmd.Env = append(cmd.Env, "GOTOOLCHAIN="+now.raised.now.Toolchain+"+auto")
+			}
 		}
 		res := old
 		if len(later) > 0 {
-			if res, err = once(toolchain, args...); err != nil {
+			if res, err = once(inToolchain, args...); err != nil {
 				return nil, err
 			}
 		}
 		if len(now.into.Files) > 0 {
 			var found *findings
 			if err := tree.With(now.into.IntoBuild, func() (err error) {
-				found, err = once(toolchain, append(args, "-files", now.into.Key())...)
+				found, err = once(inToolchain, append(args, "-files", now.into.Key())...)
 				return err
 			}); err != nil {
 				return nil, err
@@ -1145,7 +1151,7 @@ func lintBefore(o engine.Options, places *changed.Places, repo *changed.Repo, re
 			res = now.into.asItWas(found, res)
 		}
 		res.OldGo = old
-		return res, nil
+		return now.into.whereTagsBreak(res, tree, withTags)
 	}()
 	if err != nil {
 		tree.Close()

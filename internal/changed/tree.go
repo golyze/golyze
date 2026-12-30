@@ -212,6 +212,13 @@ func (t *Tree) Command(name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// SetTags has a Command lint with these build tags, in place of those that the
+// configurations set now.
+func (t *Tree) SetTags(cmd *exec.Cmd, tags []string) {
+	flags, _ := joinQuoted(append(t.goFlags(), "-tags="+strings.Join(tags, ","))) // see sealed
+	cmd.Env = append(cmd.Env, "GOFLAGS="+flags)
+}
+
 // held are the files that a command on the tree inherits. The lock then lasts
 // until Close, or until the command ends when this process is killed before it.
 func (t *Tree) held() []*os.File {

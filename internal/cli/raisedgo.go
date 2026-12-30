@@ -66,18 +66,27 @@ func (r *raisedGo) later() map[string]string {
 // before the change, that they do not now is new. By file, since a directory can also
 // hold a test package that was broken before.
 func (f *findings) withoutConditionsWhereTheyBreak() *findings {
-	if len(f.Untyped) == 0 {
+	return f.withOldFor(f.OldGo, f.Untyped)
+}
+
+// withOldFor returns f with what old has for the files in place of its own.
+func (f *findings) withOldFor(old *findings, files []string) *findings {
+	if len(files) == 0 {
 		return f
 	}
-	broken := map[string]bool{}
-	for _, name := range f.Untyped {
-		broken[name] = true
+	in := map[string]bool{}
+	for _, name := range files {
+		in[name] = true
+	}
+	merge := func(ours, theirs []string) []string {
+		out := slices.DeleteFunc(slices.Clone(ours), func(name string) bool { return in[name] })
+		return append(out, slices.DeleteFunc(slices.Clone(theirs), func(name string) bool { return !in[name] })...)
 	}
 	out := *f
-	out.Untyped = slices.DeleteFunc(slices.Clone(f.OldGo.Untyped), func(name string) bool { return !broken[name] })
-	out.Issues = slices.DeleteFunc(slices.Clone(f.Issues), func(is report.Issue) bool { return broken[is.Pos.Filename] })
-	for _, is := range f.OldGo.Issues {
-		if broken[is.Pos.Filename] {
+	out.Untyped = merge(f.Untyped, old.Untyped)
+	out.Issues = slices.DeleteFunc(slices.Clone(f.Issues), func(is report.Issue) bool { return in[is.Pos.Filename] })
+	for _, is := range old.Issues {
+		if in[is.Pos.Filename] {
 			out.Issues = append(out.Issues, is)
 		}
 	}
@@ -89,7 +98,12 @@ func (f *findings) withoutConditionsWhereTheyBreak() *findings {
 // that withoutConditionsWhereTheyBreak is about: a finding that depends on facts of that
 // one is missing in f.
 func (f *findings) withOldWhereImportsBreak() *findings {
-	if len(f.ImportsUntyped) == 0 {
+	return f.withOldAsWellFor(f.OldGo, f.ImportsUntyped)
+}
+
+// withOldAsWellFor returns f with what only old has for the files.
+func (f *findings) withOldAsWellFor(old *findings, files []string) *findings {
+	if len(files) == 0 {
 		return f
 	}
 	type place struct {
@@ -101,7 +115,7 @@ func (f *findings) withOldWhereImportsBreak() *findings {
 		return place{is.Pos.Filename, is.Pos.Line, is.Pos.Column, is.Rule}
 	}
 	affected := map[string]bool{}
-	for _, name := range f.ImportsUntyped {
+	for _, name := range files {
 		affected[name] = true
 	}
 	have := map[place]int{}
@@ -110,7 +124,7 @@ func (f *findings) withOldWhereImportsBreak() *findings {
 	}
 	out := *f
 	out.Issues = slices.Clone(f.Issues)
-	for _, is := range f.OldGo.Issues {
+	for _, is := range old.Issues {
 		if !affected[is.Pos.Filename] {
 			continue
 		}
