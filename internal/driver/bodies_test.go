@@ -75,7 +75,11 @@ func TestStdFactNames(t *testing.T) {
 					}
 					pkg := imports[path]
 					if pkg == nil || !pkg.Complete() {
-						if pkg, err = gcexportdata.Read(bytes.NewReader(exports.Package(path)), fset, imports, path); err != nil {
+						data, err := exports.Package(path)()
+						if err != nil {
+							t.Fatal(err)
+						}
+						if pkg, err = gcexportdata.Read(bytes.NewReader(data), fset, imports, path); err != nil {
 							t.Fatal(err)
 						}
 					}

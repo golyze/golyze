@@ -37,7 +37,7 @@ func TestExportDataRefersToCheckedPackages(t *testing.T) {
 	}
 	res := Run(g, Options{
 		Fset: token.NewFileSet(), Roots: g.Roots, Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]),
-		StdTypes: func(p *load.Package) []byte {
+		StdTypes: func(p *load.Package) func() ([]byte, error) {
 			if p.PkgPath == "net" {
 				return nil
 			}

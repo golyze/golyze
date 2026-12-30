@@ -18,9 +18,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/golyze/golyze/internal/gocmd"
@@ -725,61 +727,85 @@ func (l *listed) dropTests() {
 	l.IgnoredGoFiles = slices.DeleteFunc(slices.Clone(l.IgnoredGoFiles), func(f string) bool { return strings.HasSuffix(f, "_test.go") })
 }
 
+// asPackage is the package of a listing, without the others that it imports.
+func (l *listed) asPackage() *Package {
+	p := &Package{
+		ID:        l.ImportPath,
+		PkgPath:   pkgPath(l.ImportPath),
+		Name:      l.Name,
+		Dir:       l.Dir,
+		Module:    l.Module,
+		Standard:  l.Standard,
+		ForTest:   l.ForTest,
+		Target:    !l.DepOnly,
+		ImportMap: map[string]string{},
+	}
+	abs := func(files ...[]string) []string {
+		n := 0
+		for _, fs := range files {
+			n += len(fs)
+		}
+		if n == 0 {
+			return nil
+		}
+		out := make([]string, 0, n)
+		for _, fs := range files {
+			for _, f := range fs {
+				if !filepath.IsAbs(f) {
+					f = filepath.Join(l.Dir, f)
+				}
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	// Cgo files are type-checked as written, with `import "C"` faked:
+	// running cgo for CompiledGoFiles would compile C code.
+	p.Sources = abs(l.GoFiles, l.CgoFiles)
+	p.cgo = cgoInfo{files: abs(l.CgoFiles), cflags: l.CgoCFLAGS, cppflags: l.CgoCPPFLAGS, pkgConfig: l.CgoPkgConfig}
+	p.Cgo = len(l.CgoFiles) > 0
+	p.OtherFiles = abs(l.CFiles, l.CXXFiles, l.MFiles, l.HFiles, l.FFiles, l.SFiles, l.SwigFiles, l.SwigCXXFiles, l.SysoFiles)
+	p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)
+	p.Invalid = abs(l.InvalidGoFiles)
+	p.Embed = abs(l.EmbedFiles)
+	p.EmbedPatterns = slices.Concat(l.EmbedPatterns, l.TestEmbedPatterns, l.XTestEmbedPatterns)
+	if l.Error != nil {
+		p.Errors = append(p.Errors, l.Error.Err)
+	}
+	for _, imp := range l.Imports {
+		p.ImportMap[imp] = imp
+	}
+	src := map[string]string{}
+	for s, id := range l.ImportMap {
+		p.ImportMap[s] = id
+		src[id] = s
+	}
+	for _, imp := range l.Imports {
+		if s, ok := src[imp]; ok {
+			imp = s
+		}
+		p.SrcImports = append(p.SrcImports, imp)
+	}
+	slices.Sort(p.SrcImports)
+	p.SrcImports = slices.Compact(p.SrcImports)
+	return p
+}
+
 func build(all []*listed, tests bool, edited map[string]string) *Graph {
 	g := &Graph{ByID: make(map[string]*Package, len(all)), listed: all}
-	for _, l := range all {
-		p := &Package{
-			ID:        l.ImportPath,
-			PkgPath:   pkgPath(l.ImportPath),
-			Name:      l.Name,
-			Dir:       l.Dir,
-			Module:    l.Module,
-			Standard:  l.Standard,
-			ForTest:   l.ForTest,
-			Target:    !l.DepOnly,
-			ImportMap: map[string]string{},
-		}
-		abs := func(files ...[]string) []string {
-			var out []string
-			for _, fs := range files {
-				for _, f := range fs {
-					if !filepath.IsAbs(f) {
-						f = filepath.Join(l.Dir, f)
-					}
-					out = append(out, f)
-				}
+	// Nothing else can run until the graph is there, so all CPUs work on it.
+	packages := make([]*Package, len(all))
+	var wg sync.WaitGroup
+	size := len(all)/runtime.GOMAXPROCS(0) + 1
+	for from := 0; from < len(all); from += size {
+		wg.Go(func() {
+			for i := from; i < min(from+size, len(all)); i++ {
+				packages[i] = all[i].asPackage()
 			}
-			return out
-		}
-		// Cgo files are type-checked as written, with `import "C"` faked:
-		// running cgo for CompiledGoFiles would compile C code.
-		p.Sources = abs(l.GoFiles, l.CgoFiles)
-		p.cgo = cgoInfo{files: abs(l.CgoFiles), cflags: l.CgoCFLAGS, cppflags: l.CgoCPPFLAGS, pkgConfig: l.CgoPkgConfig}
-		p.Cgo = len(l.CgoFiles) > 0
-		p.OtherFiles = abs(l.CFiles, l.CXXFiles, l.MFiles, l.HFiles, l.FFiles, l.SFiles, l.SwigFiles, l.SwigCXXFiles, l.SysoFiles)
-		p.Ignored = abs(l.IgnoredGoFiles, l.IgnoredOtherFiles)
-		p.Invalid = abs(l.InvalidGoFiles)
-		p.Embed = abs(l.EmbedFiles)
-		p.EmbedPatterns = slices.Concat(l.EmbedPatterns, l.TestEmbedPatterns, l.XTestEmbedPatterns)
-		if l.Error != nil {
-			p.Errors = append(p.Errors, l.Error.Err)
-		}
-		for _, imp := range l.Imports {
-			p.ImportMap[imp] = imp
-		}
-		src := map[string]string{}
-		for s, id := range l.ImportMap {
-			p.ImportMap[s] = id
-			src[id] = s
-		}
-		for _, imp := range l.Imports {
-			if s, ok := src[imp]; ok {
-				imp = s
-			}
-			p.SrcImports = append(p.SrcImports, imp)
-		}
-		slices.Sort(p.SrcImports)
-		p.SrcImports = slices.Compact(p.SrcImports)
+		})
+	}
+	wg.Wait()
+	for _, p := range packages {
 		g.ByID[p.ID] = p
 	}
 	toolchain := toolchainVersion(all)
@@ -923,7 +949,17 @@ func mergeCopies(g *Graph) {
 	key := make(map[*Package]string, len(g.Packages))
 	first := map[string]int{}
 	rep := map[string]*Package{}
+	paths := map[string]int{}
+	for _, p := range g.Packages {
+		paths[p.PkgPath]++
+	}
 	for i, p := range g.Packages {
+		if paths[p.PkgPath] == 1 {
+			// It has no copy, so nothing else in it needs to be compared.
+			key[p] = "id:" + p.ID
+			first[key[p]], rep[key[p]] = i, p
+			continue
+		}
 		h := sha256.New()
 		var refused []string
 		for _, path := range slices.Sorted(maps.Keys(p.refused)) {

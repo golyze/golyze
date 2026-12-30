@@ -93,9 +93,9 @@ func (s *standardLibrary) factsOf(p *load.Package, linted bool) ([]byte, bool) {
 	return facts, ok
 }
 
-// typesOf returns the export data of p, or nil. far: a rule looks past what the source
+// typesOf returns what reads the export data of p, or nil. far: a rule looks past what the source
 // refers to.
-func (s *standardLibrary) typesOf(p *load.Package, far bool) []byte {
+func (s *standardLibrary) typesOf(p *load.Package, far bool) func() ([]byte, error) {
 	if s.types == nil || p.ForTest != "" || p.RunsCgo || s.unknown && far {
 		return nil
 	}

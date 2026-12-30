@@ -632,6 +632,40 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: less runs alone between the listing and the analysis
+
+An execution trace shows one busy CPU of four between the end of the listing and the
+start of the analysis, for about 0.1s on helm. Two parts of it now use all CPUs, and one
+does less:
+
+- The types of the standard library that golyze carries were decompressed one after the
+  other while the work was planned (23ms on helm). Each is now decompressed in the task
+  that would parse the package, and not at all when the package is not needed. The
+  decompressors are used again.
+- The packages of the graph are made from the listing in parallel.
+- Copies of packages that only a test needs are merged by a hash of all that is in them.
+  A package whose import path occurs once has no copy and is no longer hashed.
+
+Cold runs with `golyze:recommended` that take turns with the previous commit, 4 CPUs on
+linux/amd64, medians of 9 to 15:
+
+| Repository | before | after |
+|---|---|---|
+| zap | 188ms | 172ms |
+| echo | 360ms | 339ms |
+| river | 472ms | 443ms |
+| caddy | 717ms | 696ms |
+| rclone | 1.87s | 1.78s |
+| gh-cli | 1.31s | 1.25s |
+| helm | 855ms | 859ms |
+| coredns | 951ms | 949ms |
+
+The findings are the same on the 10 modules compared.
+
+Not adopted: starting to parse a dependency as soon as one needed importer refers to it,
+where it waits for all its importers now. The CPUs are busy by then anyway, and the times
+did not change.
+
 ### 2026-12-30: packages are listed with more of the work at the same time
 
 On an empty cache golyze's own lister takes 20 to 30% of a run with
