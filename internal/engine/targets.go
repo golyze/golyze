@@ -603,7 +603,8 @@ func sameFile(name string, info fs.FileInfo) bool {
 func (t *targets) isNamed(name string) bool {
 	named, ok := t.named[name]
 	if !ok {
-		named = slices.ContainsFunc(t.files, func(f namedFile) bool { return sameFile(name, f.info) })
+		// A link to a file of another package is a file of its own there.
+		named = slices.ContainsFunc(t.files, func(f namedFile) bool { return sameFile(name, f.info) && sameDir(filepath.Dir(name), f.dir) })
 		t.named[name] = named
 	}
 	return named

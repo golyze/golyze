@@ -2,7 +2,7 @@
 
 [`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`, with a [record](#old-violations) of the violations that the code already has.
 
-Each file uses the nearest `.golyze.yaml`, in its directory or above it. Where the path goes through a symbolic link, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [Presets](#presets) says what is in it.
+Each file uses the nearest `.golyze.yaml`, in its directory or above it. A [target through a symbolic link](cli.md#targets) to a directory of the repository has the one of that directory. Where the path goes through another link, such as one that leads into the repository or out of it, a `.golyze.yaml` above the path as written wins, and without one, golyze looks above the directory that the link leads to. A file without one gets `golyze:recommended`. [Presets](#presets) says what is in it.
 
 ```yaml
 extends:

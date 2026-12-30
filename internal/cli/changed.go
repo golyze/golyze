@@ -295,9 +295,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if err != nil {
 		return nil, err
 	}
-	if o.Patterns, err = throughLinks(repo, dir, o.Patterns); err != nil {
-		return nil, err
-	}
 	c := &comparison{reference: ref}
 	warn := &warnings{w: o.Warn, reference: c.reference.Name, seen: map[string]bool{}}
 	o.Warn = warn
@@ -745,45 +742,6 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 		return nil, err
 	}
 	return c, nil
-}
-
-// throughLinks returns the targets of a run in dir, a path without symbolic
-// links, with those that lead to another directory of the repository
-// through a link named by it. The run lints that directory too, and would see
-// the files behind the link as others, which the reference does not have.
-func throughLinks(repo *changed.Repo, dir string, args []string) ([]string, error) {
-	out := slices.Clone(args)
-	for i, arg := range args {
-		at := arg
-		if !filepath.IsAbs(at) {
-			at = filepath.Join(dir, arg)
-		}
-		fi, err := os.Stat(at)
-		if arg == "" || err != nil {
-			continue // not a path
-		}
-		// A file that is a link is in the package beside it.
-		parent, name := at, ""
-		if !fi.IsDir() {
-			parent, name = filepath.Dir(at), filepath.Base(at)
-		}
-		to, err := filepath.EvalSymlinks(parent)
-		if err != nil {
-			return nil, err
-		}
-		was, ok := repo.Rel(parent)
-		now, in := repo.Rel(to)
-		if !ok || !in || was == now {
-			continue
-		}
-		to = filepath.Join(to, name)
-		if rel, err := filepath.Rel(dir, to); err == nil && filepath.IsLocal(rel) {
-			out[i] = "." + string(filepath.Separator) + rel
-		} else {
-			out[i] = to
-		}
-	}
-	return out, nil
 }
 
 // unparsed returns those of the files whose package did not parse. It is asked

@@ -205,10 +205,11 @@ const fixedName = "internal-fixed"
 
 // fixedCommand is runCommand after the fixes were written.
 var fixedCommand = command{
-	name:    fixedName,
-	usage:   "golyze internal-fixed [flags] [packages or files]",
-	hidden:  true,
-	maxArgs: anyArgs,
+	takesPaths: runCommand.takesPaths,
+	name:       fixedName,
+	usage:      "golyze internal-fixed [flags] [packages or files]",
+	hidden:     true,
+	maxArgs:    anyArgs,
 	setup: func(fs *flag.FlagSet) runFunc {
 		inFD := fs.Int("in", 0, "file descriptor to read what was fixed from, and whose end ends this process")
 		return setupRunAfter(fs, func() (*afterFixes, error) {
