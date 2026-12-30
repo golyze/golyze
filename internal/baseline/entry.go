@@ -29,6 +29,17 @@ type Entry struct {
 	Rule string
 }
 
+// Compare orders entries by directory, and in it by declaration and rule.
+func (e Entry) Compare(o Entry) int {
+	test := func(t bool) int {
+		if t {
+			return 1
+		}
+		return 0
+	}
+	return cmp.Or(cmp.Compare(e.Dir, o.Dir), test(e.Test)-test(o.Test), cmp.Compare(e.Decl, o.Decl), cmp.Compare(e.File, o.File), cmp.Compare(e.Rule, o.Rule))
+}
+
 const testMark = " [test]"
 
 // String writes the entry as judgments have it, such as

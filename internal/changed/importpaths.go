@@ -1,10 +1,12 @@
 package changed
 
 import (
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -40,7 +42,9 @@ func (r *Repo) renamedPaths(ref Reference, d *Diff) (importPaths, error) {
 		data, _ := os.ReadFile(filepath.Join(r.Root, dir, "go.mod"))
 		return modfile.ModulePath(data)
 	}
-	for name, f := range d.files {
+	// Sorted, since two modules can have had one path.
+	for _, name := range slices.Sorted(maps.Keys(d.files)) {
+		f := d.files[name]
 		if path.Base(name) != "go.mod" || f.old == "" || path.Base(f.old) != "go.mod" {
 			continue
 		}
@@ -60,7 +64,8 @@ func (r *Repo) renamedPaths(ref Reference, d *Diff) (importPaths, error) {
 		}
 		return dir, true
 	}
-	for from, to := range m.to {
+	for _, from := range slices.Sorted(maps.Keys(m.to)) {
+		to := m.to[from]
 		oldMod, ok := above(from, func(dir string) bool { return m.hasMod[dir] })
 		newMod, okNow := above(to, func(dir string) bool { return isFile(filepath.Join(r.Root, dir, "go.mod")) })
 		if !ok || !okNow {

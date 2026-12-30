@@ -262,7 +262,7 @@ func allowed(trusted []string, dir, real string, edited map[string][]byte) error
 	if now, ok := trusts(trusted, dir); !ok || now != real {
 		return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", dir)
 	}
-	for path := range edited {
+	for _, path := range slices.Sorted(maps.Keys(edited)) {
 		root := load.ModuleRoot(filepath.Dir(path))
 		if now, ok := trusts(trusted, root); !ok || now != root || !below(root, filepath.Dir(path)) {
 			return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", filepath.Dir(path))

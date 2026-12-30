@@ -384,7 +384,7 @@ func (r *renamer) at(path string) string { return spelledIn(r.edits, path) }
 
 func spelledIn(edits map[string]fix.File, path string) string {
 	path = pathname.Real(path)
-	for name := range edits {
+	for _, name := range slices.Sorted(maps.Keys(edits)) {
 		if name != path && strings.EqualFold(name, path) && pathname.Same(name, path) {
 			return name
 		}
@@ -663,7 +663,7 @@ func (r *renamer) editRecords() error {
 			return err
 		}
 		mine := map[string]bool{} // the package directories where the rule is the renamed one
-		for e := range record.Violations {
+		for _, e := range slices.SortedFunc(maps.Keys(record.Violations), baseline.Entry.Compare) {
 			if e.Rule != r.old && e.Rule != r.new {
 				continue
 			}

@@ -93,9 +93,9 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			}
 		}
 		since.load = func(module string) (*baseline.Record, error) {
-			for named, r := range records {
-				if pathname.Same(named, module) {
-					return r, nil
+			for _, dir := range named {
+				if pathname.Same(dir, module) {
+					return records[dir], nil
 				}
 			}
 			return baseline.Load(module)
@@ -994,7 +994,10 @@ func (u *moduleUpdate) changes() (more, fewer, moved baseline.Counts) {
 			fewer[e] = n - u.want[e]
 		}
 	}
-	for e, n := range u.record.Above(u.want) {
+	above := u.record.Above(u.want)
+	// Two new entries can want the place of the same old one.
+	for _, e := range slices.SortedFunc(maps.Keys(above), baseline.Entry.Compare) {
+		n := above[e]
 		was := []baseline.Entry{e.Anywhere()} // of an older golyze
 		if u.change != nil {
 			if old, ok := u.change.edits.MovedFrom(u.dir, e); ok {

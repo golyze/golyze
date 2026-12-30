@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,7 +74,7 @@ func numbers(t *testing.T, state string) string {
 	if err := json.Unmarshal(data, &all); err != nil || len(all) != 1 {
 		t.Fatalf("%v: %s", err, data)
 	}
-	for _, n := range all {
+	for n := range maps.Values(all) {
 		return strings.Trim(regexp.MustCompile(`"[a-z-]+":(0|\[\]),?`).ReplaceAllString(string(n), ""), "{},")
 	}
 	return ""
