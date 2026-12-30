@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 )
@@ -132,7 +133,7 @@ func printShown(w io.Writer, s *engine.Shown, path string, rel func(string) stri
 func formatPlace(p engine.Place, rel func(string) string) string {
 	// Not by the line: a file of the repository must be escaped even when its
 	// line is unknown.
-	if p.Source == "" || strings.HasPrefix(p.Source, "golyze:") {
+	if p.Source == "" || config.IsPreset(p.Source) {
 		return escape.Text(p.Source)
 	}
 	out := rel(p.Source)

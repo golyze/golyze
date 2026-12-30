@@ -388,7 +388,7 @@ func (c *Configs) needs(name string) []string {
 		}
 	case strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml"):
 		for _, e := range config.Extends(data) {
-			if !strings.HasPrefix(e, "golyze:") {
+			if !config.IsPreset(e) {
 				add(e)
 			}
 		}

@@ -102,7 +102,7 @@ func moduleFile(dir string) *modfile.File {
 func setting(c *config.Config, id string) []report.RuleEntry {
 	var out []report.RuleEntry
 	add := func(r config.Rule) {
-		if r.Source != "" && !strings.HasPrefix(r.Source, "golyze:") {
+		if r.Source != "" && !config.IsPreset(r.Source) {
 			out = append(out, report.RuleEntry{Filename: r.Source, Line: r.Line})
 		}
 	}

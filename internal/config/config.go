@@ -137,10 +137,13 @@ type file struct {
 		Files []string             `yaml:"files"`
 		Rules map[string]ruleValue `yaml:"rules"`
 	} `yaml:"overrides"`
-	Ignores []string `yaml:"ignores"`
-	Builds  map[string]struct {
-		Tags []string `yaml:"tags"`
-	} `yaml:"builds"`
+	Ignores []string             `yaml:"ignores"`
+	Builds  map[string]fileBuild `yaml:"builds"`
+}
+
+// fileBuild is an entry of builds.
+type fileBuild struct {
+	Tags []string `yaml:"tags"`
 }
 
 // Override applies rules to the files its globs match.
@@ -282,21 +285,9 @@ func load(path string, from source, stack []string, by string) (*Config, error) 
 
 // parse reads the content of the file at path, the last of stack.
 func parse(path string, data []byte, from source, stack []string) (*Config, error) {
-	var f file
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	switch err := dec.Decode(&f); {
-	case errors.Is(err, io.EOF):
-	case err != nil:
-		return nil, explain(path, data, err)
-	default:
-		line, err := yamldoc.Second(dec)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %v", path, err)
-		}
-		if line != 0 {
-			return nil, fmt.Errorf("%s:%d: a second YAML document: a configuration file holds one", path, line)
-		}
+	f, err := decode(path, data)
+	if err != nil {
+		return nil, err
 	}
 	lines, err := readLines(data)
 	if err != nil {
@@ -310,61 +301,17 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		if i < len(lines.extends) {
 			at = fmt.Sprintf("%s:%d", path, lines.extends[i])
 		}
-		var base *Config
-		switch {
-		case strings.HasPrefix(e, "golyze:"):
-			rules, err := from.presets(e)
-			if err != nil {
-				return nil, fmt.Errorf("%s: extends: %v", at, err)
-			}
-			base = &Config{Rules: rules}
-		default:
-			p, ok := extended(dir, e)
-			if !ok {
-				return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(e), escape.Text(wrongExtends(e, dir, from)))
-			}
-			if base, err = load(lettercase.OnDisk(p), from, stack, at); err != nil {
-				return nil, err
-			}
+		base, err := loadBase(e, dir, at, from, stack)
+		if err != nil {
+			return nil, err
 		}
-		for id, r := range base.Rules {
-			// Of two files of extends that set a rule, the first applies again
-			// without the second.
-			if prev, ok := c.Rules[id]; ok && !strings.HasPrefix(prev.Source, "golyze:") {
-				r = r.replacing(prev)
-			}
-			c.Rules[id] = r
-		}
-		c.Overrides = append(c.Overrides, base.Overrides...)
-		if base.Ignores != nil {
-			c.Ignores, c.ignoresDir = base.Ignores, base.ignoresDir
-		}
-		if base.tags != nil {
-			c.tags = base.tags
-		}
-		for _, dir := range base.RuleDirs { // that of a file beside another one is the same
-			if !slices.Contains(c.RuleDirs, dir) {
-				c.RuleDirs = append(c.RuleDirs, dir)
-			}
-		}
-		c.Files = append(c.Files, base.Files...)
-		if c.read == nil {
-			c.read = base.read
-		} else {
-			maps.Copy(c.read, base.read)
-		}
+		c.inherit(base)
 	}
 	rules, err := convertRules(f.Rules, path, lines.rules, false)
 	if err != nil {
 		return nil, err
 	}
-	for id, r := range rules {
-		base, ok := c.Rules[id]
-		if ok && !strings.HasPrefix(base.Source, "golyze:") {
-			r = r.replacing(base)
-		}
-		c.Rules[id] = r
-	}
+	c.setRules(rules)
 	for i, o := range f.Overrides {
 		if len(o.Files) == 0 {
 			return nil, fmt.Errorf("%s: overrides[%d]: files is required", path, i)
@@ -389,30 +336,124 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		}
 		c.ignoresDir = globsIn
 	}
-	for _, at := range lines.builds {
-		for i, tag := range f.Builds[at.name].Tags {
+	if err := c.setBuilds(f.Builds, lines.builds); err != nil {
+		return nil, err
+	}
+	rd := RuleDir(path)
+	// A directory that cannot be looked at stays, for loading its rules to say
+	// why: leaving it out reports them as unknown, or not at all.
+	fi, err := os.Stat(rd)
+	if err == nil && fi.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+		c.RuleDirs = append([]string{rd}, slices.DeleteFunc(c.RuleDirs, func(dir string) bool { return dir == rd })...)
+	}
+	return c, nil
+}
+
+// decode returns the one YAML document of a configuration file.
+func decode(path string, data []byte) (file, error) {
+	var f file
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	switch err := dec.Decode(&f); {
+	case errors.Is(err, io.EOF):
+	case err != nil:
+		return f, explain(path, data, err)
+	default:
+		line, err := yamldoc.Second(dec)
+		if err != nil {
+			return f, fmt.Errorf("%s: %v", path, err)
+		}
+		if line != 0 {
+			return f, fmt.Errorf("%s:%d: a second YAML document: a configuration file holds one", path, line)
+		}
+	}
+	return f, nil
+}
+
+// loadBase returns what an entry of extends in a file of dir stands for. at is where it is
+// written.
+func loadBase(entry, dir, at string, from source, stack []string) (*Config, error) {
+	if IsPreset(entry) {
+		rules, err := from.presets(entry)
+		if err != nil {
+			return nil, fmt.Errorf("%s: extends: %v", at, err)
+		}
+		return &Config{Rules: rules}, nil
+	}
+	p, ok := extended(dir, entry)
+	if !ok {
+		return nil, fmt.Errorf(`%s: extends "%s": %s`, at, escape.Text(entry), escape.Text(wrongExtends(entry, dir, from)))
+	}
+	return load(lettercase.OnDisk(p), from, stack, at)
+}
+
+// presetPrefix starts the names of the presets.
+const presetPrefix = "golyze:"
+
+// IsPreset reports whether an entry of extends, or the Source of a rule, is a preset and not a
+// file.
+func IsPreset(name string) bool { return strings.HasPrefix(name, presetPrefix) }
+
+// setRules sets rules over those that c has.
+func (c *Config) setRules(rules map[string]Rule) {
+	for id, r := range rules {
+		// Of two files that set a rule, the first applies again without the second.
+		if prev, ok := c.Rules[id]; ok && !IsPreset(prev.Source) {
+			r = r.replacing(prev)
+		}
+		c.Rules[id] = r
+	}
+}
+
+// inherit adds what an entry of extends has.
+func (c *Config) inherit(base *Config) {
+	c.setRules(base.Rules)
+	c.Overrides = append(c.Overrides, base.Overrides...)
+	if base.Ignores != nil {
+		c.Ignores, c.ignoresDir = base.Ignores, base.ignoresDir
+	}
+	if base.tags != nil {
+		c.tags = base.tags
+	}
+	for _, dir := range base.RuleDirs { // that of a file beside another one is the same
+		if !slices.Contains(c.RuleDirs, dir) {
+			c.RuleDirs = append(c.RuleDirs, dir)
+		}
+	}
+	c.Files = append(c.Files, base.Files...)
+	if c.read == nil {
+		c.read = base.read
+	} else {
+		maps.Copy(c.read, base.read)
+	}
+}
+
+// setBuilds sets the build tags. lines are those of the builds.
+func (c *Config) setBuilds(builds map[string]fileBuild, lines []buildLines) error {
+	for _, at := range lines {
+		for i, tag := range builds[at.name].Tags {
 			// go list splits such an entry and golyze's own listing does not,
 			// which leaves the files of the tags out without a word.
 			if strings.ContainsFunc(tag, separatesTags) {
-				where := path
+				where := c.Path
 				if i < len(at.tags) {
-					where = fmt.Sprintf("%s:%d", path, at.tags[i])
+					where = fmt.Sprintf("%s:%d", c.Path, at.tags[i])
 				}
-				return nil, fmt.Errorf("%s: builds: %s: tags: %q is not one build tag: write each tag as its own entry, without spaces, commas or quotes", where, escape.Text(at.name), tag)
+				return fmt.Errorf("%s: builds: %s: tags: %q is not one build tag: write each tag as its own entry, without spaces, commas or quotes", where, escape.Text(at.name), tag)
 			}
 		}
 	}
-	if len(lines.builds) > 1 {
+	if len(lines) > 1 {
 		var runs []string
-		for _, at := range lines.builds[1:] {
-			setting := escape.Setting("GOFLAGS", goload.GoFlagsWithTags(f.Builds[at.name].Tags))
+		for _, at := range lines[1:] {
+			setting := escape.Setting("GOFLAGS", goload.GoFlagsWithTags(builds[at.name].Tags))
 			runs = append(runs, setting+" golyze run for "+escape.Text(at.name))
 		}
-		second := lines.builds[1]
-		return nil, fmt.Errorf("%s:%d: builds: %s: builds can have one entry today: keep only %s, and run %s",
-			path, second.line, escape.Text(second.name), escape.Text(lines.builds[0].name), strings.Join(runs, ", "))
+		second := lines[1]
+		return fmt.Errorf("%s:%d: builds: %s: builds can have one entry today: keep only %s, and run %s",
+			c.Path, second.line, escape.Text(second.name), escape.Text(lines[0].name), strings.Join(runs, ", "))
 	}
-	for _, b := range f.Builds {
+	for _, b := range builds {
 		c.tags = nil
 		if tags := b.Tags; tags != nil {
 			// Asked only of the runs that reach the build, as it can start go.
@@ -424,14 +465,7 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 			})
 		}
 	}
-	rd := RuleDir(path)
-	// A directory that cannot be looked at stays, for loading its rules to say
-	// why: leaving it out reports them as unknown, or not at all.
-	fi, err := os.Stat(rd)
-	if err == nil && fi.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-		c.RuleDirs = append([]string{rd}, slices.DeleteFunc(c.RuleDirs, func(dir string) bool { return dir == rd })...)
-	}
-	return c, nil
+	return nil
 }
 
 // separatesTags reports whether go can read r in -tags as more than a part of
@@ -456,7 +490,7 @@ func wrongExtends(entry, dir string, from source) string {
 	if _, err := from.readFile(filepath.Join(dir, entry)); err == nil {
 		return fmt.Sprintf("a path starts with ./ or ../: write ./%s", filepath.ToSlash(filepath.Clean(entry)))
 	}
-	preset := "golyze:" + entry
+	preset := presetPrefix + entry
 	if _, err := from.presets(preset); err == nil {
 		return fmt.Sprintf("did you mean %s?", preset)
 	}

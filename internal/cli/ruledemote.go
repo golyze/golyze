@@ -556,7 +556,7 @@ func overriding(c *config.Config, id string) []config.Rule {
 	return out
 }
 
-func fromPreset(r config.Rule) bool { return r.Line == 0 && strings.HasPrefix(r.Source, "golyze:") }
+func fromPreset(r config.Rule) bool { return r.Line == 0 && config.IsPreset(r.Source) }
 
 // marked returns a notLowered unless every configuration that has the rule at error
 // marks it as one about style. at is false when none has it so.

@@ -34,321 +34,389 @@ var runCommand = command{
 
 func setupRun(fs *flag.FlagSet) runFunc { return setupRunAfter(fs, nil) }
 
+// runFlags are the flags of golyze run.
+type runFlags struct {
+	verbose, timing, noCache, denyWarnings bool
+	procs, maxDiag                         int
+	config, format                         string
+	cpuProfile, trace, memProfile          string
+	since                                  newFlag
+	fixes                                  fixFlags
+	only                                   []string
+}
+
+func (f *runFlags) declare(fs *flag.FlagSet) {
+	fs.BoolVar(&f.verbose, "v", false, "print phase timings to stderr")
+	fs.BoolVar(&f.timing, "timing", false, "print what each rule costs to stderr; with -v, every rule")
+	fs.IntVar(&f.procs, "j", 0, "parallelism (0: GOMAXPROCS)")
+	fs.StringVar(&f.config, "config", "", "use this configuration for every file")
+	fs.StringVar(&f.format, "format", "text", "output format: text, json")
+	fs.IntVar(&f.maxDiag, "max-diagnostics", 0, "list only this many findings (0: all)")
+	fs.StringVar(&f.cpuProfile, "cpuprofile", "", "write a CPU profile to this file")
+	fs.StringVar(&f.trace, "trace", "", "write an execution trace to this file")
+	fs.StringVar(&f.memProfile, "memprofile", "", "write an allocation profile to this file")
+	fs.BoolVar(&f.noCache, "no-cache", false, "neither read nor write results in the cache")
+	fs.BoolVar(&f.denyWarnings, "deny-warnings", false, "exit with 1 for findings at warning too")
+	// A name in backquotes would be shown as a value after a space.
+	fs.Var(&f.since, "new", "report only what was added since the merge base with the default branch, or since REV with --new=REV")
+	f.fixes.declare(fs)
+	rulesFlag(fs, &f.only, "report and fix only what these `rules` find, separated by commas")
+}
+
+// check returns an error for flags that do not go together, or with dir.
+func (f *runFlags) check(dir string) error {
+	if !slices.Contains([]string{"text", "json"}, f.format) {
+		return fmt.Errorf("unknown format %q", f.format)
+	}
+	if err := f.fixes.check(f.config, f.since.set); err != nil {
+		return err
+	}
+	return f.since.checkNext(dir)
+}
+
+// asJSON reports whether findings are written as JSON. A diff has no findings.
+func (f *runFlags) asJSON() bool { return f.format == "json" && !f.fixes.diff }
+
 // setupRunAfter is setupRun for a run that reports what is left after fixes
 // were written, which it asks after for. Without it, the run is any other.
 func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc {
-	verbose := fs.Bool("v", false, "print phase timings to stderr")
-	timing := fs.Bool("timing", false, "print what each rule costs to stderr; with -v, every rule")
-	procs := fs.Int("j", 0, "parallelism (0: GOMAXPROCS)")
-	cfgPath := fs.String("config", "", "use this configuration for every file")
-	format := fs.String("format", "text", "output format: text, json")
-	maxDiag := fs.Int("max-diagnostics", 0, "list only this many findings (0: all)")
-	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile to this file")
-	traceFile := fs.String("trace", "", "write an execution trace to this file")
-	memProfile := fs.String("memprofile", "", "write an allocation profile to this file")
-	noCache := fs.Bool("no-cache", false, "neither read nor write results in the cache")
-	denyWarnings := fs.Bool("deny-warnings", false, "exit with 1 for findings at warning too")
-	var since newFlag
-	// A name in backquotes would be shown as a value after a space.
-	fs.Var(&since, "new", "report only what was added since the merge base with the default branch, or since REV with --new=REV")
-	var fixes fixFlags
-	fixes.declare(fs)
-	var only []string
-	rulesFlag(fs, &only, "report and fix only what these `rules` find, separated by commas")
-	return func(inv invocation) (code int) {
-		start := time.Now()
-		stdout, stderr := inv.stdout, inv.stderr
-		// Deferred first, so that the outcome comes after all that the other
-		// deferred calls write.
-		last := func() { writeFailed(stdout, *format == "json" && !fixes.diff) }
-		defer func() {
-			if last != nil {
-				last()
-			}
-		}()
-		var fixed *[]report.Issue
-		if after != nil {
-			done, err := after()
-			if err != nil {
-				printError(stderr, err)
-				return 2
-			}
-			fixed = &done.Fixed
-			memory.Note(done.Slow)
-			// The run before this one wrote its own.
-			*timing, *cpuProfile, *memProfile, *traceFile = false, "", "", ""
-		}
-		if !slices.Contains([]string{"text", "json"}, *format) {
-			fmt.Fprintf(stderr, "golyze: unknown format %q\n", *format)
-			return 2
-		}
-		if err := fixes.check(*cfgPath, since.set); err != nil {
-			printError(stderr, err)
-			return 2
-		}
-		dir, err := os.Getwd()
+	flags := runFlags{}
+	flags.declare(fs)
+	return func(inv invocation) int {
+		r := &running{runFlags: flags, invocation: inv, start: time.Now()}
+		// After the calls that run defers, so that the outcome comes last.
+		r.last = func() error { writeFailed(r.stdout, r.asJSON()); return nil }
+		code, err := r.run(after)
 		if err != nil {
-			printError(stderr, err)
-			return 2
+			printError(r.stderr, err)
+			code = 2
 		}
-		if err := since.checkNext(dir); err != nil {
-			printError(stderr, err)
-			return 2
-		}
-		lookup, err := configs(*cfgPath)
-		if err != nil {
-			printError(stderr, err)
-			return 2
-		}
-		// In the order of the outcome, each once.
-		slices.Sort(only)
-		only = slices.Compact(only)
-		scope := wholeModule(dir, inv.args)
-		if code, failed := lintWithGoRules(lookup, engine.FirstDir(dir, scope), "run", inv.line, stderr); failed {
-			return code
-		}
-		var times *engine.Times
-		analyzed := false
-		if *cpuProfile != "" || *timing {
-			stop, err := startCPUProfile(*cpuProfile)
-			if err != nil {
-				printError(stderr, err)
-				return 2
-			}
-			defer func() {
-				profile := stop()
-				if !*timing || !analyzed {
-					return
-				}
-				if err := times.Write(stderr, profile, *verbose); err != nil {
-					printError(stderr, fmt.Errorf("-timing: %w", err))
-				}
-			}()
-		}
-		if *memProfile != "" {
-			defer func() {
-				f, err := os.Create(*memProfile)
-				if err == nil {
-					_ = pprof.Lookup("allocs").WriteTo(f, 0)
-					_ = f.Close()
-				}
-			}()
-		}
-		if *traceFile != "" {
-			f, err := os.Create(*traceFile)
-			if err != nil {
-				printError(stderr, err)
-				return 2
-			}
-			defer func() { _ = f.Close() }()
-			if err := trace.Start(f); err != nil {
-				printError(stderr, err)
-				return 2
-			}
-			defer trace.Stop()
-		}
-		var log io.Writer
-		if *verbose {
-			log = stderr
-		}
-		cacheDir := cache.DefaultDir()
-		if *noCache {
-			cacheDir = ""
-		}
-		if cacheDir != "" {
-			// Not in a process that golyze leaves behind, which could outlive
-			// the directory it works in, as in a test or a CI job.
-			defer func() { cache.Trim(cacheDir, trimBudget(time.Since(start))) }()
-		}
-		o := engine.Options{Dir: dir, Patterns: inv.args, Named: inv.args, Config: lookup.Every(), Configs: lookup, Procs: *procs, Log: log, Warn: stderr, Timing: *timing, Progress: true, Labels: *cpuProfile != "", CacheDir: cacheDir, Fixes: fixes.on(), Golyzes: &golyzes{stderr: stderr}, Rules: only, Absent: changed.NewLeftOutFiles()}
-		if fixes.on() {
-			o.Warn = &onceWriter{w: stderr, seen: map[string]bool{}}
-		}
-		if after != nil {
-			o.Warn = io.Discard // the runs before have written it
-		}
-		warn := o.Warn
-		var res *engine.Result
-		var cmp *comparison
-		o.Fewer = !fixes.on() && after == nil && *format == "text" && only == nil && coversRecord(dir, scope)
-		if since.set {
-			if cmp, err = runChanged(o, since, *format == "json"); err == nil {
-				res = cmp.result()
-			}
-		} else {
-			o.Patterns, o.Baseline, o.Listed = scope, true, fixes.recorded && after == nil
-			res, err = engine.Run(o)
-		}
-		if err != nil {
-			if matchesNoneHere(err, dir) {
-				err = noModuleHere(err, dir, inv.flags)
-			}
-			err = inModulesBelow(err, dir, inv.flags, inv.args)
-			printError(stderr, err)
-			return 2
-		}
-		times, analyzed = res.Times, true
-		if !*timing && after == nil {
-			if err := times.WriteLong(stderr); err != nil {
-				printError(stderr, err)
-			}
-		}
-		addFoundLevels(only, res)
-		if wrong := checkRules(lookup, dir, only, res, stderr); len(wrong) > 0 {
-			for _, err := range wrong {
-				printError(stderr, err)
-			}
-			return 2
-		}
-		if only != nil {
-			res.NotNeeded = slices.DeleteFunc(slices.Clone(res.NotNeeded), func(n report.NotNeeded) bool { return !slices.Contains(only, n.Rule) })
-		}
-		var files []fix.File
-		if fixes.on() && after == nil {
-			f := &fixing{flags: fixes, config: *cfgPath, options: o, hidden: res.InBaseline > 0 && !fixes.recorded, start: start, warn: warn}
-			var found, recorded []report.Issue
-			if fixes.recorded {
-				recorded = res.Hidden
-			}
-			if files, found, err = f.apply(slices.Concat(res.Issues, recorded), cmp, stderr); err != nil {
-				printError(stderr, err)
-				return 2
-			}
-			if !fixes.diff && len(files) > 0 {
-				code, err := reportFixed(inv, found)
-				if err != nil {
-					printError(stderr, fmt.Errorf("%d files were fixed, but the findings that are left are not known: %w", len(files), err))
-					return 2
-				}
-				// It has ended with its own outcome.
-				last = nil
-				memory.Said()
-				return code
-			}
-			fixed = &found
-		}
-		for _, e := range res.Errors {
-			printError(stderr, e)
-		}
-		rel := relativeTo(dir)
-		isJSON := *format == "json" && !fixes.diff
-		out := report.Outcome{Result: report.Pass, Packages: res.Checked, Incomplete: len(res.Errors) > 0, Rules: only}
-		for _, id := range only {
-			if level, linted := res.RuleLevels[id]; linted && level == config.Shadow {
-				out.Shadow = append(out.Shadow, id)
-			}
-		}
-		fixing := fixes.on() || after != nil
-		updates := &updateCommands{dir: dir, config: *cfgPath, rev: since.rev, targets: inv.args, rules: only, tags: res.Tags, c: cmp, compared: comparedByItself(o)}
-		var renamed map[string][]string
-		if !fixing {
-			renamed = renamedFiles(res)
-			for _, g := range res.OfBaseline.Renamed {
-				res.Issues[g.Issue].AddNote(g.Hint(updates.in(g.Module).command(renamed[g.Module])))
-			}
-		}
-		var shown []report.Issue
-		for _, is := range res.Issues {
-			switch is.Level {
-			case "shadow":
-				if !isJSON {
-					continue
-				}
-			case "error":
-				out.Errors++
-			default:
-				out.Warnings++
-			}
-			shown = append(shown, is)
-		}
-		code = 0
-		switch {
-		case out.Incomplete:
-			code, out.Result = 2, report.Error
-		case out.Errors > 0 || *denyWarnings && out.Warnings > 0:
-			code, out.Result = 1, report.Fail
-		}
-		extra := report.Extra{InBaseline: res.InBaseline, NotNeeded: res.NotNeeded, Rel: rel}
-		if cmp != nil {
-			cmp.describeRaisedGo(updates)
-			if !fixes.diff { // which shows no findings
-				cmp.describeIntoBuild(updates)
-				cmp.describeUnrecorded(updates)
-				cmp.unedited = cmp.findUnedited(updates)
-			}
-			extra.Changes = cmp.changes(rel)
-		}
-		out.NotLinted, out.NotAnalyzed = res.NotLinted, report.NotAnalyzed(res.Unanalyzed)
-		if out.Packages == 0 {
-			out.NothingToLint = res.Unlinted
-		}
-		if !fixes.diff {
-			noteLeftOut(shown, res.Tags, shownFrom(dir), tagsForRun(res, shownFrom(dir)))
-			shown, out.NotShown = report.Limit(shown, *maxDiag)
-			// The json format lists all that was fixed.
-			extra.Fixed = fixed
-		}
-		switch {
-		case fixes.diff:
-			if err := writeDiff(stdout, stderr, files, dir, len(inv.args) > 0); err != nil {
-				printError(stderr, err)
-				return 2
-			}
-		case isJSON:
-		default:
-			if fixed != nil {
-				report.WriteFixedText(stdout, *fixed, rel, *maxDiag)
-			}
-			report.WriteText(stdout, shown, rel)
-		}
-		if cmp != nil {
-			for _, e := range cmp.before {
-				fmt.Fprintf(stderr, "golyze: at %s: %s\n", cmp.reference.Name, printableLines(e, "  "))
-			}
-		}
-		// What follows the findings in the text format does not break a diff
-		// or a JSON report.
-		notes := stdout
-		if fixes.diff || isJSON {
-			notes = stderr
-		}
-		if cmp != nil {
-			if isJSON {
-				cmp.writeUnchanged(stderr)
-			} else {
-				cmp.writeText(notes, rel)
-			}
-		}
-		writeNotNeeded(stderr, res.NotNeeded, rel)
-		writeUnusedConfigs(stderr, lookup, res, rel)
-		if (cmp == nil || fixes.safe) && !isJSON && !fixes.diff {
-			fmt.Fprint(stdout, fixes.more(res.Issues, res.Safe))
-		}
-		// A diff shows no findings.
-		if cmp != nil && !fixes.diff {
-			// Only the log says when it fails: the result does not depend on it.
-			if err := noteOutcomes(o, *cfgPath, cmp, shown, start); err != nil && *verbose {
-				printError(stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
-			}
-		}
-		if fixes.recorded && fixed != nil && len(*fixed) > 0 && !fixes.diff && !isJSON {
-			fmt.Fprintf(stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(updates.ofRun(*fixed)))
-		}
-		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
-			writeFewer(stdout, res.OfBaseline, updates, renamed)
-		}
-		memory.Say(stderr)
-		extra.Outcome = out
-		last = func() {
-			if !isJSON {
-				fmt.Fprintln(stdout, out.Line(extra, rel))
-			} else if err := report.WriteJSON(stdout, shown, extra); err != nil {
-				printError(stderr, err)
+		if r.last != nil {
+			if err := r.last(); err != nil {
+				printError(r.stderr, err)
 				code = 2
 			}
 		}
 		return code
 	}
+}
+
+// running is one golyze run.
+type running struct {
+	runFlags
+	invocation
+	start time.Time
+	dir   string
+
+	lookup  *config.Lookup
+	options engine.Options
+	res     *engine.Result
+	cmp     *comparison // with --new
+	// left: the run reports what is left after fixes were written. fixed are what the
+	// fixes were of, nil when there was nothing to fix.
+	left  bool
+	fixed *[]report.Issue
+	files []fix.File // with the fixes of a diff
+	// last writes the outcome. It is nil when another golyze has written it.
+	last func() error
+}
+
+// run lints, fixes and writes all but the outcome, for which it leaves last.
+func (r *running) run(after func() (*afterFixes, error)) (code int, err error) {
+	if after != nil {
+		done, err := after()
+		if err != nil {
+			return 0, err
+		}
+		r.left, r.fixed = true, &done.Fixed
+		memory.Note(done.Slow)
+		// The run before this one wrote its own.
+		r.timing, r.cpuProfile, r.memProfile, r.trace = false, "", "", ""
+	}
+	if r.dir, err = os.Getwd(); err != nil {
+		return 0, err
+	}
+	if err := r.check(r.dir); err != nil {
+		return 0, err
+	}
+	if r.lookup, err = configs(r.config); err != nil {
+		return 0, err
+	}
+	// In the order of the outcome, each once.
+	slices.Sort(r.only)
+	r.only = slices.Compact(r.only)
+	scope := wholeModule(r.dir, r.args)
+	if code, failed := lintWithGoRules(r.lookup, engine.FirstDir(r.dir, scope), "run", r.line, r.stderr); failed {
+		return code, nil
+	}
+	stop, err := r.profile()
+	if err != nil {
+		return 0, err
+	}
+	defer stop()
+	var cacheDir string
+	if !r.noCache {
+		cacheDir = cache.DefaultDir()
+	}
+	if cacheDir != "" {
+		// Not in a process that golyze leaves behind, which could outlive
+		// the directory it works in, as in a test or a CI job.
+		defer func() { cache.Trim(cacheDir, trimBudget(time.Since(r.start))) }()
+	}
+	var log io.Writer
+	if r.verbose {
+		log = r.stderr
+	}
+	r.options = engine.Options{Dir: r.dir, Patterns: r.args, Named: r.args, Config: r.lookup.Every(), Configs: r.lookup, Procs: r.procs, Log: log, Warn: r.stderr, Timing: r.timing, Progress: true, Labels: r.cpuProfile != "", CacheDir: cacheDir, Fixes: r.fixes.on(), Golyzes: &golyzes{stderr: r.stderr}, Rules: r.only, Absent: changed.NewLeftOutFiles()}
+	if r.fixes.on() {
+		r.options.Warn = &onceWriter{w: r.stderr, seen: map[string]bool{}}
+	}
+	if r.left {
+		r.options.Warn = io.Discard // the runs before have written it
+	}
+	if ok, err := r.lint(scope); !ok || err != nil {
+		return 2, err
+	}
+	if r.fixes.on() && !r.left {
+		if reported, code, err := r.fix(); reported || err != nil {
+			return code, err
+		}
+	}
+	return r.write()
+}
+
+// profile starts the profiles that the flags ask for. stop writes them, and what the rules
+// cost.
+func (r *running) profile() (stop func(), err error) {
+	var ends []func()
+	stop = func() {
+		for _, end := range slices.Backward(ends) {
+			end()
+		}
+	}
+	defer func() {
+		if err != nil {
+			stop()
+		}
+	}()
+	if r.cpuProfile != "" || r.timing {
+		end, err := startCPUProfile(r.cpuProfile)
+		if err != nil {
+			return nil, err
+		}
+		ends = append(ends, func() {
+			profile := end()
+			if !r.timing || r.res == nil {
+				return
+			}
+			if err := r.res.Times.Write(r.stderr, profile, r.verbose); err != nil {
+				printError(r.stderr, fmt.Errorf("-timing: %w", err))
+			}
+		})
+	}
+	if r.memProfile != "" {
+		ends = append(ends, func() {
+			f, err := os.Create(r.memProfile)
+			if err == nil {
+				_ = pprof.Lookup("allocs").WriteTo(f, 0)
+				_ = f.Close()
+			}
+		})
+	}
+	if r.trace != "" {
+		f, err := os.Create(r.trace)
+		if err != nil {
+			return nil, err
+		}
+		ends = append(ends, func() { _ = f.Close() })
+		if err := trace.Start(f); err != nil {
+			return nil, err
+		}
+		ends = append(ends, trace.Stop)
+	}
+	return stop, nil
+}
+
+// lint sets res, and cmp with --new. ok is false when it has printed what is wrong.
+func (r *running) lint(scope []string) (ok bool, err error) {
+	r.options.Fewer = !r.fixes.on() && !r.left && r.format == "text" && r.only == nil && coversRecord(r.dir, scope)
+	if r.since.set {
+		if r.cmp, err = runChanged(r.options, r.since, r.format == "json"); err == nil {
+			r.res = r.cmp.result()
+		}
+	} else {
+		r.options.Patterns, r.options.Baseline, r.options.Listed = scope, true, r.fixes.recorded && !r.left
+		r.res, err = engine.Run(r.options)
+	}
+	if err != nil {
+		if matchesNoneHere(err, r.dir) {
+			err = noModuleHere(err, r.dir, r.flags)
+		}
+		err = inModulesBelow(err, r.dir, r.flags, r.args)
+		return false, err
+	}
+	if !r.timing && !r.left {
+		if err := r.res.Times.WriteLong(r.stderr); err != nil {
+			printError(r.stderr, err)
+		}
+	}
+	addFoundLevels(r.only, r.res)
+	if wrong := checkRules(r.lookup, r.dir, r.only, r.res, r.stderr); len(wrong) > 0 {
+		for _, err := range wrong {
+			printError(r.stderr, err)
+		}
+		return false, nil
+	}
+	if r.only != nil {
+		r.res.NotNeeded = slices.DeleteFunc(slices.Clone(r.res.NotNeeded), func(n report.NotNeeded) bool { return !slices.Contains(r.only, n.Rule) })
+	}
+	return true, nil
+}
+
+// fix fixes what lint found. reported: another golyze has linted the fixed files, and code
+// is its exit code.
+func (r *running) fix() (reported bool, code int, err error) {
+	f := &fixing{flags: r.fixes, config: r.config, options: r.options, hidden: r.res.InBaseline > 0 && !r.fixes.recorded, start: r.start, warn: r.options.Warn}
+	var found, recorded []report.Issue
+	if r.fixes.recorded {
+		recorded = r.res.Hidden
+	}
+	if r.files, found, err = f.apply(slices.Concat(r.res.Issues, recorded), r.cmp, r.stderr); err != nil {
+		return false, 0, err
+	}
+	if !r.fixes.diff && len(r.files) > 0 {
+		code, err := reportFixed(r.invocation, found)
+		if err != nil {
+			return false, 0, fmt.Errorf("%d files were fixed, but the findings that are left are not known: %w", len(r.files), err)
+		}
+		// It has ended with its own outcome.
+		r.last = nil
+		memory.Said()
+		return true, code, nil
+	}
+	r.fixed = &found
+	return false, 0, nil
+}
+
+// write writes what the run found.
+func (r *running) write() (code int, err error) {
+	for _, e := range r.res.Errors {
+		printError(r.stderr, e)
+	}
+	rel := relativeTo(r.dir)
+	out := report.Outcome{Result: report.Pass, Packages: r.res.Checked, Incomplete: len(r.res.Errors) > 0, Rules: r.only}
+	for _, id := range r.only {
+		if level, linted := r.res.RuleLevels[id]; linted && level == config.Shadow {
+			out.Shadow = append(out.Shadow, id)
+		}
+	}
+	fixing := r.fixes.on() || r.left
+	updates := &updateCommands{dir: r.dir, config: r.config, rev: r.since.rev, targets: r.args, rules: r.only, tags: r.res.Tags, c: r.cmp, compared: comparedByItself(r.options)}
+	var renamed map[string][]string
+	if !fixing {
+		renamed = renamedFiles(r.res)
+		for _, g := range r.res.OfBaseline.Renamed {
+			r.res.Issues[g.Issue].AddNote(g.Hint(updates.in(g.Module).command(renamed[g.Module])))
+		}
+	}
+	var shown []report.Issue
+	for _, is := range r.res.Issues {
+		switch is.Level {
+		case "shadow":
+			if !r.asJSON() {
+				continue
+			}
+		case "error":
+			out.Errors++
+		default:
+			out.Warnings++
+		}
+		shown = append(shown, is)
+	}
+	switch {
+	case out.Incomplete:
+		code, out.Result = 2, report.Error
+	case out.Errors > 0 || r.denyWarnings && out.Warnings > 0:
+		code, out.Result = 1, report.Fail
+	}
+	extra := report.Extra{InBaseline: r.res.InBaseline, NotNeeded: r.res.NotNeeded, Rel: rel}
+	if r.cmp != nil {
+		r.cmp.describeRaisedGo(updates)
+		if !r.fixes.diff { // which shows no findings
+			r.cmp.describeIntoBuild(updates)
+			r.cmp.describeUnrecorded(updates)
+			r.cmp.unedited = r.cmp.findUnedited(updates)
+		}
+		extra.Changes = r.cmp.changes(rel)
+	}
+	out.NotLinted, out.NotAnalyzed = r.res.NotLinted, report.NotAnalyzed(r.res.Unanalyzed)
+	if out.Packages == 0 {
+		out.NothingToLint = r.res.Unlinted
+	}
+	if !r.fixes.diff {
+		noteLeftOut(shown, r.res.Tags, shownFrom(r.dir), tagsForRun(r.res, shownFrom(r.dir)))
+		shown, out.NotShown = report.Limit(shown, r.maxDiag)
+		// The json format lists all that was fixed.
+		extra.Fixed = r.fixed
+	}
+	switch {
+	case r.fixes.diff:
+		if err := writeDiff(r.stdout, r.stderr, r.files, r.dir, len(r.args) > 0); err != nil {
+			return 0, err
+		}
+	case r.asJSON():
+	default:
+		if r.fixed != nil {
+			report.WriteFixedText(r.stdout, *r.fixed, rel, r.maxDiag)
+		}
+		report.WriteText(r.stdout, shown, rel)
+	}
+	if r.cmp != nil {
+		for _, e := range r.cmp.before {
+			fmt.Fprintf(r.stderr, "golyze: at %s: %s\n", r.cmp.reference.Name, printableLines(e, "  "))
+		}
+	}
+	// What follows the findings in the text format does not break a diff
+	// or a JSON report.
+	notes := r.stdout
+	if r.fixes.diff || r.asJSON() {
+		notes = r.stderr
+	}
+	if r.cmp != nil {
+		if r.asJSON() {
+			r.cmp.writeUnchanged(r.stderr)
+		} else {
+			r.cmp.writeText(notes, rel)
+		}
+	}
+	writeNotNeeded(r.stderr, r.res.NotNeeded, rel)
+	writeUnusedConfigs(r.stderr, r.lookup, r.res, rel)
+	if (r.cmp == nil || r.fixes.safe) && !r.asJSON() && !r.fixes.diff {
+		fmt.Fprint(r.stdout, r.fixes.more(r.res.Issues, r.res.Safe))
+	}
+	// A diff shows no findings.
+	if r.cmp != nil && !r.fixes.diff {
+		// Only the log says when it fails: the result does not depend on it.
+		if err := noteOutcomes(r.options, r.config, r.cmp, shown, r.start); err != nil && r.verbose {
+			printError(r.stderr, fmt.Errorf("the outcomes of findings are not noted: %w", err))
+		}
+	}
+	if r.fixes.recorded && r.fixed != nil && len(*r.fixed) > 0 && !r.fixes.diff && !r.asJSON() {
+		fmt.Fprintf(r.stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(updates.ofRun(*r.fixed)))
+	}
+	if len(r.res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
+		writeFewer(r.stdout, r.res.OfBaseline, updates, renamed)
+	}
+	memory.Say(r.stderr)
+	extra.Outcome = out
+	r.last = func() error {
+		if r.asJSON() {
+			return report.WriteJSON(r.stdout, shown, extra)
+		}
+		fmt.Fprintln(r.stdout, out.Line(extra, rel))
+		return nil
+	}
+	return code, nil
 }
 
 // addFoundLevels raises res.RuleLevels of the rules of --rules whose level is
