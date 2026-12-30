@@ -1,13 +1,104 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/lettercase"
+	"github.com/golyze/golyze/internal/load"
 )
+
+// wholeWorkspace returns the targets that stand for none in a directory above the
+// modules of a workspace: all of them. In a module, none stay none.
+func wholeWorkspace(dir string) []string {
+	if load.ModuleRoot(dir) != "" || len(workspaceModules(dir)) == 0 {
+		return nil
+	}
+	if !hidesWork(dir) {
+		return []string{"work"}
+	}
+	var out []string
+	for _, m := range modulesWithCode(dir) {
+		out = append(out, below(dir, m))
+	}
+	return out
+}
+
+// hidesWork reports whether the target work is a path in dir, and not all modules.
+func hidesWork(dir string) bool {
+	_, err := os.Lstat(filepath.Join(dir, "work"))
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// wholeModule returns the targets for the engine, which takes none for dir and below,
+// where golyze covers all of the module.
+func wholeModule(dir string, targets []string) []string {
+	if len(targets) > 0 {
+		return targets
+	}
+	module := load.ModuleRoot(dir)
+	if module == "" || sameFile(module, dir) {
+		return nil
+	}
+	return []string{below(dir, module)}
+}
+
+// sameScope returns the arguments with which a golyze baseline update for a module
+// covers no more of it than a run in dir with these targets and rules did. The command
+// runs in dir when that is in the module, and else at the root of the module.
+func sameScope(dir, module string, targets, rules []string) string {
+	flags := ""
+	if len(rules) > 0 {
+		flags = " --rules " + shellArg(strings.Join(rules, ","))
+	}
+	from := dir
+	if !sameFile(load.ModuleRoot(dir), module) {
+		from = module
+	}
+	paths := ""
+	for _, t := range targets {
+		if t == "work" && !hidesWork(dir) {
+			return flags
+		}
+		start, rest := cutPattern(t)
+		at := start
+		if !filepath.IsAbs(at) {
+			at = filepath.Join(dir, start)
+		}
+		if _, err := os.Stat(at); err == nil { // or t is an import path, the same anywhere
+			if !sameFile(load.ModuleRoot(at), module) {
+				continue // a command for another module has it
+			}
+			if rest == "..." && sameFile(at, module) {
+				return flags
+			}
+			if rel, err := filepath.Rel(from, at); err == nil && from != dir {
+				if t = "."; rel != "." {
+					t = "./" + filepath.ToSlash(rel)
+				}
+				if rest != "" {
+					t += "/" + rest
+				}
+			}
+		}
+		paths += " " + shellArg(t)
+	}
+	return flags + paths
+}
+
+// cutPattern cuts a target before the "..." of a pattern, after the last directory that
+// it names.
+func cutPattern(target string) (start, rest string) {
+	i := strings.Index(target, "...")
+	if i < 0 {
+		return target, ""
+	}
+	i = strings.LastIndexAny(target[:i], `/`+string(filepath.Separator)) + 1
+	return target[:i], target[i:]
+}
 
 // targetPath returns an argument that names files, for a command in dir, by the path
 // that git, the globs of a configuration and the baseline know them by: without a
@@ -20,15 +111,10 @@ func targetPath(dir, arg string) string {
 // repository with the path of that directory. go takes the link for a package of its
 // own. Out of the repository, the directory has no other name than that of the link.
 func withoutLinks(dir, arg string) string {
-	if arg == "" {
-		return arg
+	if arg == "" || strings.HasPrefix(arg, "...") {
+		return arg // the latter is about import paths
 	}
-	// A pattern starts at the last directory before its "...".
-	start, rest := arg, ""
-	if i := strings.Index(arg, "..."); i >= 0 {
-		i = strings.LastIndexAny(arg[:i], `/`+string(filepath.Separator)) + 1
-		start, rest = arg[:i], arg[i:]
-	}
+	start, rest := cutPattern(arg)
 	written := filepath.Clean(start)
 	if !filepath.IsAbs(written) {
 		written = filepath.Join(dir, written)
@@ -56,6 +142,11 @@ func withoutLinks(dir, arg string) string {
 	if err != nil {
 		return arg
 	}
+	// From a directory that is a link itself, ../ leads to two places: beside the link
+	// for go, and beside where it leads for whoever opens the path.
+	if filepath.Join(config.RealDir(dir), rel) != real {
+		rel = to
+	}
 	if rel = filepath.ToSlash(rel); rel != "." && filepath.IsLocal(rel) {
 		rel = "./" + rel
 	}
@@ -66,9 +157,17 @@ func withoutLinks(dir, arg string) string {
 }
 
 // spelledFrom returns real, a directory without symbolic links, with the links that
-// dir was entered through: go refuses a path that does not start as its own does.
+// dir was entered through: go refuses a path that does not start as its own does. That
+// leaves out a link inside the repository, which has no name of its own.
 func spelledFrom(dir, real string) string {
-	for at := dir; ; at = filepath.Dir(at) {
+	repo := config.Repository(dir)
+	top := dir
+	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
+		if in, err := filepath.Rel(repo, config.RealDir(at)); err == nil && filepath.IsLocal(in) {
+			top = at
+		}
+	}
+	for at := top; ; at = filepath.Dir(at) {
 		if rel, err := filepath.Rel(config.RealDir(at), real); err == nil && filepath.IsLocal(rel) {
 			return filepath.Join(at, rel)
 		}

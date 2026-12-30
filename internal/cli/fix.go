@@ -142,8 +142,8 @@ func (f *fixing) apply(issues []report.Issue, cmp *comparison, stderr io.Writer)
 }
 
 // writeDiff prints what changed in the files, with their paths relative to
-// dir, where `git apply -p1` looks for them.
-func writeDiff(stdout, stderr io.Writer, files []fix.File, dir string) error {
+// dir, where `git apply -p1` looks for them. named: the run had targets.
+func writeDiff(stdout, stderr io.Writer, files []fix.File, dir string, named bool) error {
 	outside := false
 	err := fix.WriteDiff(stdout, files, func(file string) string {
 		if rel, err := filepath.Rel(dir, file); err == nil {
@@ -153,7 +153,11 @@ func writeDiff(stdout, stderr io.Writer, files []fix.File, dir string) error {
 		return filepath.ToSlash(file)
 	})
 	if outside {
-		fmt.Fprintln(stderr, "golyze: the diff changes files outside this directory, which git apply refuses; run golyze from a directory that holds them all")
+		or := ""
+		if !named {
+			or = ", or pass ./... for the files below this one alone"
+		}
+		fmt.Fprintf(stderr, "golyze: the diff changes files outside this directory, which git apply refuses; run golyze from a directory that holds them all%s\n", or)
 	}
 	return err
 }
@@ -206,6 +210,7 @@ const fixedName = "internal-fixed"
 // fixedCommand is runCommand after the fixes were written.
 var fixedCommand = command{
 	takesPaths: runCommand.takesPaths,
+	scoped:     runCommand.scoped,
 	name:       fixedName,
 	usage:      "golyze internal-fixed [flags] [packages or files]",
 	hidden:     true,

@@ -26,8 +26,9 @@ import (
 
 var baselineUpdateCommand = command{
 	takesPaths: true,
+	scoped:     true,
 	name:       "baseline update",
-	usage:      "golyze baseline update [--base=REV] [--config FILE] [--drop-off-rules] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
+	usage:      "golyze baseline update [--base=REV] [--rules <rules>] [--config FILE] [--drop-off-rules] [paths, such as internal/... or, in a workspace, ./api/... ./server/...]",
 	about:      "Make the record of existing violations match the code",
 	maxArgs:    anyArgs,
 	setup:      setupBaselineUpdate,
@@ -45,6 +46,8 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		}
 		return nil
 	})
+	var only []string
+	rulesFlag(fs, &only, "update only the numbers of these `rules`, separated by commas")
 	dropOff := fs.Bool("drop-off-rules", false, "also drop the records of files where their rule is off")
 	return func(inv invocation) int {
 		fail := func(err error) int {
@@ -59,7 +62,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		start := dir
 		if len(inv.args) == 0 {
 			if start, err = baseline.ModuleRoot(dir); err != nil {
-				return fail(noModuleHere(err, dir, "baseline update", inv.flags))
+				return fail(err)
 			}
 		}
 		lookup, err := configs(*cfgPath)
@@ -69,9 +72,14 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(start, inv.args), "baseline update", inv.line, inv.stderr); failed {
 			return code
 		}
-		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff, based: since.rev != ""}
+		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff, based: since.rev != "", only: only}
 		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Named: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if u.targets, err = engine.ResolveTargets(o); err != nil {
+			return fail(err)
+		}
+		written := o
+		written.Patterns = inv.args
+		if u.named, err = engine.ResolveTargets(written); err != nil {
 			return fail(err)
 		}
 		// Read before the code is linted, so that a file that changes in the
@@ -79,7 +87,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		named := targetModules(start, u.targets)
 		records := map[string]*baseline.Record{}
 		for _, module := range named {
-			if records[module], err = loadToUpdate(module, len(inv.args) == 0); err != nil {
+			if records[module], err = loadToUpdate(module, len(inv.args) == 0 && only == nil); err != nil {
 				return fail(err)
 			}
 		}
@@ -103,6 +111,9 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			return 2
 		}
 		if err := u.findModules(records, len(inv.args) == 0); err != nil {
+			return fail(err)
+		}
+		if err := u.checkRules(dir); err != nil {
 			return fail(err)
 		}
 		if err := u.allowed(relativeTo(dir)); err != nil {
@@ -145,8 +156,8 @@ func moduleDirs(modules []*moduleUpdate) []string {
 }
 
 // loadToUpdate reads the record of a module, also one with files in the conflict of a
-// merge when all of the module is updated: with targets, the numbers that the change
-// lowered elsewhere would be lost.
+// merge when all of the module is updated: with targets or --rules, the numbers that
+// the change lowered elsewhere would be lost.
 func loadToUpdate(module string, whole bool) (*baseline.Record, error) {
 	var unmerged []string
 	if repo, err := changed.OpenForBase(module); err == nil { // or there is no git
@@ -164,8 +175,8 @@ func loadToUpdate(module string, whole bool) (*baseline.Record, error) {
 	return baseline.Load(module)
 }
 
-// packagesOf returns targets with the package of a file in its place, since a record
-// has numbers of whole packages.
+// packagesOf returns targets with the package of a file in its place: moves within the
+// package tell which findings are old. covers narrows the numbers to the file again.
 func packagesOf(dir string, targets []string) []string {
 	out := slices.Clone(targets)
 	for i, t := range out {
@@ -203,9 +214,13 @@ func targetModules(dir string, targets *engine.Targets) []string {
 
 // recordUpdate finds the numbers that the records of some modules should have.
 type recordUpdate struct {
-	lookup  *config.Lookup
-	stderr  io.Writer
-	targets *engine.Targets
+	lookup *config.Lookup
+	stderr io.Writer
+	// targets are the packages to lint, and named what the user wrote, which can be
+	// single files of them.
+	targets, named *engine.Targets
+	// only are the rules of --rules, and none for all.
+	only    []string
 	modules []*moduleUpdate
 	now     *engine.Result
 	// change is what the change did, and nil without the code before it, of which
@@ -311,10 +326,33 @@ func (u *recordUpdate) findModules(records map[string]*baseline.Record, every bo
 	return nil
 }
 
-// covers reports whether the targets have the package of an entry.
+// covers reports whether the command is about an entry: about its rule, and its file,
+// which may be gone.
 func (u *moduleUpdate) covers(e baseline.Entry) (bool, error) {
-	// By the name of a file, since the package may be gone.
-	return u.targets.CoversFile(filepath.Join(u.dir, filepath.FromSlash(e.Dir), "_.go"))
+	if !u.has(e.Rule) {
+		return false, nil
+	}
+	return u.named.CoversFile(filepath.Join(u.dir, filepath.FromSlash(e.Dir), cmp.Or(e.FileName(), "_.go")))
+}
+
+// has reports whether the command is about a rule.
+func (u *recordUpdate) has(rule string) bool {
+	return len(u.only) == 0 || slices.Contains(u.only, rule)
+}
+
+// checkRules returns an error for a rule of --rules that no golyze here and no record
+// has.
+func (u *recordUpdate) checkRules(dir string) error {
+	start, _ := u.lookup.In(dir)
+	for _, id := range u.only {
+		if slices.ContainsFunc(u.modules, func(m *moduleUpdate) bool { return m.record.Violations.Totals()[id] > 0 }) {
+			continue
+		}
+		if err := knownRule(configsOf(u.lookup, start, u.now), id, u.now, u.stderr); err != nil {
+			return fmt.Errorf("--rules: %w", err)
+		}
+	}
+	return nil
 }
 
 // numbers finds what to record, and what not.
@@ -589,7 +627,7 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 func (u *recordUpdate) outside(o engine.Options) ([]report.Issue, error) {
 	unrecordable := func(issues []report.Issue) []report.Issue {
 		return slices.DeleteFunc(slices.Clone(issues), func(is report.Issue) bool {
-			if is.Linter == "typecheck" || is.Level != config.Error.String() && is.Level != config.Warning.String() {
+			if is.Linter == "typecheck" || !u.has(is.Rule) || is.Level != config.Error.String() && is.Level != config.Warning.String() {
 				return true
 			}
 			_, _, ok := u.now.EntryOf(is)

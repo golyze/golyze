@@ -69,7 +69,8 @@ func (c *comparison) findUnedited(dir, config, rev string) []uneditedCode {
 }
 
 // updateIn returns the golyze baseline update that records these findings of a module
-// for a shell in dir, with the --base and --config that it needs.
+// for a shell in dir, with the --base and --config that it needs, and no others than a
+// run with the same targets and rules lists.
 func (c *comparison) updateIn(dir, config, base, module string, found []report.Issue) string {
 	command := updateFor(c.now.Tags, found)
 	if base != "" {
@@ -86,7 +87,7 @@ func (c *comparison) updateIn(dir, config, base, module string, found []report.I
 		}
 		command += " --config " + shellArg(at)
 	}
-	return baseline.CommandIn(from, to, command)
+	return baseline.CommandIn(from, to, command+sameScope(from, to, c.options.Named, c.options.Rules))
 }
 
 // withoutIgnored takes out the findings in hand-written files that git ignores, of which

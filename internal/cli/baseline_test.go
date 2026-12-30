@@ -209,7 +209,7 @@ func TestBaseline(t *testing.T) {
 	put(t, map[string]string{"a.go": strings.Replace(removeA, "\terrors.New(\"b\")\n", "", 1), "b.go": "package m\n\nimport \"errors\"\n\nfunc B() {\n\terrors.New(\"c\")\n}\n"})
 	moved := "b.go:6 govet/unusedresult\n" + gone("B", "a.go")
 	wantRun(t, "fixed and moved", 1, moved+"1 finding (1 in the baseline not shown)\n")
-	wantRun(t, "one file", 1, moved, "b.go")
+	wantRun(t, "one file", 1, "b.go:6 govet/unusedresult\n"+gone("B", "a.go", "b.go"), "b.go")
 	if files, err := filepath.Glob(".golyze/*/*"); err != nil || len(files) != 1 {
 		t.Errorf("files of the record: %q, %v, want one", files, err)
 	}

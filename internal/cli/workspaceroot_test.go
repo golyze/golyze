@@ -47,20 +47,21 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 
 	const last = "b/b.go:6:2: "
 	for _, tc := range []struct {
-		dir, args, use string
-		path           string // a file to create for the case
-		code           int    // of use
-		out            string // in what use prints
+		dir, args string
+		path      string // a file to create for the case
+		use       string // the command that golyze names instead
+		code      int    // of use, or args without one
+		out       string // in what that prints
 	}{
-		{args: "run", use: "run work", code: 1, out: last},
-		{args: "run ./... --deny-warnings", use: "run work --deny-warnings", code: 1, out: last},
-		{args: "run --new", use: "run work --new", out: "0 new since origin/main"},
-		{args: "run --format=json --new=main --rules staticcheck/SA4017", use: "run work --format=json --new=main --rules staticcheck/SA4017", out: `"Issues":[]`},
-		{args: "baseline --rules staticcheck/SA4017", use: "baseline work --rules staticcheck/SA4017", out: "no recorded violations\n"},
-		{dir: "docs", args: "run", use: "run work", code: 1, out: last},
-		{args: "run", path: "work", use: "run ./a/... ./b/...", code: 1, out: last},
-		{args: "run", path: "work/x.md", use: "run ./a/... ./b/...", code: 1, out: last},
-		{args: "baseline update --base main", use: "baseline update work --base main", out: "staticcheck/SA4017: 1 more in b\n"},
+		{args: "run", code: 1, out: last},
+		{args: "run ./... --deny-warnings", use: "run --deny-warnings", code: 1, out: last},
+		{args: "run --new", out: "0 new since origin/main"},
+		{args: "run --format=json --new=main --rules staticcheck/SA4017", out: `"Issues":[]`},
+		{args: "baseline --rules staticcheck/SA4017", out: "no recorded violations\n"},
+		{dir: "docs", args: "run", code: 1, out: "../" + last},
+		{args: "run", path: "work", code: 1, out: last},
+		{args: "run", path: "work/x.md", code: 1, out: last},
+		{args: "baseline update --base main", out: "staticcheck/SA4017: 1 more in b\n"},
 	} {
 		t.Run(strings.TrimSpace(tc.dir+" "+tc.args+" "+tc.path), func(t *testing.T) {
 			if tc.path != "" {
@@ -74,11 +75,15 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 			if tc.dir != "" {
 				t.Chdir(tc.dir)
 			}
-			if got, want := refused(t, strings.Fields(tc.args)...), ": for all modules of the workspace, run: golyze "+tc.use; got != want {
-				t.Errorf("golyze %s says %q, want %q", tc.args, got, want)
+			use := tc.args
+			if tc.use != "" {
+				use = tc.use
+				if got, want := refused(t, strings.Fields(tc.args)...), ": for all modules of the workspace, run: golyze "+use; got != want {
+					t.Errorf("golyze %s says %q, want %q", tc.args, got, want)
+				}
 			}
-			if got, stdout, stderr := run(strings.Fields(tc.use)...); got != tc.code || !strings.Contains(filepath.ToSlash(stdout), tc.out) {
-				t.Errorf("golyze %s: exit %d, want %d with %q\n%s%s", tc.use, got, tc.code, tc.out, stdout, stderr)
+			if got, stdout, stderr := run(strings.Fields(use)...); got != tc.code || !strings.Contains(filepath.ToSlash(stdout), tc.out) {
+				t.Errorf("golyze %s: exit %d, want %d with %q\n%s%s", use, got, tc.code, tc.out, stdout, stderr)
 			}
 		})
 	}
@@ -95,7 +100,7 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	flags := []string{"--config", "it's a.yaml", "--new=HEAD~1", "--rules=a/b,c/d"}
-	_, line, _ := strings.Cut(noModuleHere(errors.New("no workspace"), dir, "run", flags).Error(), "golyze run work ")
+	_, line, _ := strings.Cut(noModuleHere(errors.New("no workspace"), dir, flags).Error(), "golyze run ")
 	out, err := exec.Command("sh", "-c", `printf '%s\n' `+line).Output()
 	if want := strings.Join(flags, "\n") + "\n"; err != nil || string(out) != want {
 		t.Errorf("a shell takes %s for %q, %v, want %q", line, out, err, want)
@@ -161,9 +166,9 @@ func TestCommandsAboveTheModulesOfAWorkspaceKeepTheBuild(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			set(t, tc.env)
-			code, _, stderr := run("run", "--new=main")
+			code, _, stderr := run("run", "./...", "--new=main")
 			_, line, _ := strings.Cut(strings.Split(stderr, "\n")[0], ", run: ")
-			if want := tc.want + "golyze run work --new=main"; code != 2 || line != want {
+			if want := tc.want + "golyze run --new=main"; code != 2 || line != want {
 				t.Fatalf("exit %d, says to run %q, want %q\n%s", code, line, want, stderr)
 			}
 			// The shell of whoever pastes the command has none of the settings.
@@ -193,9 +198,7 @@ func TestCommandsAboveTheModulesOfAWorkspaceKeepTheBuild(t *testing.T) {
 
 	set(t, []string{"GOFLAGS=-tags=integration"})
 	for args, want := range map[string]string{
-		"baseline":        ", run: GOFLAGS=-tags=integration golyze baseline work\n",
-		"baseline update": ", run: GOFLAGS=-tags=integration golyze baseline update work\n",
-		"rule stats":      ": run GOFLAGS=-tags=integration golyze rule stats in a module of the workspace, such as a\n",
+		"rule stats": ": run GOFLAGS=-tags=integration golyze rule stats in a module of the workspace, such as a\n",
 	} {
 		if code, _, stderr := run(strings.Fields(args)...); code != 2 || !strings.Contains(stderr, want) {
 			t.Errorf("golyze %s: exit %d, want %q in\n%s", args, code, want, stderr)
@@ -205,17 +208,19 @@ func TestCommandsAboveTheModulesOfAWorkspaceKeepTheBuild(t *testing.T) {
 
 func TestCommandsInNoModuleWithNothingToName(t *testing.T) {
 	const mod = "module example.com/a\n\ngo 1.27\n"
-	for name, files := range map[string]map[string]string{
-		"no workspace":             {"a/go.mod": mod, "a/a.go": "package a\n"},
-		"a workspace without code": {"go.work": workspaceOf("./a"), "a/go.mod": mod},
+	const no, record = "golyze: work matches no packages\n", "or above it: run this in the module that has the baseline\n"
+	for name, tc := range map[string]struct{ files, says map[string]string }{
+		"no workspace": {
+			map[string]string{"a/go.mod": mod, "a/a.go": "package a\n"},
+			map[string]string{"run": "golyze: ./... matches no packages: ", "baseline": record, "baseline update": record, "rule stats": "or above it\n"},
+		},
+		"a workspace without code": {
+			map[string]string{"go.work": workspaceOf("./a"), "a/go.mod": mod},
+			map[string]string{"run": no, "baseline": no, "baseline update": no, "rule stats": "or above it\n"},
+		},
 	} {
-		module(t, files)
-		for args, want := range map[string]string{
-			"baseline":        "or above it: run this in the module that has the baseline\n",
-			"baseline update": "or above it: run this in the module that has the baseline\n",
-			"rule stats":      "or above it\n",
-			"run":             "golyze: ./... matches no packages: ",
-		} {
+		module(t, tc.files)
+		for args, want := range tc.says {
 			if code, stdout, stderr := run(strings.Fields(args)...); code != 2 || !strings.Contains(stderr, want) {
 				t.Errorf("%s: golyze %s: exit %d, want %q in\n%s%s", name, args, code, want, stdout, stderr)
 			}

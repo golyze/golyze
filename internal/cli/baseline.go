@@ -26,6 +26,7 @@ import (
 
 var baselineCommand = command{
 	takesPaths: true,
+	scoped:     true,
 	name:       "baseline",
 	usage:      "golyze baseline [--rules <rules>] [--findings] [--config FILE] [paths, such as a.go, internal/db or internal/...]",
 	about:      "List the recorded violations that are left",
@@ -61,7 +62,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			workspace = workspaceModules(dir)
 		}
 		if noModule != nil && len(workspace) == 0 {
-			return fail(noModuleHere(noModule, dir, "baseline", inv.flags))
+			return fail(noModule)
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {

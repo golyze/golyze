@@ -185,7 +185,7 @@ main.go:5:2: at the root (local/call)
 	if err := os.Remove("a/a.go"); err != nil {
 		t.Fatal(err)
 	}
-	want("one that applies to no file", "a", 0, "")
+	want("one that applies to no file", "a", 0, "", "./...")
 	put(t, files)
 
 	// A rule that was on in the last run is code of the repository like any.

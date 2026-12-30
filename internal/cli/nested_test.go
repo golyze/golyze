@@ -31,7 +31,8 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 	}
 	t.Chdir("services/billing")
 	want(1, "../../n.go:5 govet/unusedresult\n", "../../...")
-	want(0, "")
+	want(1, "../../n.go:5 govet/unusedresult\n")
+	want(0, "", "./...")
 	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/uncheckd: off\n"})
 	t.Chdir("../..")
 	if code, stdout, stderr := run("run"); code != 2 || stdout != "" || !strings.Contains(stderr, "services/billing/.golyze.yaml:2: unknown rule") {

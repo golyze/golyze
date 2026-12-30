@@ -125,10 +125,14 @@ func moduleDir(dir string) string {
 }
 
 // NotLinted are the directories that the targets reach into and no run lints,
-// where mains are the modules that are linted.
-func (t *Targets) NotLinted(mains []string) report.NotLinted {
+// where mains are the modules that are linted. Without targets, scope stands for them.
+func (t *Targets) NotLinted(scope, mains []string) report.NotLinted {
 	env := sync.OnceValue(func() map[string]string { return load.ReadGoEnv(load.Options{Dir: t.o.Dir}) })
-	return t.t.unlintedDirs(&buildOf{t.o.Dir, t.o.lookup(), env, t.Tags}, t.o.Patterns, mains)
+	b := &buildOf{t.o.Dir, t.o.lookup(), env, t.Tags}
+	if len(t.o.Patterns) == 0 {
+		return unlintedDirs(b.dir, env()["GOMODCACHE"], scope, mains, b.lints)
+	}
+	return t.t.unlintedDirs(b, t.o.Patterns, mains)
 }
 
 // Checks reports whether a run of the targets alone would check a package in

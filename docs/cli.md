@@ -10,7 +10,7 @@ Flags can come before, between or after the arguments of a command. After `--`, 
 
 | Command | What it does |
 |---|---|
-| `golyze run [paths]` | Lint. Without paths, `./...` |
+| `golyze run [paths]` | Lint. Without paths, the whole module that you are in |
 | `golyze rule list` | List every built-in rule with a one-line description. `(recommended)` and `(modern)` mark those in `golyze:recommended` and `golyze:modern` |
 | `golyze rule new <name>` | Write a [rule in Go](custom-rules.md#write-one) to start from, with a test |
 | [`golyze rule add <package>[@version] ...`](#golyze-rule-add) | Add published analyzers to the rules of the repository |
@@ -368,6 +368,13 @@ All of these lines go to stderr, whatever `--format` says, and can change.
 
 ### Targets
 
+What `golyze run`, `golyze baseline` and `golyze baseline update` cover depends only on the paths that you give:
+
+- **Without paths,** they cover the whole module that the current directory is in. At the root of a [`go.work` workspace](configuration.md#several-modules) without a `go.mod`, they cover all of its modules.
+- **With paths,** they cover those and nothing else. Paths start at the current directory, so `./...` is all below it.
+
+Flags do not change that. `golyze run --fix` therefore fixes files in the whole module, also when it runs in a directory below its root, and `golyze run --fix ./...` only those below the current directory. A `golyze baseline update` that a run prints has the paths and `--rules` of that run, and records nothing that the run left out.
+
 A target is a path, with or without `./`. Several can be given together:
 
 | Target | What it means |
@@ -417,7 +424,7 @@ golyze: pass: nothing to lint: README.md is not a Go file
 
 **Other builds.** `golyze run` checks one build, or those in [`builds`](configuration.md#files). A file that none of them includes, for example after a `//go:build` line was added to it, is not linted. Only `golyze run --new` says so for a file that the change touches, apart from [a directory without any other file](#targets) that is a target.
 
-**Other modules.** A module below the current one is not linted either. After a target with `...`, such as the default `./...`, the last line names the modules that the target would cover without their `go.mod`, also those inside another one that is named, and the exit code does not change:
+**Other modules.** A module below the current one is not linted either. After a target with `...`, or none, the last line names the modules that the target would cover without their `go.mod`, also those inside another one that is named, and the exit code does not change:
 
 ```console
 $ golyze run
@@ -619,13 +626,13 @@ jobs:
 
 - **The base of the pull request** is what the change is compared with. `golyze run --new` alone takes the [default branch](#which-branch-a-change-is-compared-with): for a pull request into a release branch, or into the branch of another pull request, it would report old findings of that branch, and miss those that the pull request brings back.
 - **The merge commit** that `actions/checkout` checks out for a pull request can stay. golyze does not report what the default branch added in the meantime.
-- **In a `go.work` workspace,** the target `work` checks [all of its modules](configuration.md#several-modules) in one step: `golyze run --new="origin/$GITHUB_BASE_REF" work`. At a root without a `go.mod`, golyze exits with code 2 without a target, and `setup-go` needs `go-version-file: go.work`.
+- **In a `go.work` workspace,** the target `work` checks [all of its modules](configuration.md#several-modules) in one step: `golyze run --new="origin/$GITHUB_BASE_REF" work`. At a root without a `go.mod`, golyze does that without a target too, and `setup-go` needs `go-version-file: go.work`.
 
 | To | Run |
 |---|---|
 | Fail on new warnings too, with exit code 1 | the command above with `--deny-warnings` |
 | Check the commits of a push to the default branch | `golyze run --new=REV`, with the commit before the push as `REV` |
-| Fail on every finding at the `error` level that is not in the baseline | `golyze run`, or `golyze run work` for all modules of a workspace |
+| Fail on every finding at the `error` level that is not in the baseline | `golyze run`, or `golyze run work` for all modules of a workspace whose root is a module too |
 
 In other CI systems, fetch the whole history and pass the commit where the change left its target branch, such as `golyze run --new="$(git merge-base origin/release-1.0 HEAD)"`. Most have a variable with the name of that branch, such as `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` in GitLab. To make later runs faster, save the directory of the [cache](#cache) between them.
 
@@ -881,7 +888,7 @@ In the `text` format, a line before the last one counts those that `--fix` can f
 With `--diff`:
 
 - **Output:** stdout has the diff and then the [last line](#output-formats), in the `text` form whatever `--format` says. The other lines of `--new` go to stderr, and `--max-diagnostics` does not shorten the diff.
-- **As a patch:** `git apply` accepts the last line, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory; golyze says so on stderr when one is not.
+- **As a patch:** `git apply` accepts the last line, so `golyze run --fix --diff | git apply -p1` works in the directory that golyze ran in, and gives the files that `--fix` writes. The files have to be below that directory, so run it at the root of the module, or with `./...` for those below. golyze says so on stderr when one is not.
 - **Exit codes** are those of `golyze run` without the flags, since nothing is fixed.
 
 ### Fix old findings
@@ -1094,15 +1101,16 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 
 A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote. A violation that it did not have under its old name is in new code.
 
-**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, or `golyze baseline update work` for all of its modules, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package, since the record counts whole packages.
+**With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, or `golyze baseline update work` for all of its modules, it updates the record of each module that they reach, and leaves the numbers of other code as they are. With a file, those are the numbers of its declarations. `--rules` narrows it to some rules in the same way.
 
 | Flag | Meaning |
 |---|---|
 | `--base REV` | Compare with this revision, instead of the merge base with the remote's default branch or, without a remote or during a cherry-pick, `HEAD` |
 | `--config FILE` | Use this configuration for every file, as `golyze run` does |
+| `--rules ID,...` | Update only the numbers of these rules |
 | `--drop-off-rules` | Also drop the records of files where their rule is off |
 
-- **After a conflict in the record**, in a merge or a rebase, run the command in the module, without targets. For each file of the record that is in conflict, also one that a side deleted, it takes the numbers from the code before the change and applies what the change did, whichever side is in the file. It names the commit, and the files to `git add`:
+- **After a conflict in the record**, in a merge or a rebase, run the command in the module, without targets or `--rules`. For each file of the record that is in conflict, also one that a side deleted, it takes the numbers from the code before the change and applies what the change did, whichever side is in the file. It names the commit, and the files to `git add`:
 
   ```text
   resolved the conflict in the record: took the numbers of 9ed06df966ca (origin/main), and applied what the change did
@@ -1113,7 +1121,7 @@ A violation is in new code when the code before the change did not have it, and 
 
   When the change is the revert of a fix, the entries that it brings back have to be [written by hand](#reverts-of-a-fix), as the output says.
 
-  Resolve conflicts in the code first. With targets, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
+  Resolve conflicts in the code first. With targets or `--rules`, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
 - **Code that git ignores:** golyze cannot tell whether the change wrote what is in such a file, so it records its issues instead of refusing them. When it records more of a file than before, it names the file, unless that is generated. Look at the issues with the command at the end of the line, and fix those that are new:
 

@@ -92,7 +92,7 @@ golyze run --new          # only what your change added
 golyze run --fix          # apply safe fixes; add --diff to only see them
 ```
 
-At the root of a workspace without a `go.mod`, add the target [`work`](https://golyze.dev/configuration#several-modules), as in `golyze run work`.
+Each covers the whole module from any directory in it, or [all modules](https://golyze.dev/configuration#several-modules) at the root of a workspace without a `go.mod`. Add paths to cover less, such as `./...` for the current directory and below.
 
 It prints a line per issue, and last how the run ended:
 

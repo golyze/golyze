@@ -57,7 +57,7 @@ func TestRunFixDiff(t *testing.T) {
 	}
 	// From below the module, the paths start there.
 	t.Chdir("b")
-	if code, stdout, stderr := run("run", "--fix-suggestions", "--diff"); code != 1 || stdout != strings.ReplaceAll(suggestion, "b/b.go", "b.go") {
+	if code, stdout, stderr := run("run", "--fix-suggestions", "--diff", "./..."); code != 1 || stdout != strings.ReplaceAll(suggestion, "b/b.go", "b.go") {
 		t.Errorf("in b: exit %d\n%s%s", code, stdout, stderr)
 	}
 	const outside = "golyze: the diff changes files outside this directory, which git apply refuses; run golyze from a directory that holds them all\n"

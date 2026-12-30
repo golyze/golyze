@@ -191,7 +191,7 @@ Repeat these options in the override when you only want another level. Turning a
 
 A `.golyze.yaml` applies to every module below it that has none of its own, so one at the root of the repository is enough. The [record of old violations](#old-violations) is per module, in `.golyze/baseline/` next to its `go.mod`.
 
-`golyze run` without targets lints the module that it runs in, and its last line names the others. What to do with those depends on whether they are in one workspace:
+`golyze run` without targets lints the module that it runs in, from any directory of it, and its last line names the others. What to do with those depends on whether they are in one workspace:
 
 - **With a `go.work` file**, one command takes several modules as targets, and applies the record of each. The target `work` is all modules of the workspace:
 
@@ -203,7 +203,7 @@ A `.golyze.yaml` applies to every module below it that has none of its own, so o
 
   `work` includes a module that is added to `go.work` later, and passes over one without Go packages, which is a usage error when a target such as `./tools/...` names it. When there is a file or directory with the name `work`, golyze takes the word for that path: name the modules instead.
 
-  At a root without a `go.mod`, `golyze run`, `golyze baseline` and `golyze baseline update` need a target, and without one exit with 2 and print the command to run. `golyze rule stats`, `held` and `sample` are about one module: run them in it. `golyze rule demote` runs at the root, for the levels in its `.golyze.yaml`, and counts the judgments of all modules that take them.
+  At a root without a `go.mod`, `golyze run`, `golyze baseline` and `golyze baseline update` without targets cover all modules too. `golyze rule stats`, `held` and `sample` are about one module: run them in it. `golyze rule demote` runs at the root, for the levels in its `.golyze.yaml`, and counts the judgments of all modules that take them.
 
 - **Without one**, no single run covers several modules. Run each command in each module:
 

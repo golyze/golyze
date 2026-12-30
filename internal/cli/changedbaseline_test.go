@@ -275,7 +275,7 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 	wantRun(t, "recorded by the branch", 1, found+hint+more+told+left)
 	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
 	wantRun(t, "recorded before", 1, found+hint+more+told+left)
-	wantRun(t, "a package", 1, found+hint+more, "./app")
+	wantRun(t, "a package", 1, found+gone("Read", "lib/lib.go", "./app")+more, "./app")
 	if _, stdout, _ := run("run", "--format", "json"); !strings.Contains(stdout, `"Note":"Read is gone from lib/lib.go. `) || strings.Contains(stdout, "are gone") {
 		t.Errorf("json: %s", stdout)
 	}
@@ -313,9 +313,9 @@ func TestRunNamesBaselineUpdate(t *testing.T) {
 }
 
 // gone is what golyze run prints below a finding when a declaration with recorded
-// ones may have become another one.
-func gone(old, from string) string {
-	return "\t" + old + " is gone from " + from + ". If you renamed or moved it, run: golyze baseline update\n"
+// ones may have become another one, in a run of targets.
+func gone(old, from string, targets ...string) string {
+	return "\t" + old + " is gone from " + from + ". If you renamed or moved it, run: " + strings.Join(append([]string{"golyze baseline update"}, targets...), " ") + "\n"
 }
 
 func TestRunNamesBaselineUpdateInAWorkspace(t *testing.T) {
@@ -323,13 +323,13 @@ func TestRunNamesBaselineUpdateInAWorkspace(t *testing.T) {
 	module(t, map[string]string{".golyze.yaml": dropped, "go.work": "go 1.25\n\nuse (\n\t./x\n\t\"./y's\"\n)\n",
 		"x/go.mod": "module example.com/x\n\ngo 1.25\n", "x/x.go": "package x\n",
 		"y's/go.mod": "module example.com/y\n\ngo 1.25\n", "y's/y.go": strings.Replace(removeA, "package m", "package y", 1)})
-	if code, _, stderr := run("baseline", "update"); code != 2 || !strings.Contains(stderr, "there is no go.mod in ") {
+	if code, _, stderr := run("baseline", "update"); code != 2 || !strings.Contains(stderr, "git finds no working tree here") {
 		t.Errorf("above the modules: exit %d, stderr %q", code, stderr)
 	}
 	put(t, map[string]string{"y's/.golyze/baseline/govet/unusedresult.yaml": "\".:Z@y.go\": 2\n"})
 	t.Chdir("x")
 	_, stdout, _ := run("run", "../y's")
-	if want := `run: (cd '../y'\''s' && golyze baseline update)` + "\n"; !strings.Contains(stdout, want) {
+	if want := `run: (cd '../y'\''s' && golyze baseline update .)` + "\n"; !strings.Contains(stdout, want) {
 		t.Errorf("no %q in %q", want, stdout)
 	}
 }
@@ -391,7 +391,7 @@ func TestBaselineUpdateAfterAConflict(t *testing.T) {
 				t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
 			}
 		}
-		const hint = "run golyze baseline update in its module without paths, which resolves it"
+		const hint = "run golyze baseline update in its module without paths or --rules, which resolves it"
 		fails(hint, "run")
 		fails(hint, "baseline", "update", "./...")
 		git(t, "update-ref", "-d", "refs/remotes/origin/main")
