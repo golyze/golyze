@@ -1137,6 +1137,9 @@ func run(o Options) (*Result, error) {
 			return res, nil
 		}
 		records.stamp(m)
+		if o.Absent != nil {
+			m.stampRecordFiles(o.Absent.Read())
+		}
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {
