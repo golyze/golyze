@@ -632,6 +632,33 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: exhaustive lists the facts of dependencies only where they are read
+
+`exhaustive` requires two analyzers that end each run by listing every fact about the
+package and all that it imports, to make their result. On a dependency nothing takes that
+result, only the facts, and the lists grow with the depth of the import graph. For these
+two, known by the types of their facts, `AllObjectFacts` now returns only the package's
+own facts where the result has no reader. The list that is made is allocated once, in its
+final size, for any analyzer.
+
+Cold runs with `golyze:recommended` and the 11 published analyzers of `bench/published`,
+taking turns with the previous commit, 4 CPUs on linux/amd64, medians of 3 to 5 (two
+runs of tailscale):
+
+| Repository | before | after | CPU time | Peak memory |
+|---|---|---|---|---|
+| coredns | 5.04s | 4.01s | -22% | 3.2 to 3.1GB |
+| helm | 4.88s | 4.02s | -21% | 3.2 to 2.9GB |
+| gh-cli | 5.22s | 4.57s | -15% | 3.1 to 3.0GB |
+| goreleaser | 7.76s | 7.16s | -7% | 3.9 to 3.4GB |
+| caddy | 3.26s | 3.04s | -8% | 3.0 to 3.0GB |
+| containerd | 5.57s | 5.24s | -8% | 3.1 to 3.1GB |
+| lazygit | 2.12s | 2.05s | -3% | 2.8 to 2.7GB |
+| zap | 0.63s | 0.63s | 0% | 0.8 to 0.7GB |
+| tailscale | 22.3s | 23.0s | -2% | 8.3 to 7.2GB |
+
+The findings are the same on all nine.
+
 ### 2026-12-30: the IR of a function is built only when a check can report in it
 
 In a cold run with `golyze:recommended`, building staticcheck's IR took about 70% of the

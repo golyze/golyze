@@ -744,9 +744,18 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 	}
 	pass.AllObjectFacts = func() []analysis.ObjectFact {
 		n.setDiffers(a)
-		var out []analysis.ObjectFact
-		for _, on := range n.visible(owner) {
-			for k, f := range on.readFacts(n, a).obj {
+		on := []*node{n}
+		if n.root || !listsForResult[factType(a)] || n.taken(a) {
+			on = n.visible(owner)
+		}
+		sets, size := make([]factSet, len(on)), 0
+		for i, on := range on {
+			sets[i] = on.readFacts(n, a)
+			size += len(sets[i].obj)
+		}
+		out := make([]analysis.ObjectFact, 0, size)
+		for _, s := range sets {
+			for k, f := range s.obj {
 				out = append(out, analysis.ObjectFact{Object: k.obj, Fact: f})
 			}
 		}
@@ -838,6 +847,13 @@ func (r *factRuns) prereqs(p *load.Package, a *analysis.Analyzer) []*task {
 		add(below...)
 	}
 	return out
+}
+
+// taken reports whether an analyzer that runs on n takes the result of a.
+func (n *node) taken(a *analysis.Analyzer) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.consumers[a] > 0
 }
 
 // visible lists the package itself and every package it imports,
