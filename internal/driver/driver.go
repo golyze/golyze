@@ -121,6 +121,8 @@ type Options struct {
 	// at the same time as others, or nil. A package with export data, and no facts to compute, is read
 	// from it instead of being parsed and checked.
 	StdTypes func(p *load.Package) func() ([]byte, error)
+	// StoredTypes has the types of packages of other modules from earlier runs, or is nil.
+	StoredTypes *StoredTypes
 	// Skip reports whether the diagnostics in a root's file are dropped
 	// whatever they are. Local analyzers do not see such a file, unless it
 	// holds a line directive.
@@ -266,10 +268,17 @@ type node struct {
 	export     func() ([]byte, error) // see Options.StdTypes
 	exported   []byte                 // what export read
 	fromExport bool
-	unit       *check.Unit
-	root       bool
-	listsPure  bool // see listsPure
-	run        []*analysis.Analyzer
+	// stored: the types are from Options.StoredTypes. checked is the node of the same
+	// package with types from its source, whose again is set, once bodies are read.
+	stored    bool
+	known     bool // to Options.StoredTypes
+	againOnce sync.Once
+	checked   *node
+	again     bool
+	unit      *check.Unit
+	root      bool
+	listsPure bool // see listsPure
+	run       []*analysis.Analyzer
 	// deps and instead are of the plan for a package that is imported.
 	deps    *depPlan
 	instead map[*analysis.Analyzer]*analysis.Analyzer
@@ -306,6 +315,7 @@ type node struct {
 	shipped []byte // facts from Options.StdFacts
 	// hasShipped: Options.StdFacts has the package.
 	hasShipped bool
+	hasGiven   bool // Options.Facts has the package
 
 	// On roots, when Options.Skip is set: views holds the copy of each
 	// view, copyOf the reverse, and local the analyzers that take views'
@@ -365,6 +375,7 @@ func Run(g *load.Graph, o Options) *Result {
 		procs = runtime.GOMAXPROCS(0)
 	}
 	e := newExecution(g, o)
+	e.procs = procs
 	for _, packages := range [][]*load.Package{o.Roots, o.Compute, o.Maybe} {
 		for _, p := range packages {
 			e.mark(p)
@@ -399,6 +410,7 @@ func Run(g *load.Graph, o Options) *Result {
 		e.exportFacts()
 	}
 	e.demand.keepAnswers(e.nodes)
+	e.keepTypes()
 	return e.res
 }
 

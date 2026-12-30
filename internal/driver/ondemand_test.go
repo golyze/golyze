@@ -32,13 +32,28 @@ func TestFactsOnDemand(t *testing.T) {
 	want, _ := factsOf(t, filepath.Join(dir, "dep"), "./...", false)
 
 	for _, shipped := range []bool{true, false} {
-		t.Run(fmt.Sprintf("shipped=%t", shipped), func(t *testing.T) { testFactsOnDemand(t, dir, want, shipped) })
+		t.Run(fmt.Sprintf("shipped=%t", shipped), func(t *testing.T) { testFactsOnDemand(t, dir, want, shipped, false) })
 	}
+	t.Run("stored types", func(t *testing.T) { testFactsOnDemand(t, dir, want, true, true) })
 }
 
 // testFactsOnDemand does so with the facts that golyze ships about the standard
-// library, or without.
-func testFactsOnDemand(t *testing.T, dir string, want map[string]map[string]bool, shipped bool) {
+// library, or without, and with the types of the other module from an earlier run.
+func testFactsOnDemand(t *testing.T, dir string, want map[string]map[string]bool, shipped, fromStore bool) {
+	g, err := load.Load(load.Options{Dir: filepath.Join(dir, "asker"), Patterns: []string{"."}, CgoDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored *StoredTypes
+	if fromStore {
+		var gets func() int
+		stored, gets = storeTypes(t, g, "example.com/m/", bodyAnalyzers)
+		defer func() {
+			if gets() < 4 {
+				t.Errorf("the types of %d packages were read, want 4 or more", gets())
+			}
+		}()
+	}
 	var mu sync.Mutex
 	got := map[string]map[string]bool{}
 	for _, a := range bodyAnalyzers {
@@ -71,17 +86,13 @@ func testFactsOnDemand(t *testing.T, dir string, want map[string]map[string]bool
 		}
 	}
 	all := registerAll()
-	g, err := load.Load(load.Options{Dir: filepath.Join(dir, "asker"), Patterns: []string{"."}, CgoDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
 	bundle, err := stdfacts.Load(stdfacts.Key(g.Toolchain, g.GoEnv, nil), all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var asked []string
 	res := Run(g, Options{
-		Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: bodyAnalyzers, Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]), Prune: true,
+		Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: bodyAnalyzers, Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]), Prune: true, StoredTypes: stored,
 		StdFacts: func(p *load.Package) ([]byte, bool) {
 			if bundle == nil || !shipped {
 				return nil, false
@@ -102,6 +113,9 @@ func testFactsOnDemand(t *testing.T, dir string, want map[string]map[string]bool
 	for path, facts := range want {
 		n += len(facts)
 		for f := range facts {
+			if fromStore && strings.Contains(f, "example.com/m/printer.std)") {
+				continue // importers cannot refer to this type
+			}
 			if !got[path][f] {
 				t.Errorf("%s: lost: %s", path, f)
 			}

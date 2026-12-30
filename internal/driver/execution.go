@@ -62,6 +62,8 @@ type execution struct {
 	slow        *slowRuns
 	start       time.Time
 
+	procs int
+
 	std struct {
 		sync.Mutex
 		types map[string]*types.Package
@@ -253,7 +255,7 @@ func (e *execution) mark(p *load.Package) {
 	if p.Standard && !e.roots[p] && e.o.StdTypes != nil && len(w.run) == 0 {
 		n.export = e.o.StdTypes(p)
 	}
-	n.hasShipped = w.hasShipped
+	n.hasShipped, n.hasGiven = w.hasShipped, w.hasGiven
 	if w.hasGiven || w.hasShipped {
 		n.given, n.shipped = w.given, w.shipped
 		for _, a := range e.withFacts {
@@ -413,6 +415,9 @@ func (e *execution) parse(n *node) {
 		}
 		return
 	}
+	if e.readStored(n) {
+		return
+	}
 	copts := e.copts
 	if !n.root {
 		// A package whose test variant is a root has the same files,
@@ -455,7 +460,7 @@ func (e *execution) typeCheckWith(n *node, find func(*load.Package) *node) {
 	}
 	if n.export != nil {
 		e.readExport(n, find)
-	} else {
+	} else if n.exported == nil || !e.useStored(n, find) {
 		e.checkSource(n, find)
 	}
 	if u.Types != nil {
@@ -489,15 +494,7 @@ func (e *execution) readExport(n *node, find func(*load.Package) *node) {
 			// API refers to; analyzers that walk Imports (musttag)
 			// expect what the source imports, as a checked package
 			// has.
-			var imps []*types.Package
-			for _, dep := range p.Imports {
-				if dep.PkgPath == "unsafe" {
-					imps = append(imps, types.Unsafe)
-				} else if dn := find(dep); dn != nil && dn.unit.Types != nil {
-					imps = append(imps, dn.unit.Types)
-				}
-			}
-			pkg.SetImports(imps)
+			pkg.SetImports(e.importsOf(p, find))
 		}
 	}
 	e.std.Unlock()
@@ -506,6 +503,18 @@ func (e *execution) readExport(n *node, find func(*load.Package) *node) {
 		e.fail(fmt.Errorf("%s: reading standard library types: %w", p.ID, err))
 	}
 	u.Types = pkg
+}
+
+// importsOf returns the types of what p imports, as far as the run has them.
+func (e *execution) importsOf(p *load.Package, find func(*load.Package) *node) (imps []*types.Package) {
+	for _, dep := range p.Imports {
+		if dep.PkgPath == "unsafe" {
+			imps = append(imps, types.Unsafe)
+		} else if dn := find(dep); dn != nil && dn.unit.Types != nil {
+			imps = append(imps, dn.unit.Types)
+		}
+	}
+	return imps
 }
 
 func (e *execution) checkSource(n *node, find func(*load.Package) *node) {
@@ -533,7 +542,7 @@ func (e *execution) checkSource(n *node, find func(*load.Package) *node) {
 	done()
 	// Export data of its importers must refer to this package, not
 	// declare it again: the two would have different types.
-	if p.Standard && p.ForTest == "" && u.Types != nil {
+	if u.Types != nil && !n.again && (p.Standard && p.ForTest == "" || e.mayBeStored(n)) {
 		e.std.Lock()
 		if e.std.types[p.PkgPath] == nil {
 			e.std.types[p.PkgPath] = u.Types
@@ -612,6 +621,21 @@ func (e *execution) answer() {
 		return e.lateTypes(p)
 	}
 	e.demand.wholePackage = e.wholePackage
+	e.demand.checkAgain = func(on *node) *node {
+		on.againOnce.Do(func() {
+			e.lateMu.Lock()
+			defer e.lateMu.Unlock()
+			n := e.newNode(on.unit.Pkg, check.ModeAPI, nil)
+			n.prunable, n.again = true, true
+			e.parse(n)
+			for _, d := range n.imports() {
+				e.lateTypes(d)
+			}
+			e.typeCheckWith(n, e.orLate)
+			on.checked = n
+		})
+		return on.checked
+	}
 }
 
 // wholePackage runs a on all bodies of a package, and returns the facts of its objects.

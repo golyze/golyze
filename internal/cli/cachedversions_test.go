@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,6 +110,65 @@ func TestCachedVersions(t *testing.T) {
 				}
 				cachetest.Check(t, "with v1.0.0 again", cache, run)
 			})
+		}
+	}
+}
+
+// TestStoredTypes edits a package that imports others from the module cache, whose types
+// the run after the first edit keeps, and then has it call functions there that no run has
+// looked at. What these do shows only in bodies, which the kept types lack.
+func TestStoredTypes(t *testing.T) {
+	const (
+		goMod = "module example.com/m\n\ngo 1.27\n\nrequire (\n\texample.com/dep v1.0.0\n\texample.com/low v1.0.0 // indirect\n)\n"
+		first = "package m\n\nimport \"example.com/dep\"\n\nfunc F(l dep.Log) { l.Close() }\n"
+	)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	modcache := filepath.Join(dir, "modcache")
+	// Types that take more room than the source are not kept.
+	body := "\nfunc padding() {\n" + strings.Repeat("\tprintln(\"a body that no importer needs\")\n", 100) + "}\n"
+	intoModuleCache(t, modcache, "example.com/low", "v1.0.0", cachetest.Files{
+		"go.mod": "module example.com/low\n\ngo 1.27\n",
+		"low.go": "package low\n\nimport \"fmt\"\n\ntype T struct{ N int }\n\nfunc Printf(format string, args ...any) { fmt.Printf(format, args...) }\n" + body,
+	})
+	intoModuleCache(t, modcache, "example.com/dep", "v1.0.0", cachetest.Files{
+		"go.mod": "module example.com/dep\n\ngo 1.27\n\nrequire example.com/low v1.0.0\n",
+		"dep.go": "package dep\n\nimport \"example.com/low\"\n\ntype Log struct{ t low.T }\n\n// Deprecated: use another.\nfunc (Log) Close() {}\n\n" +
+			"func (Log) Logf(format string, args ...any) { write(format, args...) }\n\nfunc write(format string, args ...any) { low.Printf(format, args...) }\n\n" +
+			"func Twice(x int) int { return x * two }\n\nconst two = 2\n" + body,
+	})
+	if err := (cachetest.Files{
+		"m/go.mod": goMod, "m/m.go": first, "m/.golyze.yaml": cachetest.Config(cachetest.Deprecated, "govet/printf: error", "staticcheck/SA4017: error"),
+	}).Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, "m"), Args: []string{"./..."}, Limit: time.Minute, Env: []string{
+		keptEnv + "=2", "GOMODCACHE=" + modcache, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOSUMDB=off",
+	}}.Run
+	run(cache)
+	if kept, _ := filepath.Glob(filepath.Join(cache, "types", "*", "*")); len(kept) > 0 {
+		t.Errorf("a run on an empty cache kept %d types", len(kept))
+	}
+	var last []string
+	for i, text := range []string{
+		first + "\nfunc G() {}\n",
+		first + "\nfunc G(l dep.Log) { l.Logf(\"%d\", \"x\") }\n",
+		first + "\nfunc G(l dep.Log) {\n\tl.Logf(\"%d\", \"x\")\n\tdep.Twice(1)\n}\n",
+	} {
+		if err := (cachetest.Files{"m/m.go": text}).Write(dir); err != nil {
+			t.Fatal(err)
+		}
+		last, _ = cachetest.Check(t, fmt.Sprintf("after edit %d", i+1), cache, run)
+		if kept, _ := filepath.Glob(filepath.Join(cache, "types", "*", "*")); len(kept) != 2 {
+			t.Errorf("after edit %d, the cache has the types of %d packages, want 2", i+1, len(kept))
+		}
+	}
+	for _, rule := range []string{"SA1019", "govet/printf", "staticcheck/SA4017"} {
+		if !strings.Contains(strings.Join(last, "\n"), rule) {
+			t.Errorf("%s reports nothing:\n%s", rule, strings.Join(last, "\n"))
 		}
 	}
 }

@@ -392,7 +392,7 @@ func (n *node) setFact(a *analysis.Analyzer, gf gobFact) error {
 		return nil
 	}
 	obj, err := objectpath.Object(n.unit.Types, gf.Object)
-	if err != nil && n.fromExport {
+	if err != nil && (n.fromExport || n.stored) {
 		// Export data holds only what importers can reach, so a fact about
 		// anything else has no reader.
 		return nil

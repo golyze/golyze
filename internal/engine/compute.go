@@ -195,6 +195,7 @@ func (c *computation) run() error {
 			return nil, false
 		},
 	}
+	settings.StoredTypes = c.storedTypes()
 	if c.store != nil {
 		settings.Answers, settings.KeepAnswers = c.answers, c.keepAnswers
 	}
