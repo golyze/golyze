@@ -34,21 +34,21 @@ func readFile(path string) ([]byte, error) {
 }
 
 // workspaceOf returns the modules of the workspace that go uses in dir, without
-// symbolic links, or none outside of a workspace, and the directories that
-// go.work replaces modules with. It reads the files itself, because no process
+// symbolic links, and the directories that go.work replaces modules with. Outside of a
+// workspace, found is false. It reads the files itself, because no process
 // may start for a module that is not trusted.
-func workspaceOf(dir string) (dirs []string, replaced map[string]string) {
+func workspaceOf(dir string) (dirs []string, replaced map[string]string, found bool) {
 	file := workFile(dir)
 	if file == "" {
-		return nil, nil
+		return nil, nil, false
 	}
 	data, err := readFile(file)
 	if err != nil {
-		return nil, nil
+		return nil, nil, true
 	}
 	work, err := modfile.ParseWork(file, data, nil)
 	if err != nil {
-		return nil, nil
+		return nil, nil, true
 	}
 	for _, use := range work.Use {
 		if at, ok := located(filepath.Dir(file), use.Path); ok {
@@ -57,7 +57,7 @@ func workspaceOf(dir string) (dirs []string, replaced map[string]string) {
 	}
 	replaced = map[string]string{}
 	replacements(filepath.Dir(file), work.Replace, replaced)
-	return dirs, replaced
+	return dirs, replaced, true
 }
 
 // workFile returns the go.work that go reads in dir, or "".
@@ -106,8 +106,8 @@ func replacements(base string, directives []*modfile.Replace, into map[string]st
 // workspace or it alone, and by path those that a replace directive of one names.
 // Without root among the main ones, go does not load it.
 func modulesFor(root string) (mains []string, replaced map[string]string) {
-	mains, ofWork := workspaceOf(root)
-	if workFile(root) == "" {
+	mains, ofWork, found := workspaceOf(root)
+	if !found {
 		mains = []string{root}
 	}
 	replaced = map[string]string{}
