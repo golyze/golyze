@@ -105,6 +105,46 @@ func OtherModules(dir string) []string {
 	return unlintedDirs(dir, modcache, nil, []string{dir}, func(string) bool { return false }).OtherModules
 }
 
+// NearestModules returns up to most modules with Go code below dir, which is in no
+// module, the nearest ones first. It gives up after a number of directories, since dir
+// can be one such as a home directory, and leaves out what a pattern of a module does.
+func NearestModules(dir string, most int) []string {
+	const limit = 2000
+	here, left := real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
+	type level struct {
+		dir, module string
+		ignored     func(dir string) bool // by the go.mod of the module
+	}
+	var found []string
+	next := []level{{dir: here}}
+	for read := 0; len(next) > 0 && read < limit && len(found) < most; read++ {
+		at := next[0]
+		next = next[1:]
+		if load.IsModuleRoot(at.dir) {
+			at.module, at.ignored = at.dir, load.Ignores(at.dir)
+		}
+		entries, _ := os.ReadDir(at.dir) // a run in the module says why it cannot be read
+		for _, e := range entries {
+			name, p := e.Name(), filepath.Join(at.dir, e.Name())
+			switch {
+			case load.SkippedDir(name) || name == "node_modules" || left[p]:
+			case e.IsDir():
+				if at.module == "" || !at.ignored(p) {
+					next = append(next, level{p, at.module, at.ignored})
+				}
+			case at.module != "" && filepath.Ext(name) == ".go" && !slices.Contains(found, at.module):
+				found = append(found, at.module)
+			}
+		}
+	}
+	for i, m := range found {
+		if rel, err := filepath.Rel(here, m); err == nil {
+			found[i] = filepath.Join(dir, rel) // as dir is spelled
+		}
+	}
+	return found
+}
+
 // ModulesOutsidePatterns returns those of the modules below the one in dir that
 // OtherModules leaves out only because a name on the way starts with "_" or ".".
 func ModulesOutsidePatterns(dir string, modules []string) []string {
