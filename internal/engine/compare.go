@@ -130,7 +130,7 @@ func (t *Targets) NotLinted(scope, mains []string) report.NotLinted {
 	env := sync.OnceValue(func() map[string]string { return load.ReadGoEnv(load.Options{Dir: t.o.Dir}) })
 	b := &buildOf{t.o.Dir, t.o.lookup(), env, t.Tags}
 	if len(t.o.Patterns) == 0 {
-		return unlintedDirs(b.dir, env()["GOMODCACHE"], scope, mains, b.lints)
+		return unlintedDirs(b.dir, env(), scope, mains, b.lints)
 	}
 	return t.t.unlintedDirs(b, t.o.Patterns, mains)
 }

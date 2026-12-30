@@ -2,6 +2,8 @@ package engine
 
 import (
 	"io/fs"
+	"iter"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,16 +22,27 @@ import (
 // unlintedDirs returns the directories of the modules that a run of args in dir
 // does not lint, though a `...` target among them would cover their directory
 // without its go.mod, and the directories that such a target covers and go cannot
-// import a package from. mains are the directories of the modules that go lints,
-// and modcache is the module cache of go. It leaves out those of which lints says
-// that they have no file to lint.
-func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir string) bool) report.NotLinted {
+// import a package from. The target `work` covers the directory of the go.work, or the
+// module without one. mains are the directories of the modules that go lints, and env is
+// what go env says. It leaves out those of which lints says that they have no file to
+// lint.
+func unlintedDirs(dir string, env map[string]string, args, mains []string, lints func(dir string) bool) report.NotLinted {
 	if len(args) == 0 {
 		args = []string{"./..."}
 	}
-	w := walker{main: map[string]bool{}, left: caches(modcache)}
+	w := walker{main: map[string]bool{}, left: caches(env["GOMODCACHE"])}
 	for _, m := range mains {
 		w.main[real(m)] = true
+	}
+	var work []string
+	if slices.Contains(args, workspaceTarget) {
+		// Also those without a package, which go passes over.
+		for _, m := range load.ReadModuleInputs(load.Options{Dir: dir}, env).Modules {
+			if m.Main {
+				work = append(work, real(m.Dir))
+				w.main[real(m.Dir)] = true
+			}
+		}
 	}
 	here := real(dir)
 	// spelled returns p under the spelling of dir, which the configurations and
@@ -42,6 +55,16 @@ func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir str
 	}
 	modules, unimportable := map[string]bool{}, map[string]bool{}
 	for _, pattern := range args {
+		if pattern == workspaceTarget {
+			w.module = func(dir string) { modules[dir] = true }
+			w.unimportable = func(dir string) {
+				if lints(spelled(dir)) {
+					unimportable[dir] = true
+				}
+			}
+			w.workspace(workspaceRoot(env), work)
+			continue
+		}
 		if !strings.Contains(pattern, "...") {
 			continue
 		}
@@ -101,8 +124,8 @@ func unlintedDirs(dir, modcache string, args, mains []string, lints func(dir str
 // OtherModules returns the directories of the modules below the one in dir, also
 // those within another one.
 func OtherModules(dir string) []string {
-	modcache := load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"]
-	return unlintedDirs(dir, modcache, nil, []string{dir}, func(string) bool { return false }).OtherModules
+	env := load.ReadGoEnv(load.Options{Dir: dir})
+	return unlintedDirs(dir, env, nil, []string{dir}, func(string) bool { return false }).OtherModules
 }
 
 // ModulesOutsidePatterns returns those of the modules below the one in dir that
@@ -258,6 +281,61 @@ type walker struct {
 	// module is called with each other module, and unimportable with each
 	// directory whose name a package that go can import cannot have.
 	module, unimportable func(dir string)
+	// walked are the modules that a walk went through, when it can meet one twice.
+	walked map[string]bool
+}
+
+// workspaceTarget is the target for all modules of the go.work.
+const workspaceTarget = "work"
+
+// workspaceRoot returns the directory of the go.work in use, or "".
+func workspaceRoot(env map[string]string) string {
+	if file := env["GOWORK"]; file != "" && file != "off" {
+		return filepath.Dir(file)
+	}
+	return ""
+}
+
+// workspace goes through the directories below root, that of the go.work or "", and
+// those of the modules that it uses, which can be elsewhere.
+func (w walker) workspace(root string, modules []string) {
+	w.walked = map[string]bool{}
+	if root != "" {
+		root = real(root)
+		module := load.ModuleRoot(root)
+		if module == root {
+			w.walked[root] = true
+			if !w.main[root] {
+				w.module(root)
+			}
+		}
+		w.walk(root, module, w.main[root])
+	}
+	for _, m := range modules {
+		if !w.walked[m] {
+			w.walked[m] = true
+			w.walk(m, m, true)
+		}
+	}
+}
+
+// apart reports whether a directory that is in no module, below that of a go.work, has
+// code of others: the packages of npm, or a repository without a module of the
+// workspace, as where the go.work is above several clones. No go.mod can leave it out
+// with an ignore directive.
+func apart(dir string, used iter.Seq[string]) bool {
+	if filepath.Base(dir) == "node_modules" {
+		return true
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".git")); err != nil {
+		return false
+	}
+	for m := range used {
+		if m == dir || below(dir, m) {
+			return false
+		}
+	}
+	return true
 }
 
 // walk goes through the directories below start, leaving out what a pattern of
@@ -273,7 +351,9 @@ func (w walker) walk(start, root string, linted bool) {
 			return nil
 		case p == start:
 			return nil
-		case load.SkippedDir(d.Name()) || ignored(p) || w.left[p]:
+		case load.SkippedDir(d.Name()) || ignored(p) || w.left[p] || w.walked[p]:
+			return filepath.SkipDir
+		case root == "" && apart(p, maps.Keys(w.main)):
 			return filepath.SkipDir
 		case !load.IsModuleRoot(p):
 			// Below start, which has another path in the module when a link leads there.
@@ -286,6 +366,9 @@ func (w walker) walk(start, root string, linted bool) {
 			return nil
 		case !w.main[p]:
 			w.module(p)
+		}
+		if w.walked != nil {
+			w.walked[p] = true
 		}
 		// It has ignore directives of its own.
 		w.walk(p, p, w.main[p])
