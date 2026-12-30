@@ -407,8 +407,12 @@ func writeUnmatched(w io.Writer, globs []config.Unmatched, rel func(string) stri
 			n = len(globs)
 		}
 		file := escape.Text(rel(first.Source))
-		fmt.Fprintf(w, "golyze: %s:%d: the glob \"%s\" matches no file that golyze lints: it is only about files below the directory of %s, unless it starts with ../, as in \"%s\"",
-			file, first.Line, escape.Text(first.Pattern), file, escape.Text(first.Write))
+		fmt.Fprintf(w, "golyze: %s:%d: the glob \"%s\" matches no file that golyze lints: ", file, first.Line, escape.Text(first.Pattern))
+		if first.Anywhere != "" {
+			fmt.Fprintf(w, "it is relative to the directory of %s, so write \"%s\", or \"%s\" to match in every directory", file, escape.Text(first.Write), escape.Text(first.Anywhere))
+		} else {
+			fmt.Fprintf(w, "it is only about files below the directory of %s, unless it starts with ../, as in \"%s\"", file, escape.Text(first.Write))
+		}
 		var more []string
 		for _, g := range globs[1:min(n, 1+limit)] {
 			more = append(more, fmt.Sprintf("\"%s\" (line %d)", escape.Text(g.Pattern), g.Line))
