@@ -56,7 +56,8 @@ func TestStoppedWhileWriting(t *testing.T) {
 		// It rewrites the file of one rule and removes that of another.
 		{[]string{"baseline", "update"}, func(t *testing.T) {
 			initRepo(t, violations)
-			wantInit(t, 0)
+			put(t, map[string]string{".golyze.yaml": initConfig})
+			recordSome(t)
 			put(t, map[string]string{"m.go": "package m\n\nimport \"errors\"\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"})
 		}},
 	} {
