@@ -56,7 +56,7 @@ var noReturnType = reflect.TypeOf(ctrlflow.Analyzer.FactTypes[0]).Elem()
 
 func init() { Analyzer.Run = run }
 
-// skipBodies turns skipGenerated off for the test that compares facts.
+// skipBodies turns skipGenerated and skipUnread off for the test that compares facts.
 var skipBodies = true
 
 // run is upstream's, except that an imported package's IR holds only the
@@ -67,7 +67,7 @@ var skipBodies = true
 // objects the source refers to (see ir.Program.packageLevelMember), and a
 // method outside them is created on demand as for an indirect import.
 // And functions in generated files get no body, unless facts need one (see
-// skipGenerated).
+// skipGenerated), nor do those that no analyzer of the run needs (see Needs).
 func run(pass *analysis.Pass) (any, error) {
 	cfgs := pass.ResultOf[ctrlflow.Analyzer].(*ctrlflow.CFGs)
 	prog := ir.NewProgram(pass.Fset, ir.GlobalDebug)
@@ -112,6 +112,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	if skipBodies {
 		skipGenerated(pass, irpkg)
+		skipUnread(pass, irpkg)
 	}
 	irpkg.Build()
 
@@ -181,11 +182,16 @@ func skipGenerated(pass *analysis.Pass, irpkg *ir.Package) {
 		if !ok || fd.Body == nil || !gen[pass.Fset.File(fd.Pos())] || needsBody(fn.Signature) {
 			continue
 		}
-		bodiless := *fd
-		bodiless.Body = nil
-		f := reflect.ValueOf(fn).Elem().FieldByIndex(syntaxField.Index)
-		reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem().Set(reflect.ValueOf(ast.Node(&bodiless)))
+		dropBody(fn, fd)
 	}
+}
+
+// dropBody has the IR of fn built as if its declaration fd had no body.
+func dropBody(fn *ir.Function, fd *ast.FuncDecl) {
+	bodiless := *fd
+	bodiless.Body = nil
+	f := reflect.ValueOf(fn).Elem().FieldByIndex(syntaxField.Index)
+	reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem().Set(reflect.ValueOf(ast.Node(&bodiless)))
 }
 
 func hasLineDirective(f *ast.File) bool {

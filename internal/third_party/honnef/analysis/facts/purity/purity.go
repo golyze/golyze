@@ -103,6 +103,22 @@ var pureStdlib = map[string]struct{}{
 	"(time.Time).ZoneBounds":          {},
 }
 
+func isBasic(typ types.Type) bool {
+	switch u := typ.Underlying().(type) {
+	case *types.Basic:
+		return true
+	case *types.Struct:
+		for field := range u.Fields() {
+			if !isBasic(field.Type()) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func purity(pass *analysis.Pass) (any, error) {
 	seen := map[*ir.Function]struct{}{}
 	irpkg := pass.ResultOf[buildir.Analyzer].(*buildir.IR).Pkg
@@ -145,23 +161,6 @@ func purity(pass *analysis.Pass) (any, error) {
 			// work we cannot see (for example because of build tags);
 			// don't consider it pure.
 			return false
-		}
-
-		var isBasic func(typ types.Type) bool
-		isBasic = func(typ types.Type) bool {
-			switch u := typ.Underlying().(type) {
-			case *types.Basic:
-				return true
-			case *types.Struct:
-				for field := range u.Fields() {
-					if !isBasic(field.Type()) {
-						return false
-					}
-				}
-				return true
-			default:
-				return false
-			}
 		}
 
 		for _, param := range fn.Params {

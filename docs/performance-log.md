@@ -632,6 +632,36 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: the IR of a function is built only when a check can report in it
+
+In a cold run with `golyze:recommended`, building staticcheck's IR took about 70% of the
+time of all analyzers (prometheus: 2.3 of 3.2s CPU). 21 checks read it, and most look for
+something that the syntax shows: a call of `regexp.MustCompile`, an assignment to an
+element of a map, a call of the function itself. Each of these checks now says which
+functions it can report in (`internal/third_party/staticcheck/needs.go`), and the others
+get no body in the IR. One check in the run that has not said so, such as SA4006, has
+all functions built as before. So this helps `golyze:recommended`, and not a
+configuration with every check of staticcheck.
+
+On prometheus the IR of 18% of the functions is left, with 24% of the source. Cold runs
+that take turns with main on 22 modules, 3 to 6 each, 4 CPUs on linux/amd64: wall time
+0.903 in the geometric mean, CPU time 0.883. A selection:
+
+| Repository | before | after | CPU time |
+|---|---|---|---|
+| prometheus | 3.18s | 2.57s | -21% |
+| coredns | 1.46s | 1.18s | -18% |
+| gh-cli | 1.97s | 1.65s | -15% |
+| rclone | 2.59s | 2.32s | -11% |
+| tailscale | 4.28s | 3.99s | -8% |
+| golangci-lint | 0.82s | 0.82s | -2% |
+
+The findings are the same on all 22. Few of these checks report anything there, so two
+other tests look for a condition that is too narrow: upstream's test data of each check
+runs with only the functions that it asked for, and with SA4017 changed to report every
+function that could be pure by its signature, its 1,009 findings on the 22 modules stay the
+same.
+
 ### 2026-12-30: contextcheck runs only where a package imports context
 
 With contextcheck as a Go rule, golyze type-checked the bodies of every dependency and

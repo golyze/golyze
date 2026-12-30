@@ -36,6 +36,7 @@ import (
 
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/readers"
 )
 
 // Diagnostic is one analyzer report on a root package.
@@ -500,6 +501,9 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 			}
 		}
 		pass := newPass(o, n, self, byTypes, resultOf, report)
+		if orig := n.published(a); readers.Wanted(orig) {
+			readers.Tell(resultOf, pass.Analyzer, n.readersOf(orig))
+		}
 		if rerun > 0 {
 			pass.ExportObjectFact = func(types.Object, analysis.Fact) {}
 			pass.ExportPackageFact = func(analysis.Fact) {}
@@ -572,6 +576,29 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 	}
 	n.mu.Unlock()
 	return diags, err
+}
+
+// readersOf lists the analyzers that run on n and require a, directly or not.
+func (n *node) readersOf(a *analysis.Analyzer) readers.List {
+	run := make([]*analysis.Analyzer, len(n.run))
+	for i, b := range n.run {
+		run[i] = n.published(b)
+	}
+	reads := map[*analysis.Analyzer]bool{a: true}
+	var out readers.List
+	for _, b := range Closure(run) { // requirements first
+		if b != a && slices.ContainsFunc(b.Requires, func(r *analysis.Analyzer) bool { return reads[r] }) {
+			reads[b] = true
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// published is the analyzer that a is any kind of copy of, or else a.
+func (n *node) published(a *analysis.Analyzer) *analysis.Analyzer {
+	a = n.original(a)
+	return cmp.Or(n.copyOf[a], a)
 }
 
 // done records an analyzer task as finished, and reports whether it was

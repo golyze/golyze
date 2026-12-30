@@ -50,7 +50,7 @@ copies:
           result of the caller depends on it, and about an unexported function only when a
           check asks. A fact to import says how much of it matters.
       analysis/facts/purity/purity.go:
-        change: Analyzer takes the facts from Lazy.
+        change: Analyzer takes the facts from Lazy, and isBasic is a function of the package.
       analysis/report/report.go:
         change: Does not count the output of cgo as generated when it leaves out generated files.
       go/ir/builder.go:
@@ -125,10 +125,12 @@ copies:
         from: [internal/passes/buildir/buildir.go]
         change: >-
           Holds only the objects of an import that the package refers to, and leaves out the
-          bodies of generated functions.
+          bodies of generated functions and of those that no check of the run needs.
       callcheck/callcheck.go:
         from: [analysis/callcheck/callcheck.go]
-        change: One pass finds the call sites and the functions for every check.
+        change: >-
+          One pass finds the call sites and the functions for every check, and buildir learns
+          which functions they call.
       qf1008/qf1008.go:
         from: [quickfix/qf1008/qf1008.go]
         change: Takes the enclosing nodes from the inspector's cursor.
@@ -251,6 +253,8 @@ copies:
       testdata/redundanttype/go1.27/GenericMethod/generic.go: Test data of the same for generic methods.
       testdata/redundanttype/go1.27/GenericMethod/generic.go.golden: Its fixes.
       nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
+      buildir/needs.go: Leaves out the bodies of the functions that no check of the run needs.
+      needs.go: Tells buildir which functions the checks of golyze:recommended need.
       buildir/parallel_test.go: Compares the IR that several goroutines build with that of one.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.

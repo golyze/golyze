@@ -26,6 +26,27 @@ type LazyResult struct {
 	pass *analysis.Pass
 }
 
+// MayBePure reports whether a function can have the fact, by all but its body.
+func MayBePure(fn *types.Func) bool {
+	fn = fn.Origin()
+	sig := fn.Signature()
+	if sig.Results().Len() == 0 {
+		return false
+	}
+	if _, ok := pureStdlib[fn.FullName()]; ok || sig.TypeParams().Len() > 0 || sig.RecvTypeParams().Len() > 0 {
+		return true
+	}
+	if r := sig.Recv(); r != nil && !isBasic(r.Type()) {
+		return false
+	}
+	for v := range sig.Params().Variables() {
+		if !isBasic(v.Type()) {
+			return false
+		}
+	}
+	return true
+}
+
 // Pure reports whether fn is pure.
 func (r *LazyResult) Pure(fn *types.Func) bool {
 	return fn != nil && r.pass.ImportObjectFact(fn, new(IsPure))

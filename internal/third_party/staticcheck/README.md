@@ -20,7 +20,7 @@ and the reports the same:
 
 | Package | Change |
 |---|---|
-| `buildir` | the IR of an imported package holds only the objects the package refers to, where upstream creates a member for every object in the import's scope and every method of its named types; a function in a generated file, whose diagnostics golyze drops, gets its parameters only, unless the nilness or purity facts read its body; a function that is analyzed apart from its package (`internal/driver/ondemand.go`) finds the rest of the package without bodies |
+| `buildir` | the IR of an imported package holds only the objects the package refers to, where upstream creates a member for every object in the import's scope and every method of its named types; a function in a generated file, whose diagnostics golyze drops, gets its parameters only, unless the nilness or purity facts read its body; a function that is analyzed apart from its package (`internal/driver/ondemand.go`) finds the rest of the package without bodies; when each check of the run that reads the IR has said which functions it can report in (`needs.go`), the others get their parameters only too |
 | `callcheck` and the 24 checks on it | one pass over the IR finds the call sites whose callee a rule names, where each upstream check walked every instruction and built the name of every callee; the sites run in the upstream order |
 | SA1015, SA1025, SA2003, SA4012, SA5005, SA9007, ST1005 | the same pass gives the functions that call the function the check looks for, and the check walks only those, where upstream walked every function |
 
@@ -29,5 +29,6 @@ The version, and the files that differ from upstream, are in
 
 `go test ./internal/third_party/staticcheck` runs the upstream test data of
 each copy and of every check on the IR; `go test ./internal/third_party/staticcheck/buildir`
-compares the facts of a generated file with and without its bodies. Update a copy by taking the upstream file
+compares the facts of a generated file with and without its bodies. The upstream test data runs with
+only the functions that the check says it needs, so a condition in `needs.go` that no longer fits a new version of the check fails there. Update a copy by taking the upstream file
 again and reapplying the lines marked `golyze:`.
