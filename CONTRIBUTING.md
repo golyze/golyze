@@ -77,7 +77,9 @@ Other tests compare what is written by hand with the code: the commands, flags a
 
 `README.md` links to the published pages on golyze.dev, without `.html`, as in `https://golyze.dev/cli#cache`. The pages of `docs` link to each other as files, which works on GitHub and on the site. The link check covers both.
 
-The start page shows "Why golyze?", "Installation", "Getting started" and one of the highlights of `README.md`. It finds them by their headings, and the build fails when one is gone. Its first screen and the look of the site are in `site/.vitepress/theme`. The site follows the light or dark setting of the system, and loads nothing from another host.
+The start page shows "Why golyze?", "Getting started" and one of the highlights of `README.md`. It finds them by their headings, and the build fails when one is gone. The steps to set golyze up are on one page, `docs/getting-started.md`, which has a heading with an example for each way to install golyze, once for the installation and once for CI. The site turns these headings into buttons that show one way at a time, also for the command on the start page, which comes from the same page. `site/install.ts` names the ways, and the build fails when the page does not have them in both places. A change of the workflow for CI goes into the example of each way.
+
+The first screen of the start page and the look of the site are in `site/.vitepress/theme`. The site follows the light or dark setting of the system, and loads nothing from another host.
 
 ```sh
 nix develop --command just site-dev     # serve the site, and reload it when a page changes

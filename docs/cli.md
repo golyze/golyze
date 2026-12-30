@@ -613,30 +613,14 @@ On your machine, golyze notes [how the findings ended](#outcomes-of-findings) th
 
 ### Pull requests in CI
 
-This GitHub Actions workflow fails a pull request that adds new findings. Those that the code already has do not fail it, and it needs no [baseline](#with-a-baseline):
+[Getting started](getting-started.md#run-it-in-ci) has a GitHub Actions workflow that fails a pull request that adds new findings. Those that the code already has do not fail it, and it needs no [baseline](#with-a-baseline). It runs this command:
 
-```yaml
-# .github/workflows/golyze.yaml
-name: golyze
-on: pull_request
-permissions:
-  contents: read
-jobs:
-  golyze:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      # Install golyze here.
-      - run: golyze run --new="origin/$GITHUB_BASE_REF"
+```sh
+golyze run --new="origin/$GITHUB_BASE_REF"
 ```
 
 > [!IMPORTANT]
-> Keep `fetch-depth: 0`. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and `golyze run --new` exits with code 2.
+> Keep `fetch-depth: 0` in the workflow. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and `golyze run --new` exits with code 2.
 
 - **The base of the pull request** is what the change is compared with. `golyze run --new` alone takes the [default branch](#which-branch-a-change-is-compared-with): for a pull request into a release branch, or into the branch of another pull request, it would report old findings of that branch, and miss those that the pull request brings back.
 - **The merge commit** that `actions/checkout` checks out for a pull request can stay. golyze does not report what the default branch added in the meantime.
@@ -661,7 +645,7 @@ golyze does not ask the remote for its default branch. It takes the first of the
 
 A clone by `actions/checkout` has no record. With a default branch of another name, run `git remote set-head origin --auto` first. The remote is `origin`, the only one, or the one that the current branch follows.
 
-- **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. Fetch the history, or pass `--new=REV`. [Pull requests in CI](#pull-requests-in-ci) has a workflow that does.
+- **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. Fetch the history, or pass `--new=REV`. [Getting started](getting-started.md#run-it-in-ci) has a workflow that does.
 - **While a merge is in progress,** the change is compared with the revision that it will be compared with after the merge commit: the merge base of the default branch with the current commit and the commit that is being merged, taken together. What either of them has from the default branch is not part of the change.
 
 ### What counts as new
@@ -1364,12 +1348,7 @@ Both commands work in any directory and without network access. An unknown name 
 
 ### Install the skill
 
-Agents find a skill in a directory of the repository. The one to install there is short: it says when to use golyze, and has the agent run `golyze skill get golyze`. [`gh skill`](https://cli.github.com/manual/gh_skill), in GitHub CLI 2.90.0 or later, installs it, once for each directory that your agents read:
-
-```sh
-gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
-gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
-```
+Agents find a skill in a directory of the repository. The one to install there is short: it says when to use golyze, and has the agent run `golyze skill get golyze`. [Getting started](getting-started.md#have-agents-run-it) has the commands that install it with [`gh skill`](https://cli.github.com/manual/gh_skill), in GitHub CLI 2.90.0 or later, once for each directory that your agents read.
 
 - **To update it,** run `gh skill update golyze`. It seldom changes, since the instructions are part of golyze.
 - **For all your repositories,** add `--scope user`. The agent uses golyze only in those with a `.golyze.yaml`, or when you ask it to set golyze up.

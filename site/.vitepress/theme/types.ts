@@ -10,10 +10,18 @@ export interface MenuGroup {
   pages: MenuPage[];
 }
 
+// A way to install golyze. The ID is its class on the pages.
+export interface InstallWay {
+  id: string;
+  name: string;
+  command: string;
+}
+
 export interface ThemeConfig {
   repo: string;
   menu: MenuGroup[];
   nav: MenuPage[];
+  install: InstallWay[];
   github: { text: string; link: string }[];
   ruleCount: number;
   added: { title: string; text: string };

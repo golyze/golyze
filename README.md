@@ -62,7 +62,7 @@ The `0.0.x` releases try out the release process, and `0.1.0` will be the first 
 | With | Run |
 |---|---|
 | [Homebrew](https://brew.sh) | `brew install golyze/tap/golyze` |
-| [mise](https://mise.jdx.dev) | `mise use github:golyze/golyze` |
+| [mise](https://mise.jdx.dev) | `mise use --pin github:golyze/golyze` |
 | [Nix](https://nixos.org) | `nix profile add github:golyze/golyze/nix` |
 
 By default, mise waits a day before it offers a new release. In a flake, use `github:golyze/golyze/nix` as the input and its `packages.<system>.default`.
@@ -76,48 +76,17 @@ go install ./cmd/golyze
 
 ## Getting started
 
-[Install golyze](#installation), and tell your coding agent:
+[Install golyze](https://golyze.dev/getting-started#install-golyze), and tell your coding agent:
 
 ```text
 Run `golyze skill get golyze-setup` and follow it to set up golyze in this repository.
 ```
 
-It writes a first `.golyze.yaml` and looks at the repository. Then it proposes what to fix, how your team and CI get golyze, and what to tell agents, and waits for your answer.
+It writes a first `.golyze.yaml` and looks at the repository. Then it proposes the rest of the setup, and waits for your answer.
 
-### By hand
+[Getting started](https://golyze.dev/getting-started) has every step, also [by hand](https://golyze.dev/getting-started#set-it-up-by-hand) and [in CI](https://golyze.dev/getting-started#run-it-in-ci).
 
-[`golyze init`](https://golyze.dev/cli#golyze-init) writes a first `.golyze.yaml`, for the Go module that you are in or, at the root of a repository with several, for all of them. Look at what the code breaks, fix what you want to fix now, and record the rest:
-
-```sh
-golyze init
-golyze run                # what the code breaks
-golyze baseline update    # record what is left, so that golyze run passes
-```
-
-Commit `.golyze.yaml` and `.golyze`. Where the modules need another command, such as in a [repository with several](https://golyze.dev/configuration#several-modules), `golyze init` prints it.
-
-golyze leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression` before you record, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](https://golyze.dev/golangci-lint) says which checks of golangci-lint golyze has, and which it lacks.
-
-### Lint your module
-
-```sh
-golyze run                # everything
-golyze run --new          # only what your change added
-golyze run --fix          # apply safe fixes; add --diff to only see them
-```
-
-Each covers the whole module from any directory in it, or [all modules](https://golyze.dev/configuration#several-modules) at the root of a workspace without a `go.mod`. Add paths to cover less, such as `./...` for the current directory and below.
-
-It prints a line per issue, and last how the run ended:
-
-```console
-$ golyze run
-token/token.go:11:7: error: do not call time.Now: take the time as an argument (local/no_time_now)
-token/token.go:16:14: error: printf: fmt.Printf format %d has arg id of wrong type string (govet/printf)
-golyze: fail: 2 errors in 3 packages
-```
-
-### Adopt an analyzer
+## Adopt an analyzer
 
 An analyzer can start working while old code still breaks it:
 
@@ -136,25 +105,6 @@ golyze: pass: 0 findings in 2 packages; 4 in the baseline not shown
 ```
 
 [Adopt an analyzer](https://golyze.dev/adopt-an-analyzer) goes through each step with errcheck.
-
-### With a coding agent
-
-A skill tells Claude Code, Codex and other agents when to run golyze. Install it with [`gh skill`](https://cli.github.com/manual/gh_skill), once for each directory that your agents read:
-
-```sh
-gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
-gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
-```
-
-[Install the skill](https://golyze.dev/cli#install-the-skill) says how to update it, and how to install it without `gh`.
-
-For agents without skills, add this line to the file with their instructions, such as `AGENTS.md`:
-
-```md
-- After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
-```
-
-With `--new`, the agent sees only the issues it added, not the ones that were there before. [`golyze skill get golyze`](https://golyze.dev/cli#golyze-skill) prints instructions for the version you have installed. They also tell the agent to ask you before it adds a suppression or weakens a rule. Another skill has it [turn conventions into rules](https://golyze.dev/custom-rules).
 
 ## Rules
 
@@ -235,7 +185,7 @@ See [Custom rules](https://golyze.dev/custom-rules) for writing one, its tests, 
 
 ## Documentation
 
-- [golyze.dev](https://golyze.dev): [Rules](https://golyze.dev/rules), [Command line](https://golyze.dev/cli), [Configuration](https://golyze.dev/configuration), [Adopt an analyzer](https://golyze.dev/adopt-an-analyzer), [Custom rules](https://golyze.dev/custom-rules), [Editors](https://golyze.dev/editors) and [Benchmarks](https://golyze.dev/benchmarks)
+- [golyze.dev](https://golyze.dev): [Getting started](https://golyze.dev/getting-started), [Rules](https://golyze.dev/rules), [Command line](https://golyze.dev/cli), [Configuration](https://golyze.dev/configuration), [For golangci-lint users](https://golyze.dev/golangci-lint), [Adopt an analyzer](https://golyze.dev/adopt-an-analyzer), [Custom rules](https://golyze.dev/custom-rules), [Editors](https://golyze.dev/editors) and [Benchmarks](https://golyze.dev/benchmarks)
 - [Design](docs/design.md): goals, architecture and open questions
 - [Everything else](docs/README.md)
 

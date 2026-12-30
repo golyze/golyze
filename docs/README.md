@@ -4,6 +4,7 @@ golyze is a Go linter for AI coding agents. A repository adopts analyzers while 
 
 ## Using golyze
 
+- [Getting started](getting-started.md): from the installation to pull requests in CI
 - [Command line](cli.md): commands, flags, exit codes and output formats
 - [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `.golyze.yaml` and suppression comments

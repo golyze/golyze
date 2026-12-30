@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
-import { onContentUpdated, useData } from 'vitepress';
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
+import { onContentUpdated } from 'vitepress';
 import SiteIcon from './SiteIcon.vue';
+import { scrollToTarget, useHashTarget } from './target.ts';
 
-const { hash } = useData();
 interface Row {
   row: HTMLTableRowElement;
   table: HTMLTableElement;
@@ -77,28 +77,14 @@ watch(
 
 // A link to a rule or a linter shows it, whatever the filter hides, below the
 // filter that stays at the top.
-async function show() {
-  let target: HTMLElement | null = null;
-  try {
-    target = document.getElementById(decodeURIComponent(hash.value.slice(1)));
-  } catch {
-    // The hash is not valid percent-encoding, so it names nothing.
-  }
+const show = useHashTarget(async (target) => {
   for (const { row } of rows.value) row.classList.toggle('target', row === target);
   if (!target?.matches('.rules tr, .rules h2')) return;
   if (target.hidden) Object.assign(filter, initial);
   await nextTick();
-  requestAnimationFrame(() => requestAnimationFrame(() => target.scrollIntoView()));
-}
-watch([hash, rows], show, { immediate: true });
-
-// A second click on the same link does not change the hash.
-const again = (event: MouseEvent) => {
-  const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
-  if (link?.hash === location.hash) show();
-};
-onMounted(() => addEventListener('click', again));
-onUnmounted(() => removeEventListener('click', again));
+  scrollToTarget(target);
+});
+watch(rows, show);
 
 const count = computed(() =>
   shown.value === rows.value.length ? '' : shown.value ? `${shown.value} rules` : 'No rule matches',

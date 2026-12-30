@@ -1,17 +1,20 @@
-import { onMounted, onUnmounted, ref } from 'vue';
-import { onContentUpdated } from 'vitepress';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { onContentUpdated, useData } from 'vitepress';
+import { useInstall } from './install.ts';
+import type { ThemeConfig } from './types.ts';
 
 // The last heading that has reached the place where a link to it stops, and
 // its section.
 export function useHeadings() {
   const heading = ref('');
   const section = ref('');
+  const { install } = useInstall(useData<ThemeConfig>().theme.value.install);
   let all: HTMLElement[] = [];
   let line = 0;
   let frame = 0;
 
   const update = () => {
-    const passed = all.filter((h) => !h.hidden && h.getBoundingClientRect().top < line);
+    const passed = all.filter((h) => h.checkVisibility() && h.getBoundingClientRect().top < line);
     heading.value = passed.at(-1)?.id ?? '';
     section.value = passed.findLast((h) => h.tagName === 'H2')?.id ?? '';
   };
@@ -30,6 +33,8 @@ export function useHeadings() {
     addEventListener('resize', collect);
   });
   onContentUpdated(collect);
+  // Another way to install golyze moves the headings below it without a scroll.
+  watch(install, schedule);
   onUnmounted(() => {
     cancelAnimationFrame(frame);
     removeEventListener('scroll', schedule);
