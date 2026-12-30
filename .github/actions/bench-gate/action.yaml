@@ -2,7 +2,7 @@ name: bench gate
 description: Measure one part of a Bench run into RUNNER_TEMP/run. The binaries have to be in RUNNER_TEMP/bin.
 inputs:
   part:
-    description: The part as JSON, from the output parts of the job plan in bench.yaml.
+    description: The part as JSON, from the step plan in bench.yaml.
     required: true
   page:
     description: Measure for the benchmarks page, which needs the times of every scenario and only changes of 10%.

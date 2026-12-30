@@ -178,6 +178,10 @@ jobs:
             | map(.recommended = any(.repos[]; IN($stretch[])))
             | map(.name = (.repos | join("-")))
           ')
+          if [ "$EVENT" = pull_request ] && [ -z "$BASE_INPUT" ] && [ "$(jq length <<< "$parts")" != 1 ]; then
+            echo "::error::JOBS has to measure all of $GROUP in one job: bench-accept works only there." >&2
+            exit 1
+          fi
           {
             echo "parts=$parts"
             echo "several=$(jq 'length > 1' <<< "$parts")"
@@ -294,7 +298,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.bench.outputs.parts) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 360 # kubernetes needs up to 290 when it got slower
     steps:
       - uses: actions/checkout@v6.0.2
         with:

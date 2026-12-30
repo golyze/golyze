@@ -38,9 +38,6 @@ runs:
         REPO: ${{ inputs.repo }}
         BUILD_CACHE: ${{ inputs.build-cache }}
       run: |
-        # Without this the first go command deletes what nobody has read for
-        # five days, which is everything in an older cache.
-        if [ -d .bench/gocache/warm ]; then date +%s > .bench/gocache/warm/trim.txt; fi
         "$RUNNER_TEMP/bin/bench" fetch -export="$BUILD_CACHE" -repo "$REPO"
         # Go makes modules read-only, and the cache of the next repository of
         # the job can hold the same ones.

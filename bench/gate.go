@@ -45,16 +45,17 @@ func gate(c *Corpus, w Workdir, repos []Repo, tools []linter, o gateOpts) (err e
 		}
 	}
 	var open []*gateRow
+	var failed []error
 	for _, r := range repos {
 		logf("prepare %s", r.Name)
 		rows, err := gateRows(c, w, r, tools, published, o)
 		if err != nil {
-			return fmt.Errorf("%s: %w", r.Name, err)
+			failed = append(failed, fmt.Errorf("%s: %w", r.Name, err))
+			continue
 		}
 		open = append(open, rows...)
 	}
 	total := len(open)
-	var failed []error
 	for _, l := range looks {
 		if l.samples < o.least {
 			continue
@@ -202,8 +203,9 @@ func (r *gateRow) take(n int) (out []Sample, err error) {
 	}
 	if edit != nil || r.scenario == scenarioWarm {
 		// The scenario before left the cache of other content, or of a file
-		// with another time.
-		for _, t := range r.m.tools {
+		// with another time. Twice, because the run after one that fills a cache
+		// is slower too, and the first sample is always golyze's.
+		for _, t := range slices.Repeat(r.m.tools, 2) {
 			if edit != nil {
 				if err := save(t, -1); err != nil {
 					return nil, err
