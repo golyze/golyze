@@ -7,10 +7,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 func TestGlobsThroughLinks(t *testing.T) {
-	top := RealDir(t.TempDir())
+	top := pathname.Real(t.TempDir())
 	for _, name := range []string{
 		"repo/.git/HEAD", "repo/api/a.go", "repo/sub/s.go", "repo/nested/.git/HEAD", "repo/nested/n.go",
 		"plain/go.mod", "plain/api/a.go", "bare/api/a.go", "other/.git/HEAD", "other/o.go",
@@ -93,7 +95,7 @@ func TestGlobsBySeveralPaths(t *testing.T) {
 	}
 	paths := []string{"gen/repo/svc", "repo/svc", "chain/svc", "svc"}
 	for _, git := range [][]string{nil, {"."}, {".", "lint"}, {".", "lint", "svc"}, {"lint", "svc"}} {
-		top := RealDir(t.TempDir())
+		top := pathname.Real(t.TempDir())
 		write(t, top, "gen/repo/svc/go.mod", "module example.com/m\n")
 		for _, dir := range git {
 			write(t, top, "gen/repo/"+dir+"/.git/HEAD", "")
@@ -125,7 +127,7 @@ func TestGlobsBySeveralPaths(t *testing.T) {
 }
 
 func TestGlobsByAPathOfNoFile(t *testing.T) {
-	top := RealDir(t.TempDir())
+	top := pathname.Real(t.TempDir())
 	for _, dir := range []string{"repo/api/sub", "repo/lint/sub", "other"} {
 		write(t, top, dir+"/a.go", "")
 	}
@@ -167,7 +169,7 @@ func TestGlobsByAPathOfNoFile(t *testing.T) {
 
 // By the text alone, .. at a link leads to another file or to none.
 func TestExtendsAboveALink(t *testing.T) {
-	top := RealDir(t.TempDir())
+	top := pathname.Real(t.TempDir())
 	write(t, top, "repo/.golyze.yaml", "rules:\n  a/x: error\n")
 	write(t, top, "repo/svc/.golyze.yaml", "extends: [../.golyze.yaml]\n")
 	write(t, top, "else/.golyze.yaml", "rules: {}\n")
@@ -186,7 +188,7 @@ func TestExtendsAboveALink(t *testing.T) {
 }
 
 func TestViews(t *testing.T) {
-	top := RealDir(t.TempDir())
+	top := pathname.Real(t.TempDir())
 	base := write(t, top, "repo/shared/base.yaml", "ignores: [\"../gen/**\"]\n")
 	write(t, top, "repo/.git/HEAD", "")
 	own := write(t, top, "repo/.golyze.yaml", "overrides:\n  - files: [\"api/**\"]\n    rules:\n      a/x: error\n")
@@ -226,7 +228,7 @@ func TestViews(t *testing.T) {
 }
 
 func TestGlobsOutsideTheDirectory(t *testing.T) {
-	top := RealDir(t.TempDir())
+	top := pathname.Real(t.TempDir())
 	write(t, top, "go.mod", "module example.com/g\n")
 	write(t, top, "lint/a.go", "")
 	file := func(path string) string { return filepath.Join(top, filepath.FromSlash(path)) }

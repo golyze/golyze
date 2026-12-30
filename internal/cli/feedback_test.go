@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 var printlnRule = rulesOf(callsRule{Name: "noprintln", Func: "println", Message: "println is for debugging"})
@@ -349,7 +350,7 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 }
 
 func TestRealPlaceOfAMissingFile(t *testing.T) {
-	dir := real(t.TempDir())
+	dir := pathname.Real(t.TempDir())
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(dir, link); err != nil {
 		t.Skip(err)

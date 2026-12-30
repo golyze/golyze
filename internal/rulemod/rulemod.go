@@ -24,6 +24,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // RulesFile is where Analyzers goes in a module that has none.
@@ -361,7 +362,7 @@ func NewPath(top, home string) string {
 		base = "golyze.local"
 	}
 	dir := top
-	if rel, err := filepath.Rel(top, home); err == nil && rel != "." && filepath.IsLocal(rel) {
+	if rel, ok := pathname.Below(top, home); ok && rel != "." {
 		parts := strings.Split(filepath.ToSlash(rel), "/")
 		// An import path has no element that starts with a dot.
 		for i, p := range parts {

@@ -19,6 +19,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -120,8 +121,8 @@ func judge(inv invocation, command, cfgPath, dir, root, rule string) (j *judging
 	}
 	if len(res.Untyped) > 0 {
 		of, there := "", ""
-		if !sameFile(root, load.ModuleRoot(dir)) {
-			of, there = " of "+shownFrom(real(dir))(real(root)), " there"
+		if !pathname.Same(root, load.ModuleRoot(dir)) {
+			of, there = " of "+shownFrom(pathname.Real(dir))(pathname.Real(root)), " there"
 		}
 		fmt.Fprintf(stderr, "golyze: findings can be missing, since some packages%s do not compile; golyze run%s says why\n", of, there)
 	}
@@ -159,7 +160,7 @@ func (j *judging) homeOf(file, rule string) (string, error) {
 // homeIn is homeOf for the files of a configuration.
 func (j *judging) homeIn(c *config.Config, rule string) string {
 	if home := j.rules.HomeOf(j.root, c, rule); home != "" {
-		return real(home)
+		return pathname.Real(home)
 	}
 	return ""
 }
@@ -239,7 +240,7 @@ func (j *judging) judgments(read func(module string) ([]baseline.Judgment, error
 	if err := add(j.root, j.root); err != nil {
 		return nil, err
 	}
-	root := real(j.root)
+	root := pathname.Real(j.root)
 	top, err := rename.Top(root)
 	if err != nil {
 		return out, nil // in no repository
@@ -520,7 +521,7 @@ func setupFeedback(fs *flag.FlagSet) runFunc {
 		}
 		at := slices.IndexFunc(j.findings, func(f engine.Finding) bool {
 			// The names alone, for a //line directive that names no file.
-			return f.Issue.Pos.Line == line && (realPlace(f.Issue.Pos.Filename) == realPlace(file) || sameFile(f.Issue.Pos.Filename, file))
+			return f.Issue.Pos.Line == line && (realPlace(f.Issue.Pos.Filename) == realPlace(file) || pathname.Same(f.Issue.Pos.Filename, file))
 		})
 		if at < 0 {
 			return fail(fmt.Errorf("there is no finding of %s at %s:%d", j.rule, escape.Text(relativeTo(dir)(file)), line))
@@ -578,22 +579,14 @@ func sayOther(w io.Writer, g baseline.Judgment, before []baseline.Judgment, rel 
 // fromRoot is the path of a file of the module from its root, with slashes,
 // however the two spell the directory.
 func fromRoot(root, file string) (string, error) {
-	rel, err := filepath.Rel(real(root), realPlace(file))
+	rel, err := filepath.Rel(pathname.Real(root), realPlace(file))
 	return filepath.ToSlash(rel), err
 }
 
 // realPlace resolves the links of the directories of a file, which may not be
 // there, as one that a //line directive names. The name itself stays.
 func realPlace(file string) string {
-	return filepath.Join(realDir(filepath.Dir(file)), filepath.Base(file))
-}
-
-// realDir is real for the part of a directory that exists.
-func realDir(dir string) string {
-	if _, err := os.Stat(dir); err == nil || filepath.Dir(dir) == dir {
-		return real(dir)
-	}
-	return filepath.Join(realDir(filepath.Dir(dir)), filepath.Base(dir))
+	return filepath.Join(pathname.Resolved(filepath.Dir(file)), filepath.Base(file))
 }
 
 // placeArg reads <file>:<line>, which a column can follow, as the findings have it.

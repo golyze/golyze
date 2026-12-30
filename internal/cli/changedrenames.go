@@ -9,8 +9,8 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
-	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -76,7 +76,7 @@ func (r *renamedRules) seenBy(all baseline.Renames, module, path string) (baseli
 			return other.Dir == rule.Dir && other.Old == rule.New && !slices.Contains(c.IDs(), "local/"+rule.New)
 		})
 		// The key without a configuration can be from the rename of another rule.
-		if !next && slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return sameFile(dir, rule.Dir) }) {
+		if !next && slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return pathname.Same(dir, rule.Dir) }) {
 			out[key] = "local/" + rule.New
 		}
 	}
@@ -90,7 +90,7 @@ func (r *renamedRules) idsFor(module, path string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	key := config.RealPath(path)
+	key := pathname.RealParent(path)
 	ids := all.With(more).IDsOf(engine.ConfigName(r.options, module, path))
 	if len(ids) > 0 {
 		// Several modules can have the configuration.
@@ -126,7 +126,7 @@ func (r *renamedRules) text(repo *changed.Repo, ref changed.Reference, diff *cha
 			// its files.
 			in := ""
 			for module := range r.byModule {
-				if isBelow(filepath.Dir(config.RealPath(filepath.Join(module, "go.mod"))), dir) && len(module) > len(in) {
+				if pathname.Within(filepath.Dir(pathname.RealParent(filepath.Join(module, "go.mod"))), dir) && len(module) > len(in) {
 					in = module
 				}
 			}

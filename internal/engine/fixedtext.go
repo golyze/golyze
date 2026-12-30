@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/suppress"
 )
@@ -291,7 +292,7 @@ func newWritable(g *load.Graph, ed *edited) *writable {
 	for start := 0; start < len(names); start += chunk {
 		wg.Go(func() {
 			for i := start; i < min(start+chunk, len(names)); i++ {
-				links[i] = isLink(names[i])
+				links[i] = pathname.IsLink(names[i])
 			}
 		})
 	}
@@ -304,11 +305,6 @@ func newWritable(g *load.Graph, ed *edited) *writable {
 		w.names[at] = name
 	}
 	return w
-}
-
-func isLink(name string) bool {
-	fi, err := os.Lstat(name)
-	return err == nil && fi.Mode()&fs.ModeSymlink != 0
 }
 
 // linked reports whether a go.work names a module by a symbolic link. One in
@@ -371,7 +367,7 @@ func (w *writable) dir(dir string) string {
 	return at
 }
 
-func (w *writable) real(name string) string { return w.place(name, isLink(name)) }
+func (w *writable) real(name string) string { return w.place(name, pathname.IsLink(name)) }
 
 func (w *writable) place(name string, link bool) string {
 	if link {
@@ -400,8 +396,8 @@ func (w *writable) check(name string) bool {
 	if created := errors.Is(err, fs.ErrNotExist) && w.edited.files[name] != ""; !created && (err != nil || !fi.Mode().IsRegular()) {
 		return false
 	}
-	rel, err := filepath.Rel(module, filepath.Dir(name))
-	if err != nil || !filepath.IsLocal(rel) {
+	rel, ok := pathname.Below(module, filepath.Dir(name))
+	if !ok {
 		return false
 	}
 	// go takes such a directory below the top for one of the module, and, where

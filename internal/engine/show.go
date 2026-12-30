@@ -11,6 +11,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -165,7 +166,7 @@ func listedPath(dir, file string) string {
 		return file
 	}
 	for _, e := range entries {
-		if name := filepath.Join(filepath.Dir(file), e.Name()); sameFile(name, info) {
+		if name := filepath.Join(filepath.Dir(file), e.Name()); pathname.Is(name, info) {
 			return name
 		}
 	}
@@ -244,7 +245,7 @@ func skippedDir(dir, file string) string {
 		return ""
 	}
 	var below []string
-	for d := filepath.Dir(file); d != root && !sameDir(d, dir); d = filepath.Dir(d) {
+	for d := filepath.Dir(file); d != root && !pathname.Same(d, dir); d = filepath.Dir(d) {
 		below = append(below, filepath.Base(d))
 	}
 	for _, name := range slices.Backward(below) {

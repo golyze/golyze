@@ -1,11 +1,12 @@
 package config
 
 import (
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // join is filepath.Join as the system reads a path: the parent of a symbolic link is
@@ -21,8 +22,8 @@ func join(dir, name string) string {
 		switch part {
 		case "", ".":
 		case "..":
-			if isLink(dir) {
-				dir = RealDir(dir)
+			if pathname.IsLink(dir) {
+				dir = pathname.Real(dir)
 			}
 			dir = filepath.Dir(dir)
 		default:
@@ -39,19 +40,6 @@ func absolute(name string) (string, error) {
 	}
 	dir, err := os.Getwd()
 	return join(dir, name), err
-}
-
-func isLink(name string) bool {
-	fi, err := os.Lstat(name)
-	return err == nil && fi.Mode()&fs.ModeSymlink != 0
-}
-
-// RealDir returns a directory without symbolic links, whose own parents ".." means.
-func RealDir(dir string) string {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		return real
-	}
-	return dir
 }
 
 // cleanGlob takes out of a glob what means nothing in a path: ./, //, x/../, and the

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 func TestUnmatchedGlobs(t *testing.T) {
@@ -132,7 +134,7 @@ func TestUnmatchedGlobs(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			top := filepath.Join(RealDir(t.TempDir()), "repo")
+			top := filepath.Join(pathname.Real(t.TempDir()), "repo")
 			write(t, top, ".git/HEAD", "")
 			write(t, top, "api/a.go", "")
 			for name, text := range tc.files {

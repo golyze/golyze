@@ -21,6 +21,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/tempdir"
 )
 
@@ -632,11 +633,8 @@ func (r *Repo) rel(file string) (string, bool) {
 }
 
 func relTo(dir, file string) (string, bool) {
-	rel, err := filepath.Rel(dir, file)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
+	rel, ok := pathname.Below(dir, file)
+	return filepath.ToSlash(rel), ok
 }
 
 // outside makes the tree's surroundings anew: what the go command reads next

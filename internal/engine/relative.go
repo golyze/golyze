@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // RelativeTo makes a path relative to dir where that is shorter. When dir is
@@ -15,10 +15,10 @@ func RelativeTo(dir string) func(string) string {
 		if err != nil || len(r) >= len(p) {
 			return p
 		}
-		if !filepath.IsLocal(r) && config.RealDir(dir) != dir {
+		if !filepath.IsLocal(r) && pathname.Real(dir) != dir {
 			// filepath.Join would resolve the .. by text, as Rel did.
 			info, err := os.Stat(p)
-			if err != nil || !sameFile(dir+string(filepath.Separator)+r, info) {
+			if err != nil || !pathname.Is(dir+string(filepath.Separator)+r, info) {
 				return p
 			}
 		}

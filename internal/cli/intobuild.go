@@ -16,6 +16,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -291,7 +292,7 @@ func (b *intoBuild) shows(repo *changed.Repo, found []report.Issue, raised *rais
 		if len(in.Files) == 0 {
 			// In code that the change moved out of one of them, which can be gone.
 			for _, file := range files {
-				if isBelow(real(module), file) {
+				if pathname.Within(pathname.Real(module), file) {
 					in.Files = append(in.Files, file)
 				}
 			}

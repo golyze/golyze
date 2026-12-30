@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // speculation is a `go list -compiled` started with the first listing, for
@@ -246,7 +248,7 @@ func scanCgoDirs(root string, patterns []string, ctxt *gobuild.Context) []string
 		if !importsC(ctxt, dir, entries) {
 			return
 		}
-		if rel, err := filepath.Rel(root, dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if rel, ok := pathname.Below(root, dir); ok {
 			mu.Lock()
 			found = append(found, rel)
 			mu.Unlock()

@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -704,10 +705,7 @@ func (e *Edits) RecordBefore(module string) baseline.Counts {
 }
 
 func (e *Edits) recordBefore(module string) baseline.Counts {
-	real := module
-	if r, err := filepath.EvalSymlinks(module); err == nil {
-		real = r // see ModuleBefore
-	}
+	real := pathname.Real(module) // see ModuleBefore
 	from, err := e.repo.ModuleBefore(e.ref, e.diff, real)
 	if err != nil {
 		return nil
@@ -718,11 +716,7 @@ func (e *Edits) recordBefore(module string) baseline.Counts {
 // RecordIn returns the numbers of the baseline that a module has in a commit of the
 // change, with the IDs that its rules have now, or nil when it cannot be read.
 func (e *Edits) RecordIn(commit, module string) baseline.Counts {
-	real := module
-	if r, err := filepath.EvalSymlinks(module); err == nil {
-		real = r
-	}
-	return e.recordAt(Reference{Commit: commit, Name: commit}, real, e.Renames[module])
+	return e.recordAt(Reference{Commit: commit, Name: commit}, pathname.Real(module), e.Renames[module])
 }
 
 func (e *Edits) recordAt(ref Reference, module string, renames map[string]string) baseline.Counts {

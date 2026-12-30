@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // The parts of the Language Server Protocol that golyze uses.
@@ -49,7 +51,7 @@ func foldersOf(p initializeParams) []string {
 	var out []string
 	for _, uri := range uris {
 		if path := pathOf(uri); path != "" {
-			out = append(out, resolved(path))
+			out = append(out, pathname.Resolved(path))
 		}
 	}
 	return out

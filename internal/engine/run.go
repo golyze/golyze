@@ -33,6 +33,7 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/memory"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/stdfacts"
 )
@@ -1703,7 +1704,7 @@ func runKey(o Options, t *targets) cache.Key {
 	h := cache.NewHasher("run").String(BinaryID())
 	dir, _ := filepath.Abs(o.Dir)
 	// The .golyze.yaml above a link is that of what the link leads to.
-	h.String(dir).String(config.RealDir(dir)).Int(int64(len(o.Patterns)))
+	h.String(dir).String(pathname.Real(dir)).Int(int64(len(o.Patterns)))
 	for _, p := range o.Patterns {
 		h.String(p)
 	}

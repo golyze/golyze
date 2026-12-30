@@ -13,6 +13,7 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // listingInputs is what decides which packages and files go lists for a run,
@@ -78,7 +79,7 @@ func (in *listingInputs) startsOf(pattern string) []patternStart {
 }
 
 func (in *listingInputs) matched(dir string) bool {
-	return slices.ContainsFunc(in.starts, func(s patternStart) bool { return s.dir == dir || s.below && below(s.dir, dir) })
+	return slices.ContainsFunc(in.starts, func(s patternStart) bool { return s.dir == dir || s.below && pathname.Within(s.dir, dir) })
 }
 
 // mainModuleOf returns the directory of the innermost main module that has dir
@@ -86,7 +87,7 @@ func (in *listingInputs) matched(dir string) bool {
 func (in *listingInputs) mainModuleOf(dir string) string {
 	found := ""
 	for _, m := range in.Modules {
-		if m.Main && len(m.Dir) > len(found) && below(m.Dir, dir) {
+		if m.Main && len(m.Dir) > len(found) && pathname.Within(m.Dir, dir) {
 			found = m.Dir
 		}
 	}
@@ -173,7 +174,7 @@ func (in *listingInputs) stampDirs(configs []*config.Config, cacheDir nameStamp)
 		if module := in.mainModuleOf(s.dir); module != "" {
 			w.up(s.dir, module)
 		}
-		if s.below && slices.ContainsFunc(in.Modules, func(m load.LocalModule) bool { return below(m.Dir, s.dir) }) {
+		if s.below && slices.ContainsFunc(in.Modules, func(m load.LocalModule) bool { return pathname.Within(m.Dir, s.dir) }) {
 			w.walk(s.dir, true)
 		}
 	}
@@ -320,7 +321,7 @@ func (w *dirStamper) up(dir, root string) {
 		if !w.seen[dir] {
 			w.stamp(dir)
 		}
-		if dir == root || !below(root, dir) {
+		if dir == root || !pathname.Within(root, dir) {
 			return
 		}
 		dir = filepath.Dir(dir)

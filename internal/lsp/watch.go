@@ -12,6 +12,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -52,7 +53,7 @@ func readsOf(dir string) reads {
 		}
 	}
 	if work := load.WorkFile(root); work != "" {
-		work = resolved(work)
+		work = pathname.Resolved(work)
 		r.files = append(r.files, work)
 		r.watchers = append(r.watchers, watcher{filepath.Dir(work), "*"})
 	}
@@ -101,7 +102,7 @@ func (s *server) watchOutside(watchers []watcher) {
 		return
 	}
 	for _, w := range watchers {
-		if !slices.ContainsFunc(s.folders, func(folder string) bool { return within(folder, w.base) }) {
+		if !slices.ContainsFunc(s.folders, func(folder string) bool { return pathname.Within(folder, w.base) }) {
 			s.outside[w] = true
 		}
 	}
@@ -167,10 +168,10 @@ func (s *server) affected(path string) []string {
 			out = append(out, path)
 		}
 		// What was below a directory that is gone is known from the last checks.
-		at := resolved(path)
+		at := pathname.Resolved(path)
 		for _, m := range s.modules {
 			for _, file := range m.reads {
-				if rel, err := filepath.Rel(at, file); err == nil && rel != "." && filepath.IsLocal(rel) {
+				if rel, ok := pathname.Below(at, file); ok && rel != "." {
 					out = append(out, filepath.Join(path, rel))
 				}
 			}

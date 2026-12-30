@@ -14,6 +14,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // GoModule is what the Go rules of a module detect.
@@ -74,9 +75,7 @@ func ReadGoModule(dir string) GoModule {
 func ReadGoModuleAs(dir string, text func(path string, data []byte) []byte) GoModule {
 	r := &reading{text: text, seen: map[string]bool{}, imported: map[string]bool{}, parts: map[string]string{}}
 	// WalkDir does not go into a symbolic link.
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
+	dir = pathname.Real(dir)
 	r.goMod(dir)
 	r.walk(r.sources[0])
 	// As it is before the walks below, so that the order of the lines in go.mod
@@ -85,7 +84,7 @@ func ReadGoModuleAs(dir string, text func(path string, data []byte) []byte) GoMo
 	for _, s := range r.sources[1:] {
 		// One that nothing here imports is there for a dependency. The repository
 		// around the rules is not: every change to its code would count.
-		if around := strings.HasPrefix(dir, s.dir+string(filepath.Separator)); !around && !imported[s.name] {
+		if around := dir != s.dir && pathname.Within(s.dir, dir); !around && !imported[s.name] {
 			r.walk(s)
 		}
 	}
@@ -137,12 +136,7 @@ func (r *reading) goMod(dir string) {
 			continue
 		}
 		to := filepath.FromSlash(rep.New.Path)
-		if !filepath.IsAbs(to) {
-			to = filepath.Join(dir, to)
-		}
-		if real, err := filepath.EvalSymlinks(to); err == nil {
-			to = real
-		}
+		to = pathname.Real(pathname.In(dir, to))
 		r.sources = append(r.sources, source{rep.Old.Path, to, old})
 		mod := filepath.Join(to, "go.mod")
 		if f, err := modfile.ParseLax(mod, []byte(r.read(mod)), nil); err == nil {

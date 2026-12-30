@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 var initCommand = command{
@@ -84,15 +85,15 @@ func placeOfInit(dir string) (initPlace, error) {
 	p := initPlace{dir: dir, top: dir, is: "the modules below"}
 	root, used := changed.Workspace(dir)
 	// No .golyze.yaml in root applies to the others.
-	used = slices.DeleteFunc(used, func(m string) bool { return !isBelow(root, m) || !load.IsModuleRoot(m) })
+	used = slices.DeleteFunc(used, func(m string) bool { return !pathname.Within(root, m) || !load.IsModuleRoot(m) })
 	module := load.ModuleRoot(dir)
 	switch {
 	case module != "":
 		p.top, p.is = module, "this module"
-	case len(used) > 0 && isBelow(root, dir):
+	case len(used) > 0 && pathname.Within(root, dir):
 		p.top, p.is = root, "this workspace"
 	}
-	modules := modulesBelow(p.top, slices.DeleteFunc(used, func(m string) bool { return !isBelow(p.top, m) }))
+	modules := modulesBelow(p.top, slices.DeleteFunc(used, func(m string) bool { return !pathname.Within(p.top, m) }))
 	if module != "" {
 		modules = slices.Insert(slices.DeleteFunc(modules, func(m string) bool { return m == module }), 0, module)
 	}
@@ -158,7 +159,7 @@ func hasGoFile(module string) bool {
 // that is below dir too.
 func inOtherRepository(dir, name string) bool {
 	root, ok := workingTree(name)
-	return ok && root != dir && isBelow(dir, root)
+	return ok && root != dir && pathname.Within(dir, root)
 }
 
 // workingTree returns the root of the Git working tree that dir is in, if any.
@@ -282,7 +283,7 @@ func (p initPlace) commands() []initCommandFor {
 	root, used := changed.Workspace(p.dir)
 	here := load.ModuleRoot(p.dir)
 	inWorkspace := func(m string) bool {
-		return slices.ContainsFunc(used, func(d string) bool { return sameFile(d, m) })
+		return slices.ContainsFunc(used, func(d string) bool { return pathname.Same(d, m) })
 	}
 	var together []string
 	var out []initCommandFor

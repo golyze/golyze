@@ -13,6 +13,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -351,8 +352,8 @@ func writeUnrecorded(w io.Writer, unrecorded []*unrecordedLine) {
 // the repository, outside of which they are only in their own place.
 func ownConfigs(tree, root, given string) (*config.Lookup, error) {
 	at := func(file string) string {
-		rel, err := filepath.Rel(tree, file)
-		if err != nil || !filepath.IsLocal(rel) || isBelow(filepath.Join(tree, root), file) {
+		rel, ok := pathname.Below(tree, file)
+		if !ok || pathname.Within(filepath.Join(tree, root), file) {
 			return file
 		}
 		return filepath.Join(string(filepath.Separator), rel)

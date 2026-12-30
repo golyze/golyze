@@ -1,13 +1,13 @@
 package engine
 
 import (
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // Applied is a configuration that applies to files, with the reader of the rules that
@@ -27,8 +27,7 @@ type MovedFile struct{ Name, Was string }
 func (a Applied) NoWeaker(above Applied) bool {
 	now, was := a.Config, above.Config
 	// A link can lead out of the directory that the globs above are about.
-	rel, err := filepath.Rel(config.RealDir(was.Dir), config.RealDir(now.Dir))
-	if err != nil || !filepath.IsLocal(rel) || !SameTags(now.BuildTags(), was.BuildTags()) {
+	if !pathname.Within(pathname.Real(was.Dir), pathname.Real(now.Dir)) || !SameTags(now.BuildTags(), was.BuildTags()) {
 		return false
 	}
 	from := was.SummaryFrom(now.Dir)

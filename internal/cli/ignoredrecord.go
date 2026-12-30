@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // writeIgnoredRecord names the files of the records, by module, that git leaves
@@ -18,17 +18,8 @@ import (
 func writeIgnoredRecord(w io.Writer, dir string, written map[string][]string) {
 	// git names the .gitignore without the links on the way there, so the other
 	// paths are named without them too.
-	resolved := func(p string) string {
-		if real, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-			return filepath.Join(real, filepath.Base(p))
-		}
-		return p
-	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	from := relativeTo(dir)
-	rel := func(p string) string { return escape.Text(from(resolved(p))) }
+	from := relativeTo(pathname.Real(dir))
+	rel := func(p string) string { return escape.Text(from(pathname.RealParent(p))) }
 	for _, module := range slices.Sorted(maps.Keys(written)) {
 		repo, err := changed.Open(module)
 		if err != nil {

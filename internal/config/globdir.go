@@ -11,6 +11,7 @@ import (
 
 	"github.com/golyze/golyze/internal/lettercase"
 	modules "github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -96,8 +97,8 @@ func (d *globDir) subdirectory(dir string) bool {
 
 // holds reports whether sub is below dir.
 func holds(dir, sub string) bool {
-	rel, err := filepath.Rel(dir, sub)
-	return err == nil && rel != "." && filepath.IsLocal(rel)
+	rel, ok := pathname.Below(dir, sub)
+	return ok && rel != "."
 }
 
 // place is called with mu held.
@@ -130,7 +131,7 @@ func resolved(dir string) string {
 
 // target returns the directory that a symbolic link leads to.
 func target(link string) (string, bool) {
-	if !isLink(link) {
+	if !pathname.IsLink(link) {
 		return "", false
 	}
 	to, err := filepath.EvalSymlinks(link)
@@ -152,7 +153,7 @@ func (d *globDir) named(dir string) string {
 	if parent := filepath.Dir(dir); parent != dir {
 		around := d.named(parent)
 		name = filepath.Join(around, filepath.Base(dir))
-		if to, ok := target(dir); ok && within(common(d.real(), around), to) {
+		if to, ok := target(dir); ok && pathname.Within(common(d.real(), around), to) {
 			name = to
 		}
 	}
@@ -165,16 +166,10 @@ func (d *globDir) named(dir string) string {
 
 // common returns the nearest directory that holds both, or is one of them.
 func common(a, b string) string {
-	for !within(a, b) && filepath.Dir(a) != a {
+	for !pathname.Within(a, b) && filepath.Dir(a) != a {
 		a = filepath.Dir(a)
 	}
 	return a
-}
-
-// within reports whether sub is dir or below it.
-func within(dir, sub string) bool {
-	rel, err := filepath.Rel(dir, sub)
-	return err == nil && filepath.IsLocal(rel)
 }
 
 // renamed returns the glob to write for one whose directory no file is found by: it goes
@@ -216,7 +211,7 @@ func isDir(name string) bool {
 // Repository returns the git repository that a directory is in, without symbolic
 // links. Without one it is the module, and without that the directory.
 func Repository(dir string) string {
-	dir = RealDir(dir)
+	dir = pathname.Real(dir)
 	if top, err := rename.Top(dir); err == nil {
 		return top
 	}

@@ -25,6 +25,7 @@ import (
 	"github.com/golyze/golyze/internal/fix"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/outcomes"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -218,7 +219,7 @@ func (r *renamer) start(path string) (*config.Config, error) {
 		path = filepath.Join(r.dir, path)
 	}
 	r.everywhere = true
-	return config.Load(config.RealPath(path), engine.Presets)
+	return config.Load(pathname.RealParent(path), engine.Presets)
 }
 
 // goNames returns the names of the Go rules in a directory.
@@ -287,7 +288,7 @@ func (r *renamer) findRule(c *config.Config) error {
 }
 
 func (r *renamer) sees(c *config.Config) bool {
-	return slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return sameFile(dir, r.home) })
+	return slices.ContainsFunc(c.RuleDirs, func(dir string) bool { return pathname.Same(dir, r.home) })
 }
 
 // owner tells whose a rule with an ID is for a configuration.
@@ -356,7 +357,7 @@ func (r *renamer) findConfigs(start *config.Config) error {
 func (r *renamer) newIsFree() error {
 	for _, c := range r.seeing {
 		for _, dir := range c.RuleDirs {
-			here := sameFile(dir, r.home)
+			here := pathname.Same(dir, r.home)
 			if !here {
 				if has, err := r.defines(dir, r.old); err != nil {
 					return err
@@ -377,22 +378,14 @@ func (r *renamer) newIsFree() error {
 	return nil
 }
 
-// real returns the file that a path leads to.
-func real(path string) string {
-	if to, err := filepath.EvalSymlinks(path); err == nil {
-		return to
-	}
-	return path
-}
-
 // at is real with the spelling of an edit of the same file: `extends` can have
 // another case than the directory, where the file system ignores it.
 func (r *renamer) at(path string) string { return spelledIn(r.edits, path) }
 
 func spelledIn(edits map[string]fix.File, path string) string {
-	path = real(path)
+	path = pathname.Real(path)
 	for name := range edits {
-		if name != path && strings.EqualFold(name, path) && sameFile(name, path) {
+		if name != path && strings.EqualFold(name, path) && pathname.Same(name, path) {
 			return name
 		}
 	}
@@ -545,7 +538,7 @@ func (r *renamer) editJudgments() error {
 	if load.IsModuleRoot(r.home) {
 		r.before = r.goRulesBefore()
 		r.after = detects.ReadGoModuleAs(r.home, func(path string, data []byte) []byte {
-			if f, ok := r.edits[real(path)]; ok {
+			if f, ok := r.edits[pathname.Real(path)]; ok {
 				return f.After
 			}
 			return data

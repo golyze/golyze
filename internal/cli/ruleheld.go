@@ -15,6 +15,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -80,7 +81,7 @@ func setupRuleHeld(fs *flag.FlagSet) runFunc {
 func (j *judging) notRun(rel func(string) string) ([]string, error) {
 	var out []string
 	for _, n := range j.res.NotNeeded {
-		if n.Rule == j.rule && sameFile(filepath.Dir(n.GoMod), j.root) {
+		if n.Rule == j.rule && pathname.Same(filepath.Dir(n.GoMod), j.root) {
 			out = append(out, fmt.Sprintf("not run in this module: it applies to %s, and %s %s", escape.Text(n.Premise), rel(n.GoMod), found(n.Found, n.Module)))
 		}
 	}
@@ -89,7 +90,7 @@ func (j *judging) notRun(rel func(string) string) ([]string, error) {
 	}
 	without := map[string][]string{} // directories by their configuration
 	for module, dirs := range j.res.Packages {
-		if !sameFile(module, j.root) {
+		if !pathname.Same(module, j.root) {
 			continue
 		}
 		for _, dir := range dirs {

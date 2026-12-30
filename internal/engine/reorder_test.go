@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // TestFieldAlignmentKeepsLiterals checks that no fix reorders the fields of a
@@ -103,7 +103,7 @@ func TestFieldAlignmentKeepsLiterals(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := config.RealDir(t.TempDir())
+			dir := pathname.Real(t.TempDir())
 			files := map[string]string{"go.mod": fixGoMod, ".golyze.yaml": "rules:\n  govet/fieldalignment: error\n"}
 			maps.Copy(files, tc.files)
 			writeTree(t, dir, files)
@@ -125,7 +125,7 @@ func TestFieldAlignmentKeepsLiterals(t *testing.T) {
 // TestFieldAlignmentReadsUnreadTests checks that an edit of a test that the run
 // does not read counts for the fix.
 func TestFieldAlignmentReadsUnreadTests(t *testing.T) {
-	dir, cacheDir := config.RealDir(t.TempDir()), t.TempDir()
+	dir, cacheDir := pathname.Real(t.TempDir()), t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":       fixGoMod,
 		".golyze.yaml": "ignores: [\"**/*_test.go\"]\nrules:\n  govet/fieldalignment: error\n",

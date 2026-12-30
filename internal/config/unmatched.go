@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	modules "github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // Unmatched is a glob that matches no file, as it looks only below the directory of the
@@ -110,7 +111,7 @@ func (c *Config) misplaced(d *globDir, dirs []string) []Unmatched {
 				continue
 			}
 			root := d.meant(g, globs, files(), here)
-			if root == "" || within(here, root) && g.starts(here) {
+			if root == "" || pathname.Within(here, root) && g.starts(here) {
 				continue
 			}
 			anywhere := "**/" + g.clean
@@ -153,9 +154,9 @@ func (d *globDir) meant(g Glob, globs []Glob, files []string, here string) strin
 		if found != "" || matchAny(globs, at) != g.Negate {
 			continue
 		}
-		dir, name := RealDir(filepath.Dir(file)), filepath.Base(file)
+		dir, name := pathname.Real(filepath.Dir(file)), filepath.Base(file)
 		repo := Repository(dir)
-		if within(repo, here) {
+		if pathname.Within(repo, here) {
 			continue
 		}
 		for _, root := range []string{repo, modules.ModuleRoot(dir)} {

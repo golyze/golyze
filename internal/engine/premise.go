@@ -16,6 +16,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -112,12 +113,6 @@ func setting(c *config.Config, id string) []report.RuleEntry {
 		}
 	}
 	return out
-}
-
-// below reports whether path is in dir or under it.
-func below(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && filepath.IsLocal(rel)
 }
 
 // goModNow returns the go.mod that the files in dir have now, the nearest one.
@@ -241,7 +236,7 @@ func (s *scope) retire(roots []*load.Package) (notNeeded func() []report.NotNeed
 			for _, e := range entries {
 				// A file that a configuration extends, or one above the
 				// module, can set the rule for other modules too.
-				if e.Filename != c.Path || !below(dir, e.Filename) {
+				if e.Filename != c.Path || !pathname.Within(dir, e.Filename) {
 					n.Removable = false
 				}
 				if !slices.Contains(n.Config, e) {
@@ -297,10 +292,7 @@ func (s *scope) modulesUnder(root string) map[string]*modfile.File {
 	}
 	out := map[string]*modfile.File{}
 	// WalkDir does not go into a root that is a symbolic link.
-	real, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		real = root
-	}
+	real := pathname.Real(root)
 	_ = filepath.WalkDir(real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil

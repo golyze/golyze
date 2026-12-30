@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // Tree lists what of a repository can name a rule. The paths are absolute.
@@ -49,8 +51,7 @@ func foreign(dir string) bool {
 
 // Within reports whether a file is one of the repository at top that Walk can list.
 func Within(top, path string) bool {
-	rel, err := filepath.Rel(top, path)
-	if err != nil || !filepath.IsLocal(rel) {
+	if !pathname.Within(top, path) {
 		return false
 	}
 	for dir := filepath.Dir(path); dir != top; dir = filepath.Dir(dir) {

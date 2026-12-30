@@ -12,6 +12,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -163,9 +164,7 @@ func (b *changedBaseline) grown(repo *changed.Repo, ref changed.Reference, modul
 func moduleBefore(repo *changed.Repo, ref changed.Reference, diff func() (*changed.Diff, error)) func(string) (string, error) {
 	return func(module string) (string, error) {
 		// Rel resolves the links above a file, not one that is the directory.
-		if real, err := filepath.EvalSymlinks(module); err == nil {
-			module = real
-		}
+		module = pathname.Real(module)
 		if name, ok := repo.Rel(module); ok {
 			module = filepath.Join(repo.Root, filepath.FromSlash(name))
 		}

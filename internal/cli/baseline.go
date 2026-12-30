@@ -20,6 +20,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -85,7 +86,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		if len(inv.args) > 0 {
 			// go says of a module outside the workspace that it does not lint it.
 			named = slices.DeleteFunc(targetModules(dir, targets), func(m string) bool {
-				return !sameFile(m, module) && !slices.ContainsFunc(workspace, func(w string) bool { return sameFile(w, m) })
+				return !pathname.Same(m, module) && !slices.ContainsFunc(workspace, func(w string) bool { return pathname.Same(w, m) })
 			})
 		}
 		recorded := map[string]int{}
@@ -128,7 +129,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		writeMisnamed(inv.stderr, lookup, packageDirs(res), relativeTo(dir))
 		var lefts []*baselineLeft
 		for _, m := range res.ModuleDirs {
-			reached := slices.ContainsFunc(named, func(d string) bool { return sameFile(d, m) })
+			reached := slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, m) })
 			for _, p := range res.Packages[m] {
 				if reached || len(inv.args) == 0 {
 					break
@@ -388,8 +389,8 @@ func byDirectory(dir, module, from string, counts baseline.Counts) map[string]in
 	out := map[string]int{}
 	for e, n := range counts {
 		base, in := from, filepath.Join(module, filepath.FromSlash(e.Dir))
-		rel, err := filepath.Rel(base, in)
-		if err != nil || !filepath.IsLocal(rel) {
+		rel, ok := pathname.Below(base, in)
+		if !ok {
 			base, rel = module, filepath.FromSlash(e.Dir)
 		}
 		target := below(dir, base)

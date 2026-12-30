@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -38,7 +39,7 @@ func oldReads(res *engine.Result, tree, dir string) error {
 	})
 	for _, name := range append(sources, res.Headers...) {
 		real, err := filepath.EvalSymlinks(name)
-		if err == nil && isBelow(top, real) && !isBelow(tree, real) {
+		if err == nil && pathname.Within(top, real) && !pathname.Within(tree, real) {
 			return fmt.Errorf("the run on the old code read %s of the working tree", real)
 		}
 	}

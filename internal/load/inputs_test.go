@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 func TestReadModuleInputs(t *testing.T) {
@@ -89,7 +91,7 @@ func TestReadModuleInputs(t *testing.T) {
 			// Those above root depend on where the test runs.
 			var absent []string
 			for _, path := range in.Absent {
-				if within(path, root) {
+				if pathname.Within(root, path) {
 					absent = append(absent, path)
 				}
 			}

@@ -31,6 +31,7 @@ import (
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/memory"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -405,13 +406,12 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	shown := &c.targets
 	linted := modules
 	c.whole = func(module string) bool {
-		m := real(module)
+		m := pathname.Real(module)
 		if slices.Contains(linted, m) {
 			return true
 		}
 		// Without a module of its own, dir has those below it.
-		rel, err := filepath.Rel(dir, m)
-		return slices.Contains(linted, "") && err == nil && filepath.IsLocal(rel)
+		return slices.Contains(linted, "") && pathname.Within(dir, m)
 	}
 	c.unlinted = targets.Unlinted()
 	shown.Checked, shown.ModuleDirs, shown.Unanalyzed, shown.Safe = 0, nil, nil, 0
@@ -506,9 +506,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 			return m, true
 		}
 		// Above the modules of a workspace, the patterns are below dir.
-		rel, err := filepath.Rel(dir, file)
-		below := err == nil && filepath.IsLocal(rel)
-		return m, below && slices.Contains(wholeModules, "") && (!ok || inWorkspace(m))
+		return m, pathname.Within(dir, file) && slices.Contains(wholeModules, "") && (!ok || inWorkspace(m))
 	}
 	diff, err := findDiff()
 	if err != nil {
@@ -967,8 +965,8 @@ type move struct{ from, to string }
 
 // before returns what a directory was before the change.
 func (m move) before(dir string) string {
-	rel, err := filepath.Rel(m.to, dir)
-	if m.from == m.to || err != nil || !filepath.IsLocal(rel) {
+	rel, ok := pathname.Below(m.to, dir)
+	if m.from == m.to || !ok {
 		return dir
 	}
 	return filepath.Join(m.from, rel)
@@ -1084,8 +1082,8 @@ func (f *findings) checked(tree *changed.Tree) func(file string) bool {
 	return func(file string) bool {
 		at := tree.Path(file)
 		return !untyped[at] && slices.ContainsFunc(f.ModuleDirs, func(module string) bool {
-			dir, err := filepath.Rel(module, filepath.Dir(at))
-			return err == nil && filepath.IsLocal(dir) && baseline.InModule(module, filepath.ToSlash(dir))
+			dir, ok := pathname.Below(module, filepath.Dir(at))
+			return ok && baseline.InModule(module, filepath.ToSlash(dir))
 		})
 	}
 }
@@ -1229,8 +1227,8 @@ func placedIn(tree, start string, moved *changed.Places) config.Place {
 		spell = spelling(start, real)
 	}
 	return func(dir string, goMod bool) string {
-		rel, err := filepath.Rel(tree, dir)
-		if err != nil || !filepath.IsLocal(rel) {
+		rel, ok := pathname.Below(tree, dir)
+		if !ok {
 			return dir
 		}
 		dir = filepath.Join(string(filepath.Separator), rel)

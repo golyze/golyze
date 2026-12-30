@@ -12,6 +12,7 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // outcome is what a check leaves to show.
@@ -94,7 +95,7 @@ func (s *server) start(m *module) {
 func (s *server) documentsOf(m *module) (docs, others map[string]document) {
 	docs, others = map[string]document{}, map[string]document{}
 	for path, doc := range s.docs {
-		if within(m.dir, path) && load.ModuleRoot(filepath.Dir(path)) == m.dir {
+		if pathname.Within(m.dir, path) && load.ModuleRoot(filepath.Dir(path)) == m.dir {
 			docs[path] = doc
 		} else {
 			others[path] = doc

@@ -11,6 +11,7 @@ import (
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // wholeWorkspace returns the targets that stand for none in a directory above the
@@ -42,7 +43,7 @@ func wholeModule(dir string, targets []string) []string {
 		return targets
 	}
 	module := load.ModuleRoot(dir)
-	if module == "" || sameFile(module, dir) {
+	if module == "" || pathname.Same(module, dir) {
 		return nil
 	}
 	return []string{below(dir, module)}
@@ -57,7 +58,7 @@ func sameScope(dir, module string, targets, rules []string) string {
 		flags = " --rules " + shellArg(strings.Join(rules, ","))
 	}
 	from := dir
-	if !sameFile(load.ModuleRoot(dir), module) {
+	if !pathname.Same(load.ModuleRoot(dir), module) {
 		from = module
 	}
 	paths := ""
@@ -71,10 +72,10 @@ func sameScope(dir, module string, targets, rules []string) string {
 			at = filepath.Join(dir, start)
 		}
 		if _, err := os.Stat(at); err == nil { // or t is an import path, the same anywhere
-			if !sameFile(load.ModuleRoot(at), module) {
+			if !pathname.Same(load.ModuleRoot(at), module) {
 				continue // a command for another module has it
 			}
-			if rest == "..." && sameFile(at, module) {
+			if rest == "..." && pathname.Same(at, module) {
 				return flags
 			}
 			if rel, err := filepath.Rel(from, at); err == nil && from != dir {
@@ -132,7 +133,7 @@ func linkedImport(dir, arg string) string {
 		modules = append(modules, modulesOfWork(file)...)
 	}
 	root, below := packageIn(modules, name)
-	if root == "" || config.RealDir(filepath.Join(root, below)) == filepath.Join(config.RealDir(root), below) {
+	if root == "" || pathname.Real(filepath.Join(root, below)) == filepath.Join(pathname.Real(root), below) {
 		return ""
 	}
 	rel, err := filepath.Rel(dir, filepath.Join(root, below))
@@ -193,7 +194,7 @@ func withoutLinks(dir, arg string) string {
 	if to == written {
 		return arg
 	}
-	if in, err := filepath.Rel(config.Repository(dir), real); err != nil || !filepath.IsLocal(in) {
+	if !pathname.Within(config.Repository(dir), real) {
 		return arg
 	}
 	rel, err := filepath.Rel(dir, to)
@@ -202,7 +203,7 @@ func withoutLinks(dir, arg string) string {
 	}
 	// From a directory that is a link itself, ../ leads to two places: beside the link
 	// for go, and beside where it leads for whoever opens the path.
-	if filepath.Join(config.RealDir(dir), rel) != real {
+	if filepath.Join(pathname.Real(dir), rel) != real {
 		rel = to
 	}
 	if rel = filepath.ToSlash(rel); rel != "." && filepath.IsLocal(rel) {
@@ -221,12 +222,12 @@ func spelledFrom(dir, real string) string {
 	repo := config.Repository(dir)
 	top := dir
 	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
-		if in, err := filepath.Rel(repo, config.RealDir(at)); err == nil && filepath.IsLocal(in) {
+		if pathname.Within(repo, pathname.Real(at)) {
 			top = at
 		}
 	}
 	for at := top; ; at = filepath.Dir(at) {
-		if rel, err := filepath.Rel(config.RealDir(at), real); err == nil && filepath.IsLocal(rel) {
+		if rel, ok := pathname.Below(pathname.Real(at), real); ok {
 			return filepath.Join(at, rel)
 		}
 		if at == filepath.Dir(at) {
