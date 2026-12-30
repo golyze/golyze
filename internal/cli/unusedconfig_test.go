@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -138,5 +139,50 @@ func TestRunNamesGlobsThatMatchNoFile(t *testing.T) {
 	put(t, map[string]string{"lint/base.yaml": "overrides:\n  - files: [\"../**/*.go\"]\n    rules: {staticcheck/S1002: error}\n"})
 	if code, stdout, stderr := run("run"); code != 1 || stderr != "" || !strings.Contains(stdout, "staticcheck/S1002") {
 		t.Errorf("exit %d with ../, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// Only what the targets cover counts, although the update lints the whole module.
+func TestBaselineUpdateNamesGlobsThatMatchNoFile(t *testing.T) {
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	strict := filepath.Join(outside, "strict.yaml")
+	repository(t, map[string]string{
+		"go.mod":         "module example.com/m\n\ngo 1.27\n",
+		"a/a.go":         "package a\n\n" + boolComparison,
+		"b/b.go":         "package b\n",
+		"b/.golyze.yaml": "extends: [../lint/b.yaml]\n",
+		".golyze.yaml":   "extends: [./lint/base.yaml]\n",
+		"lint/base.yaml": "overrides:\n  - files: [\"a/**\"]\n    rules: {staticcheck/S1002: error}\n",
+		"lint/b.yaml":    "overrides:\n  - files: [\"b/**\"]\n    rules: {staticcheck/S1002: error}\n",
+	})
+	put(t, map[string]string{strict: "overrides:\n  - files: [\"a/**\"]\n    rules: {staticcheck/S1002: error}\n"})
+	for _, tc := range []struct {
+		args  []string
+		globs string
+	}{
+		{nil, "a/** b/**"},
+		{[]string{"--base=HEAD"}, "a/** b/**"},
+		{[]string{"--rules=staticcheck/S1002"}, "a/** b/**"},
+		{[]string{"./a"}, "a/**"},
+		{[]string{"./b"}, "a/** b/**"}, // the configuration of go.mod counts too
+		{[]string{"--config", strict}, "a/**"},
+		{[]string{"--config", strict, "./a/a.go"}, "a/**"},
+		{[]string{"--config", strict, "./b"}, ""},
+		{[]string{"--config", strict, "./b/b.go"}, ""},
+	} {
+		code, _, stderr := run(append([]string{"baseline", "update"}, tc.args...)...)
+		var globs []string
+		for line := range strings.Lines(stderr) {
+			_, after, _ := strings.Cut(line, `the glob "`)
+			glob, _, _ := strings.Cut(after, `" matches no file that golyze lints`)
+			globs = append(globs, glob)
+		}
+		slices.Sort(globs)
+		if code != 0 || strings.Join(globs, " ") != tc.globs {
+			t.Errorf("%v: exit %d, want the globs %q, stderr %q", tc.args, code, tc.globs, stderr)
+		}
 	}
 }

@@ -44,7 +44,7 @@ func startBaselines(o Options, g *load.Graph) func() (baselines, error) {
 
 // absent is Absent, also when it is nil.
 func (o Options) absent(module string, e baseline.Entry) bool {
-	return o.Absent != nil && o.Absent(module, e)
+	return o.Absent != nil && o.Absent.Absent(module, e)
 }
 
 // modulePackages lists the directories of the targets, by that of their module.

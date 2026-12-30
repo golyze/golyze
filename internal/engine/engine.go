@@ -31,6 +31,16 @@ import (
 	"github.com/golyze/golyze/internal/stdfacts"
 )
 
+// AbsentFiles knows the files that are only left out of the working tree. It is not
+// asked when nothing changed since the last run, its own files included.
+type AbsentFiles interface {
+	// Absent reports whether the file of an entry of a module's record is one.
+	Absent(module string, e baseline.Entry) bool
+	// Read returns the files that the answers so far came from, as they were before.
+	// The Info of one that did not exist is nil.
+	Read() []baseline.File
+}
+
 // Options for one run.
 type Options struct {
 	Dir      string
@@ -69,11 +79,9 @@ type Options struct {
 	Baseline bool
 	// Fewer asks for Result.OfBaseline.Fewer. The run must cover whole modules.
 	Fewer bool
-	// Absent reports whether the file of an entry of a module's record is only left out
-	// of the working tree, so that what the entry counts is not gone for Baseline and
-	// Fewer. A nil one knows of none. It is not asked when nothing changed since the last
-	// run.
-	Absent func(module string, e baseline.Entry) bool
+	// Absent tells what is not gone for Baseline and Fewer although its file is. A nil
+	// one knows of none.
+	Absent AbsentFiles
 	// Fresh lints also when nothing changed since the last run, so that the
 	// result has everything. Results of packages still come from the cache.
 	Fresh bool
@@ -176,6 +184,9 @@ type Kept struct {
 	// Excluded are the files that the build leaves out, of a comparison. With
 	// Options.Held, those of directories without a package are among them.
 	Excluded []string
+	// Linted are the directories of the packages that the run lints, of a comparison,
+	// also of those that Packages lacks since a target names a dependency.
+	Linted []string
 	// Untyped are the files of the packages that did not parse or type-check,
 	// where findings can be missing.
 	Untyped []string

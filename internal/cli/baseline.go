@@ -227,6 +227,11 @@ func workspaceModules(dir string) []string {
 	if file == "" || file == "off" {
 		return nil
 	}
+	return modulesOfWork(file)
+}
+
+// modulesOfWork returns the directories of the modules that a go.work uses.
+func modulesOfWork(file string) []string {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil // go says why when it lints
@@ -241,7 +246,7 @@ func workspaceModules(dir string) []string {
 		if !filepath.IsAbs(at) {
 			at = filepath.Join(filepath.Dir(file), at)
 		}
-		out = append(out, at)
+		out = append(out, filepath.Clean(at))
 	}
 	return out
 }

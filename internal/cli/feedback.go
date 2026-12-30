@@ -214,6 +214,9 @@ func (j *judging) stateOf(written, file string) (engine.RuleState, error) {
 	if err != nil {
 		return engine.RuleState{}, err
 	}
+	if engine.NotNeededIn(j.root, c, j.rule) {
+		return engine.RuleState{Off: true}, nil
+	}
 	return j.rules.StateOf(j.root, c, j.rule, file), nil
 }
 

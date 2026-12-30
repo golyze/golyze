@@ -2,7 +2,6 @@ package engine
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -61,17 +60,28 @@ func TestWriteLong(t *testing.T) {
 		}
 		return &Times{others: []*TimeTable{{Rules: rules}}, took: 156 * time.Second}
 	}
+	loading := func(loaded time.Duration, s ...time.Duration) *Times {
+		times := saved(s...)
+		times.loaded = loaded
+		return times
+	}
 	short := saved(time.Second)
 	short.took = LongAfter - 1
+	const noRule = "golyze: this run took 2m36s; golyze run --no-cache --timing shows what each rule costs\n"
 	for name, c := range map[string]struct {
 		times *Times
 		want  string
 	}{
-		"no times":  {nil, ""},
-		"short":     {short, ""},
-		"few":       {saved(time.Second, 138*time.Second, 55400*time.Millisecond), "golyze: this run took 2m36s; about the CPU time that turning a rule off saves: x/b 2m18s, x/c 55s; golyze run --no-cache --timing shows what each rule costs\n"},
-		"many":      {saved(4*time.Second, 5*time.Second, 5*time.Second, 6*time.Second), "golyze: this run took 2m36s; about the CPU time that turning a rule off saves: x/d 6s, x/b 5s, x/c 5s; golyze run --no-cache --timing shows what each rule costs\n"},
-		"no costly": {saved(), "golyze: this run took 2m36s; golyze run --no-cache --timing shows what each rule costs\n"},
+		"no times":      {nil, ""},
+		"short":         {short, ""},
+		"few":           {saved(time.Second, 138*time.Second, 55400*time.Millisecond), "golyze: this run took 2m36s; about the CPU time that turning a rule off saves: x/b 2m18s, x/c 55s; golyze run --no-cache --timing shows what each rule costs\n"},
+		"many":          {saved(40*time.Second, 50*time.Second, 50*time.Second, 60*time.Second), "golyze: this run took 2m36s; about the CPU time that turning a rule off saves: x/d 1m0s, x/b 50s, x/c 50s; golyze run --no-cache --timing shows what each rule costs\n"},
+		"many cores":    {saved(20*time.Second, 1500*time.Second), "golyze: this run took 2m36s; about the CPU time that turning a rule off saves: x/b 25m0s; golyze run --no-cache --timing shows what each rule costs\n"},
+		"idle":          {saved(7 * time.Second), noRule},
+		"half loading":  {loading(78*time.Second, 50*time.Second, 5*time.Second), "golyze: this run took 2m36s; about the CPU time that turning a rule off saves: x/a 50s; golyze run --no-cache --timing shows what each rule costs\n"},
+		"loading":       {loading(150*time.Second, 5*time.Second), noRule},
+		"loading, busy": {loading(150*time.Second, 60*time.Second), noRule},
+		"no costly":     {saved(), noRule},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var w strings.Builder
@@ -82,16 +92,16 @@ func TestWriteLong(t *testing.T) {
 	}
 }
 
-// TestLongRunNamesRules checks that a run whose timer starts on the way knows
+// TestLongRunTimesRules checks that a run whose timer starts on the way knows
 // what the rules cost, and one on few packages at least how long it took.
-func TestLongRunNamesRules(t *testing.T) {
+func TestLongRunTimesRules(t *testing.T) {
 	setLongAfter(t, 2*time.Millisecond)
 	for _, c := range []struct {
 		packages int
-		want     string
+		timed    bool
 	}{
-		{timedFrom + 5, `golyze: this run took \S+; about the CPU time that turning a rule off saves: \S+ \S+.*\n$`},
-		{1, `golyze: this run took [^;]+; golyze run --no-cache --timing .*\n$`},
+		{timedFrom + 5, true},
+		{1, false},
 	} {
 		dir := t.TempDir()
 		files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  staticcheck/SA4005: error\n"}
@@ -107,8 +117,18 @@ func TestLongRunNamesRules(t *testing.T) {
 		if err := res.Times.WriteLong(&w); err != nil {
 			t.Fatal(err)
 		}
-		if !regexp.MustCompile(c.want).MatchString(w.String()) {
-			t.Errorf("%d packages: printed %q, want %s", c.packages, w.String(), c.want)
+		if !strings.Contains(w.String(), "golyze: this run took ") {
+			t.Errorf("%d packages: printed %q", c.packages, w.String())
+		}
+		table, err := res.Times.Table(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if saved := table.Rules["staticcheck/SA4005"].Saved; saved > 0 != c.timed {
+			t.Errorf("%d packages: turning the rule off saves %s", c.packages, saved)
+		}
+		if res.Times.loaded <= 0 || res.Times.loaded >= res.Times.took {
+			t.Errorf("%d packages: loaded after %s of %s", c.packages, res.Times.loaded, res.Times.took)
 		}
 	}
 }

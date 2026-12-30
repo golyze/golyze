@@ -249,7 +249,8 @@ func (r *Record) RuleOf(file string) (string, error) {
 	return id, nil
 }
 
-func (r *Record) fileOf(rule string) string {
+// FileOf returns the file of a rule, which need not be there.
+func (r *Record) FileOf(rule string) string {
 	return filepath.Join(Path(r.root), filepath.FromSlash(rule)+extension)
 }
 

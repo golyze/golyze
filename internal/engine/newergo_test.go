@@ -4,6 +4,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -148,14 +149,26 @@ func TestUnreadableStandardLibrary(t *testing.T) {
 	}
 }
 
-// The installed go builds a golyze with Go rules, so a newer golyze alone does
-// not help, and the build stays in the cache.
+// The Go that a module selects does not build a golyze with Go rules, so the
+// message has to name an edit that does.
 func TestNewerGoWithGoRules(t *testing.T) {
 	useIdentRules(t)
 	setBuiltWith(t, "go1.27.5")
-	err := newerGo("check module m, which needs go1.28", "go1.28", "")
-	want := "with which golyze builds the rules, and delete "
-	if !strings.Contains(err.Error(), "install go1.28 or newer, "+want) {
-		t.Errorf("error %v", err)
+	old := GoRuleModules
+	GoRuleModules = []string{filepath.Join("repo", ".golyze", "rules")}
+	t.Cleanup(func() { GoRuleModules = old })
+	for _, tc := range []struct{ needs, toolchain, line string }{
+		{"go1.28rc1", "go1.28rc1", "1.28rc1"},
+		// Go has no toolchain go1.28 to download.
+		{"go1.28", "go1.28.3", "1.28.3"},
+		{"go1.28", "go1.28rc1 X:jsonv2", "1.28rc1"},
+		{"go1.28", "go1.28.3-vendor", "1.28.3"},
+		{"go1.28.0", "devel go1.29-abcdef", "1.28.0"},
+	} {
+		err := newerGo("check module m", tc.needs, tc.toolchain, "")
+		want := "set the go line of " + filepath.Join(GoRuleModules[0], "go.mod") + " to " + tc.line + ", and golyze"
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s with %s: error %v, want one with %q", tc.needs, tc.toolchain, err, want)
+		}
 	}
 }

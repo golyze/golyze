@@ -238,6 +238,33 @@ func TestDiffLeavesTheIndex(t *testing.T) {
 	}
 }
 
+func TestReferenceWithoutACommit(t *testing.T) {
+	r := newRepo(t, nil)
+	r.run("update-ref", "-d", "HEAD")
+	const none = "this repository has no commit yet, so there is nothing to compare with: "
+	fails := func(want string, revs ...string) {
+		t.Helper()
+		for _, rev := range revs {
+			var re *ReferenceError
+			if _, err := r.Reference(rev); !errors.As(err, &re) || err.Error() != want {
+				t.Errorf("Reference(%q): %v, want %q", rev, err, want)
+			}
+		}
+	}
+	forNew := none + "run golyze run without --new, or commit first and pass --new=HEAD"
+	fails(forNew, "", "HEAD", strings.Repeat("0", 40))
+	r.run("remote", "add", "origin", "nowhere")
+	fails(forNew, "")
+	r.flag = "--base"
+	fails(none+"commit the code first, then pass --base=HEAD", "", "HEAD")
+	r.flag = "--new"
+
+	r.write(map[string]string{"a.go": "1\n"})
+	r.commit()
+	r.run("checkout", "-q", "--orphan", "other")
+	fails("--new=HEAD: unknown revision; if it exists elsewhere, "+fetchHistory, "HEAD")
+}
+
 func TestReference(t *testing.T) {
 	r := newRepo(t, map[string]string{"a.go": "1\n"})
 	base := r.ref.Commit
@@ -259,14 +286,28 @@ func TestReference(t *testing.T) {
 	fails("--all", "unknown revision")
 	fails("^HEAD", "unknown revision")
 	fails("HEAD:a.go", "unknown revision")
+	zero, gone := strings.Repeat("0", len(base)), strings.Repeat("1", len(base))
+	fails(gone, "unknown revision")
+	fails(zero, "names no commit, as there is none before the first push of a branch: run golyze run without --new,")
 
 	r.run("remote", "add", "upstream", "nowhere")
 	fails("", "fetch-depth: 0")
 	r.run("update-ref", "refs/remotes/upstream/trunk", base)
 	fails("", "run git remote set-head upstream --auto, or pass --new=upstream/<branch>")
+	fails(zero, "pass --new without a revision, to compare with the remote's default branch")
 	r.run("update-ref", "refs/remotes/upstream/master", base)
+	fails(zero, "run golyze run without --new,") // the merge base is HEAD
 	r.run("commit", "-q", "--allow-empty", "-m", "mine")
 	is("", base, "upstream/master")
+	fails(zero, "pass --new without a revision, to compare with the merge base with upstream/master")
+	fails(gone, "run git fetch upstream "+gone+" first,")
+	forBase, err := OpenForBase(r.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forBase.Reference(zero); err == nil || !strings.HasSuffix(err.Error(), ": leave out --base") {
+		t.Errorf("--base with zeros: %v", err)
+	}
 	is("HEAD", strings.TrimSpace(r.run("rev-parse", "HEAD")), "HEAD")
 
 	r.run("remote", "add", "fork", "nowhere")

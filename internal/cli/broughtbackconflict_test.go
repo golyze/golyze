@@ -10,7 +10,7 @@ import (
 
 // putBack is what golyze baseline update says to do for a refused violation that a revert
 // brings back.
-var putBack = regexp.MustCompile(`if this change reverts [0-9a-f]{12}, (?:write the line (.+) into|change the line (.+) to (.+) in) (\S+), run git add '(\S+)', and run this command again; if not, fix the code`)
+var putBack = regexp.MustCompile(`if this change reverts [0-9a-f]{12}, (?:write the line (.+) into|change the line (.+) to (.+) in) (\S+?)(?:, run git add '(\S+)')?, and run this command again; if not, fix the code`)
 
 // followPutBack does what the output says, once for a line that is there again.
 func followPutBack(t *testing.T, stdout string) (lines []string) {
@@ -38,7 +38,9 @@ func followPutBack(t *testing.T, stdout string) (lines []string) {
 			t.Fatal(err)
 		}
 		put(t, map[string]string{file: text})
-		git(t, "add", m[5])
+		if m[5] != "" {
+			git(t, "add", m[5])
+		}
 	}
 	return lines
 }
@@ -120,6 +122,75 @@ func TestBaselineUpdateAfterAConflictOfARevert(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The history tells which entry is missing, also without a conflict.
+func TestBaselineUpdateNamesTheEntryOfARevertWithoutAConflict(t *testing.T) {
+	const (
+		rest  = "\nvar _ = 1\n"
+		entry = "\".:A@i.go\": 1\n"
+	)
+	follow := func(t *testing.T, line string) {
+		t.Helper()
+		code, stdout, stderr := run("baseline", "update")
+		if code != 1 || strings.Count(stdout, "if this change reverts") != 1 || strings.Contains(stdout, "git add") || stderr != "" {
+			t.Fatalf("exit %d, %s%s", code, stdout, stderr)
+		}
+		if got := followPutBack(t, stdout); len(got) != 1 || got[0] != line {
+			t.Fatalf("lines %q, want %q, in:\n%s", got, line, stdout)
+		}
+	}
+	accepted := func(t *testing.T) {
+		t.Helper()
+		if code, stdout, stderr := run("baseline", "update"); code != 0 || stdout != matches || stderr != "" {
+			t.Errorf("again: exit %d, %s%s", code, stdout, stderr)
+		}
+		if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || !strings.Contains(stdout, "brings back code") {
+			t.Errorf("run --new: exit %d, %s%s", code, stdout, stderr)
+		}
+	}
+	// The fix of A left its entry, which the update for the fix of B took out.
+	left := func(t *testing.T) {
+		t.Helper()
+		files := map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": printfRules, "i.go": "package m\n\nimport \"fmt\"\n" + printing("A", "a"), "b.go": "package m\n\nimport \"fmt\"\n" + printing("B", "b", "c"), printfRecord: "\".:B@b.go\": 2\n" + entry}
+		repository(t, files)
+		put(t, map[string]string{"i.go": strings.Replace(files["i.go"], printing("A", "a"), printing("A"), 1)})
+		commitAll(t)
+		put(t, map[string]string{"b.go": strings.Replace(files["b.go"], printing("B", "b", "c"), printing("B", "b"), 1), printfRecord: "\".:B@b.go\": 1\n"})
+		commitAll(t)
+		revert(t, "HEAD~1")
+	}
+	t.Run("a later update took it out", func(t *testing.T) {
+		left(t)
+		follow(t, strings.TrimSuffix(entry, "\n"))
+		accepted(t)
+	})
+	t.Run("beside new code", func(t *testing.T) {
+		left(t)
+		put(t, map[string]string{"n.go": "package m\n\nimport \"fmt\"\n" + printing("N", "n")})
+		follow(t, strings.TrimSuffix(entry, "\n"))
+		if code, stdout, _ := run("baseline", "update"); code != 1 || strings.Count(stdout, "\tnot recorded") != 1 || !strings.Contains(stdout, refusal) {
+			t.Errorf("again: exit %d, %s", code, stdout)
+		}
+	})
+	t.Run("edited since", func(t *testing.T) {
+		left(t)
+		put(t, map[string]string{"i.go": strings.Replace(read(t, "i.go"), "Println()", "Println(1)", 1)})
+		if code, stdout, _ := run("baseline", "update"); code != 1 || !strings.Contains(stdout, refusal) || strings.Contains(stdout, "reverts") {
+			t.Errorf("exit %d, %s", code, stdout)
+		}
+	})
+	t.Run("after a conflict was resolved without the line", func(t *testing.T) {
+		conflictingRevert(t,
+			[3]string{printing("A", "a") + rest + printing("B", "b"), printing("A") + rest + printing("B", "b"), printing("A") + rest + printing("B")},
+			[3]string{entry + "\".:B@i.go\": 1\n", "\".:B@i.go\": 1\n", ""})
+		if code, stdout, _ := run("baseline", "update"); code != 1 || !strings.Contains(stdout, "run git add") {
+			t.Fatalf("exit %d, %s", code, stdout)
+		}
+		git(t, "add", "-A")
+		follow(t, strings.TrimSuffix(entry, "\n"))
+		accepted(t)
+	})
 }
 
 // A number for code that is new would record what the user has to fix.
