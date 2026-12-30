@@ -238,12 +238,22 @@ func setsNilMap(f *buildir.Func) (bool, func(ast.Node) bool) {
 // read when it is set once and appears anywhere but where the IR may not refer to it. So
 // one that is only read in code that is never reached is missed.
 func dropsResult(f *buildir.Func) (bool, func(ast.Node) bool) {
-	if !hasPureCall(f) {
-		return false, nil
+	pure := false // the function refers to one that may be pure
+	return false, func(n ast.Node) bool {
+		if n == nil && pure {
+			visit := resultsDropped(f)
+			ast.Inspect(f.Decl, func(n ast.Node) bool { return n != nil && !visit(n) })
+			return visit(nil)
+		}
+		if id, ok := n.(*ast.Ident); ok && !pure {
+			fn, ok := f.Info.Uses[id].(*types.Func)
+			pure = ok && purity.MayBePure(fn)
+		}
+		return false
 	}
-	type assigned struct {
-		to *types.Var
-	}
+}
+
+func resultsDropped(f *buildir.Func) func(ast.Node) bool {
 	var (
 		found    bool
 		values   bool // a function that may be pure is used other than in a call
@@ -251,7 +261,7 @@ func dropsResult(f *buildir.Func) (bool, func(ast.Node) bool) {
 		called   = map[*ast.Ident]bool{}
 		sets     = map[*types.Var]int{}
 		reads    = map[*types.Var]int{}
-		assigns  []assigned
+		assigns  []*types.Var
 		mayBeOne = func(call *ast.CallExpr) bool {
 			fn := xtypeutil.StaticCallee(f.Info, call)
 			if fn == nil {
@@ -303,7 +313,7 @@ func dropsResult(f *buildir.Func) (bool, func(ast.Node) bool) {
 			return
 		}
 		if calls(rhs, unread) {
-			assigns = append(assigns, assigned{v})
+			assigns = append(assigns, v)
 		}
 	}
 	set := func(e ast.Expr) {
@@ -324,11 +334,11 @@ func dropsResult(f *buildir.Func) (bool, func(ast.Node) bool) {
 		}
 		return true
 	}
-	return false, func(n ast.Node) bool {
+	return func(n ast.Node) bool {
 		switch n := n.(type) {
 		case nil:
-			for _, a := range assigns {
-				found = found || sets[a.to] != 1 || reads[a.to] <= 0
+			for _, v := range assigns {
+				found = found || sets[v] != 1 || reads[v] <= 0
 			}
 			return found || values && dynamic
 		case *ast.Ident:
@@ -410,20 +420,6 @@ func dropsResult(f *buildir.Func) (bool, func(ast.Node) bool) {
 		}
 		return found
 	}
-}
-
-// hasPureCall reports whether f refers to any function that may be pure, without which
-// dropsResult has nothing to look for.
-func hasPureCall(f *buildir.Func) bool {
-	found := false
-	ast.Inspect(f.Decl, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && !found {
-			fn, ok := f.Info.Uses[id].(*types.Func)
-			found = ok && purity.MayBePure(fn)
-		}
-		return !found
-	})
-	return found
 }
 
 // calledName returns the identifier that names what a call calls, or nil.

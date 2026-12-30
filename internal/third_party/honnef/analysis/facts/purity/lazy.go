@@ -3,6 +3,7 @@ package purity
 import (
 	"go/types"
 	"reflect"
+	"strings"
 
 	"honnef.co/go/tools/internal/passes/buildir"
 
@@ -33,9 +34,28 @@ func MayBePure(fn *types.Func) bool {
 	if sig.Results().Len() == 0 {
 		return false
 	}
-	if _, ok := pureStdlib[fn.FullName()]; ok || sig.TypeParams().Len() > 0 || sig.RecvTypeParams().Len() > 0 {
+	if sig.TypeParams().Len() > 0 || sig.RecvTypeParams().Len() > 0 || basicParams(sig) {
 		return true
 	}
+	if p := fn.Pkg(); p == nil || !pureStdlibPackages[p.Path()] {
+		return false // without the full name, which takes long to build
+	}
+	_, ok := pureStdlib[fn.FullName()]
+	return ok
+}
+
+// pureStdlibPackages are the packages of the functions in pureStdlib.
+var pureStdlibPackages = func() map[string]bool {
+	out := map[string]bool{}
+	for name := range pureStdlib {
+		path := strings.TrimLeft(name, "(*")
+		slash := strings.LastIndexByte(path, '/') + 1
+		out[path[:slash+strings.IndexByte(path[slash:], '.')]] = true
+	}
+	return out
+}()
+
+func basicParams(sig *types.Signature) bool {
 	if r := sig.Recv(); r != nil && !isBasic(r.Type()) {
 		return false
 	}
