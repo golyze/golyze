@@ -195,3 +195,49 @@ func TestBaselineUpdateSaysHowToEndBuildsTakingOutEachOthersFindings(t *testing.
 		})
 	}
 }
+
+// What this build no longer finds can be a finding of another one, which golyze baseline
+// update would take out.
+func TestRunSaysThatAnotherBuildCanHaveWhatIsGone(t *testing.T) {
+	const gone = "1 recorded finding is gone; run: golyze baseline update\n"
+	const perhaps = "1 recorded finding is gone in this build, but another one can still have it, such as with GOOS=windows; if your change is why it is gone, or golyze checks only this build, run: golyze baseline update\n"
+	t.Setenv("GOOS", "windows")
+	const call = "package lib\n\nfunc F() {\n\tlimit()\n}\n"
+	repository(t, map[string]string{
+		"go.mod": goMod, ".golyze.yaml": "rules:\n  staticcheck/SA4017: error\n  govet/unusedresult: error\n", "lib/lib.go": call,
+		"lib/s_windows.go": "package lib\n\nimport \"errors\"\n\nfunc limit() (int, error) { return 0, errors.New(\"a\") }\n",
+		"lib/s_linux.go":   "package lib\n\nimport \"os\"\n\nfunc limit() (int, error) {\n\tos.Exit(1)\n\treturn 0, nil\n}\n",
+	})
+	if code, stdout, stderr := run("baseline", "update"); code != 0 || !strings.HasPrefix(stdout, "staticcheck/SA4017: 1 more\n") {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	commitAll(t)
+	t.Setenv("GOOS", "linux")
+	for range 2 { // the second time from the cache
+		wantRun(t, "of the other build", 0, perhaps)
+	}
+	wantSinceHead(t, 0, perhaps+"0 new since HEAD (0 existing not shown)\n")
+
+	// No other build has the file that a finding was in.
+	put(t, map[string]string{"lib/t_linux.go": relHead + remove("T", "a")})
+	commitAll(t)
+	if code, stdout, stderr := run("baseline", "update", "--rules=govet/unusedresult"); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	commitAll(t)
+	put(t, map[string]string{"lib/t_linux.go": "package lib\n"})
+	wantRun(t, "of this build alone", 0, gone)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(call, "limit()", "_, _ = limit()", 1)})
+	wantRun(t, "of both", 0, strings.NewReplacer("1 recorded finding is", "2 recorded findings are", "have it", "have some of them", "it is gone", "they are gone").Replace(perhaps))
+
+	// Nor is there another build to ask about.
+	git(t, "checkout", "-q", ".")
+	put(t, map[string]string{"lib/s.go": read(t, "lib/s_linux.go"), "lib/tools.go": "//go:build tools\n\npackage lib\n\nimport _ \"fmt\"\n"})
+	for _, name := range []string{"lib/s_linux.go", "lib/s_windows.go", "lib/t_linux.go"} {
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitAll(t)
+	wantRun(t, "without another build", 0, strings.Replace(gone, "1 recorded finding is", "2 recorded findings are", 1))
+}

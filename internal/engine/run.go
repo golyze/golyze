@@ -1080,6 +1080,19 @@ func run(o Options) (*Result, error) {
 		res.Unlinted = t.nothing()
 	}
 	res.Packages = modulePackages(g)
+	if o.Compare || len(res.OfBaseline.Fewer) > 0 {
+		for _, p := range g.Packages {
+			if p.Target {
+				res.Excluded = append(res.Excluded, p.Ignored...)
+			}
+		}
+		// The variants of a package for its tests have the files too.
+		slices.Sort(res.Excluded)
+		res.Excluded = slices.Compact(res.Excluded)
+	}
+	if res.OfBaseline.Beside, err = res.buildsBeside(o); err != nil {
+		return nil, err
+	}
 	if o.Compare {
 		sources, others := dependedOn(inputs(), full)
 		res.Issues, res.Files = report.Distinct(all), append(sources, others...)
@@ -1089,21 +1102,15 @@ func run(o Options) (*Result, error) {
 			res.Suppressions = slices.DeleteFunc(res.Suppressions, func(s Suppression) bool { return !slices.Contains(o.Rules, s.Rule) })
 			res.Unshown = slices.DeleteFunc(res.Unshown, func(u Unshown) bool { return !slices.Contains(o.Rules, u.Rule) })
 		}
-		for _, p := range g.Packages {
-			if p.Target {
-				res.Excluded = append(res.Excluded, p.Ignored...)
-			}
-		}
 		if o.Held {
 			without, err := excludedAlone(o.Dir, g.GoEnv["GOMODCACHE"], lopts, res.Packages)
 			if err != nil {
 				return nil, err
 			}
 			res.Excluded = append(res.Excluded, without...)
+			slices.Sort(res.Excluded)
+			res.Excluded = slices.Compact(res.Excluded)
 		}
-		// The variants of a package for its tests have the files too.
-		slices.Sort(res.Excluded)
-		res.Excluded = slices.Compact(res.Excluded)
 		res.Files = ed.originals(res.Files)
 		headers, _ := cHeaders(g)
 		res.Headers = userHeaders(headers)

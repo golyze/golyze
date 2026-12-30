@@ -344,7 +344,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 		}
 		if len(res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
 			if edits, known := editsBefore(cmp, dir); known {
-				writeFewer(stdout, dir, res.OfBaseline.Fewer, edits, updates)
+				writeFewer(stdout, dir, res.OfBaseline, edits, updates)
 			}
 		}
 		memory.Say(stderr)
