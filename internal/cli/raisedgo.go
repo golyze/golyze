@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/report"
@@ -202,16 +203,15 @@ func inOldCode(now *engine.Result, found []report.Issue, update *moduleRecording
 		rules = append(rules, fmt.Sprintf("%s %d", rule, byRule[rule]))
 	}
 	text = fmt.Sprintf("%s in code from before this change (%s); golyze run %s %s until ", count(len(found), "finding"), strings.Join(rules, ", "), does, them)
-	recorded, others := update.takes(found)
-	if len(recorded) == 0 {
-		return counts, text + theyAre + " fixed or recorded", ""
+	if update.none {
+		text += theyAre + " fixed or recorded"
+		if update.elsewhere {
+			text += "; " + baseline.RecordsWhenSame(them)
+		}
+		return counts, text, ""
 	}
-	command = update.command(filesOf(recorded))
-	text += command + " records " + them
-	if n := len(others); n > 0 {
-		text += fmt.Sprintf("; it can refuse %d of them, in code that commits since %s edited", n, update.older)
-	}
-	return counts, text, command
+	command = update.command(filesOf(found))
+	return counts, text + command + " records " + them, command
 }
 
 // orGoTest continues inOldCode after a change of the build: go test runs some of the checks

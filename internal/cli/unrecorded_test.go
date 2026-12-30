@@ -2,12 +2,12 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -37,10 +37,13 @@ func inOld(findings, rules, command string) string {
 	return findings + " in code from before this change (" + rules + "); golyze run fails on " + them + " until " + until + "\n"
 }
 
-// canRefuse adds to such a line how many findings the command can refuse, since commits of
-// the branch edited their code.
-func canRefuse(n int, line string) string {
-	return strings.TrimSuffix(line, "\n") + fmt.Sprintf("; it can refuse %d of them, in code that commits since origin/main edited\n", n)
+// inOldElsewhere is inOld when golyze baseline update compares with another commit.
+func inOldElsewhere(findings, rules string) string {
+	them := "them"
+	if strings.HasPrefix(findings, "1 ") {
+		them = "it"
+	}
+	return strings.TrimSuffix(inOld(findings, rules, ""), "\n") + "; " + baseline.RecordsWhenSame(them) + "\n"
 }
 
 // runErrors returns the number of findings that golyze run fails on.

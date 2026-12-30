@@ -340,9 +340,9 @@ type Behind struct {
 }
 
 // Unedited are the places of new issues in code that the change did not edit, and the
-// command that records them as existing.
+// command that records them as existing, if one compares with the same commit.
 type Unedited struct {
-	Command  string
+	Command  string `json:",omitempty"`
 	Findings []Position
 }
 
