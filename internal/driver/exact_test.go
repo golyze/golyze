@@ -82,6 +82,73 @@ func TestExactCopiesShare(t *testing.T) {
 	}
 }
 
+type gatedFact struct{ exactFact }
+
+// TestNeedsImport checks an analyzer that has no facts on a package that does not import
+// another one: that package is checked without bodies, but whoever builds the SSA form of
+// a package that calls its functions still sees which of them never return.
+func TestNeedsImport(t *testing.T) {
+	needsImport[factType(&analysis.Analyzer{FactTypes: []analysis.Fact{new(gatedFact)}})] = "gate"
+	defer delete(needsImport, factType(&analysis.Analyzer{FactTypes: []analysis.Fact{new(gatedFact)}}))
+	dir := t.TempDir()
+	pkg := func(name, src string, imports ...*load.Package) *load.Package {
+		path := filepath.Join(dir, name+".go")
+		if err := os.WriteFile(path, []byte("package "+name+"\n"+src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		p := &load.Package{ID: name, PkgPath: name, Name: name, ImportMap: map[string]string{}, Imports: imports, Sources: []string{path}}
+		for _, d := range imports {
+			p.ImportMap[d.PkgPath] = d.ID
+		}
+		return p
+	}
+	gate := pkg("gate", "type T int\n")
+	plain := pkg("plain", "func Stop() { stop() }\nfunc stop() { panic(1) }\n")
+	gated := pkg("gated", "import (\n\"gate\"\n\"plain\"\n)\nfunc F(x gate.T) { if x > 0 { plain.Stop() }; println() }\n", gate, plain)
+	root := pkg("root", "import (\n\"gated\"\n\"plain\"\n)\nfunc F(x bool) { if x { plain.Stop() }; gated.F(1) }\n", gated, plain)
+
+	for _, also := range []bool{false, true} { // another rule needs every body
+		var mu sync.Mutex
+		edges := map[string]int{}
+		rule := func(name string, fact analysis.Fact) *analysis.Analyzer {
+			return &analysis.Analyzer{Name: name, Requires: []*analysis.Analyzer{buildssa.Analyzer}, FactTypes: []analysis.Fact{fact}, Run: func(pass *analysis.Pass) (any, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				edges[name+" "+pass.Pkg.Name()] = 0
+				// needsImport relies on this for contextcheck.
+				if pass.Pkg.Name() == "root" && pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA).Pkg.Prog.ImportedPackage("gate") != nil {
+					t.Error("buildssa has a package that is not imported directly")
+				}
+				for _, fn := range pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA).SrcFuncs {
+					for _, b := range fn.Blocks {
+						edges[name+" "+pass.Pkg.Name()] += len(b.Succs)
+					}
+				}
+				return nil, nil
+			}}
+		}
+		analyzers := []*analysis.Analyzer{rule("gated", new(gatedFact))}
+		// 2 edges: the block that calls Stop does not lead on.
+		want, mode := map[string]int{"gated gated": 2, "gated root": 2}, check.ModeAPI
+		if also {
+			analyzers = append(analyzers, rule("exact", new(exactFact)))
+			maps.Copy(want, map[string]int{"exact gate": 0, "exact plain": 0, "exact gated": 2, "exact root": 2})
+			mode = check.ModeFull
+		}
+		g := &load.Graph{ByID: map[string]*load.Package{"gate": gate, "plain": plain, "gated": gated, "root": root}, Roots: []*load.Package{root}}
+		res := Run(g, Options{Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: analyzers})
+		if len(res.Errors) > 0 {
+			t.Fatal(res.Errors)
+		}
+		if !maps.Equal(edges, want) {
+			t.Errorf("the rules saw %v edges, want %v", edges, want)
+		}
+		if got := res.Units[plain].Mode; got != mode {
+			t.Errorf("plain was checked in mode %v, want %v", got, mode)
+		}
+	}
+}
+
 // TestExactCopies checks what runs on dependencies next to an analyzer that
 // needs every body: nothing that does not run there for its own sake, but
 // copies of what the analyzer takes, each after its original in a closure.

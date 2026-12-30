@@ -5,11 +5,13 @@ import (
 	"go/ast"
 	"go/token"
 	"reflect"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // depTier says how a facts analyzer runs on a dependency outside the
@@ -25,10 +27,11 @@ const (
 	// test finds before type checking (see needsBodies).
 	depDecl
 	// depSkip: the facts need bodies. Dependencies in the main module get
-	// them another way (bodyfacts.go), and those in other modules go without:
-	// analyzing every body costs several times guff's whole run on large
-	// repositories (design.md, "Facts and dependency packages"). That another
-	// analyzer needs the bodies does not change it (see exactCopies).
+	// them another way (bodyfacts.go), and for those in other modules they are
+	// computed when an analyzer asks (ondemand.go): analyzing every body costs
+	// several times guff's whole run on large repositories (design.md, "Facts
+	// and dependency packages"). That another analyzer needs the bodies does
+	// not change it (see exactCopies).
 	depSkip
 )
 
@@ -52,6 +55,13 @@ var depTiers = map[string]depTier{
 	"golang.org/x/tools/go/analysis/passes/findcall.foundFact":              depSkip,
 }
 
+// needsImport has, by fact type, analyzers that return at once and without a fact on a
+// package that does not import another one directly. contextcheck looks for the type
+// context.Context among the imports first.
+var needsImport = map[string]string{
+	"github.com/kkHAIKE/contextcheck.ctxFact": "context",
+}
+
 // factType names the type of an analyzer's first fact, by which golyze knows
 // the analyzer.
 func factType(a *analysis.Analyzer) string {
@@ -70,6 +80,64 @@ func KnownFacts(a *analysis.Analyzer) bool {
 	}
 	_, ok := depTiers[factType(a)]
 	return ok
+}
+
+// factPlan is what runs on packages for their facts alone.
+type factPlan struct {
+	// withFacts are the analyzers with facts and what they require.
+	withFacts []*analysis.Analyzer
+	deps      depPlan
+	// A standard library package with shipped facts runs only the analyzers
+	// whose facts are not shipped. When all of those take their facts from
+	// declarations, its function bodies are not checked for them either.
+	stdMode check.Mode
+	stdRun  []*analysis.Analyzer
+	// without are the imports that a package needs one of to have facts that the plan
+	// leaves out.
+	without []string
+	// instead has the originals of the copies (see exactCopies) that do not run, as only
+	// analyzers that the plan leaves out take them. Other packages read the facts of the
+	// original: a function that never returns is one for them too.
+	instead map[*analysis.Analyzer]*analysis.Analyzer
+}
+
+func planFacts(x *exactCopies, withFacts []*analysis.Analyzer, shipped func(*analysis.Analyzer) bool) *factPlan {
+	p := &factPlan{withFacts: withFacts, deps: planDeps(x, withFacts), stdMode: check.ModeFull, stdRun: x.unknown(withFacts, shipped)}
+	if declOnly(x, p.stdRun) {
+		if std := planDeps(x, p.stdRun); std.mode == check.ModeDecl {
+			p.stdMode, p.stdRun = std.mode, std.run
+		}
+	}
+	return p
+}
+
+// planLean leaves out the analyzers of needsImport. It returns nil when there are none.
+func planLean(x *exactCopies, withFacts []*analysis.Analyzer, shipped func(*analysis.Analyzer) bool) *factPlan {
+	var without []string
+	var others []*analysis.Analyzer
+	for _, a := range factsAmong(withFacts) {
+		if path := needsImport[factType(a)]; path != "" {
+			without = append(without, path)
+		} else if x.origOf[a] == nil {
+			others = append(others, a)
+		}
+	}
+	if without == nil {
+		return nil
+	}
+	p := planFacts(x, x.closure(others), shipped)
+	p.without, p.instead = without, map[*analysis.Analyzer]*analysis.Analyzer{}
+	for c, orig := range x.origOf {
+		if !slices.Contains(p.withFacts, c) {
+			p.instead[c] = orig
+		}
+	}
+	return p
+}
+
+// imported reports whether a package imports one that analyzers left out of the plan need.
+func (f *factPlan) imported(p *load.Package) bool {
+	return slices.ContainsFunc(f.without, func(path string) bool { return p.Import(path) != nil })
 }
 
 // depPlan is how non-standard dependencies without cached facts are checked
