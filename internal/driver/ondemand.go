@@ -173,7 +173,7 @@ func (q *asking) fact(from *askKey, a *analysis.Analyzer, on *node, obj types.Ob
 			rough = from.rough
 		}
 	}
-	if !byName && !(mayHaveFact(a, fn) && q.d.mayHave(a, on, fn, result, rough)) {
+	if !byName && (!mayHaveFact(a, fn) || !q.d.mayHave(a, on, fn, result, rough)) {
 		return nil, false
 	}
 	ans := q.run(from, askKey{a, fn, rough}, on)
