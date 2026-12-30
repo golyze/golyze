@@ -1027,14 +1027,18 @@ func sameFile(a, b string) bool {
 // the declarations that the change edited, removed or moved. dir is where golyze runs.
 // updates has the commands that updatesOfRenamed gave: without the settings of one, a
 // second command would take a renamed declaration out of the record and not put it back.
-func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits *changed.Edits, updates map[string]string) {
-	for _, module := range slices.Sorted(maps.Keys(fewer)) {
+// What is gone in this build can still be there in another one, and nothing here tells
+// the two apart.
+func writeFewer(w io.Writer, dir string, of engine.OfBaseline, edits *changed.Edits, updates map[string]string) {
+	for _, module := range slices.Sorted(maps.Keys(of.Fewer)) {
 		record, err := baseline.Load(module)
 		if err != nil {
 			continue // the run has said so
 		}
-		n, older := 0, 0
-		for entry, less := range fewer[module] {
+		n, older, elsewhere := 0, 0, 0
+		var other load.OtherBuild
+		for _, entry := range slices.Sorted(maps.Keys(of.Fewer[module])) {
+			less := of.Fewer[module][entry]
 			if e, err := baseline.ParseEntry(entry); err == nil {
 				// golyze baseline update keeps these.
 				if _, unknown := linters.Lookup(e.Rule); unknown != nil && !baseline.IsLocal(e.Rule) {
@@ -1050,18 +1054,31 @@ func writeFewer(w io.Writer, dir string, fewer map[string]baseline.Fewer, edits 
 					left = edits.Left(module, e, recorded, left)
 				}
 				n += recorded - left
+				if b, ok := of.Beside[module][entry]; ok && left < recorded {
+					elsewhere += recorded - left
+					if other.Env == nil && other.Tags == nil {
+						other = b
+					}
+				}
 			}
 		}
-		are := "are"
+		are, they, them := "are", "they", "them"
 		if n == 1 {
-			are = "is"
+			are, they, them = "is", "it", "it"
 		}
 		command := baseline.CommandIn(dir, module, cmp.Or(updates[module], baseline.UpdateCommand))
 		switch {
 		case older > 0:
 			writeOlder(w, older, command)
 		case n > 0:
-			fmt.Fprintf(w, "%s %s gone; run: %s\n", count(n, "recorded finding"), are, command)
+			when := ";"
+			if elsewhere > 0 {
+				if elsewhere < n {
+					them = "some of them"
+				}
+				when = fmt.Sprintf(" in this build, but another one can still have %s, such as with %s; if your change is why %s %s gone, or golyze checks only this build,", them, buildSetting(other.Env, other.Tags), they, are)
+			}
+			fmt.Fprintf(w, "%s %s gone%s run: %s\n", count(n, "recorded finding"), are, when, command)
 		}
 	}
 }

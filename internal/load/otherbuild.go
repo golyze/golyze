@@ -2,6 +2,7 @@ package load
 
 import (
 	"bytes"
+	"cmp"
 	"go/ast"
 	gobuild "go/build"
 	"go/build/constraint"
@@ -9,6 +10,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"io"
+	"maps"
 	"math/bits"
 	"os"
 	"path/filepath"
@@ -94,6 +96,58 @@ func OtherBuilds(tags, files []string) []OtherBuild {
 			out = append(out, b)
 		}
 	}
+	return out
+}
+
+// BuildsBeside returns a function that finds a build which has a file, among those of
+// OtherBuilds for the files that this one leaves out, the one with most of them first.
+func BuildsBeside(tags, leftOut []string) func(path string) (OtherBuild, bool) {
+	builds := DistinctBuilds(OtherBuilds(tags, leftOut))
+	if len(builds) == 0 {
+		return func(string) (OtherBuild, bool) { return OtherBuild{}, false }
+	}
+	env := ReadGoEnv(Options{})
+	contexts := make([]gobuild.Context, len(builds))
+	for i, b := range builds {
+		of := maps.Clone(env)
+		for _, setting := range b.Env {
+			name, value, _ := strings.Cut(setting, "=")
+			of[name] = value
+		}
+		if contexts[i] = fileContext(of, tags); b.Tags != nil {
+			contexts[i].BuildTags = b.Tags
+		}
+	}
+	return func(path string) (OtherBuild, bool) {
+		f, ok := readExcluded(path)
+		i := slices.IndexFunc(contexts, func(ctxt gobuild.Context) bool { return ok && f.in(ctxt) })
+		if i < 0 {
+			return OtherBuild{}, false
+		}
+		return builds[i], true
+	}
+}
+
+// DistinctBuilds returns the builds without their files, the one with most of them first.
+func DistinctBuilds(of []OtherBuild) []OtherBuild {
+	key := func(b OtherBuild) string { return strings.Join(b.Env, " ") + "\x00" + strings.Join(b.Tags, ",") }
+	var out []OtherBuild
+	number := map[string]int{}
+	for _, b := range of {
+		if number[key(b)]++; number[key(b)] == 1 {
+			out = append(out, OtherBuild{Env: b.Env, Tags: b.Tags})
+		}
+	}
+	// Of those with as many files, the one for Linux, which is what CI mostly runs.
+	other := func(b OtherBuild) int {
+		if slices.Contains(b.Env, "GOOS=linux") {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(a, b OtherBuild) int {
+		return cmp.Or(cmp.Compare(number[key(b)], number[key(a)]), cmp.Compare(other(a), other(b)))
+	})
 	return out
 }
 

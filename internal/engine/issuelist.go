@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -119,6 +120,10 @@ type OfBaseline struct {
 	// Fewer are the entries of the baseline, by the directory of the module, that the
 	// code has fewer findings of, and how many: only what the run could see.
 	Fewer map[string]baseline.Fewer
+	// Beside has, for the entries of Fewer whose file another build has too, such a
+	// build, which can still have the findings: of those that have a Go file which this
+	// one leaves out, the one with most of them.
+	Beside map[string]map[string]load.OtherBuild
 }
 
 type plainOfBaseline OfBaseline

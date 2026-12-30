@@ -38,28 +38,12 @@ func otherBuilds(res *engine.Result, modules []string, targets *engine.Targets, 
 // the one with most of the files first. The files in first are named before the others.
 func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) string) (files, builds string) {
 	const most = 3
-	setting := func(o load.OtherBuild) string { return buildSetting(o.Env, o.Tags) }
 	var settings []string
-	number := map[string]int{}
-	for _, o := range slices.Concat(first, others) {
-		s := setting(o)
-		if number[s]++; number[s] == 1 {
-			settings = append(settings, s)
-		}
+	for _, b := range load.DistinctBuilds(slices.Concat(first, others)) {
+		settings = append(settings, buildSetting(b.Env, b.Tags))
 	}
-	// Of those with as many files, the one for Linux, which is what CI mostly runs.
-	other := func(s string) int {
-		if strings.HasPrefix(s, "GOOS=linux") {
-			return 0
-		}
-		return 1
-	}
-	slices.SortStableFunc(settings, func(a, b string) int {
-		return cmp.Or(cmp.Compare(number[b], number[a]), cmp.Compare(other(a), other(b)))
-	})
-	others = slices.SortedStableFunc(slices.Values(others), func(a, b load.OtherBuild) int {
-		return cmp.Compare(slices.Index(settings, setting(a)), slices.Index(settings, setting(b)))
-	})
+	at := func(o load.OtherBuild) int { return slices.Index(settings, buildSetting(o.Env, o.Tags)) }
+	others = slices.SortedStableFunc(slices.Values(others), func(a, b load.OtherBuild) int { return cmp.Compare(at(a), at(b)) })
 	var names []string
 	for _, o := range slices.Concat(first, others) {
 		names = append(names, rel(o.File))

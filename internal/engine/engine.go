@@ -181,8 +181,9 @@ type Kept struct {
 	// package or one that it imports has errors, of those that the patterns cover
 	// and no configuration ignores.
 	Unanalyzed []string
-	// Excluded are the files that the build leaves out, of a comparison. With
-	// Options.Held, those of directories without a package are among them.
+	// Excluded are the files that the build leaves out, of a comparison or a run with
+	// OfBaseline.Fewer. With Options.Held, those of directories without a package are
+	// among them.
 	Excluded []string
 	// Linted are the directories of the packages that the run lints, of a comparison,
 	// also of those that Packages lacks since a target names a dependency.

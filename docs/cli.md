@@ -546,6 +546,13 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 
 - **A record of an older golyze** has declarations without their files. It allows nothing, so all recorded issues fail the run, and a line says `3 findings are recorded without a file, as an older golyze did`, with the command that writes them again. Run it once for [each build](#golyze-baseline-update) that golyze checks.
 - **Fixing an issue never fails a run.** When recorded issues are gone from declarations that the change edited, removed or moved, a run of the whole module says so before the last line, in the `text` format: `3 recorded findings are gone; run: golyze baseline update`. Beside the line about a rename, both name the same command. When no Go file differs from the default branch, it counts those of the whole module, since the command then takes out all of them. Until then, another issue of the same rule in the same declaration passes too, except with `--new`.
+  - **Another build can still have the issue** when it has the file too, such as one about a call to a function that differs on Windows. golyze lints one build and cannot tell, so when this one leaves out Go files, the line says so:
+
+    ```text
+    1 recorded finding is gone in this build, but another one can still have it, such as with GOOS=windows; if your change is why it is gone, or golyze checks only this build, run: golyze baseline update
+    ```
+
+    Otherwise leave the record as it is: the line fails nothing, and [the command](#golyze-baseline-update) would take out what the other build still finds. To find out, run golyze for the other build, such as `GOOS=windows golyze run`: it has a line like this one only when the issue is gone there too.
 - **With files or packages as targets**, only the issues in them are judged and counted in the last line.
 - **`json`** has the number in `InBaseline`, which is left out when it is 0.
 - **`--new`** reports what the change wrote also when it is in the baseline, as described [below](#only-what-a-change-added).

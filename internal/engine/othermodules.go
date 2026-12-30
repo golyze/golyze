@@ -13,6 +13,7 @@ import (
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/load"
@@ -255,7 +256,7 @@ func ConfigsBelow(dir string) []string {
 
 // ExcludedIn returns the files of a module of the run that its build leaves out and that
 // it would lint in another one, also in directories without any other Go file. The run
-// needs Options.Compare.
+// needs to have Excluded.
 func (r *Result) ExcludedIn(module string, t *Targets) ([]string, error) {
 	alone, err := excludedAlone(module, load.ReadGoEnv(load.Options{Dir: module})["GOMODCACHE"], load.Options{Tags: r.Tags}, r.Packages)
 	if err != nil {
@@ -268,6 +269,35 @@ func (r *Result) ExcludedIn(module string, t *Targets) ([]string, error) {
 	return slices.DeleteFunc(append(slices.DeleteFunc(slices.Clone(r.Excluded), func(f string) bool { return !inPackage[real(filepath.Dir(f))] }), alone...), func(f string) bool {
 		return !t.Lints(module, f, false)
 	}), nil
+}
+
+// buildsBeside is OfBaseline.Beside for OfBaseline.Fewer.
+func (r *Result) buildsBeside(o Options) (map[string]map[string]load.OtherBuild, error) {
+	var out map[string]map[string]load.OtherBuild
+	for module, entries := range r.OfBaseline.Fewer {
+		files, err := r.ExcludedIn(module, &Targets{o: o})
+		if err != nil {
+			return nil, err
+		}
+		files = slices.DeleteFunc(files, func(f string) bool { return !strings.HasSuffix(f, ".go") })
+		beside := load.BuildsBeside(r.Tags, files)
+		for entry := range entries {
+			e, err := baseline.ParseEntry(entry)
+			if err != nil {
+				continue
+			}
+			if b, ok := beside(filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName())); ok {
+				if out == nil {
+					out = map[string]map[string]load.OtherBuild{}
+				}
+				if out[module] == nil {
+					out[module] = map[string]load.OtherBuild{}
+				}
+				out[module][entry] = b
+			}
+		}
+	}
+	return out, nil
 }
 
 // excludedAlone returns the files that the build leaves out in the directories of the

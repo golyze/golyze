@@ -94,6 +94,8 @@ golyze baseline update
 
 Run it after you fixed, renamed or moved code with recorded findings, also to another file, when golyze names the command, and when the user wants a rule turned on. Commit the files that it changes with the code.
 
+The line `1 recorded finding is gone in this build, but another one can still have it` is an exception: run the command only when your change is why the finding is gone, or when neither CI nor the user runs golyze for another build. Otherwise leave the record as it is, since the command would take out what the other build finds.
+
 - `git ignores ...`: the files that it names will not be committed, and `golyze run` fails on their findings elsewhere, such as in CI. Tell the user, with the pattern. Do not change `.gitignore` unless they ask.
 - It refuses findings in code that you wrote: `not recorded, since the code is new or edited since origin/main`. Fix those. When the code was there before you started, as on a release branch, run `golyze baseline update --base <commit>` with the commit that your work started from. Never pass one that has code of yours: that would record your own findings. Commit the record before you run plain `golyze baseline update` again, which otherwise takes the new entries out: `1 taken out that was not committed`.
 - `not compared: x.go (git ignores it, ...)`: it does not refuse findings in a file that git ignores, since it cannot tell who wrote them, and has recorded them. Fix those that you wrote: the command at the end of the line lists them. If you wrote the file as source, tell the user, with the pattern.
