@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"encoding/gob"
 	"errors"
+	"go/token"
+	"go/types"
+	"reflect"
+	"runtime"
 	"slices"
 	"testing"
+	"weak"
 
 	"golang.org/x/tools/go/analysis"
 )
@@ -135,5 +140,43 @@ func TestEncodeListPanic(t *testing.T) {
 	const want = "p: encoding a fact of type *driver.panicFact (facts must be encodable with encoding/gob): panic: no"
 	if err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
+type innerFact struct{ N int }
+
+func (*innerFact) AFact() {}
+
+// TestSharedFactsStandAlone checks that a fact which is a field of something large does
+// not keep all of it once the analyzer that exported it is done.
+func TestSharedFactsStandAlone(t *testing.T) {
+	type large struct {
+		fact innerFact
+		_    [1 << 16]byte
+	}
+	a := &analysis.Analyzer{Name: "inner", FactTypes: []analysis.Fact{(*innerFact)(nil)}}
+	n := &node{facts: map[*analysis.Analyzer]*exports{a: newExports()}}
+	obj := types.NewVar(token.NoPos, types.NewPackage("p", "p"), "V", types.Typ[types.Int])
+	typ := reflect.TypeFor[*innerFact]()
+	export := func() [2]weak.Pointer[large] {
+		x, y := &large{fact: innerFact{1}}, &large{fact: innerFact{2}}
+		n.facts[a].own.obj[objKey{obj, typ}] = &x.fact
+		n.facts[a].own.pkg[typ] = &y.fact
+		return [2]weak.Pointer[large]{weak.Make(x), weak.Make(y)}
+	}
+	held := export()
+	n.share(a)
+	runtime.GC()
+	for i, p := range held {
+		if p.Value() != nil {
+			t.Errorf("fact %d keeps what it is a field of", i)
+		}
+	}
+	own := n.facts[a].own
+	if got := own.obj[objKey{obj, typ}].(*innerFact).N; got != 1 {
+		t.Errorf("the fact about V is %d, not 1", got)
+	}
+	if got := own.pkg[typ].(*innerFact).N; got != 2 {
+		t.Errorf("the fact about the package is %d, not 2", got)
 	}
 }
