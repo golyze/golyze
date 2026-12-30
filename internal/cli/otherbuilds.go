@@ -32,23 +32,6 @@ func otherBuilds(res *engine.Result, modules []string, targets *engine.Targets) 
 	return load.OtherBuilds(res.Tags, files), nil
 }
 
-// unchecked is otherBuilds for all of some modules that a run with o was to record. Those
-// without a file in this build are not in the run.
-func (u unrecorded) unchecked(o engine.Options, modules []string) ([]load.OtherBuild, error) {
-	targets, err := engine.ResolveTargets(o)
-	if err != nil {
-		return nil, err
-	}
-	var dirs []string
-	for _, m := range modules {
-		if i := slices.IndexFunc(u.ModuleDirs, func(d string) bool { return sameFile(d, m) }); i >= 0 {
-			m = u.ModuleDirs[i]
-		}
-		dirs = append(dirs, m)
-	}
-	return otherBuilds(u.Result, dirs, targets)
-}
-
 // describeOtherBuilds names the files, or some of many, and what to set to build them,
 // the one with most of the files first. The files in first are named before the others.
 func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) string) (files, builds string) {

@@ -23,7 +23,7 @@ next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then
 ```
 
 - The rule reports calls of `time.Now` and passes its test as it is, so a later failure comes from your edit.
-- The files go to `.golyze/rules/` next to the `.golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `.golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which records what is there and is therefore the user's decision.
+- The files go to `.golyze/rules/` next to the `.golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `.golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which turns on the rules of `golyze:recommended` for the module and is therefore the user's decision.
 - A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
 - At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it.
 

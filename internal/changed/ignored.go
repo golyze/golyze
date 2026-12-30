@@ -51,9 +51,10 @@ func (r *Repo) Ignored(paths []string) ([]Ignored, error) {
 	return found, nil
 }
 
-// ModuleDirs returns the directories of the go.mod files that git tracks or would add.
-func (r *Repo) ModuleDirs() ([]string, error) {
-	out, err := r.git(call{}, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/go.mod")
+// DirsWith returns the directories of the files that git tracks or would add and whose
+// names match a glob, such as go.mod.
+func (r *Repo) DirsWith(name string) ([]string, error) {
+	out, err := r.git(call{}, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/"+name)
 	if err != nil {
 		return nil, err
 	}

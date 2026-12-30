@@ -76,15 +76,19 @@ go install ./cmd/golyze
 
 ## Getting started
 
-In a Go module, or at the root of a `go.work` workspace, [`golyze init`](https://golyze.dev/cli#golyze-init) writes `.golyze.yaml`, adds a line for coding agents to `AGENTS.md`, and records the findings that are there:
+[`golyze init`](https://golyze.dev/cli#golyze-init) writes a first `.golyze.yaml`, for the Go module that you are in or, at the root of a repository with several, for all of them. Look at what the code breaks, fix what you want to fix now, and record the rest:
 
 ```sh
 golyze init
+golyze run                # what the code breaks
+golyze baseline update    # record what is left, so that golyze run passes
 ```
 
-It leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression`, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](https://golyze.dev/golangci-lint) says which checks of golangci-lint golyze has, and which it lacks.
+Commit `.golyze.yaml` and `.golyze`. Where the modules need another command, such as in a [repository with several](https://golyze.dev/configuration#several-modules), `golyze init` prints it.
 
-Then lint your module:
+golyze leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. If the other linter stays, list its comments in the option [`allow`](https://golyze.dev/configuration#comments-of-other-tools) of `golyze/foreign-suppression` before you record, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](https://golyze.dev/golangci-lint) says which checks of golangci-lint golyze has, and which it lacks.
+
+From then on, lint your module:
 
 ```sh
 golyze run                # everything
@@ -134,7 +138,7 @@ gh skill install golyze/golyze golyze --agent codex         # .agents/skills, wh
 
 [Install the skill](https://golyze.dev/cli#install-the-skill) says how to update it, and how to install it without `gh`.
 
-For agents without skills, `golyze init` adds this line to `AGENTS.md`. Add it by hand to any other file that your agent reads:
+For agents without skills, add this line to the file with their instructions, such as `AGENTS.md`:
 
 ```md
 - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.

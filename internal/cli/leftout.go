@@ -12,9 +12,9 @@ import (
 
 // noteLeftOut says below each finding about a name that does not exist which file
 // that the build leaves out declares it, and below the first one for each tag how to
-// set it. next returns that for all tags of the build. It reports whether it named a
-// tag, and reads nothing when no name is missing.
-func noteLeftOut(issues []report.Issue, tags []string, rel func(string) string, next func(tags []string) string) bool {
+// set it. next returns that for all tags of the build. It reads nothing when no name is
+// missing.
+func noteLeftOut(issues []report.Issue, tags []string, rel func(string) string, next func(tags []string) string) {
 	names := map[int]load.Missing{}
 	var missing []load.Missing
 	for i, is := range issues {
@@ -33,7 +33,7 @@ func noteLeftOut(issues []report.Issue, tags []string, rel func(string) string, 
 		missing = append(missing, m)
 	}
 	if len(missing) == 0 {
-		return false
+		return
 	}
 	found := load.FindOutside(tags, missing)
 	said := map[string]bool{}
@@ -69,7 +69,6 @@ func noteLeftOut(issues []report.Issue, tags []string, rel func(string) string, 
 			issues[i].AddNote("next: " + line)
 		}
 	}
-	return len(said) > 0
 }
 
 // tagsForRun returns how to have the runs of res build with these tags.

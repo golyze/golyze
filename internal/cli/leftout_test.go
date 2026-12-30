@@ -157,17 +157,6 @@ func TestUndefinedNameInOtherCommands(t *testing.T) {
 	files := map[string]string{"go.mod": goMod, "p/x.go": "//go:build e2e\n\npackage p\n\nconst name = 1\n", "p/p.go": "package p\n\nconst V = name\n"}
 	const says = "\tp/x.go declares name, but //go:build e2e leaves it out of this build\n\tnext: "
 
-	t.Run("init", func(t *testing.T) {
-		initRepo(t, files)
-		wantRefused(t, 2, says+"run GOFLAGS=-tags=e2e golyze init\n", "so nothing was written; run golyze init again with the build tags named above, or fix the errors first\n")
-		t.Setenv("GOFLAGS", "-tags=e2e")
-		wantInit(t, 0, "The build tags of GOFLAGS (e2e) are in builds of .golyze.yaml, so that golyze run without GOFLAGS checks the same code.\n")
-		wantFile(t, ".golyze.yaml", initConfig+"\nbuilds:\n  default: { tags: [e2e] }\n")
-		t.Setenv("GOFLAGS", "")
-		if code, stdout, stderr := run("run"); code != 0 {
-			t.Errorf("exit %d\n%s%s", code, stdout, stderr)
-		}
-	})
 	t.Run("since a commit, and the baseline", func(t *testing.T) {
 		ownGit(t)
 		textFormat(t)
@@ -181,35 +170,6 @@ func TestUndefinedNameInOtherCommands(t *testing.T) {
 			if !strings.Contains(stdout+stderr, says+"set `builds: ") {
 				t.Errorf("golyze %s\n%s%s", args, stdout, stderr)
 			}
-		}
-	})
-}
-
-// golyze init sets the tags only where the later runs can have them.
-func TestInitWithBuildTags(t *testing.T) {
-	t.Run("several", func(t *testing.T) {
-		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
-		t.Setenv("GOFLAGS", "-mod=mod -tags=a,b,c]")
-		wantInit(t, 0, "The build tags of GOFLAGS (a, b) are in builds")
-		wantFile(t, ".golyze.yaml", initConfig+"\nbuilds:\n  default: { tags: [a, b] }\n")
-	})
-	t.Run("none", func(t *testing.T) {
-		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n"})
-		t.Setenv("GOFLAGS", "-mod=mod -tags=")
-		if out := wantInit(t, 0); strings.Contains(out, "build tags") {
-			t.Errorf("golyze init printed\n%s", out)
-		}
-		wantFile(t, ".golyze.yaml", initConfig)
-	})
-	// Runs of two .golyze.yaml files with different tags fail.
-	t.Run("beside another configuration", func(t *testing.T) {
-		initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "sub/a.go": "package sub\n", "sub/.golyze.yaml": initConfig})
-		t.Setenv("GOFLAGS", "-tags=e2e")
-		wantInit(t, 0, "The build tags of GOFLAGS (e2e) are not in .golyze.yaml, because one run also reads sub/.golyze.yaml, and all have to set the same ones. To have golyze run without GOFLAGS check the same code, add this to each:\nbuilds:\n  default: { tags: [e2e] }\n")
-		wantFile(t, ".golyze.yaml", initConfig)
-		t.Setenv("GOFLAGS", "")
-		if code, stdout, stderr := run("run"); code != 0 {
-			t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 		}
 	})
 }

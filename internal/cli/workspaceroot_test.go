@@ -227,21 +227,3 @@ func TestCommandsInNoModuleWithNothingToName(t *testing.T) {
 		}
 	}
 }
-
-func TestInitNamesTheTargetsForOtherBuilds(t *testing.T) {
-	const windows = "\n\nfunc F() {}\n"
-	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
-	tree := map[string]string{
-		"go.work":  workspaceOf("./a", "./b", "./c", "./d"),
-		"a/go.mod": mod("a"), "a/a.go": "package a\n", "a/a_windows.go": "package a" + windows,
-		"b/go.mod": mod("b"), "b/b.go": "package b\n",
-		"c/go.mod": mod("c"), "c/c_windows.go": "package c" + windows,
-		"d/go.mod": mod("d"),
-	}
-	const then = " there, or here with GOOS=windows.\n"
-	initRepo(t, tree)
-	wantInit(t, 0, "run golyze baseline update work"+then)
-	initRepo(t, tree)
-	put(t, map[string]string{"b/.golyze.yaml": "extends: [golyze:recommended]\n"}) // set up already
-	wantInit(t, 0, "run golyze baseline update ./a/... ./c/..."+then)
-}

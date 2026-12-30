@@ -33,11 +33,12 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
 
    ```console
    $ golyze init
-   Wrote .golyze.yaml.
-   Added a line to AGENTS.md.
-   Recorded 792 findings in .golyze/baseline, which golyze run leaves out from now on.
-   775 of them are comments for other linters, such as //nolint, and golyze run reports each new one. If the repository keeps such a linter, list its comments in the option allow of golyze/foreign-suppression: golyze explain golyze/foreign-suppression describes it.
+   Wrote .golyze.yaml, which applies to this module.
    ...
+   $ golyze run
+   ...
+   state.go:152:56: error: golyze does not honor //nolint; write //golyze:ignore <rule> <reason> (golyze/foreign-suppression)
+   golyze: fail: 1037 errors in 99 packages
    ```
 
 2. **Allow the comments of golangci-lint** in `.golyze.yaml`. Otherwise each new `//nolint` fails `golyze run`:
@@ -47,24 +48,22 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
      - golyze:recommended
 
    rules:
-     golyze/foreign-suppression: { level: error, options: { allow: [nolint, nosec] } }
+     golyze/foreign-suppression: { level: error, options: { allow: [nolint, nosec, revive] } }
    ```
 
-3. **Take those comments out of the record:**
+   The messages of `golyze run` say which comments there are. [Comments of other tools](configuration.md#comments-of-other-tools) has the names for `allow`. In Fiber, these three leave nothing to report.
 
-   ```console
-   $ golyze baseline update
-   golyze/foreign-suppression: 768 fewer
-   golyze: pass: the record matches the code
+3. **Record what is left**, if there is something that you do not fix now:
+
+   ```sh
+   golyze baseline update
    ```
 
-   If some are left, `golyze baseline --rules golyze/foreign-suppression --findings` lists them. In Fiber, they are `//revive:disable-line` and the like, so `revive` belongs in `allow` too. [Comments of other tools](configuration.md#comments-of-other-tools) has all names. What it counts as "in code that this run did not check" can stay.
-
-4. **Commit** what `golyze init` wrote. When nothing is left in the record, there is no `.golyze` directory.
+4. **Commit** `.golyze.yaml` and, when something was recorded, the `.golyze` directory.
 
 5. **In CI, keep the job of golangci-lint** and add [one for golyze](cli.md#pull-requests-in-ci). Once you add analyzers such as errcheck, golyze needs Go 1.27 or later to build them. If the `go` line of your `go.mod` is older, give `actions/setup-go` a `go-version` instead of the `go-version-file`.
 
-6. **Tell agents when to run which.** [Install the skill](cli.md#install-the-skill) for them. `golyze init` wrote the first line to `AGENTS.md`. Add one for golangci-lint if there is none, since golyze does not have all of its checks:
+6. **Tell agents when to run which.** [Install the skill](cli.md#install-the-skill) for them, or add the first of these lines to `AGENTS.md`. Add the one for golangci-lint if there is none, since golyze does not have all of its checks:
 
    ```md
    - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
