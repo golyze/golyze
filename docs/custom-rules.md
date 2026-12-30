@@ -351,11 +351,13 @@ rules:
 
 ## Renaming a rule
 
-The ID of a rule is in its analyzer, in `.golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli.md#golyze-rule-rename) changes all but the analyzer:
+The ID of a rule is in its analyzer, in `.golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli.md#golyze-rule-rename) changes all but the analyzer and [`go.vet` files](#move-a-rule-to-a-govet-file):
 
 ```sh
 golyze rule rename local/no_time_now local/use_clock
 ```
+
+golyze does not read `go.vet` files. Change the name in their `enable` and `disable` lines by hand, or `go test` fails with `has no member named` and the old name.
 
 Change the `Name` of the analyzer first, and nothing else in the rules: any other edit, also of a comment that has the old name, ends the judgments of all of them. Write the name after `Name:` as a string, not as a constant, so that `golyze run --new` can tell that the rule is the same. After a merge with a branch that still had the old name, run the command once more.
 

@@ -206,7 +206,7 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "fewer", from: "baseline", set: func(o *Options) { o.Baseline, o.Fewer = true, true }},
 		{name: "absent", from: "fewer", set: func(o *Options) {
 			o.Baseline, o.Fewer = true, true
-			o.Absent = func(string, baseline.Entry) bool { return true }
+			o.Absent = allAbsent{}
 		}},
 		{name: "sole", from: "compare", set: func(o *Options) { o.Compare, o.Sole, o.Rules = true, true, []string{"govet/printf"} }},
 		{name: "held", from: "compare", set: func(o *Options) { o.Compare, o.Held, o.Rules = true, true, []string{"govet/printf"} }},
@@ -404,3 +404,8 @@ func onlyIn(cached, fresh string) string {
 	only("with an empty one", fresh, cached)
 	return b.String()
 }
+
+type allAbsent struct{}
+
+func (allAbsent) Absent(string, baseline.Entry) bool { return true }
+func (allAbsent) Read() []baseline.File              { return nil }

@@ -172,14 +172,22 @@ func (m *manifest) stampRecord(r *baseline.Record, stamped func(dir string) bool
 	for _, d := range r.Dirs {
 		m.RecordDirs = append(m.RecordDirs, newDirStamp(d.Path, d.Info))
 	}
-	for _, f := range r.Files {
-		m.RecordFiles = append(m.RecordFiles, stampOf(f.Path, f.Info, f.Data))
-	}
+	m.stampRecordFiles(r.Files)
 	for _, path := range r.Absent {
 		// Its directory's stamp shows one that appears.
 		if !stamped(filepath.Dir(path)) {
 			m.RecordFiles = append(m.RecordFiles, fileStamp{Path: path, Size: noFile})
 		}
+	}
+}
+
+func (m *manifest) stampRecordFiles(files []baseline.File) {
+	for _, f := range files {
+		st := fileStamp{Path: f.Path, Size: noFile}
+		if f.Info != nil {
+			st = stampOf(f.Path, f.Info, f.Data)
+		}
+		m.RecordFiles = append(m.RecordFiles, st)
 	}
 }
 

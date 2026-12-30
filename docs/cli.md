@@ -354,7 +354,7 @@ At its end it names up to three rules that cost most, and what turning each off 
 golyze: this run took 2m36s; about the CPU time that turning a rule off saves: local/wastedassign 2m18s, local/contextcheck 55s; golyze run --no-cache --timing shows what each rule costs
 ```
 
-golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule that would save less than 5% is not named. [`--timing`](#what-each-rule-costs) measures the whole run.
+golyze starts to measure after 5 seconds, and only on 50 packages or more, so that short runs do not pay for it. The costs are therefore those of the later part of the run, without the goroutines that a rule starts. A rule is named only when the run would be about 5% shorter without it, so none is when most of the time went into loading the packages. [`--timing`](#what-each-rule-costs) measures the whole run.
 
 A run that needs more memory than it may use spends its time freeing it. golyze takes up to half of the memory of the machine, or 75% of the memory limit of the container, and at least 3 GiB. When that is not enough, a run of more than 5 seconds says so:
 
@@ -633,6 +633,7 @@ jobs:
 |---|---|
 | Fail on new warnings too, with exit code 1 | the command above with `--deny-warnings` |
 | Check the commits of a push to the default branch | `golyze run --new=REV`, with the commit before the push as `REV` |
+| Check the first push of a branch, where `github.event.before` is all zeros and names no commit | `golyze run --new` |
 | Fail on every finding at the `error` level that is not in the baseline | `golyze run`, or `golyze run work` for all modules of a workspace whose root is a module too |
 
 In other CI systems, fetch the whole history and pass the commit where the change left its target branch, such as `golyze run --new="$(git merge-base origin/release-1.0 HEAD)"`. Most have a variable with the name of that branch, such as `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` in GitLab. To make later runs faster, save the directory of the [cache](#cache) between them.

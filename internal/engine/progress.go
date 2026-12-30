@@ -103,12 +103,17 @@ func (t *Times) WriteLong(w io.Writer) error {
 	for _, c := range table.Shared {
 		all += c.CPU
 	}
-	// One that saves less makes no run short.
-	const most, share = 3, 20
+	// The rules are measured in the last part of the run. Their costs are CPU time, on
+	// as many cores as they kept busy, and tell nothing of the time that went into
+	// loading the packages.
+	measured := max(1, t.took-max(t.loaded, LongAfter/2))
+	cores := max(1, all.Seconds()/measured.Seconds())
+	const most, share = 3, 0.05
+	least := share * cores * (t.loaded + measured).Seconds()
 	names := slices.SortedFunc(maps.Keys(table.Rules), func(a, b string) int {
 		return cmp.Or(cmp.Compare(table.Rules[b].Saved, table.Rules[a].Saved), cmp.Compare(a, b))
 	})
-	names = slices.DeleteFunc(names, func(name string) bool { return table.Rules[name].Saved*share < all })
+	names = slices.DeleteFunc(names, func(name string) bool { return table.Rules[name].Saved.Seconds() < least })
 	var costs []string
 	for _, name := range names[:min(most, len(names))] {
 		costs = append(costs, fmt.Sprintf("%s %s", name, seconds(table.Rules[name].Saved)))

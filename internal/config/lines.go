@@ -2,8 +2,11 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -16,7 +19,13 @@ type lines struct {
 	rules     map[string]int
 	overrides []overrideLines
 	ignores   []int
-	tags      []int // those of the one build
+	builds    []buildLines // in the order of the file
+}
+
+type buildLines struct {
+	name string
+	line int
+	tags []int
 }
 
 type overrideLines struct {
@@ -49,11 +58,16 @@ func readLines(data []byte) (lines, error) {
 	for _, g := range elements(top["ignores"].value) {
 		out.ignores = append(out.ignores, g.Line)
 	}
-	for _, b := range mapping(top["builds"].value) {
+	for name, b := range mapping(top["builds"].value) {
+		at := buildLines{name: name, line: b.key.Line}
 		for _, t := range elements(mapping(b.value)["tags"].value) {
-			out.tags = append(out.tags, t.Line)
+			at.tags = append(at.tags, t.Line)
 		}
+		out.builds = append(out.builds, at)
 	}
+	slices.SortFunc(out.builds, func(a, b buildLines) int {
+		return cmp.Or(cmp.Compare(a.line, b.line), strings.Compare(a.name, b.name))
+	})
 	return out, nil
 }
 
