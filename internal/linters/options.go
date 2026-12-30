@@ -108,6 +108,10 @@ func (l *Linter) Configure(opts map[string]map[string]any) error {
 			}
 			set = append(set, func() error {
 				if err := o.Set(opts[name][k]); err != nil {
+					// The flag package says only "parse error".
+					if _, ok := opts[name][k].(bool); o.Type == BoolType && !ok {
+						err = errors.New("want true or false")
+					}
 					return fmt.Errorf("%s: option %q: %w", id, k, err)
 				}
 				return nil
@@ -413,7 +417,7 @@ func shallowCopy(v reflect.Value) reflect.Value {
 func boolOpt(v any) (bool, error) {
 	b, ok := v.(bool)
 	if !ok {
-		return false, fmt.Errorf("want a boolean")
+		return false, fmt.Errorf("want true or false")
 	}
 	return b, nil
 }
