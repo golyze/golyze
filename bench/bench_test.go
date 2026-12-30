@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,9 +178,6 @@ func TestJudgeAgain(t *testing.T) {
 			{Unit: "cpu-sec/op", Name: "Warm/repo=lo/procs=0", DeltaPct: 6, P: "p=0.019 n=10"},
 		}
 	}
-	if got := slowerScenarios(rows(), "lo"); !reflect.DeepEqual(got, []string{"edit-append"}) {
-		t.Fatalf("scenarios to measure again = %v", got)
-	}
 	if got := slowerScenarios(rows(), "sys"); got != nil {
 		t.Fatalf("scenarios to measure again for a repository that is not slower = %v", got)
 	}
@@ -187,12 +185,14 @@ func TestJudgeAgain(t *testing.T) {
 		name     string
 		scenario string // "" for a run without a second measurement
 		head     float64
+		further  bool
 		fails    bool
 	}{
-		{"not measured again", "", 0, true},
-		{"another row measured again", "warm", 1, true},
-		{"slower again", "edit-append", 1.02, true},
-		{"not slower again", "edit-append", 1.01, false},
+		{"not measured again", "", 0, true, true},
+		{"another row measured again", "warm", 1, true, true},
+		{"slower again", "edit-append", 1.021, true, true},
+		{"a little slower again", "edit-append", 1.015, true, false},
+		{"not slower again", "edit-append", 1.005, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -212,6 +212,9 @@ func TestJudgeAgain(t *testing.T) {
 			changes := rows()
 			if err := addAgain(dir, changes); err != nil {
 				t.Fatal(err)
+			}
+			if got := slices.Equal(slowerScenarios(changes, "lo"), []string{"edit-append"}); got != tc.further {
+				t.Errorf("measured further = %v, want %v", got, tc.further)
 			}
 			var out strings.Builder
 			if got := writeJudgement(&out, changes, nil, 3); got != tc.fails {
