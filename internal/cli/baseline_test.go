@@ -178,7 +178,7 @@ func updated(t *testing.T, want string, args ...string) string {
 }
 
 // ofThisBuild is what the last line of golyze baseline update has when files are left out.
-var ofThisBuild = regexp.MustCompile(` of this build, which leaves out \d+ Go files?`)
+var ofThisBuild = regexp.MustCompile(` of this build, which leaves out [^\n]*files?`)
 
 const (
 	matches = "golyze: pass: the record matches the code\n"

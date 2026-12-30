@@ -192,3 +192,44 @@ func TestRunChangedNamesAssemblyThatTheBuildLeavesOut(t *testing.T) {
 	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/asmdecl: error\nignores: [\"*.s\"]\n"})
 	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n")
 }
+
+// Assembly that only another build has counts like a Go file of that build, where a rule
+// reads it.
+func TestBaselineUpdateSaysWhichAssemblyOtherBuildsHave(t *testing.T) {
+	const pass, left = "golyze: pass: the record matches the code", " (excluded by its build constraints)\n"
+	const asmdecl, off = "rules:\n  govet/asmdecl: error\n", "rules:\n  govet/asmdecl: off\n"
+	asmModule(t, asmBad)
+	t.Setenv("GOARCH", "arm64")
+	put(t, map[string]string{
+		".golyze.yaml": off, "add_arm64.s": asmGood, "add_sparc64.s": asmGood, "stub_386.s": "#include \"textflag.h\"\n",
+		"old.go": "package m\n\nimport \"errors\"\n\nfunc Old() { errors.New(\"a\") }\n",
+	})
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	step := func(want string, args ...string) {
+		t.Helper()
+		if code, stdout, stderr := run(append([]string{"baseline", "update", "--base=HEAD"}, args...)...); code != 0 || stdout != want {
+			t.Errorf("exit %d\n%swant\n%sstderr: %s", code, stdout, want, stderr)
+		}
+	}
+	const one = pass + " of this build, which leaves out 1 assembly file\n"
+	put(t, map[string]string{".golyze.yaml": off + "  govet/unusedresult: error\n  govet/buildtag: error\n"})
+	step("govet/unusedresult: 1 more\n" + pass + "\n")
+	put(t, map[string]string{".golyze.yaml": asmdecl + "  govet/unusedresult: error\n"})
+	step("not checked: add_amd64.s" + left + onOther[:strings.LastIndex(onOther, "GOOS=")] + "GOARCH=amd64" + once + one)
+	step(pass+"\n", "--rules=govet/unusedresult")
+	t.Setenv("GOARCH", "amd64")
+	step("govet/asmdecl: 1 more\nnot checked: add_arm64.s" + left + onOther[:strings.LastIndex(onOther, "GOOS=")] + "GOARCH=arm64" + once + one)
+	commitAll(t)
+
+	// What goes from Go code alone says nothing of assembly.
+	t.Setenv("GOARCH", "arm64")
+	put(t, map[string]string{"old.go": "package m\n"})
+	step("govet/unusedresult: no recorded violations left\n" + one)
+	put(t, map[string]string{"old_windows.go": "package m\n\nfunc W() {}\n"})
+	step("not checked: old_windows.go" + left + onOther + "windows" + once +
+		pass + " of this build, which leaves out 1 Go file and 1 assembly file\n")
+	if got := written(loadRecord(t).Violations); !strings.Contains(got, "add_amd64.s") {
+		t.Errorf("the record lost the assembly of the other build:\n%s", got)
+	}
+}
