@@ -35,7 +35,7 @@ func TestRunChangedListsAddedSuppressions(t *testing.T) {
 	for _, want := range []string{
 		"new suppression: lib/moved.go:6: //golyze:ignore govet/unusedresult why\n",
 		"new suppression: lib/moved.go:7: //golyze:ignore govet/unusedresult it is fine\n",
-		"golyze does not honor #nosec; write //golyze:ignore <rule> <reason> (golyze/foreign-suppression)\n",
+		"golyze does not honor #nosec; this run has no error or warning that it is for, so it can be removed (golyze/foreign-suppression)\n",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("missing %q in %q", want, stdout)
@@ -86,7 +86,7 @@ func TestRunChangedReportsForeignSuppressions(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": src + "\nfunc Load() {}\n"})
 	commitAll(t)
 	put(t, map[string]string{"lib/lib.go": strings.Replace(src, "errors.New", "_ = errors.New", 1) + "\nfunc Load() {}\n"})
-	if _, stdout, _ := run("run"); !strings.Contains(stdout, "write //golyze:ignore <rule> <reason>") {
+	if _, stdout, _ := run("run"); !strings.Contains(stdout, "so it can be removed (golyze/foreign-suppression)") {
 		t.Fatalf("the message is as before:\n%s", stdout)
 	}
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")

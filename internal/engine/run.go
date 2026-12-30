@@ -1007,8 +1007,8 @@ func run(o Options) (*Result, error) {
 	sortErrors(res.Errors)
 	slices.Sort(res.Failed)
 	res.Failed = slices.Compact(res.Failed)
-	all = append(all, foreignSuppressions(lookup, foreign, all)...)
-	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole)...)
+	all = append(all, foreignSuppressions(lookup, foreign, all, res.Failed)...)
+	whole = append(whole, foreignSuppressions(lookup, wholeForeign, whole, res.Failed)...)
 	if !o.Part {
 		wholly := slices.DeleteFunc(slices.Clone(g.Roots), func(p *load.Package) bool { return t.partial[p] })
 		all = append(all, goModComments(full, wholly, o.read)...)

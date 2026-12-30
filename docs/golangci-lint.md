@@ -37,7 +37,7 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
    ...
    $ golyze run
    ...
-   state.go:152:56: error: golyze does not honor //nolint; write //golyze:ignore <rule> <reason> (golyze/foreign-suppression)
+   state.go:152:56: error: golyze does not honor //nolint; this run has no error or warning that it is for, so it can be removed (golyze/foreign-suppression)
    golyze: fail: 1037 errors in 99 packages
    ```
 

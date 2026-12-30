@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
@@ -27,6 +29,10 @@ type foreignComment struct {
 	File, Below bool
 	// Scope is what the comment to write covers.
 	Scope suppress.Scope
+	// Body: golangci-lint takes this one to be for these lines, which can be more.
+	Body suppress.Lines
+	// Untyped: rules may not have run on its package.
+	Untyped bool
 	// All: it is for the findings of every linter. Otherwise Linters are those
 	// it is for, and Rules patterns of the IDs of single rules.
 	All            bool
@@ -75,6 +81,9 @@ func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.
 		} // the other tools look only at the code right below
 		fc.name(c)
 		fc.Alone = !suppress.FollowsCode(fset, f, c.Comment)
+		if fc.Alone && !fc.File && slices.ContainsFunc(c.Readings, func(r suppress.Foreign) bool { return r.Reader == suppress.Nolint }) {
+			fc.Body, _ = suppress.NolintLines(fset, f, c.Comment)
+		}
 		end := fset.PositionFor(c.Comment.End(), false)
 		fc.End = report.End{Line: end.Line, Column: end.Column}
 		out = append(out, fc)
@@ -122,6 +131,11 @@ func (fc *foreignComment) names(is report.Issue) bool {
 	})
 }
 
+func (fc *foreignComment) namesRule(id string) bool {
+	linter, _, _ := strings.Cut(id, "/")
+	return fc.names(report.Issue{Linter: linter, Rule: id})
+}
+
 // about reports whether a finding in the comment's file is about the comment,
 // and so gone once another one replaces it.
 func (fc *foreignComment) about(is report.Issue) bool {
@@ -156,7 +170,7 @@ func (s *suppressions) reportedForeign(decls *declFinder) []foreignComment {
 		}
 		for _, c := range f.foreign {
 			if !s.covers(report.Issue{Rule: linters.ForeignSuppression, Source: c.Pos}) {
-				c.Place = decls.at(c.Pos)
+				c.Place, c.Untyped = decls.at(c.Pos), s.unit.Untyped()
 				out = append(out, c)
 			}
 		}
@@ -166,8 +180,9 @@ func (s *suppressions) reportedForeign(decls *declFinder) []foreignComment {
 
 // foreignSuppressions reports the comments of other tools, each with the
 // //golyze:ignore comment for those of the run's findings that it is for, but
-// for the ones at shadow, since trying a rule changes no other finding.
-func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []report.Issue) []report.Issue {
+// for the ones at shadow, since trying a rule changes no other finding. failed
+// are the rules that did not run everywhere.
+func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []report.Issue, failed []string) []report.Issue {
 	if len(comments) == 0 {
 		return nil
 	}
@@ -193,32 +208,82 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 		seen[fc.Pos] = true
 		// As for unusedSuppressions, it was read without an error.
 		c, _ := l.In(filepath.Dir(fc.Pos.Filename))
-		var rules []string
+		var here []string
+		inBody := map[int][]string{} // by line
 		for _, is := range inFile[fc.Pos.Filename] {
-			if fc.Scope.Covers(is.Written().Line) && fc.names(is) {
-				rules = append(rules, is.Rule)
+			switch line := is.Written().Line; {
+			case !fc.names(is):
+			case fc.Scope.Covers(line):
+				here = append(here, is.Rule)
+			case fc.Body.From <= line && line <= fc.Body.To:
+				inBody[line] = append(inBody[line], is.Rule)
 			}
 		}
-		slices.Sort(rules)
-		form, list, where := "//golyze:ignore", strings.Join(slices.Compact(rules), ","), ""
-		if fc.File {
-			form = "//golyze:ignore-file"
+		reason := ""
+		if c.LevelFor(linters.SuppressionReason, fc.Pos.Filename) != config.Off {
+			reason = " <reason>"
+		}
+		var do string
+		switch {
+		case len(here) > 0 && !fc.File:
+			do = "write //golyze:ignore " + ruleList(here) + reason
+		case len(here) > 0:
+			do = "write //golyze:ignore-file " + ruleList(here) + reason
 			if fc.Below {
-				where = " above the package clause"
+				do += " above the package clause"
 			}
+		case len(inBody) > 0:
+			do = "it is for findings inside the code below, so write instead " + atLines(inBody, reason)
+		case fc.Alone && !fc.Scope.WholeFile && len(fc.Scope.Covered) == 0:
+			do = "no code starts on the next line, so it can be removed"
+		case fc.Untyped || slices.ContainsFunc(failed, fc.namesRule):
+			do = "not every rule could run here: fix that first, then run golyze again to see what to do"
+		default:
+			do = "this run has no error or warning that it is for, so it can be removed"
 		}
-		if list == "" {
-			list = "<rule> <reason>"
-		} else if c.LevelFor(linters.SuppressionReason, fc.Pos.Filename) != config.Off {
-			list += " <reason>"
-		}
-		text := fmt.Sprintf("golyze does not honor %s; write %s %s%s", fc.Form, form, list, where)
-		if fc.Alone && !fc.File && len(fc.Scope.Covered) == 0 {
-			text = fmt.Sprintf("golyze does not honor %s; no code starts on the next line, so remove it, or write //golyze:ignore-file %s above the package clause", fc.Form, list)
-		}
+		text := fmt.Sprintf("golyze does not honor %s; %s", fc.Form, do)
 		is := ownIssue(linters.ForeignSuppression, c.LevelFor(linters.ForeignSuppression, fc.Pos.Filename), fc.Pos, text)
 		is.Place, is.WholeFile = fc.Place, fc.File
 		out = append(out, is)
 	}
 	return out
+}
+
+func ruleList(ids []string) string {
+	return strings.Join(slices.Compact(slices.Sorted(slices.Values(ids))), ",")
+}
+
+// atLines names the comments to write for the findings on some lines.
+func atLines(found map[int][]string, reason string) string {
+	const limit = 5 // more lines would hide what to do
+	lines := slices.Sorted(maps.Keys(found))
+	more := len(lines) - limit
+	if more == 1 {
+		more = 0
+	}
+	if more > 0 {
+		lines = lines[:limit]
+	}
+	var lists []string
+	at := map[string][]string{} // the lines, by the rules to name there
+	for _, line := range lines {
+		list := ruleList(found[line])
+		if at[list] == nil {
+			lists = append(lists, list)
+		}
+		at[list] = append(at[list], strconv.Itoa(line))
+	}
+	var out []string
+	for _, list := range lists {
+		on := "line "
+		if len(at[list]) > 1 {
+			on = "lines "
+		}
+		out = append(out, "//golyze:ignore "+list+reason+" at "+on+strings.Join(at[list], ", "))
+	}
+	text := strings.Join(out, " and ")
+	if more > 0 {
+		text += fmt.Sprintf(", and likewise at %d more lines", more)
+	}
+	return text
 }
