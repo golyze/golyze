@@ -632,6 +632,42 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: packages are listed with more of the work at the same time
+
+On an empty cache golyze's own lister takes 20 to 30% of a run with
+`golyze:recommended`, and less of it ran in parallel than it seemed:
+
+- The directories that the patterns match were read one after the other: 37ms on helm,
+  70ms on rclone. They are now read together.
+- A package read its imports one after the other, and two importers of the same package
+  each read it: 5 to 10% of all reads. An import is now read once, and the imports of a
+  package at the same time. A package holds no place for reading while it waits.
+- For each package with tests, a walk through all that the test imports looked for
+  packages to list again, 45ms in all on gh-cli. It now marks the nodes, where it had
+  filled a map, and stops at the standard library.
+- go/build resolved the symbolic links of each directory to find the root that it is
+  below, which nothing here reads.
+
+Cold runs with `golyze:recommended` that take turns with the previous commit, 4 CPUs on
+linux/amd64, medians of 5 to 9:
+
+| Repository | Listed, before | after | Whole run, before | after |
+|---|---|---|---|---|
+| rclone | 342ms | 245ms | 1.70s | 1.63s |
+| gh-cli | 263ms | 167ms | 1.17s | 1.09s |
+| coredns | 220ms | 197ms | 0.93s | 0.87s |
+| helm | 203ms | 182ms | 0.77s | 0.73s |
+| caddy | 183ms | 159ms | 0.74s | 0.72s |
+| prometheus | 394ms | 349ms | 2.43s | 2.38s |
+| echo | 57ms | 54ms | 0.33s | 0.33s |
+
+Up to 16 directories are read at a time on 4 CPUs, as more help while files are not in
+memory yet: after dropping the page cache, helm is listed in 516ms with 16 places and in
+561ms with 4 (before this change: 571ms).
+
+The listings equal those of `go list` on the 17 of 22 modules that golyze lists itself
+here, for three platforms and with cgo.
+
 ### 2026-12-30: exhaustive lists the facts of dependencies only where they are read
 
 `exhaustive` requires two analyzers that end each run by listing every fact about the
