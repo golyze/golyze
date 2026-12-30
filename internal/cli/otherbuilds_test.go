@@ -12,7 +12,7 @@ const (
 	onOther = "next: where golyze checks another build too, as CI may do, run this command there, or here with GOOS="
 	// Without the first, whoever follows the lines runs one build after the other for good.
 	once  = ", unless it already ran for that build on this code: once for each build is enough, but after a run that takes findings out of the record, run it once more for the other builds\n"
-	again = ", also if it ran for that build before: this run took out findings that another build may still have\n"
+	again = ", also if it ran for that build before: this run took out findings that another build may still have; if the builds keep taking out each other's findings, write //golyze:ignore with a reason at such a finding, or move its code to a file of its build\n"
 )
 
 // A record of one build must not pass for that of all of them.
@@ -148,6 +148,47 @@ func TestBaselineUpdateSaysWhenEachBuildHasRun(t *testing.T) {
 			for _, goos := range []string{"linux", "windows"} {
 				t.Setenv("GOOS", goos)
 				if code, stdout, stderr := run("run"); code != 0 {
+					t.Errorf("golyze run on %s after that: exit %d\n%s%s", goos, code, stdout, stderr)
+				}
+			}
+		})
+	}
+}
+
+// No order of the updates ends it when two builds find something in one file, so the line
+// has to say what does.
+func TestBaselineUpdateSaysHowToEndBuildsTakingOutEachOthersFindings(t *testing.T) {
+	const unused = "extends: [golyze:recommended]\nrules:\n  unused/unused-object: error\n"
+	const comment = "//golyze:ignore unused/unused-object only one system uses it\n"
+	const both = "package lib\n\nfunc onLinux() {}\n\nfunc onWindows() {}\n"
+	const linux, windows = "package lib\n\nfunc F() { onLinux() }\n", "package lib\n\nfunc F() { onWindows() }\n"
+	for name, tc := range map[string]struct {
+		config, says string
+		ends         map[string]string // what the line says to do
+	}{
+		"a comment": {unused, again, map[string]string{"lib/lib.go": strings.ReplaceAll(both, "func", comment+"func")}},
+		"without comments that suppress nothing": {unused + "  golyze/unused-suppression: error\n",
+			strings.Replace(again, "write //golyze:ignore with a reason at such a finding, or move its code to", "move the code of such a finding to", 1),
+			map[string]string{"lib/lib.go": "package lib\n", "lib/s_linux.go": linux + "\nfunc onLinux() {}\n", "lib/s_windows.go": windows + "\nfunc onWindows() {}\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": tc.config, "lib/lib.go": both, "lib/s_linux.go": linux, "lib/s_windows.go": windows})
+			update := func(goos, says string) {
+				t.Helper()
+				t.Setenv("GOOS", goos)
+				if code, stdout, stderr := run("baseline", "update"); code != 0 || !strings.Contains(stdout, says) {
+					t.Errorf("on %s: exit %d\n%swant\n%sstderr: %s", goos, code, stdout, says, stderr)
+				}
+			}
+			update("linux", once)
+			update("windows", tc.says)
+			update("linux", tc.says)
+			put(t, tc.ends)
+			update("windows", "")
+			update("linux", "")
+			for _, goos := range []string{"linux", "windows"} {
+				t.Setenv("GOOS", goos)
+				if code, stdout, stderr := run("run"); code != 0 || strings.Contains(stdout, "baseline update") {
 					t.Errorf("golyze run on %s after that: exit %d\n%s%s", goos, code, stdout, stderr)
 				}
 			}

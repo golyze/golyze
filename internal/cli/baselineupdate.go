@@ -738,11 +738,11 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	noteLeftOut(u.now.Issues, u.now.Tags, shownFrom(dir), tagsForRun(u.now, shownFrom(dir)))
 	code := unrecorded{u.now}.writeUnrecordable(u.stderr, rel)
 	if code == 0 { // or the errors come first
-		if first, rest, lowered := u.toCheck(done.others); len(first)+len(rest) > 0 {
+		if first, rest, from := u.toCheck(done.others); len(first)+len(rest) > 0 {
 			files, builds := describeOtherBuilds(first, rest, shownFrom(dir))
 			until := "unless it already ran for that build on this code: once for each build is enough, but after a run that takes findings out of the record, run it once more for the other builds"
-			if lowered {
-				until = "also if it ran for that build before: this run took out findings that another build may still have"
+			if len(from) > 0 {
+				until = "also if it ran for that build before: this run took out findings that another build may still have" + u.betweenBuilds(from)
 			}
 			fmt.Fprintf(w, "not checked: %s\nnext: where golyze checks another build too, as CI may do, run this command there, or here with %s, %s\n", files, builds, until)
 		}
@@ -822,11 +822,11 @@ func (u *recordUpdate) writeUncommitted(w io.Writer) {
 // or to lower: those that the change touched or whose package lost some of its record
 // here, and the rest when the change edited a configuration or this found more in old
 // code, as with a rule that was turned on. In other runs the rest would be the same list
-// each time. lowered is whether this took out what another build can still have, also
-// one that was recorded before.
-func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.OtherBuild, lowered bool) {
+// each time. from are the files of which this took out what another build can still have,
+// also one that was recorded before.
+func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.OtherBuild, from []string) {
 	if len(others) == 0 {
-		return nil, nil, false
+		return nil, nil, nil
 	}
 	var notChecked []string
 	all := false
@@ -837,6 +837,7 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 	loweredIn, inAssembly := map[string]bool{}, map[string]bool{} // by directory
 	lower := func(m *moduleUpdate, e baseline.Entry) {
 		dir := real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
+		from = append(from, filepath.Join(dir, cmp.Or(e.FileName(), "_.go")))
 		loweredIn[dir] = true
 		inAssembly[dir] = inAssembly[dir] || report.IsAssembly(e.FileName())
 	}
@@ -868,7 +869,25 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 			rest = append(rest, o)
 		}
 	}
-	return first, rest, len(loweredIn) > 0
+	return first, rest, from
+}
+
+// betweenBuilds says what to do when each update takes out what another build finds in
+// a file that both have, since no record then has the findings of both. from are the
+// files that this one took findings out of.
+func (u *recordUpdate) betweenBuilds(from []string) string {
+	how := ""
+	for _, file := range from {
+		if filepath.Ext(file) != ".go" {
+			continue // no comment suppresses there, and no build has a go.mod of its own
+		}
+		if c, err := u.lookup.In(filepath.Dir(file)); err == nil && c.LevelFor(linters.UnusedSuppression, file) > config.Shadow {
+			// The comment suppresses nothing in the other build, which reports that.
+			return "; if the builds keep taking out each other's findings, move the code of such a finding to a file of its build"
+		}
+		how = "; if the builds keep taking out each other's findings, write //golyze:ignore with a reason at such a finding, or move its code to a file of its build"
+	}
+	return how
 }
 
 // writeResolved names the files that were in the conflict of a merge.
