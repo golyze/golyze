@@ -75,11 +75,8 @@ type pkgState struct {
 	// broken: computed, and failed to parse or check, or imports such a
 	// package.
 	broken bool
-	// brokenInFull: computed with its function bodies, and did not parse or
-	// imports, directly or not, a package that did not. A later wave reads them
-	// too, or the error in one, or the import only they use, would be gone for
-	// the importers there.
-	brokenInFull bool
+	// unparsed: computed, and did not parse (see importersOfUnparsed).
+	unparsed bool
 	// types are those of a computed package when an importer may compare
 	// against them.
 	types  *types.Package

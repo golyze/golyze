@@ -139,9 +139,6 @@ type Options struct {
 	// each group that does not either. They keep state in variables, which a group
 	// shares. A process of go vet has one package only.
 	Alone map[*analysis.Analyzer]int
-	// Full says which dependencies to read with their function bodies, whatever
-	// their facts need.
-	Full func(*load.Package) bool
 }
 
 // Selection is a set of analyzers that roots can share.
@@ -516,9 +513,6 @@ func Run(g *load.Graph, o Options) *Result {
 			case len(unknown) > 0:
 				mode, run = stdMode, stdRun
 			}
-		}
-		if o.Full != nil && o.Full(p) {
-			mode = check.ModeFull
 		}
 		n := newNode(p, mode, run)
 		if p.Standard && !roots[p] && o.StdTypes != nil && len(run) == 0 {

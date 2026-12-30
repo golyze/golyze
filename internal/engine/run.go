@@ -587,8 +587,9 @@ func run(o Options) (*Result, error) {
 		_ = gob.NewEncoder(io.Discard).Encode([]storedFix{})
 	}
 	waves := 0
+	importers := newImportersOfUnparsed(order, own.roots, state)
 	for {
-		var misses []*load.Package
+		misses := importers.compute()
 		for _, p := range order {
 			st := state[p]
 			if st.decided || st.miss {
@@ -722,7 +723,7 @@ func run(o Options) (*Result, error) {
 			cannot.add(f.Unit, g.Toolchain, fset)
 			st := state[p]
 			st.pruned, st.deps = f.Pruned, f.Kept
-			st.brokenInFull = f.Unit.Mode == check.ModeFull && (len(f.Unit.ParseErrors) > 0 || f.Unit.DepErrors)
+			st.unparsed = !f.Skipped && (f.Unit.Types == nil || len(f.Unit.ParseErrors) > 0)
 			st.facts = factSet{f.Facts, f.FactsDigest}
 			if placed[p] {
 				st.errors = append(ed.typeErrors(fset, f.Unit.TypeErrors), ed.newer(fset, f.Unit)...)
@@ -853,10 +854,6 @@ func run(o Options) (*Result, error) {
 				}
 			},
 			Reruns: reruns, RerunRequired: rerunRequired, Alone: alone,
-			Full: func(p *load.Package) bool {
-				st := state[p]
-				return st != nil && st.brokenInFull
-			},
 			// A Go rule that looks a name up must not find a package empty.
 			Prune:  !cut.far(),
 			Refers: cut.records,
@@ -917,6 +914,7 @@ func run(o Options) (*Result, error) {
 		}
 		// The variants of a package report the same.
 		res.Errors = distinctErrors(res.Errors)
+		importers.after(misses)
 	}
 	if err := <-leftOut; err != nil {
 		return nil, err

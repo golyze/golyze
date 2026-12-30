@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -180,5 +181,66 @@ func TestSyntaxErrorTwoImportsDownCached(t *testing.T) {
 				t.Fatalf("%v, clock.go %q: got %q", patterns, clock, got)
 			}
 		}
+	}
+}
+
+// How a package with tests passes on that one it imports does not parse must not
+// depend on which packages the cache has. The one between is clock's only
+// importer, and only in its function bodies.
+func TestSyntaxErrorBelowAPackageWithTestsCached(t *testing.T) {
+	const (
+		sound  = "package clock\n\nfunc Now() int { return 1 }\n"
+		broken = "package clock\n\nfunc Now() int { return 1\n"
+	)
+	tests := map[string]struct {
+		files map[string]string
+		first string // the target of a run before
+	}{
+		"a test": {files: map[string]string{"mid/mid_test.go": "package mid\n\nvar _ = Stamp()\n"}},
+		// mid is computed in an earlier wave than its variant with the test.
+		"a test that waits for another package": {files: map[string]string{
+			"mid/mid_test.go": "package mid\n\nimport \"example.com/m/other\"\n\nvar _ = other.Stamp()\n",
+			"other/other.go":  "package other\n\nimport \"example.com/m/clock\"\n\nfunc Stamp() int { return clock.Now() }\n",
+		}},
+		// The entry of mid has no import that only its function bodies use.
+		"an entry of other targets": {files: map[string]string{"mid/mid_test.go": "package mid\n\nvar _ = Stamp()\n"}, first: "./top"},
+		"tests that import each other": {files: map[string]string{
+			"mid/mid_test.go":     "package mid\n\nimport \"example.com/m/other\"\n\nvar _ = other.Stamp()\n",
+			"other/other.go":      "package other\n\nfunc Stamp() int { return 1 }\n",
+			"other/other_test.go": "package other\n\nimport \"example.com/m/mid\"\n\nvar _ = mid.Stamp()\n",
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir, cacheDir := t.TempDir(), t.TempDir()
+			writeTree(t, dir, map[string]string{
+				"go.mod":         "module example.com/m\n\ngo 1.27\n",
+				".golyze.yaml":   "extends: [golyze:recommended]\n",
+				"clock/clock.go": sound,
+				"mid/mid.go":     "package mid\n\nimport \"example.com/m/clock\"\n\nfunc Stamp() int { return clock.Now() }\n",
+				"use/use.go":     "package use\n\nimport \"example.com/m/mid\"\n\nfunc Use() int { return mid.Stamp() }\n",
+				"top/top.go":     "package top\n\nimport \"example.com/m/use\"\n\nfunc Top(x int) int {\n\tx = x\n\treturn x + use.Use()\n}\n",
+			})
+			writeTree(t, dir, tt.files)
+			if tt.first != "" {
+				if _, _, err := tryTree(t, dir, cacheDir, tt.first); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, clock := range []string{sound, broken, broken + "\n", sound} {
+				writeTree(t, dir, map[string]string{"clock/clock.go": clock})
+				got, _ := cachetest.Check(t, fmt.Sprint("run ", i), cacheDir, func(cacheDir string) ([]string, string) {
+					out, log, err := tryTree(t, dir, cacheDir, "./...")
+					if err != nil {
+						t.Fatal(err)
+					}
+					return out, log
+				})
+				found := slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "top/top.go") })
+				if found != (clock == sound) {
+					t.Errorf("run %d: got %q", i, got)
+				}
+			}
+		})
 	}
 }
