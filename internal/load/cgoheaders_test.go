@@ -256,7 +256,7 @@ func TestCgoOutputOfAFileSavedDuringTheRun(t *testing.T) {
 			save(afterKey)
 			check := func(what string) {
 				t.Helper()
-				if _, kept := currentHeaders(j.dir); kept != (saved == never) {
+				if _, kept := storedHeaders(j.dir); kept != (saved == never) {
 					t.Errorf("%s: kept for the next run: %v", what, kept)
 				}
 				if err := os.RemoveAll(j.dir); err != nil {

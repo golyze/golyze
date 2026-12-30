@@ -122,12 +122,13 @@ func compileCgo(ctx context.Context, g *Graph, o Options, spec *speculation) err
 		case j.unsure:
 			unsure = append(unsure, j.p)
 		case cache.UseDir(j.dir, "done"):
-			if headers, current := currentHeaders(j.dir); current {
+			headers, whole := storedHeaders(j.dir)
+			if whole && SameHeaders(headers) {
 				done[j.p.PkgPath], stored[j.p.PkgPath] = j.files, headers
 				break
 			}
 			// The headers have changed, which go's cache does not notice.
-			if scan := j.scan; scan != nil {
+			if scan := j.scan; whole && scan != nil {
 				j.scan = sync.OnceValue(func() headerScan {
 					s := scan()
 					s.goMayBeOlder = true
@@ -461,7 +462,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 		if err != nil {
 			continue
 		}
-		ok := j.scan == nil || writeHeaders(tmp, j.scan().headers) == nil
+		ok := true
 		for k, f := range src {
 			b, err := os.ReadFile(f)
 			if err == nil {
@@ -472,6 +473,7 @@ func store(root string, jobs []*cgoJob, listed map[string][]string) map[string][
 				break
 			}
 		}
+		ok = ok && (j.scan == nil || writeHeaders(tmp, j.scan().headers) == nil)
 		if ok && os.WriteFile(filepath.Join(tmp, "done"), nil, 0o644) == nil && keepOutput(tmp, j.dir) == nil {
 			out[j.p.PkgPath] = j.files
 			continue
@@ -698,13 +700,13 @@ type cgoJob struct {
 }
 
 // keepOutput renames the output in tmp to dir, in place of one of headers that
-// have changed since.
+// have changed since, or of one that is damaged.
 func keepOutput(tmp, dir string) error {
 	if os.Rename(tmp, dir) == nil {
 		return nil
 	}
 	// Another run finished the same package first.
-	if _, current := currentHeaders(dir); current {
+	if headers, whole := storedHeaders(dir); whole && SameHeaders(headers) {
 		return nil
 	}
 	return cache.Replace(tmp, dir)
