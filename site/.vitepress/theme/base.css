@@ -410,6 +410,15 @@ picture img {
     overflow: visible;
   }
 }
+/* The links of the header stay on one line. */
+@media (min-width: 801px) and (max-width: 880px) {
+  .find {
+    min-width: 110px;
+  }
+  .find kbd {
+    display: none;
+  }
+}
 @media (max-width: 1180px) {
   .columns {
     grid-template-columns: 236px minmax(0, 1fr);
@@ -515,10 +524,20 @@ picture img {
     transition: none !important;
   }
 }
+/* The script in the head sets the attribute to what the user chose. Anything
+   that is not the name of a way counts as the first one. */
+@media (scripting: enabled) {
+  :root[data-install='mise'] .way:not(.mise),
+  :root[data-install='nix'] .way:not(.nix),
+  :root:not([data-install='mise'], [data-install='nix']) .way:not(.homebrew) {
+    display: none;
+  }
+}
 /* What needs the script. */
 @media (scripting: none) {
   .find,
   .tools,
+  .command .way + .way,
   .command button {
     display: none;
   }

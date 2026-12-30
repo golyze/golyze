@@ -18,6 +18,7 @@ const pages: Record<string, string> = {
   'configuration.md': 'Levels, options and the baseline',
   'custom-rules.md': 'Write an analyzer for your repository',
 };
+const doors = theme.value.nav.filter(({ file }) => pages[file]);
 </script>
 
 <template>
@@ -29,7 +30,7 @@ const pages: Record<string, string> = {
         <p>Adopt analyzers gradually, then move them into go&nbsp;test.</p>
         <InstallTabs />
         <div class="actions">
-          <a href="#getting-started">Get started</a
+          <a href="/getting-started.html">Get started</a
           ><a class="second" href="/rules.html">Browse {{ theme.ruleCount }} rules</a>
         </div>
       </div>
@@ -64,7 +65,7 @@ const pages: Record<string, string> = {
       <section class="doors">
         <h2>Documentation</h2>
         <div>
-          <a v-for="{ text, link, file } in theme.nav" :key="link" :href="link"
+          <a v-for="{ text, link, file } in doors" :key="link" :href="link"
             ><b>{{ text }}</b><span>{{ pages[file] }}</span></a
           >
         </div>

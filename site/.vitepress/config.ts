@@ -3,8 +3,10 @@ import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type DefaultTheme, defineConfigWithTheme, type MarkdownEnv } from 'vitepress';
 import { consoleCommands } from '../console.ts';
+import { installExamples, installWays } from '../install.ts';
 import { checkSource, frontmatter, type PageState, plainMarkdown, plainPages } from '../plain.ts';
 import { highlight, readme, startPage } from '../readme.ts';
+import { restoreInstall } from './theme/install.ts';
 import type { MenuGroup, MenuPage, ThemeConfig } from './theme/types.ts';
 
 const docs = fileURLToPath(new URL('../../docs/', import.meta.url));
@@ -36,7 +38,7 @@ const page = (name: string, text: string, more?: Pick<MenuPage, 'children'>): Me
   ...more,
 });
 const menu: MenuGroup[] = [
-  { pages: [{ text: 'Overview', file: 'index.md', link: '/' }] },
+  { pages: [{ text: 'Overview', file: 'index.md', link: '/' }, page('getting-started', 'Getting started')] },
   {
     title: 'Reference',
     pages: [
@@ -76,6 +78,7 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
   description: 'golyze is a Go linter for AI agents: adopt analyzers gradually, then move them into go test',
   head: [
     ['meta', { name: 'color-scheme', content: 'light dark' }],
+    ['script', {}, restoreInstall],
     [
       'link',
       {
@@ -125,7 +128,9 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
     menu,
     ruleCount: readFileSync(`${docs}rules.md`, 'utf8').match(/^\| \[?`/gm)!.length,
     added: highlight('Reports what your change added'),
+    install: installWays(docs),
     nav: [
+      page('getting-started', 'Getting started'),
       page('rules', 'Rules'),
       page('cli', 'Commands'),
       page('configuration', 'Configuration'),
@@ -163,6 +168,7 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
     headers: { level: [2, 3] },
     config(md) {
       plainMarkdown(md);
+      installExamples(md);
       // Without HTML, the comment at the top of a generated page would show.
       md.block.ruler.before('paragraph', 'comment', (state, line, _end, silent) => {
         if (!/^<!--(?:(?!-->).)*-->$/.test(state.getLines(line, line + 1, 0, false).trim())) return false;

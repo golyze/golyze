@@ -527,11 +527,11 @@ pre.picture {
   color: var(--soft);
   font-size: 14.5px;
 }
-.part:is(.installation, .getting-started) {
+.part.getting-started {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   column-gap: 56px;
 }
-.part:is(.installation, .getting-started) h2 {
+.part.getting-started h2 {
   grid-column: 1;
   grid-row: 1 / span 30;
 }
@@ -819,10 +819,6 @@ footer li a {
   .why-golyze td:nth-child(n):last-child {
     padding: 11px 14px;
     border-radius: 10px;
-  }
-  .installation .scroll td:first-child {
-    min-width: 0;
-    width: 6.4em;
   }
   .doors > div {
     display: block;

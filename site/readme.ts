@@ -1,4 +1,4 @@
-// The start page of the site shows three sections of the README, taken by their
+// The start page of the site shows two sections of the README, taken by their
 // headings. A heading that is gone fails the build, since the page would lose
 // the section without a word.
 import { readFileSync } from 'node:fs';
@@ -17,21 +17,13 @@ function section(text: string, title: string) {
 
 export function startPage() {
   const text = readFileSync(readme, 'utf8');
-  const [start, path] = section(text, 'Getting started').split('\n### Adopt an analyzer\n');
-  if (!path) missing('section "Adopt an analyzer"');
   return `## Why golyze?
 
 ${section(text, 'Why golyze?')}
 
-## Installation
-
-${section(text, 'Installation')}
-
 ## Getting started
 
-${start.trim()}
-
-[Adopt an analyzer, from the first look to the end](https://golyze.dev/adopt-an-analyzer)
+${section(text, 'Getting started')}
 `;
 }
 

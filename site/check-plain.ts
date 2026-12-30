@@ -52,15 +52,7 @@ const readme = (page: string, highlight = 'x') => `# x
 
 ${page}
 
-## Installation
-
-x
-
 ## Getting started
-
-x
-
-### Adopt an analyzer
 
 x
 `;
@@ -104,6 +96,10 @@ try {
   );
   assert(!existsSync(marker), 'the README ran code during the build');
   await assert.rejects(render('README without its sections', '# x', 'README.md'), /README\.md has no section/);
+  const steps = 'docs/getting-started.md';
+  await assert.rejects(render('steps without the ways to install', '# x', steps), /has no section "Homebrew"/);
+  const once = ['Homebrew', 'mise', 'Nix'].map((name) => `### ${name}\n\n\`\`\`sh\nx\n\`\`\`\n`).join('\n');
+  await assert.rejects(render('steps without the ways for CI', `# x\n\n${once}`, steps), /in this order twice/);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

@@ -38,7 +38,7 @@ Send one message with these points, each with what you would write or run. Leave
 
   | With | Write or run |
   |---|---|
-  | mise | `mise use github:golyze/golyze` |
+  | mise | `mise use --pin github:golyze/golyze` |
   | Nix | the flake input `github:golyze/golyze/nix`, and its `packages.<system>.default` |
   | Homebrew | `brew "golyze/tap/golyze"` in the `Brewfile` |
 

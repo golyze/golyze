@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useData } from 'vitepress';
+import InstallChoice from './InstallChoice.vue';
 import SiteIcon from './SiteIcon.vue';
+import { useInstall } from './install.ts';
+import type { ThemeConfig } from './types.ts';
 
-const tools = [
-  ['Homebrew', 'brew install golyze/tap/golyze'],
-  ['mise', 'mise use github:golyze/golyze'],
-  ['Nix', 'nix profile add github:golyze/golyze/nix'],
-];
-const command = ref(tools[0][1]);
+const { theme } = useData<ThemeConfig>();
+const { install } = useInstall(theme.value.install);
 const result = ref('');
 let timer: number;
 
 async function copy() {
   try {
-    await navigator.clipboard.writeText(command.value);
+    await navigator.clipboard.writeText(theme.value.install.find(({ id }) => id === install.value)!.command);
     result.value = 'Copied';
   } catch {
     result.value = 'Copy failed';
@@ -27,20 +27,9 @@ async function copy() {
 
 <template>
   <div class="install">
-    <div class="tools" role="group" aria-label="Install with">
-      <button
-        v-for="[name, text] in tools"
-        :key="name"
-        type="button"
-        :aria-pressed="command === text"
-        @click="command = text"
-      >
-        {{ name }}
-      </button>
-      <span role="status">{{ result }}</span>
-    </div>
+    <InstallChoice><span role="status">{{ result }}</span></InstallChoice>
     <div class="command">
-      <code>{{ command }}</code>
+      <code v-for="{ id, command } in theme.install" :key="id" class="way" :class="id">{{ command }}</code>
       <button type="button" aria-label="Copy the command" @click="copy">
         <SiteIcon :name="result === 'Copied' ? 'done' : 'copy'" />
       </button>
