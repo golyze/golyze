@@ -632,6 +632,7 @@ jobs:
 |---|---|
 | Fail on new warnings too, with exit code 1 | the command above with `--deny-warnings` |
 | Check the commits of a push to the default branch | `golyze run --new=REV`, with the commit before the push as `REV` |
+| Check the first push of a branch, where `github.event.before` is all zeros and names no commit | `golyze run --new` |
 | Fail on every finding at the `error` level that is not in the baseline | `golyze run`, or `golyze run work` for all modules of a workspace whose root is a module too |
 
 In other CI systems, fetch the whole history and pass the commit where the change left its target branch, such as `golyze run --new="$(git merge-base origin/release-1.0 HEAD)"`. Most have a variable with the name of that branch, such as `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` in GitLab. To make later runs faster, save the directory of the [cache](#cache) between them.
