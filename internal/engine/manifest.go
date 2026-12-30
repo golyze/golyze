@@ -144,7 +144,9 @@ func dependedOn(in *listingInputs, s *scope) (sources, others []string) {
 	g := in.g
 	modcache := g.ModCache()
 	for _, p := range g.Packages {
-		if modcache.Immutable(p) {
+		// The source of a test main is not looked at. The go command writes it to its
+		// build cache from the test files, during this very run if it is not there.
+		if modcache.Immutable(p) || p.IsTestMain() {
 			continue
 		}
 		// go lists none or part of the files of a package that it cannot read.

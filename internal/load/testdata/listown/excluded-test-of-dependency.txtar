@@ -1,0 +1,41 @@
+A test file that a build constraint leaves out, in a package that is linted, in
+its variant for another package's tests, and in a dependency: only the first has it.
+want: same
+-- go.mod --
+module example.com/m
+
+go 1.24
+-- a/a.go --
+package a
+-- a/a_test.go --
+package a_test
+
+import _ "example.com/m/b"
+-- a/in_test.go --
+package a
+-- b/b.go --
+package b
+
+import _ "example.com/m/a"
+-- b/b_test.go --
+//go:build never
+
+package b
+
+import _ "embed"
+
+//go:embed b.txt
+var text string
+-- b/ignored.go --
+//go:build never
+
+package b
+-- b/b.txt --
+text
+-- b/embed_test.go --
+package b
+
+import _ "embed"
+
+//go:embed b.txt
+var other string

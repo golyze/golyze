@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -103,12 +102,10 @@ func resolvedID(l *listed, imp string) string {
 	return imp
 }
 
-// ordered are the lists whose order golyze keeps: files are parsed, and
-// imports become dependencies, in this order.
-var ordered = map[string]bool{"GoFiles": true, "CgoFiles": true, "Imports": true}
-
-// fieldDiffs compares every field of two listings of one package. Lists
-// compare as sets where go list's order carries no meaning.
+// fieldDiffs compares every field of two listings of one package, lists with
+// their order: files are parsed, and imports become dependencies, in it, and the
+// hash of a package is of its lists. A run by one lister must find what a run by
+// the other one stored.
 func fieldDiffs(want, got *listed) []string {
 	var out []string
 	want, got = comparable(want), comparable(got)
@@ -116,12 +113,7 @@ func fieldDiffs(want, got *listed) []string {
 	t := wv.Type()
 	for i := range t.NumField() {
 		name := t.Field(i).Name
-		a, b := wv.Field(i).Interface(), gv.Field(i).Interface()
-		if !ordered[name] {
-			a, b = normalize(a), normalize(b)
-		} else {
-			a, b = orderedList(want, name), orderedList(got, name)
-		}
+		a, b := normalize(wv.Field(i).Interface()), normalize(gv.Field(i).Interface())
 		if !reflect.DeepEqual(a, b) {
 			out = append(out, fmt.Sprintf("%s %s: go list %v, own %v", want.ImportPath, name, a, b))
 		}
@@ -135,9 +127,6 @@ func normalize(v any) any {
 		if len(x) == 0 {
 			return []string(nil)
 		}
-		x = slices.Clone(x)
-		sort.Strings(x)
-		return x
 	case map[string]string:
 		if len(x) == 0 {
 			return map[string]string(nil)
@@ -163,29 +152,13 @@ func normalize(v any) any {
 	return v
 }
 
-func orderedList(l *listed, field string) []string {
-	v := reflect.ValueOf(*l).FieldByName(field).Interface().([]string)
-	if len(v) == 0 {
-		return nil
-	}
-	return v
-}
-
-// comparable drops the parts of a listing golyze never reads, so that
-// they do not count as differences:
-//   - the generated main file of a test binary, which go list writes to
-//     GOCACHE: golyze skips test mains (Package.IsTestMain);
-//   - test files build constraints exclude from a package listed only as
-//     a dependency: go reads them, the own lister does not, and golyze
-//     neither checks a dependency's tests nor lets these files change
-//     anything but the hash that notices edits to the package.
+// comparable drops the part of a listing that golyze never reads, so that
+// it does not count as a difference: the generated main file of a test binary,
+// which go list writes to GOCACHE. golyze skips test mains (Package.IsTestMain).
 func comparable(l *listed) *listed {
 	c := *l
 	if c.Name == "main" && c.ForTest == "" && strings.HasSuffix(c.ImportPath, ".test") {
 		c.GoFiles = nil
-	}
-	if c.DepOnly {
-		c.IgnoredGoFiles = slices.DeleteFunc(slices.Clone(c.IgnoredGoFiles), func(f string) bool { return strings.HasSuffix(f, "_test.go") })
 	}
 	return &c
 }
