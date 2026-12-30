@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // speculation is a `go list -compiled` started with the first listing, for
@@ -21,8 +22,9 @@ import (
 // stays the source of truth: compileCgo takes from it only the packages
 // the listing says use cgo, and lists again any it did not cover.
 type speculation struct {
-	root     string   // the directory the patterns are relative to
-	resolved string   // root with symbolic links resolved
+	root     string // the directory the patterns are relative to
+	resolved string // root with symbolic links resolved
+	start    time.Time
 	dirs     []string // the scanned package directories, relative to root
 	done     chan struct{}
 	building chan struct{} // closed when go list starts building
@@ -117,7 +119,7 @@ func startSpeculation(o Options, root string, dirs []string) *speculation {
 }
 
 func newSpeculation(root string, dirs []string, cancel context.CancelFunc) *speculation {
-	s := &speculation{root: root, dirs: dirs, done: make(chan struct{}), building: make(chan struct{}), cancel: cancel}
+	s := &speculation{root: root, dirs: dirs, start: time.Now(), done: make(chan struct{}), building: make(chan struct{}), cancel: cancel}
 	s.resolved, _ = filepath.EvalSymlinks(root)
 	return s
 }

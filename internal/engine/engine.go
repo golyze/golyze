@@ -297,7 +297,9 @@ type TypeError struct {
 	Newer bool
 }
 
-func contentHash(src []byte) cache.Key { return cache.NewHasher("file").Bytes(src).Sum() }
+// contentHash is report.IDOf, so that the ID of a text that was analyzed can be
+// compared with the hash of its file.
+func contentHash(src []byte) cache.Key { return cache.Key(report.IDOf(src)) }
 
 // ConfigError is a problem in the configuration (exit code 2).
 type ConfigError struct{ Err error }
