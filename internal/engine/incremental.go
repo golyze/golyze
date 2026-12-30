@@ -139,6 +139,16 @@ func pkgKey(p *load.Package, config, build, src cache.Key, root, shipped bool) c
 	return cache.NewHasher("pkg").Key(config).Key(build).Key(src).String(p.ID).Int(boolInt(root)).Int(boolInt(shipped)).Sum()
 }
 
+// replacedKey is where the entry under k goes when one for other dependencies takes its
+// place.
+func replacedKey(k cache.Key, deps []depRef) cache.Key {
+	h := cache.NewHasher("replaced").Key(k)
+	for _, d := range deps {
+		h.String(d.ID).Key(d.API).Key(d.FactsDigest)
+	}
+	return h.Sum()
+}
+
 // readsGoMod reports whether go.mod is in the source hash of a package.
 func readsGoMod(checks []*linters.Check) bool {
 	return slices.ContainsFunc(checks, func(c *linters.Check) bool { return !c.IgnoresGoMod })

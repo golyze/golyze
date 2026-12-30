@@ -121,14 +121,7 @@ func (c *computation) lookUp() {
 			k := pkgKey(p, cfgKey, c.build, src, c.roots[p], shipped)
 			var e *cachedPackage
 			if ok {
-				e = readEntry(c.store, k)
-			}
-			if e != nil && !load.SameHeaders(e.Headers) || e != nil && e.Config != (cache.Key{}) && e.Config != c.configs.wholeKey(p) {
-				e = nil
-			}
-			// It does not have the errors, which say what a fix broke.
-			if e != nil && e.outcome.Standing == incomplete && c.roots[p] && !c.ed.none() {
-				e = nil
+				e = c.stored(p, k)
 			}
 			mu.Lock()
 			st.key, st.entry = k, e
@@ -140,6 +133,20 @@ func (c *computation) lookUp() {
 	}
 	lookups.Wait()
 	c.logf("looked up %d packages", len(c.order))
+}
+
+// stored returns the entry of a package under k, or nil if it does not hold whatever the
+// dependencies are.
+func (c *computation) stored(p *load.Package, k cache.Key) *cachedPackage {
+	e := readEntry(c.store, k)
+	switch {
+	case e == nil, !load.SameHeaders(e.Headers), e.Config != (cache.Key{}) && e.Config != c.configs.wholeKey(p):
+		return nil
+	// It does not have the errors, which say what a fix broke.
+	case e.outcome.Standing == incomplete && c.roots[p] && !c.ed.none():
+		return nil
+	}
+	return e
 }
 
 // run computes what the cache does not have.
@@ -219,7 +226,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 			}
 		}
 		switch {
-		case ready && (valid(st.entry, depRefs(p, c.state)) || c.cut.validThroughRefs(p)) && c.cut.stillShown(st.entry) && c.cut.stillRead(st.entry):
+		case ready && (c.holds(p) || c.bringBack(p)):
 			st.decided = true
 			st.surface, st.facts, st.outcome = st.entry.Surface, st.entry.Facts, st.entry.outcome
 			c.configs.relevel(st.outcome.Issues, p)
@@ -261,6 +268,39 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 		}
 	}
 	return misses
+}
+
+// holds reports whether the entry of a package is right for the dependencies as they are.
+func (c *computation) holds(p *load.Package) bool {
+	e := c.state[p].entry
+	return (valid(e, depRefs(p, c.state)) || c.cut.validThroughRefs(p)) && c.cut.stillShown(e) && c.cut.stillRead(e)
+}
+
+// bringBack looks for an entry that another one replaced, and reports whether it holds.
+// Without them, each switch between two branches would compute again what depends on the
+// packages that differ.
+func (c *computation) bringBack(p *load.Package) bool {
+	st := c.state[p]
+	if st.entry == nil {
+		return false
+	}
+	now := replacedKey(st.key, depRefs(p, c.state))
+	e, last := c.stored(p, now), st.entry
+	if e == nil {
+		return false
+	}
+	st.entry, st.rewrite = e, false
+	if !c.holds(p) {
+		st.entry = last
+		return false
+	}
+	c.writes.Go(func() {
+		c.writeSem <- struct{}{}
+		defer func() { <-c.writeSem }()
+		_ = c.store.Move(cache.Package, st.key, replacedKey(st.key, last.Deps))
+		_ = c.store.Move(cache.Package, now, st.key)
+	})
+	return true
 }
 
 // whyMissed says why the entry of a package is not used.
@@ -552,6 +592,10 @@ func (c *computation) keeps(p *load.Package, f finished, out outcome) bool {
 
 // write stores an entry beside the run. pending are its references, or nil when it has them.
 func (c *computation) write(p *load.Package, key cache.Key, e pkgEntry, out outcome, pending *pendingRefs) {
+	last := c.state[p].entry
+	if c.state[p].rewrite {
+		last = nil // the new one holds for its dependencies too
+	}
 	c.writes.Go(func() {
 		c.writeSem <- struct{}{}
 		defer func() { <-c.writeSem }()
@@ -560,6 +604,9 @@ func (c *computation) write(p *load.Package, key cache.Key, e pkgEntry, out outc
 		}
 		// Last, since what goes into the entry is read up to here.
 		if !c.ft.changedFor(p, c.g, c.goModInKey) {
+			if last != nil && !slices.Equal(last.Deps, e.Deps) {
+				_ = c.store.Move(cache.Package, key, replacedKey(key, last.Deps))
+			}
 			writeEntry(c.store, key, e, out)
 		}
 	})

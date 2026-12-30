@@ -126,6 +126,15 @@ func (s *Store) Get(kind Kind, k Key) ([]byte, bool) {
 	return b, true
 }
 
+// Move gives an entry another key. What the new key had is gone.
+func (s *Store) Move(kind Kind, from, to Key) error {
+	p := s.path(kind, to)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(s.path(kind, from), p)
+}
+
 // Put writes an entry. Writers rename a complete temporary file into
 // place, so readers never see a partial entry, and concurrent runs that
 // write the same key write the same bytes.

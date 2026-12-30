@@ -58,10 +58,10 @@ func TestIndirectFactsMatchUncached(t *testing.T) {
 	for _, step := range []struct {
 		name, src string
 		issues    int
-		// All seven but unrelated, which refers to nothing of e's, and once
-		// e has an entry from before the edit, e.
+		// All seven but unrelated, which refers to nothing of e's. The entries
+		// of both texts are kept after that.
 		computed int
-	}{{"deprecated", deprecated, 3, 6}, {"undone", plain, 0, 5}, {"deprecated again", deprecated, 3, 5}} {
+	}{{"deprecated", deprecated, 3, 6}, {"undone", plain, 0, 0}, {"deprecated again", deprecated, 3, 0}} {
 		writeTree(t, dir, map[string]string{"e/e.go": step.src})
 		want, log := cachetest.Check(t, step.name, cacheDir, func(cacheDir string) ([]string, string) { return run(t, dir, cacheDir) })
 		if n := computed(log); n != step.computed {
