@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/load"
@@ -104,7 +106,63 @@ func cutPattern(target string) (start, rest string) {
 // that git, the globs of a configuration and the baseline know them by: without a
 // symbolic link inside the repository, and as the disk spells it.
 func targetPath(dir, arg string) string {
+	if linked := linkedImport(dir, arg); linked != "" {
+		to := withoutLinks(dir, linked)
+		if to == linked {
+			return arg // out of the repository
+		}
+		arg = to
+	}
 	return lettercase.Target(dir, withoutLinks(dir, arg))
+}
+
+// linkedImport returns an import path that goes through a symbolic link inside a module
+// that go loads in dir as a path from dir, and "" for any other argument.
+func linkedImport(dir, arg string) string {
+	start, rest := cutPattern(arg)
+	name := strings.TrimSuffix(start, "/")
+	if name == "" || filepath.IsAbs(name) || strings.HasPrefix(name, ".") {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+		return "" // a path wins
+	}
+	modules := []string{load.ModuleRoot(dir)}
+	if file := load.WorkFile(dir); file != "" {
+		modules = append(modules, modulesOfWork(file)...)
+	}
+	root, below := packageIn(modules, name)
+	if root == "" || config.RealDir(filepath.Join(root, below)) == filepath.Join(config.RealDir(root), below) {
+		return ""
+	}
+	rel, err := filepath.Rel(dir, filepath.Join(root, below))
+	if err != nil {
+		return ""
+	}
+	if rel = "./" + filepath.ToSlash(rel); rest != "" {
+		rel += "/" + rest
+	}
+	return rel
+}
+
+// packageIn returns the root of the module that has the package of an import path, and
+// the directory of the package below it, or "".
+func packageIn(modules []string, name string) (root, below string) {
+	for _, m := range modules {
+		data, err := os.ReadFile(filepath.Join(m, "go.mod"))
+		if m == "" || err != nil {
+			continue
+		}
+		below, ok := strings.CutPrefix(name, modfile.ModulePath(data)+"/")
+		if !ok {
+			continue
+		}
+		at := filepath.Join(m, filepath.FromSlash(below))
+		if fi, err := os.Stat(at); err == nil && fi.IsDir() && load.ModuleRoot(at) == m {
+			return m, filepath.FromSlash(below)
+		}
+	}
+	return "", ""
 }
 
 // withoutLinks returns an argument that goes through a link to a directory of the

@@ -38,7 +38,7 @@ func readFile(path string) ([]byte, error) {
 // workspace, found is false. It reads the files itself, because no process
 // may start for a module that is not trusted.
 func workspaceOf(dir string) (dirs []string, replaced map[string]string, found bool) {
-	file := workFile(dir)
+	file := load.WorkFile(dir)
 	if file == "" {
 		return nil, nil, false
 	}
@@ -58,25 +58,6 @@ func workspaceOf(dir string) (dirs []string, replaced map[string]string, found b
 	replaced = map[string]string{}
 	replacements(filepath.Dir(file), work.Replace, replaced)
 	return dirs, replaced, true
-}
-
-// workFile returns the go.work that go reads in dir, or "".
-func workFile(dir string) string {
-	switch file := os.Getenv("GOWORK"); file { // go env -w cannot set it
-	case "off":
-		return ""
-	case "":
-		for at := dir; ; at = filepath.Dir(at) {
-			if _, err := os.Stat(filepath.Join(at, "go.work")); err == nil {
-				return filepath.Join(at, "go.work")
-			}
-			if at == filepath.Dir(at) {
-				return ""
-			}
-		}
-	default:
-		return file
-	}
 }
 
 // located returns the directory that a path names in a file of base, without
