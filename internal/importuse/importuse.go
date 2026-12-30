@@ -58,6 +58,11 @@ func Undeclared(pass *analysis.Pass) []types.Object {
 	if !Apart(pass.Files) {
 		return nil
 	}
+	return Missing(pass)
+}
+
+// Missing is Undeclared for the files of any part of the package.
+func Missing(pass *analysis.Pass) []types.Object {
 	var out []types.Object
 	seen := map[types.Object]bool{}
 	for _, obj := range pass.TypesInfo.Defs {

@@ -46,7 +46,7 @@ var depTiers = map[string]depTier{
 	"dev.gaijin.team/go/exhaustruct/v5/internal/directive.Fact":             depDecl,
 	"golang.org/x/tools/go/analysis/passes/inline.goFixInlineFuncFact":      depDecl,
 	"golang.org/x/tools/go/analysis/passes/modernize.newLike":               depDecl,
-	"github.com/kkHAIKE/contextcheck.ctxFact":                               depBodies,
+	"github.com/kkHAIKE/contextcheck.ctxFact":                               depSkip,
 	"github.com/golyze/golyze/internal/third_party/xtools/printf.isWrapper": depSkip,
 	"golang.org/x/tools/go/analysis/passes/ctrlflow.noReturn":               depSkip,
 	"honnef.co/go/tools/analysis/facts/purity.IsPure":                       depSkip,

@@ -49,6 +49,15 @@ func Calls(n int, _ ...interface{ Error() string }) error {
 	return func() error { return nil }()
 }
 
+func Hides(T T[int], str str.Builder, later, limit int, rest ...*T[string]) (n int, out *T[bool]) {
+	for _, t := range rest {
+		n += len(t.v) + str.Len() + T.v + later + limit
+	}
+	return n, nil
+}
+
+func (T *T[P]) Hides(def P) P { return T.Get(def) }
+
 func NoBody(int)
 
 const limit = 3
@@ -137,7 +146,7 @@ func TestCheckFunction(t *testing.T) {
 			t.Errorf("%s: %d descriptions, want %d", want.Name.Name, len(b), len(a))
 		}
 	}
-	if seen != 5 {
+	if seen != 7 {
 		t.Errorf("%d functions were compared", seen)
 	}
 	if n := pkg.Scope().NumChildren(); n > 1 {
