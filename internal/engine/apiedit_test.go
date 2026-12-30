@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -64,26 +65,25 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 	// computed, when set, is how many packages the run through the cache
 	// computes: an exported name added computes the edited package and its
 	// dot importer, whose names it can collide with, but no other importer.
-	// Undone, the edited package's entry from the base holds without its
-	// types, and its importers hold by the hashes they kept from the base.
+	// Undone, every entry from the base is still there.
 	for _, tc := range []struct {
-		name             string
-		files            map[string]string
-		computed, undone int
+		name     string
+		files    map[string]string
+		computed int
 	}{
-		{"exported function added", map[string]string{"d/d.go": d + "\nfunc Added() {}\n"}, 2, 1},
-		{"exported type added", map[string]string{"d/d.go": d + "\ntype Added struct{ A int }\n"}, 2, 1},
-		{"unrelated method added", map[string]string{"d/d.go": d + "\ntype U struct{}\n\nfunc (U) M() {}\n"}, 2, 1},
-		{"name a dot importer declares", map[string]string{"d/d.go": d + "\nfunc Extra() int { return 2 }\n"}, 0, 0},
-		{"field of another package's type renamed", map[string]string{"e/e.go": "package e\n\ntype X struct{ Z int }\n"}, 0, 0},
-		{"lock added to an unexported field of another package's type", map[string]string{"e/e.go": "package e\n\nimport \"sync\"\n\ntype X struct {\n\tY  int\n\tmu sync.Mutex\n}\n"}, 0, 0},
-		{"method that makes a promoted one ambiguous", map[string]string{"d/d.go": d + "\nfunc (S) Z() int { return 2 }\n"}, 0, 0},
-		{"method an interface needs removed", map[string]string{"d/d.go": strings.Replace(d, "func (S) M() {}\n", "", 1)}, 0, 0},
-		{"type a function returns made incomparable", map[string]string{"d/d.go": strings.Replace(d, "type T struct{ F e.X }", "type T struct {\n\tF e.X\n\tS []int\n}", 1)}, 0, 0},
-		{"constant changed", map[string]string{"d/d.go": strings.Replace(d, "const N = 3", "const N = 4", 1)}, 0, 0},
-		{"type parameter constrained", map[string]string{"d/d.go": strings.Replace(d, "Map[V any]", "Map[V ~string]", 1)}, 0, 0},
-		{"function's result changed", map[string]string{"d/d.go": strings.Replace(d, "func New() T { return T{} }", "func New() *T { return &T{} }", 1)}, 0, 0},
-		{"unexported function added", map[string]string{"d/d.go": d + "\nfunc added() {}\n"}, 1, 0},
+		{"exported function added", map[string]string{"d/d.go": d + "\nfunc Added() {}\n"}, 2},
+		{"exported type added", map[string]string{"d/d.go": d + "\ntype Added struct{ A int }\n"}, 2},
+		{"unrelated method added", map[string]string{"d/d.go": d + "\ntype U struct{}\n\nfunc (U) M() {}\n"}, 2},
+		{"name a dot importer declares", map[string]string{"d/d.go": d + "\nfunc Extra() int { return 2 }\n"}, 0},
+		{"field of another package's type renamed", map[string]string{"e/e.go": "package e\n\ntype X struct{ Z int }\n"}, 0},
+		{"lock added to an unexported field of another package's type", map[string]string{"e/e.go": "package e\n\nimport \"sync\"\n\ntype X struct {\n\tY  int\n\tmu sync.Mutex\n}\n"}, 0},
+		{"method that makes a promoted one ambiguous", map[string]string{"d/d.go": d + "\nfunc (S) Z() int { return 2 }\n"}, 0},
+		{"method an interface needs removed", map[string]string{"d/d.go": strings.Replace(d, "func (S) M() {}\n", "", 1)}, 0},
+		{"type a function returns made incomparable", map[string]string{"d/d.go": strings.Replace(d, "type T struct{ F e.X }", "type T struct {\n\tF e.X\n\tS []int\n}", 1)}, 0},
+		{"constant changed", map[string]string{"d/d.go": strings.Replace(d, "const N = 3", "const N = 4", 1)}, 0},
+		{"type parameter constrained", map[string]string{"d/d.go": strings.Replace(d, "Map[V any]", "Map[V ~string]", 1)}, 0},
+		{"function's result changed", map[string]string{"d/d.go": strings.Replace(d, "func New() T { return T{} }", "func New() *T { return &T{} }", 1)}, 0},
+		{"unexported function added", map[string]string{"d/d.go": d + "\nfunc added() {}\n"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, cache := t.TempDir(), t.TempDir()
@@ -100,11 +100,11 @@ func TestAPIEditsMatchUncached(t *testing.T) {
 			for _, step := range []struct {
 				name     string
 				files    map[string]string
-				computed int
-			}{{"edited", tc.files, tc.computed}, {"undone", base, tc.undone}} {
+				computed int // or -1
+			}{{"edited", tc.files, cmp.Or(tc.computed, -1)}, {"undone", base, 0}} {
 				writeTree(t, dir, step.files)
 				_, log := cachetest.Check(t, step.name, cache, lint)
-				if n := computed(log); step.computed != 0 && n != step.computed {
+				if n := computed(log); step.computed >= 0 && n != step.computed {
 					t.Errorf("%s: computed %d packages, want %d\n%s", step.name, n, step.computed, log)
 				}
 			}

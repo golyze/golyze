@@ -397,6 +397,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 **Entries and keys**
 
 - One entry per package, found by the package's own inputs: source hash, configuration, golyze build, Go environment and build tags. It records the public API hash and facts digest of each dependency, and is used only while they hold. Packages are decided in dependency order.
+- An entry that one for other dependencies replaces moves to a key that has those dependencies, and moves back when they are the same again. Without it, each switch between two branches computed again whatever depends on the packages that differ, on prometheus for longer than without a cache. It holds under the same conditions as any other entry.
 - Of the configuration, the key holds what applies to each file of the package: which rules are on, their options, whether their fixes are safe, and whether `ignores` matches. A comment, another order or an override for other files computes nothing ([#734](https://github.com/golyze/golyze/issues/734)).
   - Neither does a change between `shadow`, `warning` and `error`, the step that repositories take most often: an entry keeps what a rule finds at any level but `off`, and each run applies the level of now.
   - A rule that an override turns on runs only on the packages that have such a file. Otherwise a cached result would lack its failure on another one.
