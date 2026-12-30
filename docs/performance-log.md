@@ -638,7 +638,8 @@ A run after an edit parsed and checked again the packages of other modules that 
 package imports. On gitea and others that was more than half of the work. Their types are now
 in the cache ([Cache](design.md#cache)).
 
-Runs after an edit, with `golyze:recommended`, 4 CPUs on linux/amd64, medians over random
+Runs after an edit, with the rules that `go vet` and staticcheck run by default, 4 CPUs on
+linux/amd64, medians over random
 files. Each file was edited twice: the first time, the cache mostly lacks the types that it
 needs, and the run stores them.
 

@@ -442,6 +442,8 @@ func (c *refCutoff) refsOf(p *load.Package, own unsettled) *pendingRefs {
 			return nil
 		}
 		if !d.Standard {
+			// What only the tests of a reused package refer to is not below its types.
+			c.place(obj.Pkg(), d)
 			byDep[d.ID] = append(byDep[d.ID], obj)
 			depAPI[d.ID] = c.state[d].surface.API
 		}
