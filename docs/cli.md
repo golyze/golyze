@@ -1116,7 +1116,7 @@ A violation is in new code when the code before the change did not have it, and 
   ```text
   not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so the 2 findings recorded in it now can be new): see golyze baseline --findings cmd/app/env.go
   ```
-- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
+- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout. `golyze run` does not call such code gone either.
 - **A rule that this golyze does not have** keeps its file, since a newer version may have recorded it, and an older one cannot tell that from a rule that golyze removed. The output names the version and the file. If golyze removed the rule, delete the file. When the file is in the conflict of a merge, the command exits with 2 and writes nothing: use a version that has the rule, or remove the file with `git rm`.
 
   ```text

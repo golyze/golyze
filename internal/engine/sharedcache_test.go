@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 )
 
@@ -203,6 +204,10 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "compare", set: func(o *Options) { o.Compare = true }},
 		{name: "baseline", set: func(o *Options) { o.Baseline = true }},
 		{name: "fewer", from: "baseline", set: func(o *Options) { o.Baseline, o.Fewer = true, true }},
+		{name: "absent", from: "fewer", set: func(o *Options) {
+			o.Baseline, o.Fewer = true, true
+			o.Absent = func(string, baseline.Entry) bool { return true }
+		}},
 		{name: "sole", from: "compare", set: func(o *Options) { o.Compare, o.Sole, o.Rules = true, true, []string{"govet/printf"} }},
 		{name: "held", from: "compare", set: func(o *Options) { o.Compare, o.Held, o.Rules = true, true, []string{"govet/printf"} }},
 		{name: "rules", set: func(o *Options) { o.Rules = []string{"govet/printf"} }},
