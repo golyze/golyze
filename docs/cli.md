@@ -1384,7 +1384,7 @@ All commands use the same codes. For `golyze run`:
 |---|---|
 | 0 | Done: no issue at the `error` level, apart from those in the [baseline](configuration.md#old-violations) |
 | 1 | A fault in what was checked: at least one issue at the `error` level, or code that does not parse or type-check |
-| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a [rule of the repository](custom-rules.md) that does not build, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it. It also means [code that needs a newer Go](#code-that-needs-a-newer-go) than golyze was built with |
+| 2 | golyze could not do what it was asked, and the message says why: an unknown flag, rule ID or option, a target that matches nothing, a `GOOS` and `GOARCH` that Go does not have together, a [rule of the repository](custom-rules.md) that does not build, or code that could not be analyzed, such as with a directory or Go file that go cannot read. That is one without permission, a link that leads nowhere, or a file with a malformed `//go:build` line, also when `ignores` names it. It also means [code that needs a newer Go](#code-that-needs-a-newer-go) than golyze was built with |
 
 A run that could analyze only part of the code exits with 2 even when it lists issues.
 

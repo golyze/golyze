@@ -36,7 +36,7 @@ func (d *ListingDiff) Same() bool {
 // CompareListings lists o with `go list` and with the own lister, and
 // returns how they differ.
 func CompareListings(o Options) (*ListingDiff, error) {
-	env, _ := readGoEnv(o)
+	env := ReadGoEnv(o)
 	listOptions := o
 	var err error
 	if listOptions.Patterns, err = expandSkipped(o); err != nil {
@@ -205,7 +205,7 @@ type ListerCost struct {
 // process's and the children it starts. The go env both need is read
 // first and not counted.
 func MeasureListers(o Options) (golist, own ListerCost, err error) {
-	env, _ := readGoEnv(o)
+	env := ReadGoEnv(o)
 	start := time.Now()
 	cmd := exec.Command("go", goListArgs(o)...)
 	cmd.Dir = o.Dir
