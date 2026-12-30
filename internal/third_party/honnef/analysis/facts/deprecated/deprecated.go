@@ -144,7 +144,7 @@ func deprecated(pass *analysis.Pass) (any, error) {
 	if found {
 		exportInModule(pass)
 	}
-	return &LazyResult{objFacts: pass.AllObjectFacts, pkgFacts: pass.AllPackageFacts}, nil
+	return &LazyResult{object: pass.ImportObjectFact, pkg: pass.ImportPackageFact, objFacts: pass.AllObjectFacts, pkgFacts: pass.AllPackageFacts}, nil
 }
 
 func result(pass *analysis.Pass) (any, error) {

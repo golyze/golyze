@@ -6,13 +6,14 @@ import (
 	"honnef.co/go/tools/internal/sharedcheck"
 
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/inspect"
 )
 
 var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
 	Analyzer: &analysis.Analyzer{
 		Name:     "S1029",
 		Run:      sharedcheck.CheckRangeStringRunes,
-		Requires: []*analysis.Analyzer{buildir.Analyzer},
+		Requires: []*analysis.Analyzer{inspect.Analyzer, buildir.Analyzer},
 	},
 	Doc: &lint.RawDocumentation{
 		Title: `Range over the string directly`,

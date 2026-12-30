@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"sync"
 	"unsafe"
 )
 
@@ -21,6 +22,14 @@ var scopeFields = func() *[2]uintptr {
 
 var noScope = types.NewScope(nil, token.NoPos, token.NoPos, "")
 
+// scopeLocks guard the lists of the scopes in a package, which dropLocals reads and
+// CheckFunction changes for a moment.
+var scopeLocks [64]sync.Mutex
+
+func scopeLock(pkg *types.Package) *sync.Mutex {
+	return &scopeLocks[uintptr(unsafe.Pointer(pkg))/unsafe.Sizeof(*pkg)%uintptr(len(scopeLocks))]
+}
+
 // dropLocals empties the scopes of the functions of a package, which hold on to all
 // that is declared in them for as long as an importer needs the package. Only what
 // analyzes the package itself reads them: a package from export data, as go vet and
@@ -31,9 +40,15 @@ func dropLocals(pkg *types.Package) {
 	if pkg == nil || scopeFields == nil {
 		return
 	}
+	mu := scopeLock(pkg)
+	mu.Lock()
+	defer mu.Unlock()
 	scope := pkg.Scope()
 	for file := range scope.Children() {
 		for child := range file.Children() {
+			if child == noScope {
+				continue // released before; others write to it too
+			}
 			p := unsafe.Pointer(child)
 			children := *(*[]*types.Scope)(unsafe.Add(p, scopeFields[0]))
 			for k := range children {

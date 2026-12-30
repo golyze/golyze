@@ -8,7 +8,7 @@ runs every check's test data from the upstream module in the module cache.
 The version, and the files that differ from upstream, are in
 [copies.yaml](../../upstream/copies.yaml).
 
-Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
+Changes in `pattern/match.go` keep what the pattern matcher matches:
 
 - The bindings map is made on the first binding, not for every node tried.
 - A pattern node's fields are found in the AST node's type through a table
@@ -17,6 +17,16 @@ Changes, all in `pattern/match.go`, keep what the pattern matcher matches:
 - `Symbol` tests the identifier or selector a call names without building an
   `Or` pattern for every node, and rejects an object whose name is not the
   last element of the names it accepts before building its qualified name.
+- The patterns of calls and of binary expressions, the most common ones, are
+  matched without reflection, and the operator before the operands.
+
+`analysis/code/nodes.go` makes lists of the nodes of a package by type once, and
+`code.Preorder` and `code.Matches` go over those that a check asks for, in the order of
+the inspector. An inspector goes past every node of the package for each check, and about
+60 checks do that. `code.Within` does the same inside a function. Identifiers have no
+list: nearly half of the nodes are some, and few checks look at all of them.
+`code.Matches` also leaves out a pattern with a function that the package imports but does
+not use.
 
 One package is added: `golyze/typeindex` exposes the type index analyzer the
 checks share, so that golyze can build it again from fewer files for them
@@ -33,15 +43,23 @@ export, with the same types, and `go test ./internal/upstream` compares them.
 They may export more. The copy leaves out the packages that golyze does not use.
 
 The checks take the facts on purity and deprecation from `purity.Lazy` and
-`deprecated.Lazy`, whose results collect the facts the pass sees on first use
+`deprecated.Lazy`, whose results read a fact when a check asks for it
 (`Pure`, `Object`, `Package`), instead of building maps of every fact of every
 dependency for each package: only checks of root packages read them. The
 `Analyzer` of upstream in the same package makes these maps from `Lazy`, for
 the Go rules that use it. It has no `FactTypes` itself, since `analysis.Validate`
 refuses a type of facts that two analyzers have.
-`code.MayHaveSideEffectsFunc` serves the checks that use `purity.Lazy`. The
-result of the `nilness` analyzer collects its facts on first use too, behind
-the methods of upstream.
+`code.MayHaveSideEffectsFunc` serves the checks that use `purity.Lazy`.
+
+A question about a function of another module makes golyze analyze that function
+(`internal/driver/ondemand.go`), so the analyzers ask few of them.
+`purity.Lazy` and the result of `nilness` read a fact when a check asks for it,
+where upstream collects those of all dependencies. `nilness` finds out about a
+callee only when a value that the caller returns depends on it, and about a function
+that is not exported only when a check of its package asks. SA4023 asks twice: first
+whether a result is never nil, for which a callee that returns a literal nil needs no
+analysis, and in full only when it would report the comparison. SA5012 looks at
+the length of the argument first. The findings are the same.
 
 `go/types/typeutil`'s `NewTypeSet` and `CoreType` answer for a type that is
 neither an interface, a type parameter, a union nor invalid without
@@ -49,7 +67,8 @@ neither an interface, a type parameter, a union nor invalid without
 
 `go/ir` gains `Package.SkipInit`, which leaves chosen package-level
 initializers out of the package's init function; golyze sets it for those of
-generated files.
+generated files. It also gains `Package.Declare`, for the objects that a function
+refers to when it is built without the rest of its package.
 
 SA1016 offers no fix that would leave `signal.Notify`, `Ignore` or `Reset`
 without signals, since they then act on every signal, and offers `SIGTERM`

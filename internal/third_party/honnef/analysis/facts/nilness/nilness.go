@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"honnef.co/go/tools/analysis/code"
 	"honnef.co/go/tools/analysis/dfa"
 	"honnef.co/go/tools/analysis/dfa/dense"
 	"honnef.co/go/tools/go/ir"
@@ -32,7 +33,15 @@ import (
 
 type nilnessFact struct {
 	Rets []ValueNilness
+	// one and rough say what a fact is imported for (golyze).
+	one   int
+	rough bool
 }
+
+// Wanted says what a fact is imported for (golyze): a result, or -1 for all, and
+// whether it is enough to know which results are never nil. A caller then may be told
+// less about what is in an interface that can be nil.
+func (fact *nilnessFact) Wanted() (result int, rough bool) { return fact.one - 1, fact.rough }
 
 func (*nilnessFact) AFact() {}
 func (fact *nilnessFact) String() string {
@@ -56,10 +65,14 @@ type ValueNilness struct {
 // use: only a check of root packages asks, and collecting every fact of
 // every dependency for each package took a third of the analyzer's time
 // (golyze).
+//
+// It computes those about functions that other packages cannot name on first
+// use too, and exports none of them (golyze).
 type Result struct {
-	once sync.Once
-	all  func() []analysis.ObjectFact
-	m    map[*types.Func][]ValueNilness
+	fact func(types.Object, analysis.Fact) bool
+
+	mu    sync.Mutex
+	later map[types.Object]func() []ValueNilness
 }
 
 var Analysis = &analysis.Analyzer{
@@ -77,17 +90,27 @@ func (r *Result) Nilness(fn *types.Func, ret int) ValueNilness {
 	if !typeutil.MaybePointerLike(typ) {
 		return ValueNilness{Outer: NeverNil}
 	}
-	r.once.Do(func() {
-		r.m = map[*types.Func][]ValueNilness{}
-		for _, fact := range r.all() {
-			r.m[fact.Object.(*types.Func)] = fact.Fact.(*nilnessFact).Rets
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if later := r.later[fn]; later != nil {
+		if rets := later(); len(rets) > 0 {
+			return normalize(rets[ret], typ)
 		}
-	})
-	if len(r.m[fn]) == 0 {
 		return ValueNilness{Inner: MaybeNil, Outer: MaybeNil}
 	}
-
-	return normalize(r.m[fn][ret], typ)
+	get := func(rough bool) ValueNilness {
+		fact := nilnessFact{one: ret + 1, rough: rough}
+		if !r.fact(fn, &fact) || len(fact.Rets) == 0 {
+			return ValueNilness{Inner: MaybeNil, Outer: MaybeNil}
+		}
+		return normalize(fact.Rets[ret], typ)
+	}
+	v := get(true)
+	if v.Outer == NeverNil && v.Inner == MaybeNil {
+		// What the check reports, unless a closer look tells more about Inner (golyze).
+		v = get(false)
+	}
+	return v
 }
 
 func normalize(v ValueNilness, typ types.Type) ValueNilness {
@@ -106,11 +129,36 @@ func run(pass *analysis.Pass) (any, error) {
 	// TODO(dh): instead of recursion and giving up on mutual recursion, we
 	// should compute the DFA over the call graph, at least until we have
 	// proper function summaries.
+	// No other package can ask about a function that is not exported, so those wait
+	// for a check of this one to ask, unless there is one function alone, whose fact
+	// is what is asked for (golyze).
+	res := &Result{fact: pass.ImportObjectFact, later: map[types.Object]func() []ValueNilness{}}
+	inner := *pass
+	facts := map[types.Object]*nilnessFact{}
+	inner.ImportObjectFact = func(obj types.Object, fact analysis.Fact) bool {
+		if f := facts[obj]; f != nil {
+			*fact.(*nilnessFact) = *f
+			return true
+		}
+		return pass.ImportObjectFact(obj, fact)
+	}
+	alone := code.Apart(pass.Files)
+	inner.ExportObjectFact = func(obj types.Object, fact analysis.Fact) {
+		if alone || obj.Exported() {
+			pass.ExportObjectFact(obj, fact)
+		} else {
+			facts[obj] = fact.(*nilnessFact)
+		}
+	}
 	for _, fn := range pass.ResultOf[buildir.Analyzer].(*buildir.IR).SrcFuncs {
-		impl(pass, fn, seen)
+		if obj := fn.Object(); obj != nil && !alone && !obj.Exported() {
+			res.later[obj] = func() []ValueNilness { return impl(&inner, fn, seen, -1) }
+		} else {
+			impl(&inner, fn, seen, -1)
+		}
 	}
 
-	return &Result{all: pass.AllObjectFacts}, nil
+	return res, nil
 }
 
 type Nilness uint8
@@ -285,7 +333,7 @@ func defaultNilness(pass *analysis.Pass, typ types.Type) ValueNilness {
 	}
 }
 
-func impl(pass *analysis.Pass, fn *ir.Function, seenFns map[*ir.Function]struct{}) []ValueNilness {
+func impl(pass *analysis.Pass, fn *ir.Function, seenFns map[*ir.Function]struct{}, ret int) []ValueNilness {
 	goto start
 bailout:
 	return defaultNilnessForSignature(pass, fn.Signature)
@@ -298,7 +346,7 @@ start:
 		// TODO(dh): support closures
 		goto bailout
 	}
-	if fact := new(nilnessFact); pass.ImportObjectFact(fn.Object(), fact) {
+	if fact := (&nilnessFact{one: ret + 1, rough: true}); pass.ImportObjectFact(fn.Object(), fact) {
 		return fact.Rets
 	}
 	if fn.Pkg != pass.ResultOf[buildir.Analyzer].(*buildir.IR).Pkg {
@@ -326,6 +374,7 @@ start:
 		goto bailout
 	}
 
+	returned := returnedCalls(fn)
 	n := numbering{}
 
 	processBlock := func(from, to *ir.BasicBlock, s state) state {
@@ -387,7 +436,12 @@ start:
 				s.set(v, ValueNilness{MaybeNil, MaybeNil})
 				return
 			}
-			calleeNilness := impl(pass, callee, seenFns)
+			if !returned[call] {
+				// No result of fn depends on it (golyze).
+				s.set(v, ValueNilness{MaybeNil, MaybeNil})
+				return
+			}
+			calleeNilness := impl(pass, callee, seenFns, idx)
 			if len(calleeNilness) > idx {
 				s.set(v, normalize(calleeNilness[idx], typ))
 			} else {
@@ -779,10 +833,76 @@ start:
 	}
 
 	if interesting {
-		pass.ExportObjectFact(fn.Object(), &nilnessFact{retNilness})
+		pass.ExportObjectFact(fn.Object(), &nilnessFact{Rets: retNilness})
 	}
 
 	return retNilness
+}
+
+// returnedCalls has the calls that the nilness of a value that fn returns depends on.
+// It follows the values that processBlock reads to set that of another, so that
+// impl does not find out about functions for nothing (golyze).
+func returnedCalls(fn *ir.Function) map[*ir.Call]bool {
+	calls := map[*ir.Call]bool{}
+	seen := map[ir.Value]bool{}
+	var queue []ir.Value
+	add := func(v ir.Value) {
+		if !seen[v] {
+			seen[v] = true
+			queue = append(queue, v)
+		}
+	}
+	for b := range fn.Returns() {
+		for _, res := range b.Control().(*ir.Return).Results {
+			if typeutil.MaybePointerLike(res.Type()) {
+				add(res)
+			}
+		}
+	}
+	call := func(c *ir.Call) {
+		calls[c] = true
+		if _, ok := c.Call.Value.(*ir.Builtin); ok && len(c.Call.Args) > 0 {
+			add(c.Call.Args[0])
+		}
+	}
+	for len(queue) > 0 {
+		v := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		switch v := v.(type) {
+		case *ir.Call:
+			call(v)
+		case *ir.Extract:
+			switch tuple := v.Tuple.(type) {
+			case *ir.Call:
+				call(tuple)
+			case *ir.TypeSwitch:
+				add(tuple.Tag)
+			}
+		case *ir.Phi:
+			for _, e := range v.Edges {
+				add(e)
+			}
+		case *ir.Convert:
+			add(v.X)
+		case *ir.SliceToArrayPointer:
+			add(v.X)
+		case *ir.Slice:
+			add(v.X)
+		case *ir.ChangeType:
+			add(v.X)
+		case *ir.MultiConvert:
+			add(v.X)
+		case *ir.MakeInterface:
+			add(v.X)
+		case *ir.ChangeInterface:
+			add(v.X)
+		case *ir.TypeAssert:
+			add(v.X)
+		case *ir.MapLookup:
+			add(v.X)
+		}
+	}
+	return calls
 }
 
 type lattice struct{}

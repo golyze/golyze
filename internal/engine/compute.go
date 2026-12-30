@@ -188,6 +188,9 @@ func (c *computation) run() error {
 			return nil, false
 		},
 	}
+	if c.store != nil {
+		settings.Answers, settings.KeepAnswers = c.answers, c.keepAnswers
+	}
 	importers := newImportersOfUnparsed(c.order, c.linted, c.state)
 	for {
 		misses := c.next(importers.compute())
@@ -216,7 +219,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 			}
 		}
 		switch {
-		case ready && (valid(st.entry, depRefs(p, c.state)) || c.cut.validThroughRefs(p)) && c.cut.stillShown(st.entry):
+		case ready && (valid(st.entry, depRefs(p, c.state)) || c.cut.validThroughRefs(p)) && c.cut.stillShown(st.entry) && c.cut.stillRead(st.entry):
 			st.decided = true
 			st.surface, st.facts, st.outcome = st.entry.Surface, st.entry.Facts, st.entry.outcome
 			c.configs.relevel(st.outcome.Issues, p)
@@ -407,6 +410,9 @@ func (c *computation) finish(p *load.Package, f driver.Finished) finished {
 	if !f.Skipped {
 		c.ft.verify(hashedFiles(p, c.g, c.goModInKey), f.Unit.Texts)
 	}
+	for _, d := range f.Asked {
+		c.ft.verify(hashedFiles(d, c.g, c.goModInKey), nil)
+	}
 	st := c.state[p]
 	st.pruned, st.deps = f.Pruned, f.Kept
 	st.unparsed = !f.Skipped && (f.Unit.Types == nil || len(f.Unit.ParseErrors) > 0)
@@ -500,6 +506,10 @@ func (c *computation) settle(p *load.Package, f finished, out outcome) {
 		return
 	}
 	e := pkgEntry{Deps: depRefs(p, c.state), Surface: st.surface, Facts: st.facts, Headers: p.Built().Headers}
+	var read bool
+	if e.Bodies, read = c.cut.bodies(f.Asked); !read {
+		return
+	}
 	e.Shown = c.cut.shown(p, f.Unit, out.Issues, out.Unshown)
 	// A finding that golyze cannot show is an error at another level.
 	if _, outside := c.configs.outside.Load(p); outside || len(out.Unshown) > 0 {

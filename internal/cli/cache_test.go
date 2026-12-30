@@ -174,8 +174,9 @@ func TestCacheRemoval(t *testing.T) {
 	for _, e := range entries {
 		kinds = append(kinds, e.Name())
 	}
+	// The module has no dependency for which "answers" would be stored.
 	if want := []string{"_cgo", "dirnames", "golyze-trim.txt", "headers", "listing", "pkg", "run", "worker"}; !slices.Equal(kinds, want) {
-		t.Errorf("one run stored %q, want each kind of entry, %q", kinds, want)
+		t.Errorf("one run stored %q, want each other kind of entry, %q", kinds, want)
 	}
 
 	// The binaries used last stay, and are not built again.

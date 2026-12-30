@@ -273,6 +273,18 @@ func (prog *Program) CreatePackage(pkg *types.Package, files []*ast.File, info *
 	return p
 }
 
+// Declare adds a member for obj, an object of the package that none of its
+// files declares, as CreatePackage does for the objects of a package without
+// syntax. It comes before Build. The new member is not among p.Functions.
+func (p *Package) Declare(obj types.Object) {
+	if p.values[obj] != nil {
+		return
+	}
+	n := len(p.Functions)
+	memberFromObject(p, obj, nil, "")
+	p.Functions = p.Functions[:n]
+}
+
 // printMu serializes printing of Packages/Functions to stdout.
 var printMu sync.Mutex
 

@@ -16,7 +16,6 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
-	"golang.org/x/tools/go/ast/inspector"
 )
 
 var SCAnalyzer = lint.InitializeAnalyzer(&lint.Analyzer{
@@ -115,20 +114,18 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	var tfn types.Object
-	stack := 0
-
-	checkIdentObj := func(sel *ast.SelectorExpr) bool {
+	checkIdentObj := func(sel *ast.SelectorExpr) {
 		obj := pass.TypesInfo.ObjectOf(sel.Sel)
 
 		if obj_, ok := obj.(*types.Func); ok {
 			obj = obj_.Origin()
 		}
 		if obj.Pkg() == nil {
-			return true
+			return
 		}
 		if obj.Pkg() == pass.Pkg {
 			// A package is allowed to use its own deprecated objects
-			return true
+			return
 		}
 
 		// A package "foo" has two related packages "foo_test" and "foo.test", for external tests and the package main
@@ -137,15 +134,15 @@ func run(pass *analysis.Pass) (any, error) {
 
 		if strings.TrimSuffix(pass.Pkg.Path(), "_test") == obj.Pkg().Path() {
 			// foo_test (the external tests of foo) can use objects from foo.
-			return true
+			return
 		}
 		if strings.TrimSuffix(pass.Pkg.Path(), ".test") == obj.Pkg().Path() {
 			// foo.test (the main package of foo's tests) can use objects from foo.
-			return true
+			return
 		}
 		if strings.TrimSuffix(pass.Pkg.Path(), ".test") == strings.TrimSuffix(obj.Pkg().Path(), "_test") {
 			// foo.test (the main package of foo's tests) can use objects from foo's external tests.
-			return true
+			return
 		}
 
 		node := ast.Node(sel)
@@ -155,54 +152,46 @@ func run(pass *analysis.Pass) (any, error) {
 		if depr, ok := deprs.Object(obj); ok {
 			handleDeprecation(depr, node, code.SelectorName(pass, sel), obj.Pkg(), tfn)
 		}
-		return true
 	}
 
-	fn := func(node ast.Node, push bool) bool {
-		if !push {
-			stack--
-			return false
-		}
-		stack++
-		if stack == 1 {
-			tfn = nil
-		}
-		if fn, ok := node.(*ast.FuncDecl); ok {
-			tfn = pass.TypesInfo.ObjectOf(fn.Name)
-		}
-
+	fn := func(node ast.Node) {
 		switch v := node.(type) {
+		case *ast.File:
+			tfn = nil
+
+		case *ast.FuncDecl:
+			tfn = pass.TypesInfo.ObjectOf(v.Name)
+
 		// FIXME(dh): this misses dot-imported objects
 		case *ast.SelectorExpr:
-			return checkIdentObj(v)
+			checkIdentObj(v)
 
 		case *ast.CompositeLit:
 			litType := pass.TypesInfo.Types[v.Type]
 			if !litType.IsType() {
 				// This is probably unreachable.
-				return true
+				return
 			}
 			if _, ok := litType.Type.Underlying().(*types.Struct); !ok {
 				// We don't want to look at expressions in map initializers, for
 				// example.
-				return true
+				return
 			}
 			for _, elt := range v.Elts {
 				kv, ok := elt.(*ast.KeyValueExpr)
 				if !ok {
-					return true
+					return
 				}
 				key, ok := kv.Key.(*ast.Ident)
 				if !ok {
 					// This is probably unreachable, since we're looking at keys
 					// in a struct initializer.
-					return true
+					return
 				}
 				sel := &ast.SelectorExpr{X: v.Type, Sel: key}
 				checkIdentObj(sel)
 			}
 		}
-		return true
 	}
 
 	fn2 := func(node ast.Node) {
@@ -240,7 +229,7 @@ func run(pass *analysis.Pass) (any, error) {
 			handleDeprecation(depr, spec.Path, path, imp, nil)
 		}
 	}
-	pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).Nodes(nil, fn)
+	code.Preorder(pass, fn, (*ast.File)(nil), (*ast.FuncDecl)(nil), (*ast.SelectorExpr)(nil), (*ast.CompositeLit)(nil))
 	code.Preorder(pass, fn2, (*ast.ImportSpec)(nil))
 	return nil, nil
 }

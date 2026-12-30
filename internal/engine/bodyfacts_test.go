@@ -180,17 +180,45 @@ func TestModuleBodyFacts(t *testing.T) {
 	}
 }
 
-// TestModuleBodyFactsMatchUncached edits only function bodies, in a package
-// that a imports and in one that it does not, and alternates between a and the
-// whole module. Each run through the cache must report as one without.
-func TestModuleBodyFactsMatchUncached(t *testing.T) {
-	const wTest = "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { Stop() }\n"
-	for _, tests := range []bool{false, true} {
-		dir, cacheDir := t.TempDir(), t.TempDir()
-		writeTree(t, dir, bodyTree)
-		if tests {
-			writeTree(t, dir, map[string]string{"w/w_test.go": wTest})
+// otherModule returns files with the packages w and x in a module of their own,
+// which the main one replaces by a directory, or has vendored.
+func otherModule(files map[string]string, vendored bool) map[string]string {
+	out := map[string]string{}
+	at := "dep/"
+	if vendored {
+		at = "vendor/example.com/dep/"
+		out["vendor/modules.txt"] = "# example.com/dep v1.0.0\n## explicit; go 1.27\nexample.com/dep/w\nexample.com/dep/x\n"
+	}
+	for name, src := range files {
+		if strings.HasPrefix(name, "w/") || strings.HasPrefix(name, "x/") {
+			name = at + name
 		}
+		out[name] = strings.NewReplacer("example.com/m/w", "example.com/dep/w", "example.com/m/x", "example.com/dep/x").Replace(src)
+	}
+	out["go.mod"] += "\nrequire example.com/dep v1.0.0\n"
+	if !vendored {
+		out["go.mod"] += "\nreplace example.com/dep => ./dep\n"
+		out["dep/go.mod"] = "module example.com/dep\n\ngo 1.27\n"
+	}
+	return out
+}
+
+// TestBodyFactsMatchUncached edits only function bodies, in a package that a
+// imports and in one that it does not, and alternates between a and the whole
+// module. Each run through the cache must report as one without.
+func TestBodyFactsMatchUncached(t *testing.T) {
+	same := func(files map[string]string) map[string]string { return files }
+	for name, place := range map[string]func(map[string]string) map[string]string{
+		"in the module": same,
+		"in the module, with tests": func(files map[string]string) map[string]string {
+			files = maps.Clone(files)
+			files["w/w_test.go"] = "package w\n\nimport \"testing\"\n\nfunc TestW(t *testing.T) { Stop() }\n"
+			return files
+		},
+		"in another module": func(files map[string]string) map[string]string { return otherModule(files, false) },
+		"vendored":          func(files map[string]string) map[string]string { return otherModule(files, true) },
+	} {
+		dir, cacheDir := t.TempDir(), t.TempDir()
 		for i, step := range []struct {
 			file, old, new string
 			// finds is what a has no more, or once more.
@@ -213,7 +241,7 @@ func TestModuleBodyFactsMatchUncached(t *testing.T) {
 				}
 			}
 			for _, edit := range []map[string]string{src, bodyTree} {
-				writeTree(t, dir, edit)
+				writeTree(t, dir, place(edit))
 				want := slices.Clone(bodyFindings)
 				if step.finds != "" && edit[step.file] != bodyTree[step.file] {
 					want = slices.DeleteFunc(want, func(s string) bool { return strings.HasSuffix(s, step.finds) })
@@ -223,7 +251,7 @@ func TestModuleBodyFactsMatchUncached(t *testing.T) {
 				for _, pattern := range []string{"./a", "./..."} {
 					got, _ := cachetest.Check(t, pattern, cacheDir, func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, pattern) })
 					if !slices.Equal(got, want) {
-						t.Errorf("tests %t, step %d, %s: got %q, want %q", tests, i, pattern, got, want)
+						t.Errorf("%s, step %d, %s: got %q, want %q", name, i, pattern, got, want)
 					}
 				}
 			}

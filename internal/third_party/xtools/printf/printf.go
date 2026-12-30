@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/golyze/golyze/internal/importuse"
 	"github.com/golyze/golyze/internal/third_party/xtools/internal/analyzerutil"
 	"github.com/golyze/golyze/internal/third_party/xtools/internal/astutil"
 	"github.com/golyze/golyze/internal/third_party/xtools/internal/fmtstr"
@@ -113,7 +114,9 @@ func run(pass *analysis.Pass) (any, error) {
 		funcs: make(map[types.Object]Kind),
 	}
 	findPrintLike(pass, res)
-	checkCalls(pass, res)
+	if !importuse.Apart(pass.Files) {
+		checkCalls(pass, res) // else only the facts are read
+	}
 	return res, nil
 }
 
@@ -677,9 +680,13 @@ func callKind(pass *analysis.Pass, obj types.Object, res *Result) Kind {
 			// imported wrappers
 			// Facts are associated with generic declarations, not instantiations.
 			obj = origin(obj)
-			var fact isWrapper
-			if pass.ImportObjectFact(obj, &fact) {
-				kind = fact.Kind
+			// Only functions with a final "args ...any" have facts, and most
+			// calls are of others (golyze).
+			if sig, ok := obj.Type().Underlying().(*types.Signature); ok {
+				var fact isWrapper
+				if _, args := formatArgsParams(sig); args != nil && pass.ImportObjectFact(obj, &fact) {
+					kind = fact.Kind
+				}
 			}
 		}
 		res.funcs[obj] = kind // cache

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/golyze/golyze/internal/load"
 )
@@ -26,11 +27,34 @@ type bodySyntax struct {
 	never map[string]bool
 	// methods has the names of each type's methods.
 	methods map[string]map[string]bool
-	// seesModule: the package imports another one of the main module, so that
+	// seesOthers: the package imports one that is not of the standard library, so that
 	// a method it calls can be of a type there.
-	seesModule bool
+	seesOthers bool
 	// byName: ctrlflow knows functions of this package by their names.
 	byName bool
+	// apart finds out about other functions than the one that is read, where files
+	// have no functions: whether one of that name in the package may never return, or,
+	// with dep, that function of another package.
+	apart func(dep *load.Package, name string) bool
+}
+
+// neverReturns reports whether a function or method of the package that is called name
+// may never return.
+func (s *bodySyntax) neverReturns(name string) bool {
+	if s.apart != nil {
+		return s.apart(nil, name)
+	}
+	return s.never[name]
+}
+
+func (s *bodySyntax) importNeverReturns(dep *load.Package, name string) bool {
+	switch {
+	case dep.Standard:
+		return stdNeverReturns[dep.PkgPath+"."+name]
+	case s.apart != nil:
+		return s.apart(dep, name)
+	}
+	return true
 }
 
 // stdNeverReturns has the functions of the standard library that never return,
@@ -82,7 +106,7 @@ func newBodySyntax(p *load.Package, files []*ast.File) *bodySyntax {
 			if dep == nil {
 				continue
 			}
-			s.seesModule = s.seesModule || inMainModule(dep)
+			s.seesOthers = s.seesOthers || !dep.Standard
 			switch {
 			case spec.Name == nil:
 				names[p.Stated(path).Name] = dep
@@ -141,12 +165,14 @@ func receiverType(fd *ast.FuncDecl) string {
 type function struct {
 	decl *ast.FuncDecl
 	file *ast.File
-	// local has the names declared in it, found when first asked for.
+	// local has the names declared in it, found when first asked for: several analyzers
+	// can ask about a function of another module at once.
 	local map[string]bool
+	once  sync.Once
 }
 
 func (f *function) declares(name string) bool {
-	if f.local == nil {
+	f.once.Do(func() {
 		f.local = map[string]bool{}
 		add := func(ids ...*ast.Ident) {
 			for _, id := range ids {
@@ -176,7 +202,7 @@ func (f *function) declares(name string) bool {
 			}
 			return true
 		})
-	}
+	})
 	return f.local[name]
 }
 
@@ -476,9 +502,14 @@ func (s *bodySyntax) notBasic(t ast.Expr, depth int) bool {
 // may be: a result that some return gives a nil, or a pointer from memory that
 // may hold one, is none of those, and importers assume as much of it anyway.
 func (s *bodySyntax) mayNotBeNil(f *function) bool {
+	return slices.Contains(s.openResults(f), true)
+}
+
+// openResults has for each result of f whether it is why mayNotBeNil holds.
+func (s *bodySyntax) openResults(f *function) []bool {
 	fd := f.decl
 	if fd.Type.Results == nil {
-		return false
+		return nil
 	}
 	var open, converts []bool
 	for _, r := range fd.Type.Results.List {
@@ -504,7 +535,7 @@ func (s *bodySyntax) mayNotBeNil(f *function) bool {
 			}
 		}
 	})
-	return slices.Contains(open, true)
+	return open
 }
 
 // mayNotBeNilAmong has the declared functions that mayNotBeNil holds for.
@@ -736,9 +767,9 @@ func (s *bodySyntax) stops(n ast.Node) (yes bool) {
 		case *ast.CallExpr:
 			switch fun := callee(n).(type) {
 			case *ast.Ident:
-				yes = yes || s.never[fun.Name]
+				yes = yes || s.neverReturns(fun.Name)
 			case *ast.SelectorExpr:
-				yes = yes || s.never[fun.Sel.Name]
+				yes = yes || s.neverReturns(fun.Sel.Name)
 			}
 		}
 		return !yes
@@ -770,23 +801,22 @@ func callee(c *ast.CallExpr) ast.Expr {
 }
 
 // mayNotReturn reports whether a call may be to a function that never returns.
-// Those of other modules have no such fact, so only the standard library's,
-// this module's and a method of a type that is not known here are.
+// A method of a type that is not known here may be one.
 func (s *bodySyntax) mayNotReturn(f *function, c *ast.CallExpr) bool {
 	switch fun := callee(c).(type) {
 	case *ast.Ident:
-		return fun.Name == "panic" || s.never[fun.Name] || s.dot[f.file]
+		return fun.Name == "panic" || s.neverReturns(fun.Name) || s.dot[f.file]
 	case *ast.SelectorExpr:
 		name := fun.Sel.Name
 		if x, ok := fun.X.(*ast.Ident); ok {
 			if dep := s.imports[f.file][x.Name]; dep != nil && !f.declares(x.Name) {
-				return inMainModule(dep) || dep.Standard && stdNeverReturns[dep.PkgPath+"."+name]
+				return s.importNeverReturns(dep, name)
 			}
 			if r := f.decl.Recv; r != nil && len(r.List) == 1 && len(r.List[0].Names) == 1 && r.List[0].Names[0].Name == x.Name && s.methods[receiverType(f.decl)][name] {
-				return s.never[name]
+				return s.neverReturns(name)
 			}
 		}
-		return s.seesModule || s.never[name] || stdNeverMethods[name]
+		return s.seesOthers || stdNeverMethods[name] || s.neverReturns(name)
 	}
 	return false
 }

@@ -195,7 +195,12 @@ func TestGoRuleFactNameTaken(t *testing.T) {
 // exported or its type encodes itself.
 func TestKnownFactsEncodeWhole(t *testing.T) {
 	// inline reads rhsObj only in the package that declares the constant.
-	own := map[string]bool{"inline *inline.goFixInlineConstFact.rhsObj": true}
+	own := map[string]bool{
+		"inline *inline.goFixInlineConstFact.rhsObj": true,
+		// Set only in the fact that nilness hands over to be filled in, never in one that it exports.
+		"nilness *nilness.nilnessFact.one":   true,
+		"nilness *nilness.nilnessFact.rough": true,
+	}
 	encoders := []reflect.Type{reflect.TypeFor[gob.GobEncoder](), reflect.TypeFor[encoding.BinaryMarshaler]()}
 	var check func(at string, typ reflect.Type, seen map[reflect.Type]bool)
 	check = func(at string, typ reflect.Type, seen map[reflect.Type]bool) {

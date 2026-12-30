@@ -53,16 +53,12 @@ func run(pass *analysis.Pass) (any, error) {
 			return
 		}
 		labels := map[types.Object]ast.Stmt{}
-		ast.Inspect(body, func(node ast.Node) bool {
-			label, ok := node.(*ast.LabeledStmt)
-			if !ok {
-				return true
-			}
+		for node := range code.Within(pass, body, (*ast.LabeledStmt)(nil)) {
+			label := node.(*ast.LabeledStmt)
 			labels[pass.TypesInfo.ObjectOf(label.Label)] = label.Stmt
-			return true
-		})
+		}
 
-		ast.Inspect(body, func(node ast.Node) bool {
+		check := func(node ast.Node) bool {
 			var loop ast.Node
 			var body *ast.BlockStmt
 			switch node := node.(type) {
@@ -152,7 +148,13 @@ func run(pass *analysis.Pass) (any, error) {
 				report.Report(pass, unconditionalExit, "the surrounding loop is unconditionally terminated")
 			}
 			return true
-		})
+		}
+		var skip token.Pos
+		for loop := range code.Within(pass, body, (*ast.ForStmt)(nil), (*ast.RangeStmt)(nil)) {
+			if loop.Pos() >= skip && !check(loop) {
+				skip = loop.End()
+			}
+		}
 	}
 	code.Preorder(pass, fn, (*ast.FuncDecl)(nil), (*ast.FuncLit)(nil))
 	return nil, nil

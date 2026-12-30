@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -50,6 +51,9 @@ var syntaxField = func() reflect.StructField {
 	return f
 }()
 
+// noReturnType is the type of ctrlflow's fact.
+var noReturnType = reflect.TypeOf(ctrlflow.Analyzer.FactTypes[0]).Elem()
+
 func init() { Analyzer.Run = run }
 
 // skipBodies turns skipGenerated off for the test that compares facts.
@@ -68,9 +72,24 @@ func run(pass *analysis.Pass) (any, error) {
 	cfgs := pass.ResultOf[ctrlflow.Analyzer].(*ctrlflow.CFGs)
 	prog := ir.NewProgram(pass.Fset, ir.GlobalDebug)
 	prog.SetNoReturn(cfgs.NoReturn)
+	if importuse.Apart(pass.Files) {
+		// ctrlflow knows of the others in the package only when they are called in a
+		// statement of their own, and of all when it sees the package.
+		prog.SetNoReturn(func(fn *types.Func) bool {
+			return cfgs.NoReturn(fn) || fn.Pkg() == pass.Pkg && pass.ImportObjectFact(fn, reflect.New(noReturnType).Interface().(analysis.Fact))
+		})
+	}
 
 	used := importuse.Referenced(pass)
-	for _, p := range pass.Pkg.Imports() {
+	imports := pass.Pkg.Imports()
+	for p := range used {
+		// The files of a function that is analyzed apart from its package can refer to
+		// an import that the check of the rest of the package went without.
+		if !slices.Contains(imports, p) {
+			imports = append(slices.Clip(imports), p)
+		}
+	}
+	for _, p := range imports {
 		if p == types.Unsafe {
 			// Its scope holds builtins, which only types.Unsafe may.
 			prog.CreatePackage(p, nil, nil, true)
@@ -88,6 +107,9 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 
 	irpkg := prog.CreatePackage(pass.Pkg, pass.Files, pass.TypesInfo, false)
+	for _, obj := range importuse.Undeclared(pass) {
+		irpkg.Declare(obj)
+	}
 	if skipBodies {
 		skipGenerated(pass, irpkg)
 	}

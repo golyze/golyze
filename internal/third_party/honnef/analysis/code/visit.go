@@ -26,7 +26,9 @@ func Cursor(pass *analysis.Pass) inspector.Cursor {
 }
 
 func Preorder(pass *analysis.Pass, fn func(ast.Node), types ...ast.Node) {
-	pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).Preorder(types, fn)
+	for n := range preorder(pass, types) {
+		fn(n)
+	}
 }
 
 func PreorderStack(pass *analysis.Pass, fn func(ast.Node, []ast.Node), types ...ast.Node) {
@@ -64,18 +66,11 @@ func Matches(pass *analysis.Pass, qs ...pattern.Pattern) iter.Seq2[ast.Node, *pa
 					}
 				}
 			} else {
-				ins := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
-				fn := func(node ast.Node, push bool) bool {
-					if !push {
-						return true
+				for node := range preorder(pass, q.EntryNodes) {
+					if m, ok := Match(pass, q, node); ok && !yield(node, m) {
+						return
 					}
-
-					if m, ok := Match(pass, q, node); ok {
-						return yield(node, m)
-					}
-					return true
 				}
-				ins.Nodes(q.EntryNodes, fn)
 			}
 		}
 	}
@@ -119,11 +114,16 @@ func CouldMatchAny(pass *analysis.Pass, qs ...pattern.Pattern) bool {
 			}
 			return true
 		case pattern.IndexSymbol:
+			var obj types.Object
 			if node.Type == "" {
-				return index.Object(node.Path, node.Ident) != nil
+				obj = index.Object(node.Path, node.Ident)
 			} else {
-				return index.Selection(node.Path, node.Type, node.Ident) != nil
+				obj = index.Selection(node.Path, node.Type, node.Ident)
 			}
+			if fn, ok := obj.(*types.Func); ok {
+				return index.Used(fn) // golyze: to import its package is not enough
+			}
+			return obj != nil // a type may be there under another name
 		default:
 			panic(fmt.Sprintf("internal error: unexpected type %T", node))
 		}

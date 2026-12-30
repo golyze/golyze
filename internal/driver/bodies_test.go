@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -264,27 +263,24 @@ func pairs(kv []string) { if len(kv)%2 != 0 { panic("odd") } }
 type List []string
 `
 
+// shapeFiles is a module with bodyShapes and packages that it calls.
+var shapeFiles = map[string]string{
+	"go.mod":           "module example.com/m\n\ngo 1.27\n",
+	"shapes/s.go":      bodyShapes,
+	"shapes/s_test.go": "package shapes\n\nvar forTests int\n",
+	"printer/p.go":     "package printer\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(f string, a ...any) }\n\ntype std struct{}\n\nfunc (std) Logf(f string, a ...any) { fmt.Printf(f, a...) }\n\nvar Std Logger = std{}\n\nfunc Use() { var l Logger = std{}; l.Logf(\"\") }\n",
+	"below/b.go":       "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\n\ntype E struct{}\n\nfunc (*E) Error() string { return \"\" }\n\nfunc NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\n",
+	"dot/d.go":         "package dot\n\nfunc DotStop() { panic(1) }\n",
+	"cmd/main.go":      "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
+}
+
 // TestTrimmedFacts compares the facts about dependencies from the bodies that
 // are left of them, and those taken from a root that has its tests too, with
 // the facts of checking every body: on bodyShapes, and on golyze itself.
 func TestTrimmedFacts(t *testing.T) {
 	shapes := t.TempDir()
-	for name, src := range map[string]string{
-		"go.mod":           "module example.com/m\n\ngo 1.27\n",
-		"shapes/s.go":      bodyShapes,
-		"shapes/s_test.go": "package shapes\n\nvar forTests int\n",
-		"printer/p.go":     "package printer\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(f string, a ...any) }\n\ntype std struct{}\n\nfunc (std) Logf(f string, a ...any) { fmt.Printf(f, a...) }\n\nvar Std Logger = std{}\n\nfunc Use() { var l Logger = std{}; l.Logf(\"\") }\n",
-		"below/b.go":       "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\n\ntype E struct{}\n\nfunc (*E) Error() string { return \"\" }\n\nfunc NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\n",
-		"dot/d.go":         "package dot\n\nfunc DotStop() { panic(1) }\n",
-		"cmd/main.go":      "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
-	} {
-		path := filepath.Join(shapes, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	for name, src := range shapeFiles {
+		writeFile(t, filepath.Join(shapes, name), src)
 	}
 	for _, tc := range []struct {
 		name, dir, main string

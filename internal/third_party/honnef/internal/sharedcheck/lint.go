@@ -22,10 +22,14 @@ import (
 
 func CheckRangeStringRunes(pass *analysis.Pass) (any, error) {
 	for _, fn := range pass.ResultOf[buildir.Analyzer].(*buildir.IR).SrcFuncs {
-		cb := func(node ast.Node) bool {
-			rng, ok := node.(*ast.RangeStmt)
-			if !ok || !astutil.IsBlank(rng.Key) {
-				return true
+		source := fn.Source()
+		if source == nil {
+			continue
+		}
+		for node := range code.Within(pass, source, (*ast.RangeStmt)(nil)) {
+			rng := node.(*ast.RangeStmt)
+			if !astutil.IsBlank(rng.Key) {
+				continue
 			}
 
 			v, _ := fn.ValueForExpr(rng.X)
@@ -33,26 +37,26 @@ func CheckRangeStringRunes(pass *analysis.Pass) (any, error) {
 			// Check that we're converting from string to []rune
 			val, _ := v.(*ir.Convert)
 			if val == nil {
-				return true
+				continue
 			}
 			Tsrc, ok := typeutil.CoreType(val.X.Type()).(*types.Basic)
 			if !ok || Tsrc.Kind() != types.String {
-				return true
+				continue
 			}
 			Tdst, ok := typeutil.CoreType(val.Type()).(*types.Slice)
 			if !ok {
-				return true
+				continue
 			}
 			TdstElem, ok := types.Unalias(Tdst.Elem()).(*types.Basic)
 			if !ok || TdstElem.Kind() != types.Int32 {
-				return true
+				continue
 			}
 
 			// Check that the result of the conversion is only used to
 			// range over
 			refs := val.Referrers()
 			if refs == nil {
-				return true
+				continue
 			}
 
 			// Expect two refs: one for obtaining the length of the slice,
@@ -67,15 +71,10 @@ func CheckRangeStringRunes(pass *analysis.Pass) (any, error) {
 				// loop with index increments and slice accesses. We'd
 				// have to look at the associated AST node to check that
 				// it's a range statement.
-				return true
+				continue
 			}
 
 			pass.Reportf(rng.Pos(), "should range over string, not []rune(string)")
-
-			return true
-		}
-		if source := fn.Source(); source != nil {
-			ast.Inspect(source, cb)
 		}
 	}
 	return nil, nil

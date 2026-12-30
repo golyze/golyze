@@ -37,19 +37,28 @@ copies:
     version: v0.8.2
     files:
       analysis/code/code.go:
-        change: MayHaveSideEffects also takes a function that says what is pure.
+        change: MayHaveSideEffects also takes a function that says what is pure. Apart is new.
       analysis/code/visit.go:
-        change: Match uses a matcher that found nothing again.
+        change: >-
+          Match uses a matcher that found nothing again. Preorder and Matches go over the lists
+          of nodes.go, and Matches leaves out a pattern whose function the package does not use.
       analysis/facts/deprecated/deprecated.go:
         change: Analyzer takes the facts from Lazy, which also says which packages belong to a module.
       analysis/facts/nilness/nilness.go:
-        change: Collects the facts on first use.
+        change: >-
+          Reads each fact when it is asked for, and finds out about a callee only when a
+          result of the caller depends on it, and about an unexported function only when a
+          check asks. A fact to import says how much of it matters.
       analysis/facts/purity/purity.go:
         change: Analyzer takes the facts from Lazy.
       analysis/report/report.go:
         change: Does not count the output of cgo as generated when it leaves out generated files.
       go/ir/builder.go:
         change: Leaves out the initializers that Package.SkipInit names.
+      go/ir/create.go:
+        change: Adds Package.Declare.
+      go/ir/source.go:
+        change: EnclosingFunction looks in the list of functions first.
       go/ir/ssa.go:
         change: Adds Package.SkipInit.
       go/types/typeutil/typeparams.go:
@@ -58,18 +67,33 @@ copies:
         change: >-
           Leaves a declaration whose expression does not type-check on its own, where upstream
           panics, and one whose expression is a generic function without type arguments.
+          CheckRangeStringRunes goes over the lists of analysis/code/nodes.go.
       internal/xtools-internal/typesinternal/typeindex/typeindex.go:
         change: An index can forward to the one of golang.org/x/tools.
       pattern/match.go:
-        change: Makes the bindings on first use, can be used again after Reset, and finds fields and symbols with less work.
+        change: Makes the bindings on first use, can be used again after Reset, and finds fields, operators, calls and symbols with less work.
       simple/s1011/s1011.go:
         change: Uses purity.Lazy.
+      simple/s1019/s1019.go:
+        change: Tries the patterns on calls of make only.
+      simple/s1029/s1029.go:
+        change: Requires inspect, for the lists of analysis/code/nodes.go.
+      simple/s1032/s1032.go:
+        change: Leaves out a package that does not use sort.Sort.
       staticcheck/sa1006/sa1006.go:
         change: Its fix reaches to the place where that of govet's printf inserts text.
       staticcheck/sa1016/sa1016.go:
         change: Offers no fix that leaves the call without signals, and SIGTERM only for Notify.
       staticcheck/sa1019/sa1019.go:
-        change: Uses deprecated.Lazy.
+        change: Uses deprecated.Lazy, and looks at the nodes it has a case for only.
+      staticcheck/sa4004/sa4004.go:
+        change: Goes over the lists of analysis/code/nodes.go.
+      staticcheck/sa4006/sa4006.go:
+        change: Goes over the lists of analysis/code/nodes.go.
+      staticcheck/sa4008/sa4008.go:
+        change: Goes over the lists of analysis/code/nodes.go.
+      staticcheck/sa4009/sa4009.go:
+        change: Goes over the lists of analysis/code/nodes.go.
       staticcheck/sa4013/sa4013.go:
         change: >-
           Offers the removal of the double negation first, and keeps the parentheses of the
@@ -78,10 +102,17 @@ copies:
         change: Uses purity.Lazy.
       staticcheck/sa4018/sa4018.go:
         change: Uses purity.Lazy.
+      staticcheck/sa5012/sa5012.go:
+        change: Reads the fact about a parameter only when the argument has an odd length.
+      staticcheck/sa4032/sa4032.go:
+        change: Tries the patterns on binary expressions only.
+      staticcheck/sa6003/sa6003.go:
+        change: Requires inspect, for the lists of analysis/code/nodes.go.
     own:
       GOLYZE.md: About the copy.
-      analysis/facts/deprecated/lazy.go: The deprecation facts, collected on first use.
-      analysis/facts/purity/lazy.go: The purity facts, collected on first use.
+      analysis/code/nodes.go: The nodes of a package by type, which the checks share.
+      analysis/facts/deprecated/lazy.go: The deprecation facts, read when a check asks for one.
+      analysis/facts/purity/lazy.go: The purity facts, read when a check asks for one.
       golyze/typeindex/typeindex.go: Exposes the type index that the checks share.
 
   staticcheck:
@@ -217,6 +248,7 @@ copies:
       testdata/redundanttype/go1.21/GenericInstance/generic.go.golden: Its fixes.
       testdata/redundanttype/go1.27/GenericMethod/generic.go: Test data of the same for generic methods.
       testdata/redundanttype/go1.27/GenericMethod/generic.go.golden: Its fixes.
+      nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.
       testdata/qf1012/go1.0/Ellipsis/ellipsis.go: Test data of QF1012 for calls with `...`.
@@ -281,7 +313,7 @@ copies:
           the internal packages.
       printf/printf.go:
         from: [go/analysis/passes/printf/printf.go]
-        change: Finds the implementations of interface methods only when a wrapper needs them.
+        change: Finds the implementations of interface methods only when a wrapper needs them, and checks no calls in a function that is analyzed for its fact. Asks for the fact of a function only when its last parameter is an ...any.
       printf/types.go:
         from: [go/analysis/passes/printf/types.go]
         change: Imports the copy of typeparams.

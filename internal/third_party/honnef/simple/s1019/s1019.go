@@ -44,6 +44,9 @@ var (
 
 func run(pass *analysis.Pass) (any, error) {
 	fn := func(node ast.Node) {
+		if id, ok := ast.Unparen(node.(*ast.CallExpr).Fun).(*ast.Ident); !ok || id.Name != "make" {
+			return // as the patterns say, but faster (golyze)
+		}
 		if pass.Pkg.Path() == "runtime_test" && filepath.Base(pass.Fset.Position(node.Pos()).Filename) == "map_test.go" {
 			// special case of runtime tests testing map creation
 			return
