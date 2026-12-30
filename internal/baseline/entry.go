@@ -32,7 +32,7 @@ type Entry struct {
 const testMark = " [test]"
 
 // String writes the entry as judgments have it, such as
-// `internal/db:(*Client).Close:errcheck/unchecked-error`. An import path has
+// `internal/db:(*Client).Close:local/errcheck`. An import path has
 // neither a colon nor a space, and a rule ID no colon.
 func (e Entry) String() string {
 	dir := e.Dir
