@@ -620,6 +620,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	if c.edits, err = edits(); err != nil {
 		return nil, err
 	}
+	c.edits.Checked = before.checked(tree)
 	added, existing := changed.Match(diff, c.edits, tree, now.Issues, before.Issues, c.unchecked, text)
 	if old, fewer := into.shownBefore(before, tree); fewer {
 		// Of the old findings alone, so that a new one cannot take the place of one.
@@ -1042,6 +1043,23 @@ type findings struct {
 	Part *engine.Part
 	// Slow says that the process had too little memory.
 	Slow *memory.Slow
+}
+
+// checked returns a function that reports whether the run linted a file, by its path in
+// the working tree: not in a module that it did not have, nor in a package that did not
+// type-check.
+func (f *findings) checked(tree *changed.Tree) func(file string) bool {
+	untyped := map[string]bool{}
+	for _, name := range f.Untyped {
+		untyped[name] = true
+	}
+	return func(file string) bool {
+		at := tree.Path(file)
+		return !untyped[at] && slices.ContainsFunc(f.ModuleDirs, func(module string) bool {
+			dir, err := filepath.Rel(module, filepath.Dir(at))
+			return err == nil && filepath.IsLocal(dir) && baseline.InModule(module, filepath.ToSlash(dir))
+		})
+	}
 }
 
 // lintBefore lints the state before the change in a golyze of its own,
