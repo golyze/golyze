@@ -22,10 +22,16 @@ type Renamed struct {
 	Old, New Entry
 }
 
-// Hint is the line about it, with the command that takes the violations along.
+// RecordsWhenSame says how to record some findings when the command by itself would compare
+// with another commit than the run, and could record or refuse others.
+func RecordsWhenSame(them string) string {
+	return UpdateCommand + " records " + them + " when it compares with the same commit as this run"
+}
+
+// Hint is the line about it, with the command that takes the violations along, or "".
 func (g Renamed) Hint(command string) string {
 	if g.Old.Older() {
-		return "the record has " + g.Old.Decl + " without its file, as an older golyze wrote it. Run: " + command
+		return "the record has " + g.Old.Decl + " without its file, as an older golyze wrote it. " + orWhenSame("Run: ", command, "it with its file")
 	}
 	from, decl := g.Old.Dir, g.Old.Decl
 	if g.Old.File != "" {
@@ -33,7 +39,14 @@ func (g Renamed) Hint(command string) string {
 	} else if from == "." {
 		from = "the package at the module root"
 	}
-	return decl + " is gone from " + from + ". If you renamed or moved it, run: " + command
+	return decl + " is gone from " + from + ". If you renamed or moved it, " + orWhenSame("run: ", command, "it under the new name")
+}
+
+func orWhenSame(run, command, it string) string {
+	if command == "" {
+		return RecordsWhenSame(it)
+	}
+	return run + command
 }
 
 // plain reports whether a directory or declaration is without what a sentence or a command is

@@ -556,7 +556,7 @@ golyze: fail: 1 error in 12 packages; 2949 in the baseline not shown
 - **With files or packages as targets**, only the issues in them are judged and counted in the last line.
 - **`json`** has the number in `InBaseline`, which is left out when it is 0.
 - **`--new`** reports what the change wrote also when it is in the baseline, as described [below](#only-what-a-change-added).
-- **A baseline that cannot be read** exits with code 2 and names the file. So does one with a symbolic link. When the file is in the conflict of a merge, the message says to run [`golyze baseline update`](#golyze-baseline-update) in the module of the file without paths, with the [`--base`](#the-command-that-records-old-issues) that a run with `--new=REV` needs, or, for a rule that this golyze does not have, to use a version that has it or to remove the file with `git rm`.
+- **A baseline that cannot be read** exits with code 2 and names the file. So does one with a symbolic link. When the file is in the conflict of a merge, the message says to run [`golyze baseline update`](#golyze-baseline-update) in the module of the file without paths, with the [`--base`](#golyze-baseline-update) that a run with `--new=REV` needs, or, for a rule that this golyze does not have, to use a version that has it or to remove the file with `git rm`.
 
 ### Rules that are not needed
 
@@ -796,7 +796,7 @@ go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before t
 golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 ```
 
-- **What to do:** leave that code as it is, and run [the command](#golyze-baseline-update) as the line has it. When golyze does not run in the module of the `go.mod`, the command changes to the directory of the module first, as in `(cd 'api' && golyze baseline update)`. For issues in files that only some builds have, it has a setting such as `GOOS=linux`, and after a run with `--config`, that flag. It also has the [`--base`](#the-command-that-records-old-issues) that a run with `--new=REV` needs. Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
+- **What to do:** leave that code as it is, and run [the command](#golyze-baseline-update) as the line has it. When golyze does not run in the module of the `go.mod`, the command changes to the directory of the module first, as in `(cd 'api' && golyze baseline update)`. For issues in files that only some builds have, it has a setting such as `GOOS=linux`, and after a run with `--config`, that flag. After `--new=REV`, the line can name [no command](#the-command-that-records-old-issues). Until then, `golyze run` fails on the issues, or lists them when all are at `warning`.
 - **With `go test`:** the last part is there when issues of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
 - **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its issues the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 
@@ -837,33 +837,27 @@ golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown
 - **What to do:** fix them when you can. Otherwise run the command at the end of the line, which [records](#golyze-baseline-update) them, and the run no longer fails on them.
 - **Files that only some builds have:** the command then starts with the settings of the build that has them, such as `GOOS=linux golyze baseline update` for `app_linux.go`. Run it as it is, also on another system: without them it would record nothing there. golyze goes by the build constraints and the names of the files with the issues. For an issue in a file of every build that only one build shows, as when the function is deprecated in `lib_linux.go`, set `GOOS` yourself.
 - **Not named:** the issues that the command refuses. These are the ones in code that the change wrote or edited, and code that does not compile. Neither are those in a file that git ignores, since golyze cannot tell whether the change wrote them. The command does record them, and [names the file](#golyze-baseline-update).
-- **No line** although there are such issues: when the command would write nothing, as for a package that did not type-check before, or when [no command](#the-command-that-records-old-issues) records only them.
+- **No line** although there are such issues: when the command would write nothing, as for a package that did not type-check before.
+- **No command** in the line: when it would compare with [another commit](#the-command-that-records-old-issues) than the run.
 - **More than four places:** the text format names the first three and has the number of the others.
 
 #### The command that records old issues
 
-The `golyze baseline update` in these lines, and in the one about recorded issues that are gone, never records an issue that the run reports in code that the change wrote. Run it as the line has it. After `--new=REV`, it compares with `REV` too, unless that is an earlier commit of the branch itself:
+The `golyze baseline update` in these lines, and in the one about recorded issues that are gone, never records an issue that the run reports in code that the change wrote. Run it as the line has it.
 
-| The run | The command |
-|---|---|
-| `golyze run --new`, or a `REV` that is the commit it would take | Has no `--base` |
-| `--new=REV` with the name of another branch or of a tag, or the hash of the commit where the branch left another one, as in [CI](#pull-requests-in-ci) | Has `--base=REV` |
-| `--new=REV` with a commit from before the merge base with the default branch, as after a push to it, or in a repository without a remote | Has `--base=REV` |
-| `--new=REV` with another commit of the current branch, such as `HEAD` after a few commits | Has no `--base`, since it would then record what is wrong in the earlier commits of the branch |
-
-In the last case, the command compares with an older commit than the run. It can therefore refuse old issues in code that these earlier commits edited, and the line says how many:
+The lines name it only when it compares with the same commit as the run, as after `golyze run --new`, or with a `REV` that is the merge base with the default branch. Otherwise it could record or refuse other issues than the line is about, and the line only says when it records them:
 
 ```text
-this change makes golyze check more, which shows 2 findings in code from before this change (modernize/any 2); golyze run fails on them until golyze baseline update records them; it can refuse 1 of them, in code that commits since origin/main edited
+this change makes golyze check more, which shows 2 findings in code from before this change (modernize/any 2); golyze run fails on them until they are fixed or recorded; golyze baseline update records them when it compares with the same commit as this run
 ```
 
-A line ends with `until it is fixed or recorded`, and names no command, when none records only what the line is about:
+- **On a branch from the default branch,** `golyze run --new` without `REV` names the command.
+- **When `REV` is the commit that the whole branch started from,** as with `--new=origin/release` in a pull request into a release branch, pass it on with [`--base REV`](#golyze-baseline-update). With a later commit, such as `HEAD` after a few commits, `--base` would record what is wrong in the earlier commits of the branch.
+- **During a cherry-pick,** the command compares with `HEAD` and the run does not. Commit first.
 
-- **In the last case of the table,** when all of its issues are in such code, or when the command would also record an issue that the run reports in code that the change wrote, such as one that the branch fixed and the change brings back. Fix that one first, and the next run names the command.
-- **During a cherry-pick,** when the command compares with `HEAD` and the run does not. Commit first.
-- **When the command would write nothing,** as for a package that did not type-check before.
+A line that ends with `until it is fixed or recorded` is about a module for which the command would write nothing, as when a package did not type-check before.
 
-The line about code that the change did not edit is then left out. So is the one about issues that are gone, unless the command still does what that line says.
+The line about code that the change did not edit is left out in that case. The one about issues that are gone is there only with a command.
 
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 
@@ -905,7 +899,7 @@ In the `json` format, the new issues are in `Issues` as always. The report also 
 | `IntoBuild` | For each module with old issues that show since files came into the build: the `Files`, `Text` (what follows them) and `Rules` (a `Rule` and `Count` each) |
 | `Unrecorded` | For each module and reason with other old issues that `golyze run` reports only since the change: `Text`, which is the line, and `Rules` (a `Rule` and `Count` each) |
 | `BroughtBack` | For each commit whose code and entries in the baseline [the change brings back](#reverts-of-a-fix): the `Commit`, the one that changed them as `Until`, and the places of the issues as `Findings` |
-| `Unedited` | For each module with issues in code that the change did not edit: their places as `Findings`, and the `Command` that records them |
+| `Unedited` | For each module with issues in code that the change did not edit: their places as `Findings`, and the `Command` that records them, if it [compares with the same commit](#the-command-that-records-old-issues) |
 | `Weaker` | `Pos`, `Text` (what follows the position) and, when it is about one rule, `Rule` of each `weaker:` line, when there is one |
 
 The `nothing to compare:` line goes to stderr. Issues at `shadow` are compared for this format only. When they are the only ones and the code before the change cannot be linted, the run does not fail: they are left out, `NotCompared` lists their directories, and stderr says why.

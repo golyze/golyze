@@ -311,7 +311,7 @@ func (r *running) write() (code int, err error) {
 		}
 	}
 	fixing := r.fixes.on() || r.left
-	updates := &updateCommands{dir: r.dir, config: r.config, rev: r.since.rev, targets: r.args, rules: r.only, tags: r.res.Tags, c: r.cmp, compared: comparedByItself(r.options)}
+	updates := &updateCommands{dir: r.dir, config: r.config, targets: r.args, rules: r.only, tags: r.res.Tags, c: r.cmp}
 	var renamed map[string][]string
 	if !fixing {
 		renamed = renamedFiles(r.res)

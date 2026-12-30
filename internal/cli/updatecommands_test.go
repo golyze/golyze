@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -21,7 +22,8 @@ var namedUpdate = regexp.MustCompile(`(?:\(cd '[^']*' && )?(?:[A-Z_]+=\S+ )*goly
 
 func namedUpdates(stdout string) []string {
 	var out []string
-	for _, command := range namedUpdate.FindAllString(stdout, -1) {
+	explained := regexp.MustCompile(regexp.QuoteMeta(baseline.UpdateCommand) + " records (it|them) when it compares .*")
+	for _, command := range namedUpdate.FindAllString(explained.ReplaceAllString(stdout, ""), -1) {
 		if !slices.Contains(out, command) {
 			out = append(out, command)
 		}
@@ -199,8 +201,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both, "r.go": "package m\n" + anyIn("R") + selfIn("S2"), "n.go": "package m\n" + selfIn("Mine")})
 				commitAll(t)
 			},
-			args: []string{"--new=origin/release"}, want: []string{update + " --base=origin/release"},
-			lines: []string{checksMore + "1 finding", uncovered + "1 finding", "1 recorded finding is gone; run: "},
+			args:  []string{"--new=origin/release"},
+			lines: []string{checksMore + "1 finding", uncovered + "1 finding"},
 		},
 		{
 			name: "a pull request into a release branch, since the merge base",
@@ -214,7 +216,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				onRemote(t, "release")
 				git(t, "switch", "-q", "pr")
 			},
-			args: []string{"--new=MERGE_BASE"}, want: []string{update + " --base=MERGE_BASE"},
+			args:  []string{"--new=MERGE_BASE"},
 			lines: []string{checksMore + "1 finding"},
 		},
 		{
@@ -223,7 +225,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				release(t)
 				put(t, map[string]string{".golyze.yaml": both})
 			},
-			args: []string{"--new=origin/release"}, want: []string{update + " --base=origin/release"},
+			args:  []string{"--new=origin/release"},
 			lines: []string{checksMore + "1 finding"},
 		},
 		{
@@ -236,8 +238,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				git(t, "remote", "add", "origin", ".")
 				onRemote(t, "main")
 			},
-			args: []string{"--new=HEAD~1"}, want: []string{update + " --base='HEAD~1'"},
-			lines: []string{uncovered + "1 finding", "1 recorded finding is gone; run: "},
+			args:  []string{"--new=HEAD~1"},
+			lines: []string{uncovered + "1 finding"},
 		},
 		{
 			name: "without a remote",
@@ -247,8 +249,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both, "m.go": "package m\n" + anyIn("F"), "n.go": "package m\n" + anyIn("Mine")})
 				commitAll(t)
 			},
-			args: []string{"--new=HEAD~1"}, want: []string{update + " --base='HEAD~1'"},
-			lines: []string{checksMore + "1 finding", "1 recorded finding is gone; run: "},
+			args:  []string{"--new=HEAD~1"},
+			lines: []string{checksMore + "1 finding"},
 		},
 		{
 			name: "a branch behind the revision",
@@ -263,8 +265,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				commitAll(t)
 				git(t, "switch", "-q", "feature")
 			},
-			args: []string{"--new=main"}, want: []string{update + " --base=main"},
-			lines: []string{checksMore + "1 finding", uncovered + "1 finding", "the same command records it too", "1 recorded finding is gone; run: "},
+			args:  []string{"--new=main"},
+			lines: []string{checksMore + "1 finding", uncovered + "1 finding", "is in code that this change did not edit (app/app.go:5): fix it if you can; " + baseline.RecordsWhenSame("it")},
 		},
 		{
 			name: "a branch behind the default branch",
@@ -278,7 +280,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				onRemote(t, "main")
 				git(t, "switch", "-q", "feature")
 			},
-			args: []string{"--new=origin/main"}, want: []string{update + " --base=origin/main"},
+			args:  []string{"--new=origin/main"},
 			lines: []string{checksMore + "1 finding"},
 		},
 		{
@@ -302,8 +304,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				commitAll(t)
 				put(t, map[string]string{".golyze.yaml": both})
 			},
-			args: []string{"--new=HEAD"}, want: []string{update},
-			lines: []string{checksMore + canRefuse(1, inOld("2 findings", "modernize/any 2", update))},
+			args:  []string{"--new=HEAD"},
+			lines: []string{checksMore + inOldElsewhere("2 findings", "modernize/any 2")},
 		},
 		{
 			name: "only code of the branch, since its last commit",
@@ -314,7 +316,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both})
 			},
 			args:  []string{"--new=HEAD"},
-			lines: []string{checksMore + inOld("1 finding", "modernize/any 1", "")},
+			lines: []string{checksMore + inOldElsewhere("1 finding", "modernize/any 1")},
 		},
 		{
 			// The command refuses Mine and what the change adds to F, which main has.
@@ -327,8 +329,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				commitAll(t)
 				put(t, map[string]string{".golyze.yaml": both, "m.go": "package m\n\nfunc F(x int) int { x = x; return x }\n" + anyIn("G")})
 			},
-			args: []string{"--new=HEAD"}, want: []string{update},
-			lines: []string{"m.go:", checksMore + inOld("1 finding", "modernize/any 1", update), "1 recorded finding is gone; run: "},
+			args:  []string{"--new=HEAD"},
+			lines: []string{"m.go:", checksMore + inOldElsewhere("1 finding", "modernize/any 1")},
 		},
 		{
 			name: "a new name, since the last commit of a branch",
@@ -340,8 +342,8 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				commitAll(t)
 				put(t, map[string]string{"m.go": "package m\n" + selfIn("H")})
 			},
-			args: []string{"--new=HEAD"}, want: []string{update},
-			lines: []string{uncovered + inOld("1 finding", "govet/assign 1", update), "1 recorded finding is gone; run: "},
+			args:  []string{"--new=HEAD"},
+			lines: []string{uncovered + inOldElsewhere("1 finding", "govet/assign 1")},
 		},
 		{
 			// Without --base, the command would record F, as the code of main has it.
@@ -353,7 +355,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both, "m.go": "package m\n" + selfIn("F") + anyIn("G")})
 			},
 			args:  []string{"--new=HEAD"},
-			lines: []string{checksMore + inOld("1 finding", "modernize/any 1", "")},
+			lines: []string{checksMore + inOldElsewhere("1 finding", "modernize/any 1")},
 		},
 		{
 			name: "a raised go line",
@@ -362,7 +364,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{"go.mod": withGo("1.24")})
 				commitAll(t)
 			},
-			args: []string{"--new=HEAD~1"}, want: []string{update + " --base='HEAD~1'"},
+			args:  []string{"--new=HEAD~1"},
 			lines: []string{"go.mod:3: go went from 1.21 to 1.24"},
 		},
 		{
@@ -372,7 +374,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{"i.go": "package m\n" + selfIn("F"), "n.go": "package m\n" + selfIn("Mine")})
 				commitAll(t)
 			},
-			args: []string{"--new=HEAD~1"}, want: []string{update + " --base='HEAD~1'"},
+			args:  []string{"--new=HEAD~1"},
 			lines: []string{"i.go came into the build"},
 		},
 		{
@@ -388,13 +390,16 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 					follow(t, "(cd '"+m+"' && "+update+" --base=HEAD)")
 				}
 				commitAll(t)
+				git(t, "remote", "add", "origin", ".")
+				onRemote(t, "main")
+				git(t, "switch", "-q", "-c", "feature")
 				put(t, map[string]string{
 					".golyze.yaml": both, "a/n.go": "package a\n" + anyIn("Mine"),
 					"a/m.go": "package a\n" + anyIn("F") + selfIn("New"), "b/m.go": "package b\n" + anyIn("F"),
 				})
 				commitAll(t)
 			},
-			args: []string{"--new=HEAD~1", "work"}, want: []string{"(cd 'a' && " + update + " --base='HEAD~1')", "(cd 'b' && " + update + " --base='HEAD~1')"},
+			args: []string{"--new", "work"}, want: []string{"(cd 'a' && " + update + ")", "(cd 'b' && " + update + ")"},
 			lines: []string{checksMore + "1 finding", uncovered + "1 finding", "1 recorded finding is gone; run: (cd 'a'", "1 recorded finding is gone; run: (cd 'b'"},
 		},
 		{
@@ -416,8 +421,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				commitAll(t)
 				onRemote(t, "release")
 			},
-			args: []string{"--new=origin/release"}, want: []string{update + " --base=origin/release"},
-			lines: []string{"1 recorded finding is gone; run: "},
+			args: []string{"--new=origin/release"},
 		},
 		{
 			name: "what is gone with another configuration",
@@ -455,7 +459,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				}
 			},
 			args:  []string{"--new"},
-			lines: []string{checksMore + inOld("1 finding", "modernize/any 1", "")},
+			lines: []string{checksMore + inOldElsewhere("1 finding", "modernize/any 1")},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -467,9 +471,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, words := range [][]string{tc.args, tc.want} {
-					words[0] = strings.Replace(words[0], "MERGE_BASE", strings.TrimSpace(string(out)), 1)
-				}
+				tc.args[0] = "--new=" + strings.TrimSpace(string(out))
 			}
 			stdout := wantEnded(t, tc.args, tc.want)
 			for _, line := range tc.lines {

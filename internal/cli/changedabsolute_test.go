@@ -16,7 +16,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		dep      = "module example.com/dep\n\ngo 1.27\n"
 		callsDep = "package app\n\nimport \"example.com/dep\"\n\nfunc G() {\n\tdep.F()\n}\n\nvar _ = G\n"
 		fails    = "package dep\n\n// Deprecated: gone.\nfunc F() {}\n"
-		added    = "app/g.go:6:2: SA1019: example.com/dep.F is deprecated: gone. (staticcheck/SA1019)\n1 new since HEAD (0 existing not shown)\n"
+		added    = "app/g.go:6:2: SA1019: example.com/dep.F is deprecated: gone. (staticcheck/SA1019)\n"
 	)
 	// The files of each case, for a path to the top of the repository.
 	for _, tc := range []struct {
@@ -81,7 +81,7 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 			put(t, map[string]string{changed: fails})
 			// The second run finds the copy as the first one left it.
 			for range 2 {
-				wantSinceHead(t, 1, added)
+				wantSinceHead(t, 1, added+unedited("", "app/g.go:6")+"1 new since HEAD (0 existing not shown)\n")
 			}
 		})
 	}

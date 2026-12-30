@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
@@ -43,14 +44,17 @@ func (c *comparison) findUnedited(updates *updateCommands) []uneditedCode {
 	var out []uneditedCode
 	for _, module := range slices.Sorted(maps.Keys(in)) {
 		update := updates.in(module)
-		found, _ := update.takes(in[module])
-		if found = c.withoutIgnored(found); len(found) == 0 {
+		if update.none && !update.elsewhere {
+			continue
+		}
+		found := c.withoutIgnored(in[module])
+		if len(found) == 0 {
 			continue
 		}
 		u := uneditedCode{Unedited: report.Unedited{Command: update.command(filesOf(found))}}
 		if len(out) == 0 {
 			of, command := c.lastUpdate()
-			u.named = u.Command == command && module == of
+			u.named = u.Command != "" && u.Command == command && module == of
 		}
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})
@@ -120,7 +124,10 @@ func writeUnedited(w io.Writer, unedited []uneditedCode, rel func(string) string
 			are, them, findings = "is", "it", "an existing finding"
 		}
 		how := fmt.Sprintf("to accept %s as %s instead, run this and commit the files that it changes: %s", them, findings, escape.Text(u.Command))
-		if u.named {
+		switch {
+		case u.Command == "":
+			how = baseline.RecordsWhenSame(them)
+		case u.named:
 			how = "the same command records " + them + " too"
 		}
 		fmt.Fprintf(w, "%s %s in code that this change did not edit (%s): fix %s if you can; %s\n", count(n, "finding"), are, placesOf(u.Findings, rel), them, how)

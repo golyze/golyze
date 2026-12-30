@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -42,10 +43,15 @@ func branch(t *testing.T, files map[string]string) {
 
 // unedited is the line about findings in code that the change did not edit.
 func unedited(command string, places ...string) string {
+	are, them, existing := "findings are", "them", "existing findings"
 	if len(places) == 1 {
-		return fmt.Sprintf("1 finding is in code that this change did not edit (%s): fix it if you can; to accept it as an existing finding instead, run this and commit the files that it changes: %s\n", places[0], command)
+		are, them, existing = "finding is", "it", "an existing finding"
 	}
-	return fmt.Sprintf("%d findings are in code that this change did not edit (%s): fix them if you can; to accept them as existing findings instead, run this and commit the files that it changes: %s\n", len(places), strings.Join(places, ", "), command)
+	how := "to accept " + them + " as " + existing + " instead, run this and commit the files that it changes: " + command
+	if command == "" {
+		how = baseline.RecordsWhenSame(them)
+	}
+	return fmt.Sprintf("%d %s in code that this change did not edit (%s): fix %s if you can; %s\n", len(places), are, strings.Join(places, ", "), them, how)
 }
 
 // The line is there for the findings that golyze baseline update records, and only
@@ -96,22 +102,19 @@ func TestRunNewNamesTheUpdateForCodeThatTheChangeDidNotEdit(t *testing.T) {
 			name:   "code that the branch committed before",
 			commit: map[string]string{"app/mine.go": loader("app", "Mine")},
 			after:  deprecate, args: []string{"--new=HEAD"},
-			found: "app/app.go:5" + sa + "app/app.go:7" + sa + "app/mine.go:5" + sa, lines: unedited(plain, "app/app.go:5", "app/app.go:7"), command: plain,
-			left: "app/mine.go:5" + sa, code: 1,
+			found: "app/app.go:5" + sa + "app/app.go:7" + sa + "app/mine.go:5" + sa, lines: unedited("", "app/app.go:5", "app/app.go:7", "app/mine.go:5"),
 		},
 		{
 			name:   "code that the branch renamed before",
 			commit: map[string]string{"app/app.go": loader("app", "Mine", "B")},
 			after:  deprecate, args: []string{"--new=HEAD"},
-			found: "app/app.go:5" + sa + "app/app.go:7" + sa, lines: unedited(plain, "app/app.go:7"), command: plain,
-			left: "app/app.go:5" + sa, code: 1,
+			found: "app/app.go:5" + sa + "app/app.go:7" + sa, lines: unedited("", "app/app.go:5", "app/app.go:7"),
 		},
 		{
 			name:     "a branch without a remote",
 			noRemote: true,
 			commit:   map[string]string{"app/mine.go": loader("app", "Mine"), "lib/lib.go": deprecated}, args: []string{"--new=main"},
-			found: "app/app.go:5" + sa + "app/app.go:7" + sa + "app/mine.go:5" + sa, lines: unedited(plain+" --base=main", "app/app.go:5", "app/app.go:7"), command: plain + " --base=main",
-			left: "app/mine.go:5" + sa, code: 1,
+			found: "app/app.go:5" + sa + "app/app.go:7" + sa + "app/mine.go:5" + sa, lines: unedited("", "app/app.go:5", "app/app.go:7"),
 		},
 		{
 			name:   "another configuration",
@@ -209,7 +212,6 @@ func TestRunNewNamesTheUpdateForItsBuild(t *testing.T) {
 		env           map[string]string // of golyze run
 		before        map[string]string
 		args          []string
-		noRemote      bool
 		places        []string
 		command       string
 		alsoRaisedGo  bool
@@ -236,10 +238,10 @@ func TestRunNewNamesTheUpdateForItsBuild(t *testing.T) {
 			places: []string{"app/e2e.go:7"}, command: update,
 		},
 		{
-			name: "with a base and a configuration", env: map[string]string{"GOOS": "windows"}, noRemote: true,
+			name: "with a configuration", env: map[string]string{"GOOS": "windows"},
 			before: map[string]string{"app/app_windows.go": loader("app", "A"), ".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "ci.yaml": callerRules},
-			args:   []string{"--new=main", "--config", "ci.yaml"},
-			places: []string{"app/app_windows.go:5"}, command: "GOOS=windows " + update + " --base=main --config ci.yaml",
+			args:   []string{"--new", "--config", "ci.yaml"},
+			places: []string{"app/app_windows.go:5"}, command: "GOOS=windows " + update + " --config ci.yaml",
 		},
 		{
 			name: "in another module", env: map[string]string{"GOOS": "windows", "GOFLAGS": "-tags=e2e"},
@@ -269,20 +271,12 @@ func TestRunNewNamesTheUpdateForItsBuild(t *testing.T) {
 			unset := func() { set(map[string]string{"GOOS": "", "GOFLAGS": ""}) }
 			files := map[string]string{"go.mod": withGo("1.25"), ".golyze.yaml": callerRules, "lib/lib.go": loads, "app/doc.go": "package app\n"}
 			maps.Copy(files, tc.before)
-			if tc.noRemote {
-				repository(t, files)
-				git(t, "switch", "-q", "-c", "feature")
-			} else {
-				branch(t, files)
-			}
+			branch(t, files)
 			change := map[string]string{"lib/lib.go": deprecated}
 			if tc.alsoRaisedGo {
 				change["go.mod"] = withGo("1.24")
 			}
 			put(t, change)
-			if tc.noRemote {
-				commitAll(t)
-			}
 			args := tc.args
 			if args == nil {
 				args = []string{"--new"}
@@ -384,7 +378,7 @@ func TestRunNewNamesNoUpdateInACherryPick(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(".git", "CHERRY_PICK_HEAD"), []byte(strings.Repeat("0", 40)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := run("run", "--new"); code != 1 || strings.Contains(stdout, "baseline update") {
+	if code, stdout, stderr := run("run", "--new"); code != 1 || !strings.Contains(stdout, unedited("", "app/app.go:5")) {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
