@@ -303,7 +303,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both})
 			},
 			args: []string{"--new=HEAD"}, want: []string{update},
-			lines: []string{checksMore + strings.TrimSuffix(inOld("2 findings", "modernize/any 2", update), "\n") + "; it can refuse 1 of them, in code that commits since origin/main edited\n"},
+			lines: []string{checksMore + canRefuse(1, inOld("2 findings", "modernize/any 2", update))},
 		},
 		{
 			name: "only code of the branch, since its last commit",
@@ -314,7 +314,34 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both})
 			},
 			args:  []string{"--new=HEAD"},
-			lines: []string{checksMore + "1 finding in code from before this change (modernize/any 1); golyze run fails on it until it is fixed or recorded\n"},
+			lines: []string{checksMore + inOld("1 finding", "modernize/any 1", "")},
+		},
+		{
+			// The command refuses Mine and what the change adds to F, which main has.
+			name: "a finding of the change, since the last commit of a branch",
+			setup: func(t *testing.T) {
+				branch(t, with(map[string]string{"m.go": "package m\n\nfunc F(x int) int { return x }\n" + selfIn("Gone") + anyIn("G")}))
+				recordAll(t)
+				onRemote(t, "main")
+				put(t, map[string]string{"n.go": "package m\n" + selfIn("Mine")})
+				commitAll(t)
+				put(t, map[string]string{".golyze.yaml": both, "m.go": "package m\n\nfunc F(x int) int { x = x; return x }\n" + anyIn("G")})
+			},
+			args: []string{"--new=HEAD"}, want: []string{update},
+			lines: []string{"m.go:", checksMore + inOld("1 finding", "modernize/any 1", update), "1 recorded finding is gone; run: "},
+		},
+		{
+			name: "a new name, since the last commit of a branch",
+			setup: func(t *testing.T) {
+				branch(t, with(map[string]string{"m.go": "package m\n" + selfIn("F")}))
+				recordAll(t)
+				onRemote(t, "main")
+				put(t, map[string]string{"n.go": "package m\n"})
+				commitAll(t)
+				put(t, map[string]string{"m.go": "package m\n" + selfIn("H")})
+			},
+			args: []string{"--new=HEAD"}, want: []string{update},
+			lines: []string{uncovered + inOld("1 finding", "govet/assign 1", update), "1 recorded finding is gone; run: "},
 		},
 		{
 			// Without --base, the command would record F, as the code of main has it.
@@ -326,7 +353,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				put(t, map[string]string{".golyze.yaml": both, "m.go": "package m\n" + selfIn("F") + anyIn("G")})
 			},
 			args:  []string{"--new=HEAD"},
-			lines: []string{checksMore + "1 finding in code from before this change (modernize/any 1); golyze run fails on it until it is fixed or recorded\n"},
+			lines: []string{checksMore + inOld("1 finding", "modernize/any 1", "")},
 		},
 		{
 			name: "a raised go line",
@@ -428,7 +455,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 				}
 			},
 			args:  []string{"--new"},
-			lines: []string{checksMore + "1 finding in code from before this change (modernize/any 1); golyze run fails on it until it is fixed or recorded\n"},
+			lines: []string{checksMore + inOld("1 finding", "modernize/any 1", "")},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

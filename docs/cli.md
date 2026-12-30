@@ -875,11 +875,11 @@ this change makes golyze check more, which shows 2 findings in code from before 
 
 A line ends with `until it is fixed or recorded`, and names no command, when none records only what the line is about:
 
-- **In the last case of the table,** when all of its issues are in such code, or when the run also reports issues in code that the change wrote. Fix those first, and the next run names the command.
+- **In the last case of the table,** when all of its issues are in such code, or when the command would also record an issue that the run reports in code that the change wrote, such as one that the branch fixed and the change brings back. Fix that one first, and the next run names the command.
 - **During a cherry-pick,** when the command compares with `HEAD` and the run does not. Commit first.
 - **When the command would write nothing,** as for a package that did not type-check before.
 
-The lines about issues that are gone and about code that the change did not edit are then left out.
+The line about code that the change did not edit is then left out. So is the one about issues that are gone, unless the command still does what that line says.
 
 **`new suppression:`** fails nothing, but a comment without a reason is an issue of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new issue of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 

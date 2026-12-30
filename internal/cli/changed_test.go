@@ -250,7 +250,7 @@ func TestRunChangedWithOtherLevels(t *testing.T) {
 	put(t, levels("error", "warning"))
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "opens")
-	raised := checksMore + inOld("1 finding", "govet/unusedresult 1", "golyze baseline update")
+	raised := checksMore + inOld("1 finding", "govet/unusedresult 1", "")
 	for _, l := range []struct{ assign, unused, line, existing string }{{"error", "warning", "", "2"}, {"warning", "error", raised, "2"}, {"error", "shadow", "", "1"}, {"shadow", "error", raised, "1"}} {
 		put(t, levels(l.assign, l.unused))
 		wantChanged(t, 0, l.line+"0 new since HEAD ("+l.existing+" existing not shown)\n", "--new=HEAD")
@@ -388,7 +388,7 @@ func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 		"app/new.go":   "package app\n\nvar New_var = 1\n",
 	})
 	wantConfigured := "lib/new.go:3:5: ST1003: should not use underscores in Go names; var New_var should be NewVar (staticcheck/ST1003)\n" +
-		checksMore + inOld("2 findings", "staticcheck/SA4017 1, staticcheck/ST1003 1", "golyze baseline update") + "1 new since HEAD (2 existing not shown)\n"
+		checksMore + canRefuse(1, inOld("2 findings", "staticcheck/SA4017 1, staticcheck/ST1003 1", "golyze baseline update")) + "1 new since HEAD (2 existing not shown)\n"
 	code, stdout, stderr := run("run", "--new=HEAD")
 	if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != wantConfigured {
 		t.Errorf("exit %d\n%swant\n%sstderr: %s", code, out, wantConfigured, stderr)

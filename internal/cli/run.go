@@ -239,7 +239,7 @@ func setupRunAfter(fs *flag.FlagSet, after func() (*afterFixes, error)) runFunc 
 			}
 		}
 		fixing := fixes.on() || after != nil
-		updates := &updateCommands{dir: dir, config: *cfgPath, rev: since.rev, targets: inv.args, rules: only, tags: res.Tags, c: cmp}
+		updates := &updateCommands{dir: dir, config: *cfgPath, rev: since.rev, targets: inv.args, rules: only, tags: res.Tags, c: cmp, compared: comparedByItself(o)}
 		var renamed map[string][]string
 		if !fixing {
 			renamed = renamedFiles(res)

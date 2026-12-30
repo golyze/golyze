@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"go/token"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
@@ -21,6 +24,15 @@ type updateCommands struct {
 	targets, rules, tags []string
 	c                    *comparison // nil without --new
 	modules              map[string]*moduleRecording
+	// compared is what a command without --base finds.
+	compared func() (*comparison, error)
+}
+
+// comparedByItself returns the function that compares as golyze baseline update without
+// --base does, once. o are the options of the run.
+func comparedByItself(o engine.Options) func() (*comparison, error) {
+	o.Warn, o.Log, o.Progress, o.Timing, o.Fewer = io.Discard, nil, false, false, false
+	return sync.OnceValues(func() (*comparison, error) { return runChanged(o, newFlag{base: true}, false) })
 }
 
 // in returns the command for a module.
@@ -63,7 +75,11 @@ type moduleRecording struct {
 	// older is set when the command compares with an older commit than the run, and since
 	// has the edits since then. It can refuse what is in them.
 	older string
-	since *changed.Edits // or nil when no Go file differs
+	since *changed.Edits  // or nil when no Go file differs
+	above baseline.Counts // what the record lacks
+	// wrote are the findings in code that is new for the command. See refuses.
+	wrote    map[finding]bool
+	compares bool
 }
 
 // compare finds what the command compares with. Without --new, that is what it takes by
@@ -74,7 +90,10 @@ func (m *moduleRecording) compare() {
 		return
 	}
 	record, err := baseline.Load(m.module)
-	if err != nil || len(c.now.Errors) > 0 || len(c.undecided(m.module, record.Above(c.now.Entries()[m.module]))) > 0 {
+	if err == nil {
+		m.above = record.Above(c.now.Entries()[m.module])
+	}
+	if err != nil || len(c.now.Errors) > 0 || len(c.undecided(m.module, m.above)) > 0 {
 		m.none = true // it would write nothing
 		return
 	}
@@ -82,13 +101,7 @@ func (m *moduleRecording) compare() {
 	if m.base, m.none = base, !ok; older == nil {
 		return
 	}
-	// The commits between the two can have fixed or removed what the change adds again, so
-	// that it is old for the command.
-	m.none = slices.ContainsFunc(c.added, func(is report.Issue) bool {
-		in, _, ok := c.now.EntryOf(is)
-		return ok && in == m.module && slices.Contains(c.wrote, is)
-	})
-	if m.none {
+	if m.none = m.recordsNew(); m.none {
 		return
 	}
 	if m.since, err = editsSince(c.repo, *older); err != nil {
@@ -97,6 +110,44 @@ func (m *moduleRecording) compare() {
 	}
 	m.older = older.Name
 }
+
+// recordsNew reports whether the command would record a finding that the run reports in
+// code that the change wrote. The commits since the older one can have fixed or removed what
+// the change adds again, so that it is old for the command.
+func (m *moduleRecording) recordsNew() bool {
+	c := m.u.c
+	return slices.ContainsFunc(c.added, func(is report.Issue) bool {
+		if in, _, ok := c.now.EntryOf(is); !ok || in != m.module || !slices.Contains(c.wrote, is) {
+			return false
+		}
+		refuses, known := m.refuses(is)
+		return !refuses || !known
+	})
+}
+
+// refuses reports whether the command, which compares with an older commit, takes a finding
+// for one in new code. known is false when that comparison does not work.
+func (m *moduleRecording) refuses(is report.Issue) (refuses, known bool) {
+	if m.wrote == nil {
+		m.wrote = map[finding]bool{}
+		by, err := m.u.compared()
+		m.compares = err == nil && len(by.now.Errors) == 0 && len(by.undecided(m.module, m.above)) == 0
+		if m.compares {
+			for _, is := range by.wrote {
+				m.wrote[inBothRuns(is)] = true
+			}
+		}
+	}
+	return m.wrote[inBothRuns(is)], m.compares
+}
+
+// finding is what is the same of a finding in two runs.
+type finding struct {
+	pos        token.Position
+	rule, text string
+}
+
+func inBothRuns(is report.Issue) finding { return finding{is.Pos, is.Rule, is.Text} }
 
 // baseToRecord returns the --base with which golyze baseline update compares a module with
 // the reference of golyze run --new=rev, or "" for what it takes by itself, and false when
@@ -135,7 +186,13 @@ func editsSince(repo *changed.Repo, ref changed.Reference) (*changed.Edits, erro
 // refuse.
 func (m *moduleRecording) takes(found []report.Issue) (recorded, others []report.Issue) {
 	for _, is := range found {
-		if m.none || m.since != nil && m.since.Wrote(is) {
+		refused := m.none
+		// Edited code can still have an old finding, as in a declaration that got another name.
+		if !refused && m.since != nil && m.since.Wrote(is) {
+			refuses, known := m.refuses(is)
+			refused = refuses || !known
+		}
+		if refused {
 			others = append(others, is)
 		} else {
 			recorded = append(recorded, is)
