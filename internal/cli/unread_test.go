@@ -52,25 +52,6 @@ func TestInitRefusesBesideAConfigurationThatIsNotRead(t *testing.T) {
 	}
 }
 
-func TestInitUpdatesTheSkillsOfAnEarlierGolyze(t *testing.T) {
-	old := string(oldInitSkill)
-	if !strings.Contains(old, "or changing golyze.yaml.") {
-		t.Fatalf("not the skill of v0.0.7:\n%s", old)
-	}
-	initRepo(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", ".golyze.yaml": "rules: {}\n", claudeSkill: old})
-	out := wantInit(t, 0, "Updated "+claudeSkill+", which was from an older golyze.\nDid nothing else, because .golyze.yaml applies here already.\n")
-	if strings.Contains(out, "Wrote") || read(t, claudeSkill) != string(initSkill) {
-		t.Errorf("%s\n%s", out, read(t, claudeSkill))
-	}
-	wantInit(t, 2, ".golyze.yaml already exists")
-
-	put(t, map[string]string{claudeSkill: old})
-	if err := os.Remove(".golyze.yaml"); err != nil {
-		t.Fatal(err)
-	}
-	wantInit(t, 0, "Wrote .golyze.yaml.", "Updated "+claudeSkill+", which was from an older golyze.\n")
-}
-
 func TestLSPNamesAConfigurationThatIsNotRead(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "sub/a.go": "package sub\n", "golyze.yaml": "rules: {}\n"})
 	dir := workingDir(t)

@@ -57,7 +57,7 @@ func output(t *testing.T, dir, name string, args ...string) []string {
 // users nothing, and one that is excluded by mistake would never be released.
 func TestReleasePaths(t *testing.T) {
 	releases := map[string]bool{
-		"go.mod": true, "go.sum": true,
+		"go.mod": true, "go.sum": true, "skills/golyze/SKILL.md": true,
 		"internal/a_test.go": false, "internal/testdata/a.go": false, "internal/a/testdata/b/c.go": false,
 		"bench/a.go": false, "docs/a.md": false, "release/a.go": false, "site/a.ts": false, "README.md": false, "VERSION": false,
 	}

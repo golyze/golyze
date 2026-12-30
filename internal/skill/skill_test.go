@@ -1,13 +1,26 @@
 package skill
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
 )
 
-// The limits are those of https://agentskills.io/specification.
+var validName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// checkLimits checks a skill against https://agentskills.io/specification.
+func checkLimits(t *testing.T, s Skill) {
+	t.Helper()
+	if !validName.MatchString(s.Name) || len(s.Name) > 64 {
+		t.Errorf("%q is no name for a skill", s.Name)
+	}
+	if s.Description == "" || len(s.Description) > 1024 || strings.ContainsAny(s.Description, "\n\t") {
+		t.Errorf("%s: want a description of one line and at most 1024 bytes, not %q", s.Name, s.Description)
+	}
+}
+
 func TestAll(t *testing.T) {
 	skills, err := All()
 	if err != nil {
@@ -16,14 +29,28 @@ func TestAll(t *testing.T) {
 	if len(skills) == 0 {
 		t.Fatal("no skills")
 	}
-	name := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	for _, s := range skills {
-		if !name.MatchString(s.Name) || len(s.Name) > 64 {
-			t.Errorf("%q is no name for a skill", s.Name)
-		}
-		if s.Description == "" || len(s.Description) > 1024 || strings.ContainsAny(s.Description, "\n\t") {
-			t.Errorf("%s: want a description of one line and at most 1024 bytes, not %q", s.Name, s.Description)
-		}
+		checkLimits(t, s)
+	}
+}
+
+// gh skill finds the wrapper by this path, and golyze init and the documentation
+// name it.
+func TestWrapper(t *testing.T) {
+	text, err := os.ReadFile("../../skills/golyze/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := parse(string(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkLimits(t, s)
+	if s.Name != "golyze" {
+		t.Errorf("the name is %q, want that of the directory, golyze", s.Name)
+	}
+	if !strings.Contains(s.Text, "`golyze skill get golyze`") {
+		t.Error("the wrapper does not name golyze skill get golyze")
 	}
 }
 
