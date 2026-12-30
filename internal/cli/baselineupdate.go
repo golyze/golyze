@@ -131,7 +131,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			}
 			updates = append(updates, update)
 		}
-		others, err := otherBuilds(u.now, moduleDirs(u.modules), u.targets)
+		others, err := otherBuilds(u.now, moduleDirs(u.modules), u.targets, u.has)
 		if err != nil {
 			return fail(err)
 		}
@@ -765,7 +765,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		case 0:
 			of := ""
 			if len(done.others) > 0 {
-				of = " of this build, which leaves out " + count(len(done.others), "Go file")
+				of = " of this build, which leaves out " + countFiles(done.others)
 			}
 			fmt.Fprintf(w, "golyze: pass: the record matches the code%s\n", of)
 		case 1:
@@ -834,9 +834,11 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		notChecked = u.change.notChecked
 		all = slices.ContainsFunc(u.now.Configs, func(path string) bool { return u.change.repo.Differs(u.change.reference, path) })
 	}
-	loweredIn := map[string]bool{} // by directory
+	loweredIn, inAssembly := map[string]bool{}, map[string]bool{} // by directory
 	lower := func(m *moduleUpdate, e baseline.Entry) {
-		loweredIn[real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))] = true
+		dir := real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
+		loweredIn[dir] = true
+		inAssembly[dir] = inAssembly[dir] || report.IsAssembly(e.FileName())
 	}
 	for _, m := range u.modules {
 		more, fewer, _ := m.changes()
@@ -856,7 +858,11 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 		}
 	}
 	for _, o := range others {
-		if loweredIn[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
+		in := loweredIn
+		if report.IsAssembly(o.File) { // which has nothing that moves to or from Go code
+			in = inAssembly
+		}
+		if in[real(filepath.Dir(o.File))] || slices.ContainsFunc(notChecked, func(f string) bool { return sameFile(f, o.File) }) {
 			first = append(first, o)
 		} else if all {
 			rest = append(rest, o)

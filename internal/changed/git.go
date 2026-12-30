@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -185,11 +186,34 @@ func (e noRemote) Unwrap() []error { return []error{e.ReferenceError, ErrNoRemot
 // that the merge commit will have, so that what either side has from the default
 // branch is no part of the change.
 func (r *Repo) Reference(rev string) (Reference, error) {
-	const fetch = "fetch the history first (in GitHub Actions, set fetch-depth: 0 for actions/checkout)"
+	ref, err := r.resolve(rev)
+	if _, ok := errors.AsType[*ReferenceError](err); ok && r.empty() {
+		instead := "commit the code first, then pass --base=HEAD"
+		if r.flag == "--new" {
+			instead = "run golyze run without --new, or commit first and pass --new=HEAD"
+		}
+		return Reference{}, refErrorf("this repository has no commit yet, so there is nothing to compare with: %s", instead)
+	}
+	return ref, err
+}
+
+// empty reports whether no branch, tag or HEAD has a commit.
+func (r *Repo) empty() bool {
+	if r.IsRevision("HEAD") {
+		return false
+	}
+	out, err := r.git(call{}, "rev-list", "--all", "--max-count=1")
+	return err == nil && len(out) == 0
+}
+
+const fetchHistory = "fetch the history first (in GitHub Actions, set fetch-depth: 0 for actions/checkout)"
+
+// resolve is Reference for a repository that can have commits.
+func (r *Repo) resolve(rev string) (Reference, error) {
 	if rev != "" {
 		c := r.commit(rev)
 		if c == "" {
-			return Reference{}, refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetch)
+			return Reference{}, r.unknown(rev)
 		}
 		return Reference{Commit: c, Name: rev}, nil
 	}
@@ -202,7 +226,7 @@ func (r *Repo) Reference(rev string) (Reference, error) {
 		return Reference{}, refErrorf("%s cannot tell which branch of the remote %q is its default branch: run git remote set-head %s --auto, or pass %[1]s=%[2]s/<branch>", r.flag, remote, remote)
 	}
 	if name == "" {
-		return Reference{}, refErrorf("%s cannot find the default branch of the remote %q in this clone: %s, or pass %[1]s=REV", r.flag, remote, fetch)
+		return Reference{}, refErrorf("%s cannot find the default branch of the remote %q in this clone: %s, or pass %[1]s=REV", r.flag, remote, fetchHistory)
 	}
 	merged, err := r.merging()
 	if err != nil {
@@ -211,9 +235,45 @@ func (r *Repo) Reference(rev string) (Reference, error) {
 	// git takes the arguments after the first as merged with each other.
 	base := r.ask(append([]string{"merge-base", "refs/remotes/" + name, "HEAD"}, merged...)...)
 	if base == "" {
-		return Reference{}, refErrorf("%s finds no merge base of HEAD and %s in this clone: %s, or pass %[1]s=REV", r.flag, name, fetch)
+		return Reference{}, refErrorf("%s finds no merge base of HEAD and %s in this clone: %s, or pass %[1]s=REV", r.flag, name, fetchHistory)
 	}
 	return Reference{Commit: base, Name: name}, nil
+}
+
+// unknown says what to do about a revision that names no commit here.
+func (r *Repo) unknown(rev string) error {
+	if !fullID.MatchString(rev) {
+		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetchHistory)
+	}
+	if strings.Trim(rev, "0") == "" {
+		return refErrorf("%s=%s: the all-zero ID names no commit, as there is none before the first push of a branch: %s", r.flag, rev, r.withoutRevision())
+	}
+	remote, err := r.remote()
+	if err != nil || r.ask("rev-parse", "--is-shallow-repository") != "false" {
+		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetchHistory)
+	}
+	// No branch has the commit before a force push, so fetching the whole history does
+	// not bring it.
+	return refErrorf("%s=%s: this clone does not have that commit: run git fetch %s %[2]s first, or pass another commit if the remote does not have it either", r.flag, rev, remote)
+}
+
+// fullID matches the whole name of an object, in either of git's hash functions.
+var fullID = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
+
+// withoutRevision says what to do when there is no revision to pass.
+func (r *Repo) withoutRevision() string {
+	if r.flag == "--base" {
+		return "leave out --base"
+	}
+	ref, err := r.resolve("")
+	switch {
+	case errors.Is(err, ErrNoRemote), err == nil && ref.Commit == r.commit("HEAD"):
+		// --new alone would find nothing to compare, and check nothing.
+		return "run golyze run without --new, which checks all of the code"
+	case err != nil:
+		return "pass --new without a revision, to compare with the remote's default branch"
+	}
+	return "pass --new without a revision, to compare with the merge base with " + ref.Name
 }
 
 // merging returns the commits of a merge that is not committed yet. git has one

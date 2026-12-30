@@ -566,6 +566,7 @@ func run(o Options) (*Result, error) {
 		res.Times.timer.From = t0.Add(LongAfter / 2)
 	}
 	if res.Times != nil {
+		res.Times.loaded = time.Since(t0)
 		defer func() { res.Times.took = time.Since(t0) }()
 	}
 	var all []report.Issue
@@ -1137,6 +1138,9 @@ func run(o Options) (*Result, error) {
 			return res, nil
 		}
 		records.stamp(m)
+		if o.Absent != nil {
+			m.stampRecordFiles(o.Absent.Read())
+		}
 		m.Listing = listing
 		writes.Go(func() {
 			if m.Listing == (cache.Key{}) {

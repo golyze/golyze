@@ -261,7 +261,7 @@ func TestBaselineUpdateWithoutHistory(t *testing.T) {
 	}
 	put(t, map[string]string{"a.go": removeAB})
 	git(t, "init", "-q")
-	refused("no commit", "no remote")
+	refused("no commit", "this repository has no commit yet, so there is nothing to compare with: commit the code first, then pass --base=HEAD")
 	commitAll(t)
 	git(t, "switch", "-q", "-c", "topic")
 	put(t, map[string]string{"b.go": "package m\n"})

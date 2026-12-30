@@ -12,6 +12,7 @@ func TestOtherBuilds(t *testing.T) {
 		t.Setenv(name, value)
 	}
 	const code = "package p\n\nfunc F() {}\n"
+	const asm = "#include \"textflag.h\"\n\n// F is empty.\nTEXT ·F(SB), NOSPLIT, $0-0\n\tRET\n"
 	for _, tc := range []struct{ name, text, want string }{
 		{"x_linux.go", code, "GOOS=linux"},
 		{"x_unix.go", "//go:build !unix\n\n" + code, "GOOS=windows"},
@@ -30,10 +31,29 @@ func TestOtherBuilds(t *testing.T) {
 		{"go120.go", "//go:build !go1.21\n\n" + code, ""},
 		{"tools.go", "//go:build tools\n\npackage p\n\nimport _ \"fmt\"\n", ""},
 		{"doc_linux.go", "// Package p is empty.\npackage p\n", ""},
+
+		// The directory has all_linux.go and tag.go besides.
+		{"x_amd64.s", asm, "GOOS=linux GOARCH=amd64"},
+		{"x.s", asm, "tags a"},
+		{"x_s390x.s", asm, "GOOS=linux GOARCH=s390x"},
+		{"x_windows.s", asm, "GOOS=windows tags a"},
+		{"tagged.s", "// F is one.\n\n//go:build b\n\n" + asm, "tags b,a"},
+		{"old.s", "// +build amd64\n\n" + asm, "GOOS=linux GOARCH=amd64"},
+		{"x_sparc64.s", asm, ""},
+		{"script.s", "//go:build ignore\n\n" + asm, ""},
+		{"empty_amd64.s", "// So that a function can have no body. TEXT is none.\n#include \"textflag.h\"\n", ""},
 	} {
-		file := filepath.Join(t.TempDir(), tc.name)
-		if err := os.WriteFile(file, []byte(tc.text), 0o644); err != nil {
-			t.Fatal(err)
+		dir := t.TempDir()
+		file := filepath.Join(dir, tc.name)
+		files := map[string]string{file: tc.text}
+		if strings.HasSuffix(tc.name, ".s") {
+			files[filepath.Join(dir, "all_linux.go")] = code
+			files[filepath.Join(dir, "tag.go")] = "//go:build a && !linux\n\n" + code
+		}
+		for name, text := range files {
+			if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		got := ""
 		for _, b := range OtherBuilds(nil, []string{file, filepath.Join(t.TempDir(), "gone.go")}) {

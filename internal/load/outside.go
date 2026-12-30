@@ -186,8 +186,9 @@ func outside(ctxt gobuild.Context, path string, src []byte, f *ast.File) (Outsid
 	if builds(ctxt, "x.go", src) {
 		return o, true
 	}
-	o.Constraint = strings.Join(constraintLines(f), " and ")
-	if tags := tagsFor(ctxt, name, src, f); len(tags) > 0 {
+	lines := constraintLines(f)
+	o.Constraint = strings.Join(lines, " and ")
+	if tags := tagsFor(ctxt, excluded{name: name, text: src, constraints: lines}); len(tags) > 0 {
 		o.Tags, o.rank = tags, len(tags)-len(ctxt.BuildTags)
 	}
 	return o, true
