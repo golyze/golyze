@@ -20,7 +20,7 @@ import (
 // bodyPlan are the analyzers whose facts come from a source node.
 //
 // The facts of depSkip analyzers come from function bodies. A dependency in
-// another module goes without them, and one in the main module gets them from
+// another module has them when an analyzer asks (ondemand.go), and one in the main module gets them from
 // its source:
 //
 //   - A root that is the same package: with its tests, or as go recompiles it

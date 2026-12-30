@@ -632,6 +632,38 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: contextcheck runs only where a package imports context
+
+With contextcheck as a Go rule, golyze type-checked the bodies of every dependency and
+of the standard library, and built their SSA forms. But contextcheck returns at once
+on a package that does not import `context` itself: on caddy, on 545 of 745
+dependencies and 226 of 242 packages of the standard library. Such a package is now
+checked as if contextcheck were off. What golyze's copy of ctrlflow told about its
+functions is computed when a package that contextcheck runs on asks.
+
+Cold runs with `golyze:recommended` and the 11 published analyzers of
+`bench/published`, 4 CPUs on linux/amd64. Medians of 3 for the first four, which take
+turns with main, and one run of each for the others:
+
+| Repository | before | after | CPU time | Peak memory |
+|---|---|---|---|---|
+| zap | 1.32s | 0.70s | -48% | 1.8 to 0.8GB |
+| lazygit | 3.22s | 2.41s | -25% | 3.0 to 2.9GB |
+| caddy | 6.53s | 3.61s | -45% | 3.2 to 3.0GB |
+| helm | 8.62s | 5.04s | -41% | 3.2 to 3.2GB |
+| golangci-lint | 3.59s | 2.01s | -52% | 2.9 to 2.6GB |
+| containerd | 8.59s | 5.38s | -39% | 3.1 to 3.1GB |
+| gitea | 21.62s | 17.98s | -20% | 6.5 to 5.6GB |
+| prometheus | 23.95s | 20.95s | -18% | 9.0 to 7.5GB |
+| tailscale | 31.76s | 23.86s | -30% | 7.7 to 7.9GB |
+
+The findings are the same on all nine. Without contextcheck nothing changes.
+
+Not done: contextcheck reads facts of directly imported packages only, so it could also
+skip those that no chain of packages with `context` leads to from a linted one. That is
+3% of the source of such dependencies on prometheus, 12% on tailscale and 20% on helm.
+The facts in a cache entry would then depend on which packages the run lints.
+
 ### 2026-12-30: staticcheck's IR of a large package is built on several CPUs
 
 The `server` package of nats-server has 14MB of source with its tests. Building its IR

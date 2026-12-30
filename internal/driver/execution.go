@@ -27,19 +27,16 @@ type execution struct {
 	o     Options
 	copts check.Options
 
-	exact *exactCopies
-	// withFacts are the analyzers with facts and what they require, and unknown those of
-	// them whose facts of the standard library are not shipped.
-	withFacts, unknown []*analysis.Analyzer
-	alone              map[*analysis.Analyzer]int // to its group
-	owners             map[factOwner]*analysis.Analyzer
-	enabled            map[*analysis.Analyzer]bool
-	deps               depPlan
-	stdMode            check.Mode
-	stdRun             []*analysis.Analyzer
-	bodyPlan           *bodyPlan
-	plan               *workPlan // with Options.Timer
-	copied             rerunCopies
+	exact     *exactCopies
+	withFacts []*analysis.Analyzer       // those with facts and what they require
+	alone     map[*analysis.Analyzer]int // to its group
+	owners    map[factOwner]*analysis.Analyzer
+	enabled   map[*analysis.Analyzer]bool
+	// facts is for every package that is imported, but for those where lean will do.
+	facts, lean *factPlan
+	bodyPlan    *bodyPlan
+	plan        *workPlan // with Options.Timer
+	copied      rerunCopies
 
 	// rootRun are the analyzers for the roots, each with its copy in copies after it.
 	rootRun  []*analysis.Analyzer
@@ -111,7 +108,6 @@ func newExecution(g *load.Graph, o Options) *execution {
 	if o.FactsOnly {
 		all = e.withFacts
 	}
-	e.unknown = e.exact.unknown(e.withFacts, o.Shipped)
 	e.alone = aloneGroups(o.Alone, e.exact, all)
 	registerFacts(e.withFacts)
 	for _, a := range e.withFacts {
@@ -140,17 +136,19 @@ func newExecution(g *load.Graph, o Options) *execution {
 
 // planFacts decides what runs on packages for their facts alone.
 func (e *execution) planFacts() {
-	e.deps = planDeps(e.exact, e.withFacts)
+	e.facts = planFacts(e.exact, e.withFacts, e.o.Shipped)
 	e.bodyPlan = planBodies(e.exact, e.withFacts)
-	// A standard library package with shipped facts runs only the analyzers
-	// whose facts are not shipped. When all of those take their facts from
-	// declarations, its function bodies are not checked for them either.
-	e.stdMode, e.stdRun = check.ModeFull, e.unknown
-	if declOnly(e.exact, e.unknown) {
-		if p := planDeps(e.exact, e.unknown); p.mode == check.ModeDecl {
-			e.stdMode, e.stdRun = p.mode, p.run
-		}
+	if !e.o.FactsOnly { // whose facts are read without onDemand
+		e.lean = planLean(e.exact, e.withFacts, e.o.Shipped)
 	}
+}
+
+// factsOf returns the plan for a package that is imported.
+func (e *execution) factsOf(p *load.Package) *factPlan {
+	if e.lean != nil && !inMainModule(p) && !e.lean.imported(p) {
+		return e.lean
+	}
+	return e.facts
 }
 
 // planRoots puts each copy right after its original, so that tasks are made after those they
@@ -208,10 +206,12 @@ func (e *execution) newNode(p *load.Package, mode check.Mode, run []*analysis.An
 		twins:     e.exact.twinsAmong(run),
 		differs:   map[*analysis.Analyzer]bool{},
 		onDemand:  e.demand,
+		deps:      &e.facts.deps,
 	}
 	n.readers.Store(1)
-	if mode == check.ModeDecl {
-		n.bodyOnly = e.deps.bodyOnly
+	if !n.root {
+		plan := e.factsOf(p)
+		n.deps, n.instead = &plan.deps, plan.instead
 	}
 	if n.root && len(e.copies) > 0 {
 		n.views, n.copyOf, n.local = e.copies, e.copyOf, e.local
@@ -295,6 +295,7 @@ type work struct {
 // which facts there are already.
 func (e *execution) workOn(p *load.Package) work {
 	w := work{mode: check.ModeAPI}
+	plan := e.factsOf(p)
 	if e.roots[p] {
 		w.mode, w.run = check.ModeFull, append(slices.Clip(e.runOn(p)), e.copied.run[p]...)
 	} else if len(e.withFacts) > 0 {
@@ -307,7 +308,7 @@ func (e *execution) workOn(p *load.Package) work {
 		switch {
 		case w.hasGiven:
 		case !p.Standard:
-			w.mode, w.run = e.deps.mode, e.deps.run
+			w.mode, w.run = plan.deps.mode, plan.deps.run
 			if !inMainModule(p) || len(e.bodyPlan.facts) == 0 {
 				break
 			}
@@ -319,9 +320,9 @@ func (e *execution) workOn(p *load.Package) work {
 				w.apart = true
 			}
 		case !w.hasShipped:
-			w.mode, w.run = check.ModeFull, e.withFacts
-		case len(e.unknown) > 0:
-			w.mode, w.run = e.stdMode, e.stdRun
+			w.mode, w.run = check.ModeFull, plan.withFacts
+		case len(plan.stdRun) > 0:
+			w.mode, w.run = plan.stdMode, plan.stdRun
 		}
 	}
 	return w
@@ -412,15 +413,15 @@ func (e *execution) parse(n *node) {
 		copts.Preparse = nil
 	}
 	popts := copts
-	if n.unit.Mode == check.ModeDecl && e.deps.markers != nil {
+	if n.unit.Mode == check.ModeDecl && n.deps.markers != nil {
 		srcs, read := readSources(p.Built().GoFiles, e.g.Sources.ReadFile)
-		if e.deps.factless(srcs) {
+		if n.deps.factless(srcs) {
 			n.unit.Mode, n.factless = check.ModeAPI, true
 		}
 		popts.ReadFile = read
 	}
 	check.Parse(popts, n.unit)
-	if n.unit.Mode == check.ModeDecl && e.deps.needsBodies(n.unit) {
+	if n.unit.Mode == check.ModeDecl && n.deps.needsBodies(n.unit) {
 		// Parsed again: below ModeFull the bodies were blanked.
 		n.unit.Mode = check.ModeFull
 		n.unit.ParseErrors = nil

@@ -17,6 +17,7 @@
 package driver
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go/ast"
@@ -264,8 +265,9 @@ type node struct {
 	unit       *check.Unit
 	root       bool
 	run        []*analysis.Analyzer
-	// bodyOnly is depPlan.bodyOnly for a dependency planned at ModeDecl.
-	bodyOnly map[*analysis.Analyzer]bool
+	// deps and instead are of the plan for a package that is imported.
+	deps    *depPlan
+	instead map[*analysis.Analyzer]*analysis.Analyzer
 	// factless: a dependency planned at ModeDecl was found to hold none of
 	// depPlan.markers, so it is checked at ModeAPI and its analyzers skipped.
 	factless bool
@@ -459,7 +461,7 @@ func sourceSize(p *load.Package, sources *load.Sources) int {
 
 func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enabled map[*analysis.Analyzer]bool, slow *slowRuns) (diags []Diagnostic, err error) {
 	u := n.unit
-	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.bodyOnly[a] {
+	if n.factless || n.skipped || u.Mode == check.ModeDecl && n.deps.bodyOnly[a] {
 		return nil, nil
 	}
 	// The analyzer itself for a copy of a rerun: its Run may be another one
@@ -674,6 +676,7 @@ func newPass(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, result
 			return false
 		}
 		read := func(a *analysis.Analyzer) (analysis.Fact, bool) {
+			a = cmp.Or(on.instead[a], a)
 			f, ok := on.readFacts(n, a).obj[objKey{obj, reflect.TypeOf(fact)}]
 			if !ok && on != n && n.onDemand.eligible(a, on) {
 				return n.ask(a, on, obj, fact)
@@ -791,6 +794,9 @@ func (r *factRuns) prereqs(p *load.Package, a *analysis.Analyzer) []*task {
 		if t := dn.actions[a]; t != nil {
 			add(t)
 			continue
+		}
+		if t := dn.actions[dn.instead[a]]; t != nil {
+			add(t) // and what a runs on below
 		}
 		if ts := r.source(dn, a); ts != nil {
 			add(ts...)
