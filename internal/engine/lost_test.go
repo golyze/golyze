@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,8 +14,8 @@ import (
 )
 
 // TestLostEntries takes each kind of entry from the cache, as cache.Trim does
-// with those that runs without changes do not read, and checks that runs after
-// an edit give the issues of a run with an empty one.
+// with those that runs without changes do not read, or damages it, and checks that
+// runs after an edit give the issues of a run with an empty one.
 func TestLostEntries(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	embeds := "package e\n\nimport _ \"embed\"\n\n//go:embed d.txt\nvar D string\n"
@@ -27,8 +29,22 @@ func TestLostEntries(t *testing.T) {
 		"e/e.go":       embeds,
 		"e/d.txt":      "d\n",
 	}
-	for _, kind := range []string{"run", "listing", "headers", "dirnames", "pkg", "_cgo", "all but run"} {
-		t.Run(kind, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind string
+		lose       func(dir string) error
+	}{
+		{"run", "run", os.RemoveAll},
+		{"listing", "listing", os.RemoveAll},
+		{"headers", "headers", os.RemoveAll},
+		{"dirnames", "dirnames", os.RemoveAll},
+		{"pkg", "pkg", os.RemoveAll},
+		{"_cgo", "_cgo", os.RemoveAll},
+		{"all but run", "all but run", os.RemoveAll},
+		// TestDamagedEntry of internal/cache has the other kinds one by one.
+		{"damaged _cgo", "_cgo", flipBits},
+		{"damaged all but run", "all but run", flipBits},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir, cacheDir := t.TempDir(), t.TempDir()
 			writeTree(t, dir, files)
 			// A run reads a file again that is as new as the last run.
@@ -48,15 +64,15 @@ func TestLostEntries(t *testing.T) {
 			}
 			lost := 0
 			for _, k := range kinds {
-				if k.Name() == kind || kind == "all but run" && k.Name() != "run" {
+				if k.Name() == tc.kind || tc.kind == "all but run" && k.Name() != "run" {
 					lost++
-					if err := os.RemoveAll(filepath.Join(cacheDir, k.Name())); err != nil {
+					if err := tc.lose(filepath.Join(cacheDir, k.Name())); err != nil {
 						t.Fatal(err)
 					}
 				}
 			}
 			if lost == 0 {
-				t.Fatalf("the run stored no %s", kind)
+				t.Fatalf("the run stored no %s", tc.kind)
 			}
 			for _, edit := range []struct {
 				name, file, src string
@@ -75,6 +91,33 @@ func TestLostEntries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// flipBits damages every file in dir by a letter, where it has text. Of cgo's output
+// only what golyze reads is damaged, and not the headers beside it.
+func flipBits(dir string) error {
+	flipped := 0
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Base(dir) == "_cgo" && filepath.Ext(path) != ".go" {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, c := range b {
+			if c >= 'a' && c <= 'z' && i >= len(b)/2 {
+				b[i] ^= 1
+				flipped++
+				break
+			}
+		}
+		return os.WriteFile(path, b, 0o644)
+	})
+	if err == nil && flipped == 0 {
+		return fmt.Errorf("nothing to damage in %s", dir)
+	}
+	return err
 }
 
 // The parse of cgo's output starts after the lookup, so a run marks it as used

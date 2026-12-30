@@ -1418,6 +1418,8 @@ golyze removes old entries by itself:
 
 A run without changes only uses the result of the last run. After five days of such runs, the next edit can therefore take as long as a first run.
 
+A stored result or output of cgo that is damaged, as by a fault of the disk, counts as missing: the run computes it again. golyze does not check the larger things that it stores, the binaries with Go rules (`worker`), the compiled packages of a release (`objects`) and the copies that `--new` makes (`changed`). Delete these directories if you suspect such a fault.
+
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 
 `--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in, and a second one where an ignored file may have broken the old code. A copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code.
