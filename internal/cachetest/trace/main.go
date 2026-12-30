@@ -251,7 +251,9 @@ func (o options) copyOf(t tree, tmp string) (*treeCopy, error) {
 	}
 	c := &treeCopy{name: t.name, dir: dir, root: filepath.Join(dir, "files"), cache: filepath.Join(dir, "cache")}
 	files := maps.Clone(t.files)
-	files["m/"+o.configName], files["home/"] = t.config, ""
+	files["m/"+o.configName] = t.config
+	// Or go starts a process that still writes there while the tree is removed.
+	files["home/.config/go/telemetry/mode"] = "off"
 	if err := files.Write(c.root); err != nil {
 		return nil, err
 	}

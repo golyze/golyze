@@ -1,9 +1,11 @@
 package engine
 
 import (
+	"encoding/binary"
 	"go/token"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -80,4 +82,30 @@ type surface struct {
 type factSet struct {
 	Encoded []byte
 	Digest  cache.Key
+	// ByObject is an encoded list of driver.ObjectFacts, which Digest does not cover.
+	// Each is in the hash of its object, and all are in the API. Beyond needs none of
+	// them, as an analyzer can list only its own facts, and those that have some here
+	// do not (see entryPerFunction in internal/driver).
+	ByObject []byte
+}
+
+func newFactSet(f driver.Finished) factSet {
+	s := factSet{Encoded: f.Facts, Digest: f.FactsDigest}
+	for _, o := range f.ObjectFacts {
+		s.ByObject = append(binary.AppendUvarint(s.ByObject, uint64(len(o.Name))), o.Name...)
+		s.ByObject = append(s.ByObject, o.Digest[:]...)
+	}
+	return s
+}
+
+// byObject reads ByObject.
+func (s factSet) byObject() map[string]cache.Key {
+	m := map[string]cache.Key{}
+	for b := s.ByObject; len(b) > 0; {
+		n, k := binary.Uvarint(b)
+		name, rest := b[k:k+int(n)], b[k+int(n):]
+		m[string(name)] = cache.Key(rest[:32])
+		b = rest[32:]
+	}
+	return m
 }

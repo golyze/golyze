@@ -151,15 +151,24 @@ type Options struct {
 // Selection is a set of analyzers that roots can share.
 type Selection struct{ Analyzers []*analysis.Analyzer }
 
+// ObjectFacts is the digest of the facts about a function of a package, or about the
+// methods of a type.
+type ObjectFacts struct {
+	Name   string
+	Digest [32]byte
+}
+
 // Finished is one package whose check and analyzers are done.
 type Finished struct {
 	Unit *check.Unit
 	// Diagnostics are the package's, when it is a root.
 	Diagnostics []Diagnostic
 	// Facts are what Result.Facts would hold for the package, and FactsDigest
-	// identifies their content across processes.
+	// identifies their content across processes, but for what ObjectFacts has.
 	Facts       []byte
 	FactsDigest [32]byte
+	// ObjectFacts has, by name, what an importer reads only when it refers to the object.
+	ObjectFacts []ObjectFacts
 	// FactObjects are the objects of the package that Facts has facts of Go
 	// rules about.
 	FactObjects []types.Object

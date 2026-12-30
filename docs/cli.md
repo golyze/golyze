@@ -441,13 +441,7 @@ golyze: pass: 0 findings in 1 package; not linted: 1 other module (sub)
 - **Modules that are not named** are those in `testdata`, `vendor`, a directory that starts with `.` or `_`, one that an `ignore` directive leaves out, or the module cache of the `go` command. Where the directory of the `go.work` file has no `go.mod` for such a directive, those in `node_modules` and in other Git repositories without a module of the workspace are not named either. Of more than three, the line has the number and the first three.
 - **With `--new`,** the line has all of those with a Go file, assembly file or `go.mod` that the change added, edited or removed, before the others: `not linted: 1 changed module (sub), 4 other modules (a, b, c, ...)`. Run golyze in each changed one too.
 
-**What functions of other modules do.** Some built-in rules look at what a called function does in its body. golyze knows that for functions of the standard library and of the module that it lints, or of all modules of a `go.work` workspace. For functions of other modules it does not, also when `replace` takes the module from a directory: reading all of their bodies can make a run without a cache several times slower. The last line does not say that something was not checked:
-
-- **Wrappers of `fmt.Printf` and the like:** `govet/printf` does not check a call such as `lib.Logf("%d", "x")`. `go vet` does, and so does `go test`, which can therefore fail after golyze passed.
-- **Functions without side effects, or whose arguments come in pairs:** `staticcheck/SA4017` and `staticcheck/SA5012` miss wrong calls.
-- **Functions that never return,** such as one that ends with `os.Exit`: golyze takes the code after the call for reachable, so a rule such as `govet/lostcancel` can report something that `go vet` does not.
-
-To check such calls too, run `go vet ./...` for the rules of `govet`, and [staticcheck](https://staticcheck.dev/docs/getting-started/) for its own, for example in CI. Rules that need only a declaration work for every module, such as `staticcheck/SA1019`, which looks for `Deprecated:` comments.
+**What functions of other modules do.** Some built-in rules look at what a called function does in its body: whether it passes its arguments on to `fmt.Printf`, has no side effect, takes arguments in pairs, or never returns. golyze reads the bodies of the functions that your code calls for that, in every module. Of two functions in another module that call each other, it does not find this out. The last line does not say so.
 
 **Directories that go cannot import.** go cannot import a package from a directory whose name cannot be in an import path, such as one with a space, `[` or a letter outside of ASCII, and golyze cannot lint it. After a target with `...`, the last line names these directories too, apart from those without a file to lint, and the exit code does not change:
 

@@ -209,10 +209,11 @@ type objectHasher struct {
 	// frozenAPIs): its objects are hashed by it, without describing them.
 	// Nil means none is frozen.
 	fixed func(path string) (cache.Key, bool)
-	// facts returns the digest of a package's facts, which must be final
-	// when hash is called on an object that reaches the package. Nil
+	// facts returns the digest of the facts of an object's package that every
+	// importer depends on, with those that are about the object. They must be
+	// final when hash is called on an object that reaches the package. Nil
 	// leaves facts out.
-	facts func(*types.Package) cache.Key
+	facts func(types.Object) cache.Key
 	// place describes the declaration of an object for a Go rule that asks
 	// where it is (see declarations), and is told whether that is in the
 	// standard library. Nil leaves it out.
@@ -304,7 +305,7 @@ func (oh *objectHasher) appendFacts(b []byte, obj types.Object) []byte {
 	if oh.facts == nil {
 		return b
 	}
-	k := oh.facts(obj.Pkg())
+	k := oh.facts(obj)
 	return append(b, k[:]...)
 }
 
@@ -374,7 +375,7 @@ func (oh *objectHasher) strong(v types.Object) {
 		d := oh.describe(m)
 		h.String(objectID(m)).Key(d.key)
 		if oh.facts != nil {
-			h.Key(oh.facts(m.Pkg()))
+			h.Key(oh.facts(m))
 		}
 		for _, w := range d.succ {
 			if !in[w] {

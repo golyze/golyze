@@ -54,7 +54,7 @@ func (e *pkgEntry) encode() ([]byte, error) {
 		b = binary.AppendUvarint(b, uint64(len(d.ID)))
 		b = append(append(b, d.API[:]...), d.FactsDigest[:]...)
 	}
-	for _, d := range [][]byte{e.Surface.Beyond, e.Facts.Encoded, e.Refs, e.Bodies.encode(), e.Outcome.Fixes, issues, rest.Bytes()} {
+	for _, d := range [][]byte{e.Surface.Beyond, e.Facts.Encoded, e.Facts.ByObject, e.Refs, e.Bodies.encode(), e.Outcome.Fixes, issues, rest.Bytes()} {
 		blob(d)
 	}
 	return b, nil
@@ -114,7 +114,7 @@ func (e *pkgEntry) decode(b []byte) error {
 		copy(d.API[:], take(32))
 		copy(d.FactsDigest[:], take(32))
 	}
-	e.Surface.Beyond, e.Facts.Encoded, e.Refs = blob(), blob(), blob()
+	e.Surface.Beyond, e.Facts.Encoded, e.Facts.ByObject, e.Refs = blob(), blob(), blob(), blob()
 	bad = !e.Bodies.decode(blob()) || bad
 	e.Outcome.Fixes = blob()
 	issues, rest := blob(), blob()

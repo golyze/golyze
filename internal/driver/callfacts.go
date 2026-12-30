@@ -2,12 +2,15 @@ package driver
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/binary"
 	"go/ast"
 	"go/token"
 	"go/types"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
@@ -26,11 +29,23 @@ import (
 // that has an entry for each function, by its name in go/ssa, that comes from its body
 // and the entries of the functions that it calls. They look up only functions that the
 // analyzed package calls. So of a package in another module, golyze fills the map with
-// those that the package refers to. Of a function that takes or returns a context, whose
-// signature tells enough, they make no entry.
+// those that the package refers to, and a new entry about a function of the main module
+// has only the packages checked again that refer to it (entryDigests). Of a function that
+// takes or returns a context, whose signature tells enough, they make no entry.
 //
 // contextcheck (checked with v1.1.6) says whether a function should take a context.
 var entryPerFunction = map[string]bool{"github.com/kkHAIKE/contextcheck.ctxFact": true}
+
+// AddEntryPerFunction treats the analyzers with fact like those of entryPerFunction until
+// undo is called. It is for tests.
+func AddEntryPerFunction(fact analysis.Fact) (undo func()) {
+	t := factType(&analysis.Analyzer{FactTypes: []analysis.Fact{fact}})
+	depTiers[t], entryPerFunction[t] = depSkip, true
+	return func() {
+		delete(depTiers, t)
+		delete(entryPerFunction, t)
+	}
+}
 
 func hasEntries(a *analysis.Analyzer) bool { return entryPerFunction[factType(a)] }
 
@@ -467,4 +482,58 @@ func testsAddCalls(fset *token.FileSet, n, src *node) bool {
 		}
 	}
 	return false
+}
+
+// entryDigests lists what other packages can read in the entries of analyzers, by the
+// package-level object that they refer to for it: the entry of an exported function, and
+// those of the exported methods of a type.
+func (n *node) entryDigests(analyzers []*analysis.Analyzer) ([]ObjectFacts, error) {
+	var maps []reflect.Value
+	for _, a := range analyzers {
+		for _, f := range n.facts[a].own.pkg {
+			maps = append(maps, reflect.ValueOf(f).Elem())
+		}
+	}
+	var content []byte
+	add := func(fn *types.Func) error {
+		if !fn.Exported() || isGeneric(fn) {
+			return nil
+		}
+		// FullName is the name in go/ssa of a function that is not generic.
+		k := fn.FullName()
+		for i, m := range maps {
+			if v := m.MapIndex(reflect.ValueOf(k)); v.IsValid() {
+				content = binary.AppendUvarint(appendString(content, k), uint64(i))
+				var err error
+				if content, err = appendValue(content, v); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	var out []ObjectFacts
+	scope := n.unit.Types.Scope()
+	for _, name := range scope.Names() {
+		content = content[:0]
+		switch obj := scope.Lookup(name).(type) {
+		case *types.Func:
+			if err := add(obj); err != nil {
+				return nil, err
+			}
+		case *types.TypeName:
+			// Another package can have a value of an unexported type.
+			if t, ok := obj.Type().(*types.Named); ok && t.Obj() == obj {
+				for _, m := range slices.SortedFunc(t.Methods(), func(a, b *types.Func) int { return strings.Compare(a.Name(), b.Name()) }) {
+					if err := add(m); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+		if len(content) > 0 {
+			out = append(out, ObjectFacts{name, sha256.Sum256(content)})
+		}
+	}
+	return out, nil
 }

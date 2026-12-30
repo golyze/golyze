@@ -42,6 +42,8 @@ type refCutoff struct {
 	// placed maps the packages of the type checks to those of the graph,
 	// for the facts their objects are hashed with (place).
 	placed sync.Map // *types.Package → *load.Package
+	// factsByName has factSet.byObject.
+	factsByName sync.Map // *load.Package → map[string]cache.Key
 	// off: an enabled check finds objects by name; no references are
 	// recorded.
 	off bool
@@ -106,9 +108,21 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 		declared.comments = follows.Files
 		c.objects.place = declared.at
 	}
-	c.objects.facts = func(p *types.Package) cache.Key {
+	c.objects.facts = func(obj types.Object) cache.Key {
+		p := obj.Pkg()
 		if d, ok := c.placed.Load(p); ok {
-			return c.state[d.(*load.Package)].facts.Digest
+			facts := c.state[d.(*load.Package)].facts
+			if len(facts.ByObject) == 0 {
+				return facts.Digest
+			}
+			byName, ok := c.factsByName.Load(d)
+			if !ok {
+				byName, _ = c.factsByName.LoadOrStore(d, facts.byObject())
+			}
+			if own, ok := byName.(map[string]cache.Key)[obj.Name()]; ok {
+				return cache.NewHasher("object facts").Key(facts.Digest).Key(own).Sum()
+			}
+			return facts.Digest
 		}
 		// Not reached through the imports of a settled package. No case is
 		// known; a hash that never repeats has the importer checked again.
@@ -201,6 +215,9 @@ func (c *refCutoff) settle(p *load.Package, f driver.Finished, own unsettled) su
 		c.place(f.Bodies, p)
 	}
 	out := surface{API: deepAPI(own.ownAPI, own.foreignTypes, c.objects)}
+	if len(st.facts.ByObject) > 0 {
+		out.API = cache.NewHasher("object facts").Key(out.API).String(string(st.facts.ByObject)).Sum()
+	}
 	if st.broken {
 		out.API = cache.NewHasher("broken").Key(out.API).Sum()
 	}
