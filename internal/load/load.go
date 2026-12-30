@@ -17,12 +17,13 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golyze/golyze/internal/gocmd"
 )
 
 // Module is the part of `go list`'s module record golyze uses.
@@ -433,16 +434,12 @@ func Load(o Options) (*Graph, error) {
 		defer func() { _ = os.Remove(overlay) }()
 		args = slices.Insert(args, 1, "-overlay="+overlay)
 	}
-	cmd := exec.Command("go", args...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	listing, err := o.goCommand().Run(context.Background(), args...)
+	if err != nil {
 		(<-specs).stop()
-		return nil, &ListError{err, strings.TrimSpace(stderr.String())}
+		return nil, &ListError{err}
 	}
-	all, err := decodeListing(&stdout)
+	all, err := decodeListing(bytes.NewReader(listing.Stdout))
 	if err != nil {
 		(<-specs).stop()
 		return nil, err
@@ -456,9 +453,9 @@ func Load(o Options) (*Graph, error) {
 	dropEndless(all, ModCacheOf(env))
 	g := build(all, o.Tests, o.Edited)
 	g.placeErrors(o)
-	g.Unmatched = unmatched(stderr.String())
+	g.Unmatched = unmatched(listing.Stderr)
 	g.GoEnv = env
-	g.ListCPU = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
+	g.ListCPU = listing.CPU
 	g.EnvCPU = envCPU
 	g.OwnFallback = ownFallback
 	return g, g.startCgo(o, <-specs)
@@ -502,14 +499,25 @@ func unmatched(stderr string) []string {
 }
 
 // Dirs returns the directories of the packages o's patterns match.
-// Without -buildvcs=false, go would run git or hg, with the repository's hooks,
-// for each main package.
 func Dirs(o Options) ([]string, error) {
 	var err error
 	if o.Patterns, err = expandSkipped(o); err != nil {
 		return nil, err
 	}
-	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{.Dir}}"}
+	out, err := goList(o, "{{.Dir}}")
+	if err != nil {
+		return nil, err
+	}
+	return lines(out), nil
+}
+
+// goList runs go list with a format on the packages that o.Patterns name, without
+// their dependencies.
+//
+// Without -buildvcs=false, go would run git or hg, with the repository's hooks,
+// for each main package.
+func goList(o Options, format string) ([]byte, error) {
+	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
 	if len(o.Tags) > 0 {
 		args = append(args, "-tags", strings.Join(o.Tags, ","))
 	}
@@ -521,29 +529,27 @@ func Dirs(o Options) ([]string, error) {
 		defer func() { _ = os.Remove(overlay) }()
 		args = append(args, "-overlay="+overlay)
 	}
-	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("go list: %w", err)
-	}
-	var dirs []string
+	return o.goCommand().Output(context.Background(), append(append(args, "--"), o.Patterns...)...)
+}
+
+// goCommand is the go command that lists what o says.
+func (o Options) goCommand() gocmd.In { return gocmd.In{Dir: o.Dir, Env: o.Env} }
+
+// lines returns the lines of out that are not empty.
+func lines(out []byte) []string {
+	var all []string
 	for line := range strings.Lines(string(out)) {
 		if line = strings.TrimRight(line, "\r\n"); line != "" {
-			dirs = append(dirs, line)
+			all = append(all, line)
 		}
 	}
-	return dirs, nil
+	return all
 }
 
 // ListError is a go list that failed as a whole, as it does outside of every module.
-type ListError struct {
-	Err    error
-	Stderr string
-}
+type ListError struct{ Err error }
 
-func (e *ListError) Error() string { return fmt.Sprintf("go list: %v: %s", e.Err, e.Stderr) }
+func (e *ListError) Error() string { return e.Err.Error() }
 
 func (e *ListError) Unwrap() error { return e.Err }
 
@@ -569,34 +575,11 @@ func listedDirs(o Options, tests bool) ([]string, error) {
 	if tests {
 		files += " .TestGoFiles .XTestGoFiles"
 	}
-	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", "{{if or " + files + "}}{{.Dir}}{{end}}"}
-	if len(o.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(o.Tags, ","))
-	}
-	if len(o.Edited) > 0 {
-		overlay, err := listEdited(o.TempDir, o.Edited)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = os.Remove(overlay) }()
-		args = append(args, "-overlay="+overlay)
-	}
-	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := goList(o, "{{if or "+files+"}}{{.Dir}}{{end}}")
 	if err != nil {
-		return nil, &ListError{err, strings.TrimSpace(stderr.String())}
+		return nil, &ListError{err}
 	}
-	var dirs []string
-	for line := range strings.Lines(string(out)) {
-		if line = strings.TrimRight(line, "\r\n"); line != "" {
-			dirs = append(dirs, line)
-		}
-	}
-	return dirs, nil
+	return lines(out), nil
 }
 
 // Excluded returns the Go and assembly files that the build leaves out, by their
@@ -608,18 +591,9 @@ func Excluded(o Options) ([]string, error) {
 {{end}}{{range .IgnoredOtherFiles}}{{printf "%q" $dir}} {{printf "%q" .}}
 {{end}}{{if and .IgnoredGoFiles (not .GoFiles) (not .CgoFiles) (not .TestGoFiles) (not .XTestGoFiles)}}{{range .SFiles}}{{printf "%q" $dir}} {{printf "%q" .}}
 {{end}}{{end}}`
-	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
-	if len(o.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(o.Tags, ","))
-	}
-	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := goList(o, format)
 	if err != nil {
-		return nil, &ListError{err, strings.TrimSpace(stderr.String())}
+		return nil, &ListError{err}
 	}
 	var files []string
 	for line := range strings.Lines(string(out)) {
@@ -646,20 +620,11 @@ func FileStatus(o Options, name string) (excluded bool, problem string, err erro
 {{end}}{{range .IgnoredOtherFiles}}ignored {{printf "%q" .}}
 {{end}}{{with .Error}}error {{printf "%q" .Err}}
 {{end}}`
-	args := []string{"list", "-e", "-find", "-buildvcs=false", "-f", format}
-	if len(o.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(o.Tags, ","))
-	}
-	cmd := exec.Command("go", append(append(args, "--"), o.Patterns...)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, err := goList(o, format)
 	// With -e a package's own problem is in .Error, so a failed command is
 	// the environment's, as it is for a run.
 	if err != nil {
-		return false, "", &ListError{err, strings.TrimSpace(stderr.String())}
+		return false, "", &ListError{err}
 	}
 	// go builds no assembly where the constraints leave out every Go file.
 	var goBuilt, goIgnored, built bool
@@ -709,29 +674,22 @@ func ReadGoEnv(o Options) map[string]string {
 // system that a misspelled one was to be. go env refuses them, since the flags of
 // cgo are among GoEnvNames.
 func readGoEnv(o Options) (map[string]string, time.Duration, error) {
-	cmd := exec.Command("go", append([]string{"env", "-json"}, GoEnvNames...)...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	out, err := cmd.Output()
+	r, err := o.goCommand().Run(context.Background(), append([]string{"env", "-json"}, GoEnvNames...)...)
 	m := map[string]string{}
 	if err == nil {
-		_ = json.Unmarshal(out, &m)
+		_ = json.Unmarshal(r.Stdout, &m)
 	}
-	var cpu time.Duration
-	if cmd.ProcessState != nil {
-		cpu = cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime()
-	}
-	return m, cpu, unsupportedPort(err)
+	return m, r.CPU, unsupportedPort(err)
 }
 
 // unsupportedPort returns go's message that it has no port for GOOS and GOARCH,
 // when err, of a go command, has it.
 func unsupportedPort(err error) error {
-	exit, ok := errors.AsType[*exec.ExitError](err)
+	failed, ok := errors.AsType[*gocmd.Error](err)
 	if !ok {
 		return nil
 	}
-	for line := range strings.Lines(string(exit.Stderr)) {
+	for line := range strings.Lines(failed.Stderr) {
 		if line = strings.TrimPrefix(strings.TrimSpace(line), "go: "); strings.HasPrefix(line, "unsupported GOOS/GOARCH pair ") {
 			return errors.New(line)
 		}

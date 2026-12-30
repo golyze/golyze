@@ -615,6 +615,7 @@ func listCompiled(ctx context.Context, o Options, patterns []string, deps bool, 
 	}
 	args = append(args, "--")
 	args = append(args, patterns...)
+	//golyze:ignore local/gocommand cancelled, it goes with the C compiler that it started
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = o.Dir
 	cmd.Env = o.Env

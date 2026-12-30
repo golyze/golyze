@@ -1,14 +1,16 @@
 package changed
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/gocmd"
 )
 
 // The settings with which the C compiler finds headers. An absolute path in
@@ -27,9 +29,7 @@ var (
 func goEnv(dir string) map[string]string {
 	names := slices.Concat([]string{"GOFLAGS"}, flagSettings, commandSettings)
 	out := map[string]string{}
-	cmd := exec.Command("go", append([]string{"env", "-json"}, names...)...)
-	cmd.Dir = dir
-	if text, err := cmd.Output(); err == nil && json.Unmarshal(text, &out) == nil {
+	if text, err := (gocmd.In{Dir: dir}).Output(context.Background(), append([]string{"env", "-json"}, names...)...); err == nil && json.Unmarshal(text, &out) == nil {
 		return out
 	}
 	for _, name := range names {

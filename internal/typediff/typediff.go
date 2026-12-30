@@ -8,6 +8,7 @@ package typediff
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,13 +16,13 @@ import (
 	"go/types"
 	"io"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/gcexportdata"
 
 	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/gocmd"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -101,16 +102,12 @@ func goarch(g *load.Graph) string {
 // compiles what the build cache lacks.
 func listExports(o Options) (map[string]string, error) {
 	args := append([]string{"list", "-e", "-export", "-deps", "-test", "-json=ImportPath,Export", "--"}, o.Patterns...)
-	cmd := exec.Command("go", args...)
-	cmd.Dir = o.Dir
-	cmd.Env = o.Env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("go list -export: %v: %s", err, strings.TrimSpace(stderr.String()))
+	printed, err := gocmd.In{Dir: o.Dir, Env: o.Env}.Output(context.Background(), args...)
+	if err != nil {
+		return nil, err
 	}
 	out := map[string]string{}
-	dec := json.NewDecoder(&stdout)
+	dec := json.NewDecoder(bytes.NewReader(printed))
 	for {
 		var p struct{ ImportPath, Export string }
 		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
