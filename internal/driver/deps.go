@@ -62,9 +62,20 @@ var needsImport = map[string]string{
 	"github.com/kkHAIKE/contextcheck.ctxFact": "context",
 }
 
+// listsForResult has, by fact type, analyzers that call AllObjectFacts only to make their
+// result, not their facts. On a package where nothing takes the result, they get the facts
+// of that package alone: each of hundreds of dependencies would list those of all below it.
+var listsForResult = map[string]bool{
+	"github.com/nishanths/exhaustive/passes/enumerated.isEnumeratedFact": true,
+	"github.com/nishanths/exhaustive/internal/passes/finder.isTypeDecl":  true,
+}
+
 // factType names the type of an analyzer's first fact, by which golyze knows
-// the analyzer.
+// the analyzer. It is empty for an analyzer without facts.
 func factType(a *analysis.Analyzer) string {
+	if len(a.FactTypes) == 0 {
+		return ""
+	}
 	t := reflect.TypeOf(a.FactTypes[0])
 	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
