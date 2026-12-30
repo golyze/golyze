@@ -24,6 +24,9 @@ import (
 // after an editor or an agent saves a file by renaming a temporary file
 // over it; names returns the previous run's names of each directory.
 func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []string, ok bool) {
+	if !m.sameCacheDir() {
+		return nil, false
+	}
 	var prevNames map[string]cache.Key
 	for _, d := range m.Dirs {
 		fi, err := os.Stat(d.Path)
