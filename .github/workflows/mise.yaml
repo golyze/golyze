@@ -1,0 +1,17 @@
+# .github/workflows/golyze.yaml
+name: golyze
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  golyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: jdx/mise-action@v5
+      - run: golyze run --new="origin/$GITHUB_BASE_REF"

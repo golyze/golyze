@@ -1,0 +1,18 @@
+# .github/workflows/golyze.yaml
+name: golyze
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  golyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: cachix/install-nix-action@v32
+      - run: nix profile add github:golyze/golyze/nix
+      - run: golyze run --new="origin/$GITHUB_BASE_REF"
