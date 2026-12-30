@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
@@ -109,6 +110,54 @@ func (b *intoBuild) asItWas(found, old *findings) *findings {
 	}
 	report.Sort(out.Issues)
 	return &out
+}
+
+// whereTagsBreak returns found, the findings in the code before the change, but with those
+// that it had with the tags from before the change for each file whose package does not
+// type-check with the tags of now: when it did before, that it does not now is new. lint
+// lints that code with other tags, which only such a package needs.
+func (b *intoBuild) whereTagsBreak(found *findings, tree *changed.Tree, lint func(tags []string) (*findings, error)) (*findings, error) {
+	old := cmp.Or(found.OldGo, found)
+	type build struct{ tags, broken, importers []string }
+	builds := map[string]*build{}
+	of := func(file string) *build {
+		tags, other := b.weaker.tagsBefore(filepath.Dir(tree.Original(file)), b.now.Tags)
+		if !other {
+			return &build{}
+		}
+		key := strings.Join(tags, ",")
+		if builds[key] == nil {
+			builds[key] = &build{tags: tags}
+		}
+		return builds[key]
+	}
+	for _, file := range union(found.Untyped, old.Untyped) {
+		in := of(file)
+		in.broken = append(in.broken, file)
+	}
+	if len(builds) == 0 {
+		return found, nil
+	}
+	for _, file := range union(found.ImportsUntyped, old.ImportsUntyped) {
+		in := of(file)
+		in.importers = append(in.importers, file)
+	}
+	for _, key := range slices.Sorted(maps.Keys(builds)) {
+		in := builds[key]
+		was, err := lint(in.tags)
+		if err != nil {
+			return nil, err
+		}
+		merged := *old.withOldFor(was, in.broken).withOldAsWellFor(was, in.importers)
+		merged.Errors, merged.Failed = union(old.Errors, was.Errors), union(old.Failed, was.Failed)
+		old = &merged
+	}
+	if found.OldGo == nil {
+		return old, nil
+	}
+	out := *found
+	out.OldGo = old
+	return &out, nil
 }
 
 // shownBefore returns the old findings that a run on the code before the change showed,

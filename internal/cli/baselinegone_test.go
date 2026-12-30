@@ -77,6 +77,33 @@ func TestBaselineUpdateInASparseCheckout(t *testing.T) {
 	updates(t, 0, lowered+"1 fewer\n"+matches, strings.Replace(all, "app:C@b.go:govet/unusedresult 1\n", "", 1))
 }
 
+// golyze run names what is gone by the same files, so that golyze baseline update clears
+// each line about it.
+func TestRunInASparseCheckout(t *testing.T) {
+	recordedRepo(t, remove("Out", "a"), 1)
+	in := func(code string) string { return "package app\n\nimport \"errors\"\n" + code }
+	put(t, map[string]string{"app/app.go": "package app\n", "app/a.go": in(remove("In", "b"))})
+	updated(t, lowered+"1 more\n")
+	commitAll(t)
+	git(t, "update-index", "--skip-worktree", "lib/lib.go")
+	if err := os.Remove("lib/lib.go"); err != nil {
+		t.Fatal(err)
+	}
+	const goneIn = "1 recorded finding is gone; run: golyze baseline update\n"
+	for _, target := range []string{"./...", "work"} {
+		wantRun(t, "nothing changed", 0, "0 findings (1 in the baseline not shown)\n", target)
+		wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", target)
+	}
+	put(t, map[string]string{"app/b.go": in(remove("New", "c"))})
+	wantRun(t, "new code", 1, "app/b.go:6 govet/unusedresult\n1 finding (1 in the baseline not shown)\n")
+	// What is really gone is named as ever, and not the other one.
+	put(t, map[string]string{"app/a.go": "package app\n", "app/b.go": in(remove("Inner", "b") + remove("Out", "a"))})
+	wantRun(t, "renamed", 1, "app/b.go:6 govet/unusedresult\n"+gone("In", "app/a.go")+"app/b.go:10 govet/unusedresult\n"+goneIn)
+	git(t, "rm", "-q", "--cached", "--sparse", "lib/lib.go")
+	put(t, map[string]string{"app/a.go": in(remove("In", "b")), "app/b.go": in(remove("Out", "a"))})
+	wantRun(t, "moved out of a file that git removed", 1, "app/b.go:6 govet/unusedresult\n"+gone("Out", "lib/lib.go")+goneIn+"1 finding (1 in the baseline not shown)\n")
+}
+
 // Without a configuration no rule runs, and one in .golyze/rules is off.
 func TestBaselineUpdateWithoutAConfiguration(t *testing.T) {
 	const rules = `package rules

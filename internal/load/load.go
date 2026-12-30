@@ -332,6 +332,8 @@ type Options struct {
 	// overlay gives contents to compile cgo files from instead of those on
 	// disk, as editedCgo fills it.
 	overlay map[string][]byte
+	// cgoStart is when something in this load can first have read what cgo reads.
+	cgoStart time.Time
 	// Edited maps Go files to the files whose text the listing takes for
 	// theirs. A file need not be on disk. The names in the graph stay the
 	// original ones.

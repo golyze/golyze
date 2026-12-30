@@ -100,6 +100,13 @@ func TestRunNewNamesTheUpdateForCodeThatTheChangeDidNotEdit(t *testing.T) {
 			left: "app/mine.go:5" + sa, code: 1,
 		},
 		{
+			name:   "code that the branch renamed before",
+			commit: map[string]string{"app/app.go": loader("app", "Mine", "B")},
+			after:  deprecate, args: []string{"--new=HEAD"},
+			found: "app/app.go:5" + sa + "app/app.go:7" + sa, lines: unedited(plain, "app/app.go:7"), command: plain,
+			left: "app/app.go:5" + sa, code: 1,
+		},
+		{
 			name:     "a branch without a remote",
 			noRemote: true,
 			commit:   map[string]string{"app/mine.go": loader("app", "Mine"), "lib/lib.go": deprecated}, args: []string{"--new=main"},

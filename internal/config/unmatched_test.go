@@ -79,6 +79,47 @@ func TestUnmatchedGlobs(t *testing.T) {
 			files:  map[string]string{"shared.yaml": "ignores: [\"none/**\"]\n"},
 			config: "shared.yaml",
 		},
+		"--config beside the repository": {
+			files: map[string]string{
+				"../ci/strict.yaml": "extends: [./base.yaml]\noverrides:\n  - files: [\"api/**\", \"none/**\", \"**/*_test.go\"]\n    rules: {a/b: error}\nignores: [\"**\", \"!api/a.go\", \"*.go\"]\n",
+				"../ci/base.yaml":   "overrides: [{files: [api, go.mod], rules: {a/b: off}}]\n",
+				"go.mod":            "module example.com/m\n",
+			},
+			config: "../ci/strict.yaml",
+			want: []string{
+				"../ci/base.yaml:1 api ../repo/api **/api",
+				"../ci/base.yaml:1 go.mod ../repo/go.mod **/go.mod",
+				"../ci/strict.yaml:3 api/** ../repo/api/** **/api/**",
+				"../ci/strict.yaml:5 !api/a.go !../repo/api/a.go !**/api/a.go",
+			},
+		},
+		"--config beside the repository, from the root of a module": {
+			files:  map[string]string{"../ci/strict.yaml": "ignores: [\"*.go\"]\n", "api/go.mod": "module example.com/m\n"},
+			config: "../ci/strict.yaml",
+			want:   []string{"../ci/strict.yaml:1 *.go ../repo/api/*.go **/*.go"},
+		},
+		"--config beside the repository, where another glob matches the files": {
+			files:  map[string]string{"../ci/strict.yaml": "ignores: [\"api/**\", \"../repo/api/**\", \"!none/**\"]\n"},
+			config: "../ci/strict.yaml",
+		},
+		"--config at the root of the repository, from that of a module": {
+			files:  map[string]string{"strict.yaml": "ignores: [\"*.go\"]\n", "api/go.mod": "module example.com/m\n"},
+			config: "strict.yaml",
+		},
+		"--config beside the repository, with a glob that also matches ..": {
+			files:  map[string]string{"../ci/strict.yaml": "ignores: [\"*/a.go\"]\noverrides: [{files: [\"*/repo/api/*.go\"], rules: {a/b: off}}]\n"},
+			config: "../ci/strict.yaml",
+			want:   []string{"../ci/strict.yaml:1 */a.go ../repo/*/a.go **/*/a.go"},
+		},
+		"--config above the repository": {
+			files:  map[string]string{"../strict.yaml": "ignores: [\"api/**\", \"other/**\", \"repo/none/**\"]\n"},
+			config: "../strict.yaml",
+			want:   []string{"../strict.yaml:1 api/** repo/api/** **/api/**"},
+		},
+		"--config above several repositories": {
+			files:  map[string]string{"../strict.yaml": "ignores: [\"api/**\"]\n", "../api/b.go": ""},
+			config: "../strict.yaml",
+		},
 		"a link to the directory": {
 			files: map[string]string{".golyze.yaml": "extends: [./lint/base.yaml]\n", "tools/lint/base.yaml": "ignores: [\"api/**\", \"gen/**\"]\n", "tools/lint/gen/g.go": ""},
 			links: map[string]string{"lint": "tools/lint"},
@@ -129,7 +170,7 @@ func TestUnmatchedGlobs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				got = append(got, strings.Join([]string{filepath.ToSlash(at) + ":" + string(rune('0'+g.Line)), g.Pattern, g.Write}, " "))
+				got = append(got, strings.Join([]string{filepath.ToSlash(at) + ":" + string(rune('0'+g.Line)), strings.TrimSpace(g.Pattern + " " + g.Write + " " + g.Anywhere)}, " "))
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))

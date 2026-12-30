@@ -31,7 +31,10 @@ import (
 //  5. the same rule, message and text of the line anywhere, for code that
 //     moved;
 //  6. for init, _ and what is outside all declarations, the same rule, message
-//     and text of the line in the same package.
+//     and text of the line in the same package;
+//  7. the same rule and text of the line in the same declaration, when the change renamed
+//     or moved the declaration or renamed something on the line: a message can also have
+//     what the rule makes of a name, such as the one that it suggests.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
 // one that the change moved. unchecked names the changed files that are
@@ -87,6 +90,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 	}
 	pair(news, olds, texts)
 	texts.pairEdited(news, olds)
+	texts.pairRenamed(news, olds, edits.names)
 	for i, f := range news {
 		if f.matched {
 			existing = append(existing, now[i])
@@ -267,6 +271,35 @@ func (t lineTexts) pairEdited(news, olds []*finding) {
 				f.matched, old.matched = true, true
 				break
 			}
+		}
+	}
+}
+
+// pairRenamed marks the findings that pair left, by their line, in a declaration that the
+// change renamed or moved, and on a line on which it renamed something.
+func (t lineTexts) pairRenamed(news, olds []*finding, names names) {
+	type key struct{ rule, decl, text string }
+	keyOf := func(f *finding) key { return key{f.rule, f.decl, t.of(f)} }
+	standing := names.standing()
+	var added []*finding
+	for _, f := range news {
+		if !f.matched && f.decl != "" && (f.moved || len(names) > 0 && standing(t.of(f))) {
+			added = append(added, f)
+		}
+	}
+	if len(added) == 0 {
+		return
+	}
+	left := map[key][]*finding{}
+	for _, f := range olds {
+		if !f.matched && f.decl != "" {
+			left[keyOf(f)] = append(left[keyOf(f)], f)
+		}
+	}
+	for _, f := range added {
+		if k := keyOf(f); len(left[k]) > 0 {
+			f.matched, left[k][0].matched = true, true
+			left[k] = left[k][1:]
 		}
 	}
 }

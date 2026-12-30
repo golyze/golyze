@@ -349,7 +349,7 @@ func run(o Options) (*Result, error) {
 		ft = newFiles(nil) // reads every file again, for its header
 	}
 	ft.prevHeaders = prevHeaders
-	ft.sources = g.Sources
+	ft.sources, ft.start, ft.edited = g.Sources, t0, ed
 	inputs := sync.OnceValue(func() *listingInputs { return newListingInputs(g, lopts) })
 	if manifests && !o.Part && len(full.elsewhere) > 0 {
 		// Before another golyze reads them: stamped at the end, a file edited
@@ -571,7 +571,11 @@ func run(o Options) (*Result, error) {
 	if o.Held {
 		proc.Generated = report.GeneratedOff
 	}
-	cut := newRefCutoff(order, state, g.ModCache(), slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: o.read}, logf)
+	cut := newRefCutoff(order, state, g.ModCache(), slices.ContainsFunc(checks, func(c *linters.Check) bool { return c.FindsByName }), goRuleHeld(checks), goRuleFollows(checks), &declarations{fset: fset, read: func(name string) ([]byte, error) {
+		b, err := o.read(name)
+		ft.verifyHashed(name)
+		return b, err
+	}}, logf)
 	if cut.wide {
 		logf("Go rules may look up what the source does not refer to, so every API change of a dependency and every edit of go.mod checks a package again: %s", heldReasons())
 	}
@@ -610,7 +614,9 @@ func run(o Options) (*Result, error) {
 					e.Deps, e.Refs = depRefs(p, state), st.refs
 					writes.Go(func() {
 						writeSem <- struct{}{}
-						writeEntry(store, key, e, o)
+						if !ft.changedFor(p, g, goModInKey) {
+							writeEntry(store, key, e, o)
+						}
 						<-writeSem
 					})
 				}
@@ -720,6 +726,9 @@ func run(o Options) (*Result, error) {
 		w := newWave(misses)
 		w.finish = func(p *load.Package, f driver.Finished) finished {
 			cannot.add(f.Unit, g.Toolchain, fset)
+			if !f.Skipped {
+				ft.verify(hashedFiles(p, g, goModInKey), f.Unit.Texts)
+			}
 			st := state[p]
 			st.pruned, st.deps = f.Pruned, f.Kept
 			st.brokenInFull = f.Unit.Mode == check.ModeFull && (len(f.Unit.ParseErrors) > 0 || f.Unit.DepErrors)
@@ -839,7 +848,10 @@ func run(o Options) (*Result, error) {
 				if pr != nil {
 					e.Refs = cut.fillRefs(pr)
 				}
-				writeEntry(store, key, e, out)
+				// Last, since what goes into the entry is read up to here.
+				if !ft.changedFor(p, g, goModInKey) {
+					writeEntry(store, key, e, out)
+				}
 				<-writeSem
 			})
 		}
@@ -850,6 +862,12 @@ func run(o Options) (*Result, error) {
 				w.done(f)
 				if w.in[f.Unit.Pkg] {
 					far.one()
+				}
+			},
+			Parsed: func(p *load.Package) {
+				// finish verifies the others, whose analyzers can read them later.
+				if !w.in[p] {
+					ft.verify(hashedFiles(p, g, false), nil)
 				}
 			},
 			Reruns: reruns, RerunRequired: rerunRequired, Alone: alone,
@@ -1012,7 +1030,7 @@ func run(o Options) (*Result, error) {
 	var hidden []report.Issue
 	var renamed []baseline.Renamed
 	if o.Baseline {
-		all, hidden, renamed = records.hide(report.OnlyRules(all, only), whole)
+		all, hidden, renamed = records.hide(report.OnlyRules(all, only), whole, o.absent)
 	} else {
 		all = report.OnlyRules(all, only)
 	}
@@ -1032,7 +1050,7 @@ func run(o Options) (*Result, error) {
 		res.sight = see()
 	}
 	if o.Fewer && !o.Part && len(res.Errors) == 0 {
-		res.OfBaseline.Fewer = records.fewer(whole, see)
+		res.OfBaseline.Fewer = records.fewer(whole, see, o.absent)
 	}
 	res.Tags, res.GoBuild, res.Toolchain = lopts.Tags, goBuild(g, lopts.Tags), g.Toolchain
 	res.ModuleDirs = slices.Sorted(maps.Keys(mainModuleDirs(g)))
@@ -1103,7 +1121,7 @@ func run(o Options) (*Result, error) {
 		m.CHeaders, m.CgoFailed = headers, m.CgoFailed || !known
 		dirs := <-dirStamps
 		m.record(inputs(), ft, full, dirs)
-		if name := m.changedSince(t0, full.configs); name != "" {
+		if name := cmp.Or(ft.changedFile(), m.changedSince(t0, full.configs)); name != "" {
 			// The stamps have what the file holds now, and the result can be of
 			// what it held before. The manifest of the run before is still right.
 			logf("not kept for the next run: %s changed during this one", name)
@@ -1674,7 +1692,7 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(a)
 	}
 	h.Int(boolInt(o.Within != nil || o.KeepAtImports))
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Absent != nil)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
 	h.String(o.Files).Int(int64(len(o.RaiseGo)))
 	for _, module := range slices.Sorted(maps.Keys(o.RaiseGo)) {
 		h.String(module).String(o.RaiseGo[module])
@@ -1896,7 +1914,7 @@ func (m *manifest) record(in *listingInputs, ft *files, s *scope, dirs stampedDi
 }
 
 // changedSince names an input that changed after the run began at start, and that the
-// run can have read before. A time still to come is not from a change.
+// run can have read before.
 func (m *manifest) changedSince(start time.Time, configs []*config.Config) string {
 	// They were read before the run.
 	for _, c := range configs {
@@ -1904,15 +1922,13 @@ func (m *manifest) changedSince(start time.Time, configs []*config.Config) strin
 			return c.Path
 		}
 	}
-	from, now := start.UnixNano(), time.Now().UnixNano()
-	during := func(t int64) bool { return from <= t && t <= now }
 	for _, st := range m.Files {
-		if during(st.MTime) {
+		if during(st.MTime, start) {
 			return st.Path
 		}
 	}
 	for _, d := range m.Dirs {
-		if during(d.MTime) {
+		if during(d.MTime, start) {
 			return d.Path
 		}
 	}

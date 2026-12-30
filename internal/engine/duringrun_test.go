@@ -3,6 +3,9 @@ package engine
 import (
 	"bytes"
 	"errors"
+	"go/build"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,7 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/report"
 )
 
 // onLog calls do at the first line of the log that has text.
@@ -170,5 +176,98 @@ func TestFixesOfATextThatIsReplacedDuringTheRun(t *testing.T) {
 	}
 	if len(res.Issues) > 0 {
 		t.Errorf("findings about the text before: %v", res.Issues)
+	}
+}
+
+// A file is saved after golyze hashed it and before golyze reads it again, and
+// later gets its old text back.
+func TestFileSavedBetweenItsHashAndTheAnalysis(t *testing.T) {
+	const a, printsNumber = "package a\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/m/d\"\n)\n\n", "func A() { fmt.Printf(\"%d\", d.F()) }\n"
+	base := map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.26\n", "a/a.go": a + printsNumber, ".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/printf: error\n",
+		"d/d.go": "package d\n\nfunc F() int { return 0 }\n", "d/d_test.go": "package d_test\n\nimport _ \"example.com/m/d\"\n",
+	}
+	tests := map[string]struct{ before, during map[string]string }{
+		"of the package": {
+			before: map[string]string{"a/a.go": base["a/a.go"] + "\nfunc B(x int) int { return x }\n"},
+			during: map[string]string{"a/a.go": base["a/a.go"] + "\nfunc B(x int) int { x = x; return x }\n"},
+		},
+		"of a dependency": {
+			before: map[string]string{"d/d.go": base["d/d.go"] + "\nfunc G() {}\n"},
+			during: map[string]string{"d/d.go": "package d\n\nfunc F() string { return \"\" }\n\nfunc G() {}\n"},
+		},
+		"of a dependency whose entry holds": {
+			before: map[string]string{"a/a.go": base["a/a.go"] + "\nfunc B() {}\n"},
+			during: map[string]string{"d/d.go": "package d\n\nfunc F() string { return \"\" }\n"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir, cacheDir := t.TempDir(), t.TempDir()
+			run := func(cacheDir string, log *onLog) []report.Issue {
+				o := Options{Dir: dir, CacheDir: cacheDir, Configs: config.Nearest(Presets)}
+				if log != nil {
+					o.Log = log
+				}
+				res, err := Run(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return res.Issues
+			}
+			writeTree(t, dir, base)
+			run(cacheDir, nil)
+			// The listing is reused, so that nothing has the texts in memory.
+			writeTree(t, dir, tt.before)
+			log := &onLog{text: "looked up ", do: func() { writeTree(t, dir, tt.during) }}
+			if got := run(cacheDir, log); len(got) == 0 {
+				t.Fatalf("the run did not read the new text:\n%s", log)
+			}
+			for _, state := range []map[string]string{tt.during, base, tt.before} {
+				writeTree(t, dir, state)
+				if got, fresh := run(cacheDir, nil), run("", nil); !sameIssues(got, fresh) {
+					t.Errorf("cached: %v\nwithout the cache: %v", got, fresh)
+				}
+			}
+		})
+	}
+}
+
+// What was parsed beside the listing is of the text before, and neither the size
+// nor the modification time tells.
+func TestVerifyTellsTheTextThatWasParsed(t *testing.T) {
+	const before, after = "package a\n\nvar A = 1\n", "package a\n\nvar A = 2\n"
+	dir := t.TempDir()
+	name := filepath.Join(dir, "a.go")
+	old := time.Now().Add(-time.Hour)
+	save := func(text string) {
+		t.Helper()
+		if err := errors.Join(os.WriteFile(name, []byte(text), 0o644), os.Chtimes(name, old, old)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, saved := range []bool{false, true} {
+		save(before)
+		ctxt := build.Default
+		fset := token.NewFileSet()
+		pre := check.StartPreparse(fset, &ctxt, 1, func(fn func(string, []fs.DirEntry)) {
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Error(err)
+			}
+			fn(dir, entries)
+		})
+		u := &check.Unit{Pkg: &load.Package{Sources: []string{name}}, Mode: check.ModeFull}
+		check.Parse(check.Options{Fset: fset, Preparse: pre}, u)
+		if saved {
+			save(after)
+		}
+		f := newFiles(nil)
+		f.start = time.Now()
+		f.hash(name)
+		f.verify([]string{name}, u.Texts)
+		if got := f.changedFile() != ""; got != saved {
+			t.Errorf("saved after it was parsed: %v, noted: %v", saved, got)
+		}
 	}
 }

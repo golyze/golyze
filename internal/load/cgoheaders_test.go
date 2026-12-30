@@ -223,3 +223,52 @@ func TestSameHeaders(t *testing.T) {
 		}
 	}
 }
+
+// Cgo's output is of what a file held when cgo read it, and the name of its
+// directory of what golyze read.
+func TestCgoOutputOfAFileSavedDuringTheRun(t *testing.T) {
+	const before, after = "package p\n\n// typedef int result;\nimport \"C\"\n\nvar R C.result\n", "package p\n\n// typedef char result;\nimport \"C\"\n\nvar R C.result\n"
+	const never, beforeKey, afterKey = "never", "before golyze reads it", "after golyze read it"
+	for _, saved := range []string{never, beforeKey, afterKey} {
+		t.Run(saved, func(t *testing.T) {
+			root, dir, ctx := t.TempDir(), t.TempDir(), context.Background()
+			writeFiles(t, root, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n"})
+			writeAged(t, filepath.Join(root, "p.go"), before, time.Hour)
+			o := Options{Dir: root, Patterns: []string{"./..."}, Env: append(os.Environ(), "CGO_ENABLED=1")}
+			g, err := Load(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(g.StopCgo)
+			p := g.ByID["example.com/m"]
+			early := p.Built().GoFiles // as an early listing gives them
+			o.cgoStart = time.Now()
+			save := func(when string) {
+				if saved == when {
+					writeAged(t, filepath.Join(root, "p.go"), after, 0)
+				}
+			}
+			save(beforeKey)
+			j, err := newCgoJob(ctx, g, o, dir, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			save(afterKey)
+			check := func(what string) {
+				t.Helper()
+				if _, kept := storedHeaders(j.dir); kept != (saved == never) {
+					t.Errorf("%s: kept for the next run: %v", what, kept)
+				}
+				if err := os.RemoveAll(j.dir); err != nil {
+					t.Fatal(err)
+				}
+			}
+			store(dir, []*cgoJob{j}, map[string][]string{p.PkgPath: early})
+			check("go list")
+			if problem, err := runCgo(ctx, g, o, g.GoEnv["GOTOOLDIR"], dir, j); err != nil || problem != "" {
+				t.Fatal(problem, err)
+			}
+			check("the cgo tool")
+		})
+	}
+}

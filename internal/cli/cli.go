@@ -27,7 +27,7 @@ type command struct {
 	server bool
 	// minArgs and maxArgs bound the arguments that are not flags.
 	minArgs, maxArgs int
-	// takesPaths: they name files, which the command gets as the disk spells them.
+	// takesPaths: they name files, which the command gets from targetPath.
 	takesPaths bool
 	// setup declares the command's flags on fs and returns what runs once
 	// they are parsed.
@@ -195,7 +195,7 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 	if c.takesPaths {
 		if dir, err := os.Getwd(); err == nil {
 			for i, target := range targets {
-				targets[i] = lettercase.Target(dir, target)
+				targets[i] = targetPath(dir, target)
 			}
 		}
 	}

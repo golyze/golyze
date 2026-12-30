@@ -265,7 +265,7 @@ func TestGlobsThatNameALink(t *testing.T) {
 // TestGlobsBelowALinkToADirectory has a link in the repository, whose files are those of
 // api, and one that leads out of it. No file changes when a link leads elsewhere.
 func TestGlobsBelowALinkToADirectory(t *testing.T) {
-	const alias, ext = "alias/a.go:6 govet/unusedresult\n", "ext/a.go:6 govet/unusedresult\n"
+	const api, ext = "api/a.go:6 govet/unusedresult\n", "ext/a.go:6 govet/unusedresult\n"
 	module(t, map[string]string{
 		"repo/go.mod":       goMod,
 		"repo/.golyze.yaml": "overrides:\n  - files: [\"api/**\", \"ext/**\"]\n    rules:\n      govet/unusedresult: error\n",
@@ -284,7 +284,7 @@ func TestGlobsBelowALinkToADirectory(t *testing.T) {
 	if err := os.Symlink("../other", "ext"); err != nil {
 		t.Skip(err)
 	}
-	for _, tc := range []struct{ to, want string }{{"api", alias + ext}, {"lib", ext}, {"api", alias + ext}} {
+	for _, tc := range []struct{ to, want string }{{"api", api + ext}, {"lib", ext}, {"api", api + ext}} {
 		_ = os.Remove("alias")
 		if err := os.Symlink(tc.to, "alias"); err != nil {
 			t.Fatal(err)
@@ -415,10 +415,11 @@ func TestConfigPathsFromBelowALink(t *testing.T) {
 		from, want string
 		args       []string
 	}{
-		{"deep/er/link", config, []string{"config", "show", filepath.Join(top, "other", "o.go")}},
 		{"deep/er/link", config, []string{"config", "show", "--config", config, "o.go"}},
 		{"deep/er/link", config, []string{"explain", "--config", config, "modernize/any"}},
-		{"deep/er/link", "not linted: ignores \"gen/**\" (" + config + ":3)", []string{"config", "show", filepath.Join(top, "other", "gen", "g.go")}},
+		{"deep/er/link", "not linted: ignores \"gen/**\" (" + config + ":3)", []string{"config", "show", "--config", config, "gen/g.go"}},
+		// Of the ways to name the module, that of the working directory counts.
+		{"deep/er/link", ".golyze.yaml", []string{"config", "show", filepath.Join(top, "other", "o.go")}},
 		// Here .. leads to the same file, so the path stays short.
 		{"deep/er/link/sub", "../.golyze.yaml", []string{"config", "show", "s.go"}},
 		{"deep/er/link/sub", "../.golyze.yaml", []string{"explain", "modernize/any"}},

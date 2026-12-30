@@ -381,6 +381,7 @@ A target is a path, with or without `./`. Several can be given together:
 - **A path wins over a package of the same name.** With a directory `net`, `golyze run net/...` lints that directory and not the packages of the standard library, and in the module `app` with a directory `app`, `app/...` is the directory. When that directory has no packages, the error says which path to use for the import path.
 - **A target that starts with `...`** names no directory, so it is matched against import paths, as the go command does.
 - **Letter case** is that of the disk. Where the file system ignores it, as on macOS, `./API` is the directory `api`, and findings, globs and the baseline have it by that name.
+- **A symbolic link to a directory of the repository** stands for that directory: with a link `alias` to `api`, `golyze run alias/...` is `golyze run api/...`, and findings, the configuration, and the baseline have `api`. A link that leads out of the repository keeps its name.
 - **A path that does not exist, that has no packages,** such as `empty/...`, **or that go cannot load from the current module** is a usage error (exit code 2). The message says what to type instead where golyze can tell.
 - **A directory or package whose Go files the build all leaves out,** such as one with only `x_windows.go` on Linux, has no packages, also beside other targets. With `--new` too. It passes when [`ignores`](configuration.md#files) matches all of those files, and a [named file](#single-files) that the build leaves out is no error.
 
@@ -652,7 +653,7 @@ An issue is not new when the code before the change had:
 | What changed | What golyze reports |
 |---|---|
 | Code was copied | The issues of the copy are new. An issue did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
-| A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one |
+| A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one. An issue that only the new name causes is new, as when a good name became a bad one |
 | The receiver of a method became a pointer, or no longer is one | Nothing new: it is the same declaration |
 | Code was moved here from another module | All of its issues, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](#golyze-baseline-update) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
@@ -778,7 +779,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 - **Still new:** what the change wrote in the file, and an issue that another part of the change causes there, such as a call of a function that it also deprecated.
 - **Other files:** an issue that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated. After a change of `builds`, such an issue is an old one and has no line, since golyze lints the code before the change with the tags of now.
 - **A stub that the change took out of the build,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
-- **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, or when git does not take the file for a renamed one, since the change rewrote most of it.
+- **When the old issues are new all the same:** when the code before the change does not type-check with the file in the build, also by a change of `builds`, or when git does not take the file for a renamed one, since the change rewrote most of it.
 
 **`... in code that this change did not edit`** is about issues that the change caused elsewhere, such as in the callers of a function that it deprecated:
 
@@ -801,6 +802,7 @@ golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown
 
 - **Not reported:** the issues in its files, also those that the change did add there.
 - **Reported all the same:** issues in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
+- **After a change of [`builds`](configuration.md#files):** the tags from before the change decide. A package that does not type-check only with the new ones, or that they brought into the build, is compared, so its errors are new.
 - **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
 - **When the line is printed:** when there is an issue to compare that is not at `shadow`.
 - **Importers:** any other package that imports one with type errors is compared, and can show old issues as new once those are fixed.
@@ -1088,7 +1090,7 @@ It makes the [record of existing violations](configuration.md#old-violations) ma
 - **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule. Commit what `--base` recorded before the next update without it: the record alone does not show who wrote an entry, so the update takes out one that no commit has, and says so: `1 taken out that was not committed`.
 - **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
 
-A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote.
+A violation is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old violation stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its violations along, except those on lines that the change also rewrote. A violation that it did not have under its old name is in new code.
 
 **With targets**, such as `golyze baseline update ./api/... ./server/...` at the root of a workspace, or `golyze baseline update work` for all of its modules, it updates the record of each module that they reach, and leaves the numbers of other packages as they are. A file stands for its package, since the record counts whole packages.
 
@@ -1116,7 +1118,7 @@ A violation is in new code when the code before the change did not have it, and 
   ```text
   not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so the 2 findings recorded in it now can be new): see golyze baseline --findings cmd/app/env.go
   ```
-- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout.
+- **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout. `golyze run` does not call such code gone either.
 - **A rule that this golyze does not have** keeps its file, since a newer version may have recorded it, and an older one cannot tell that from a rule that golyze removed. The output names the version and the file. If golyze removed the rule, delete the file. When the file is in the conflict of a merge, the command exits with 2 and writes nothing: use a version that has the rule, or remove the file with `git rm`.
 
   ```text
@@ -1417,6 +1419,8 @@ golyze removes old entries by itself:
 - **The compiled packages of a release**, about 340 MB, which [a build of Go rules](custom-rules.md#build-from-compiled-packages) can unpack into `objects`, go when no build has used them for five days. Leave the directory out of a cache that CI saves if its size matters more than the download.
 
 A run without changes only uses the result of the last run. After five days of such runs, the next edit can therefore take as long as a first run.
+
+A stored result or output of cgo that is damaged, as by a fault of the disk, counts as missing: the run computes it again. golyze does not check the larger things that it stores, the binaries with Go rules (`worker`), the compiled packages of a release (`objects`) and the copies that `--new` makes (`changed`). Delete these directories if you suspect such a fault.
 
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 

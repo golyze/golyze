@@ -74,6 +74,11 @@ func (e *edited) at(name string) string {
 	return filepath.Join(e.root, strings.TrimPrefix(name, filepath.VolumeName(name)))
 }
 
+// wrote reports whether a file is one of those with the texts.
+func (e *edited) wrote(name string) bool {
+	return !e.none() && strings.HasPrefix(name, e.root+string(filepath.Separator))
+}
+
 // original returns the name that a file of the run has outside of it.
 func (e *edited) original(name string) string {
 	if e.none() {

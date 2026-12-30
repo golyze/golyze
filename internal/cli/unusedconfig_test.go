@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -66,6 +67,44 @@ func TestConfigurationMistakesSayWhatToWrite(t *testing.T) {
 				t.Errorf("exit %d, stderr %q, want %q", code, stderr, tc.want)
 			}
 		})
+	}
+}
+
+// A copy of the configuration outside the repository, which a change to it cannot
+// rewrite, applies no rule to api.
+func TestRunNamesGlobsOfAConfigurationOutside(t *testing.T) {
+	repository(t, map[string]string{
+		"go.mod":   "module example.com/m\n\ngo 1.27\n",
+		"api/a.go": "package api\n\n" + boolComparison,
+	})
+	dir, err := filepath.EvalSymlinks(workingDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(outside, "strict.yaml")
+	put(t, map[string]string{config: "overrides:\n  - files: [\"api/**\"]\n    rules: {staticcheck/S1002: error}\n"})
+	way, err := filepath.Rel(outside, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := filepath.ToSlash(way) + "/api/**"
+	want := `strict.yaml:2: the glob "api/**" matches no file that golyze lints: it is relative to the directory of `
+	advice := `, so write "` + here + `", or "**/api/**" to match in every directory` + "\n"
+	for range 2 { // the second run has the result from the cache
+		code, _, stderr := run("run", "--config", config)
+		if code != 0 || !strings.Contains(stderr, want) || !strings.HasSuffix(stderr, advice) {
+			t.Errorf("exit %d, stderr:\n%swant:\n%s ... %s", code, stderr, want, advice)
+		}
+	}
+	for _, glob := range []string{here, "**/api/**"} {
+		put(t, map[string]string{config: "overrides:\n  - files: [\"" + glob + "\"]\n    rules: {staticcheck/S1002: error}\n"})
+		if code, stdout, stderr := run("run", "--config", config); code != 1 || stderr != "" || !strings.Contains(stdout, "staticcheck/S1002") {
+			t.Errorf("exit %d with %s, stdout %q, stderr %q", code, glob, stdout, stderr)
+		}
 	}
 }
 

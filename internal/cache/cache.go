@@ -98,7 +98,8 @@ func (s *Store) path(kind Kind, k Key) string {
 	return filepath.Join(s.dir, kind.name, hex[:2], hex)
 }
 
-// Get reads an entry and marks it as used.
+// Get reads an entry and marks it as used. A damaged one counts as missing, and
+// the Put that follows replaces it.
 func (s *Store) Get(kind Kind, k Key) ([]byte, bool) {
 	p := s.path(kind, k)
 	f, err := os.Open(p)
@@ -110,8 +111,12 @@ func (s *Store) Get(kind Kind, k Key) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
-	b := make([]byte, fi.Size())
-	if _, err := io.ReadFull(f, b); err != nil {
+	sealed := make([]byte, fi.Size())
+	if _, err := io.ReadFull(f, sealed); err != nil {
+		return nil, false
+	}
+	b, ok := Unseal(sealed)
+	if !ok {
 		return nil, false
 	}
 	now := time.Now()
@@ -133,7 +138,7 @@ func (s *Store) Put(kind Kind, k Key, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
+	if _, err := f.Write(Seal(data)); err != nil {
 		_ = f.Close()
 		_ = os.Remove(f.Name())
 		return err

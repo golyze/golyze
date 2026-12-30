@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/tempdir"
 )
 
@@ -72,26 +73,60 @@ func readHeader(path string) (Header, error) {
 	return Header{Path: path, Hash: hex.EncodeToString(sum[:]), Size: int64(len(b)), MTime: fi.ModTime().UnixNano(), Recent: read.Sub(fi.ModTime()) < recent || fi.ModTime().Unix() <= 1}, nil
 }
 
-// headersFile holds the headers of a stored output of cgo.
+// headersFile holds the headers of a stored output of cgo, sealed together with
+// the Go files of the output.
 const headersFile = "headers"
 
+// writeHeaders completes the output in dir, which has its Go files by then.
 func writeHeaders(dir string, headers []Header) error {
 	b, err := json.Marshal(headers)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, headersFile), b, 0o644)
+	files, err := outputFiles(dir)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, headersFile), cache.Seal(b, files...), 0o644)
 }
 
-// currentHeaders returns the headers of the output stored in dir, if every one
-// still has its content.
-func currentHeaders(dir string) ([]Header, bool) {
+// storedHeaders returns the headers of the output stored in dir. It reports false
+// when they or a Go file of the output are damaged or gone.
+func storedHeaders(dir string) ([]Header, bool) {
+	sealed, err := os.ReadFile(filepath.Join(dir, headersFile))
+	if err != nil {
+		return nil, false
+	}
+	files, err := outputFiles(dir)
+	if err != nil {
+		return nil, false
+	}
+	b, ok := cache.Unseal(sealed, files...)
 	var headers []Header
-	b, err := os.ReadFile(filepath.Join(dir, headersFile))
-	if err != nil || json.Unmarshal(b, &headers) != nil || !SameHeaders(headers) {
+	if !ok || json.Unmarshal(b, &headers) != nil {
 		return nil, false
 	}
 	return headers, true
+}
+
+// outputFiles reads the Go files of cgo's output in dir, in the order of their names.
+func outputFiles(dir string) ([][]byte, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var files [][]byte
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".go" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, b)
+	}
+	return files, nil
 }
 
 // preprocessors bounds the preprocessors that run at once.
