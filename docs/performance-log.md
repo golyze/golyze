@@ -632,6 +632,29 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: a new pure function no longer has every importer checked again
+
+The digest of a package's facts also covered which functions never return, wrap Printf,
+are pure or never return nil. So with the built-in rules alone, a new function without side
+effects had all packages checked again that import its package, directly or not. That took
+longer than a run without a cache. The facts are now with the function that they are about,
+as contextcheck's entries are since the entry below.
+
+A run after a new exported function, with `golyze:recommended`, 4 CPUs on linux/amd64, one
+run each. The function is `func AddedXyz(x int) int { return x + 1 }`, or one that panics:
+
+| Repository | pure, before | after | panics, before | after |
+|---|---|---|---|---|
+| tailscale | 7.3s | 0.36s | 7.0s | 0.37s |
+| prometheus | 4.8s | 0.26s | 4.7s | 0.29s |
+| gh-cli | 2.2s | 0.28s | 2.3s | 0.30s |
+| helm | 2.1s | 0.27s | 1.9s | 0.27s |
+
+The edit that the benchmarks make added an empty function, which has none of these facts, so
+they did not show it. It now adds a pure one. 54 random edits of helm, lazygit, caddy and quic-go, which make functions panic
+or add such ones, gave the same output with the cache as with `--no-cache` each time, with
+all built-in rules.
+
 ### 2026-12-30: a new function no longer has every importer checked again
 
 contextcheck has one fact for a package, with an entry for each function. The digest of a

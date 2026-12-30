@@ -151,13 +151,6 @@ type Options struct {
 // Selection is a set of analyzers that roots can share.
 type Selection struct{ Analyzers []*analysis.Analyzer }
 
-// ObjectFacts is the digest of the facts about a function of a package, or about the
-// methods of a type.
-type ObjectFacts struct {
-	Name   string
-	Digest [32]byte
-}
-
 // Finished is one package whose check and analyzers are done.
 type Finished struct {
 	Unit *check.Unit
@@ -275,6 +268,7 @@ type node struct {
 	fromExport bool
 	unit       *check.Unit
 	root       bool
+	listsPure  bool // see listsPure
 	run        []*analysis.Analyzer
 	// deps and instead are of the plan for a package that is imported.
 	deps    *depPlan
