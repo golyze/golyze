@@ -19,7 +19,7 @@ You may use AI for issues and pull requests, and you do not have to say so. You 
 go test ./...
 go vet ./...
 go run ./cmd/golyze run ./...                  # golyze lints itself with .golyze.yaml
-gofmt -l cmd bench internal golyzemain release  # lists files that need formatting
+gofmt -l cmd bench internal golyzemain release .golyze/rules  # lists files that need formatting
 ```
 
 Tasks run through [just](https://github.com/casey/just), and CI runs the same recipes. A [Nix](https://nixos.org) dev shell provides just and every other tool the repository uses:

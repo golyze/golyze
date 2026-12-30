@@ -1122,9 +1122,9 @@ It lints the module and lists how many [recorded violations](configuration.md#ol
 
 ```console
 $ golyze baseline
-errcheck/unchecked-error   139
-staticcheck/ST1003          8 (off)
-errcheck/unchecked-error    3 (ignored)
+local/errcheck       139
+staticcheck/ST1003     8 (off)
+local/errcheck         3 (ignored)
 ```
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 - **Exit code:** 0, also with nothing left. Code that does not compile, or that golyze could not analyze, is handled as by `golyze baseline update`.
