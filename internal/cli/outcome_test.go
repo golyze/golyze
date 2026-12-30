@@ -140,6 +140,71 @@ func TestOutcomeNamesModulesInOtherModules(t *testing.T) {
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages; not linted: 2 other modules (sub, sub/in/p/x), 1 directory that go cannot import (sub/in/a b)", "./...", "./sub/in/...")
 }
 
+// Of many modules the line has only some, which need not be those that the change is in.
+func TestOutcomeNamesChangedModules(t *testing.T) {
+	mod := func(name string) string { return "module example.com/m/" + name + "\n\ngo 1.27\n" }
+	for _, tc := range []struct {
+		name string
+		// files are those that the change writes, and gone those that it removes.
+		files map[string]string
+		gone  []string
+		want  string
+		args  []string
+	}{
+		{name: "nothing", want: "5 other modules (a, a/in, b, ...)"},
+		{name: "edit", files: map[string]string{"d/x.go": "package d\n\nfunc F() {}\n"}, want: "1 changed module (d), 4 other modules (a, a/in, b, ...)"},
+		{name: "edit in this module", files: map[string]string{"a.go": "package m\n\nfunc F() {}\n"}, want: "5 other modules (a, a/in, b, ...)"},
+		{name: "all", files: map[string]string{"a/go.mod": mod("a") + "\n", "a/in/y.go": "package in\n", "b/x_plan9.go": "package b\n", "c/x.s": "\n", "d/p/x_test.go": "package p\n"}, want: "5 changed modules (a, a/in, b, c, d)"},
+		{name: "removed file", gone: []string{"d/sub/x.go"}, want: "1 changed module (d), 4 other modules (a, a/in, b, ...)"},
+		{name: "file moved here", files: map[string]string{"sub/x.go": "package sub\n\nfunc Moved() {}\n"}, gone: []string{"d/sub/x.go"}, want: "1 changed module (d), 4 other modules (a, a/in, b, ...)"},
+		{name: "removed module", gone: []string{"a/in"}, want: "4 other modules (a, b, c, ...)"},
+		{name: "removed go.mod", gone: []string{"a/in/go.mod"}, want: "1 changed module (a), 3 other modules (b, c, d)"},
+		{name: "added module", files: map[string]string{"e/go.mod": mod("e"), "e/x.go": "package e\n"}, want: "1 changed module (e), 5 other modules (a, a/in, b, ...)"},
+		{name: "files that no run there reads", files: map[string]string{"d/testdata/x.go": "package x\n", "d/vendor/v/x.go": "package v\n", "d/_x.go": "package x\n", "d/left/x.go": "package left\n", "d/README.md": "hi\n"}, want: "5 other modules (a, a/in, b, ...)"},
+		{name: "target that covers one of them", files: map[string]string{"d/x.go": "package d\n\nfunc F() {}\n"}, args: []string{"./sub/..."}},
+		{name: "workspace", files: map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./a\n)\n", "a/x.go": "package a\n\nfunc F() {}\n", "d/x.go": "package d\n\nfunc F() {}\n"}, args: []string{"work"}, want: "1 changed module (d), 3 other modules (a/in, b, c)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{"go.mod": goMod, "a.go": "package m\n", "sub/s.go": "package sub\n", "a/in/go.mod": mod("a/in"), "a/in/x.go": "package in\n", "d/sub/x.go": "package sub\n\nfunc Moved() {}\n"}
+			for _, name := range []string{"a", "b", "c", "d"} {
+				files[name+"/go.mod"], files[name+"/x.go"] = mod(name), "package "+name+"\n"
+			}
+			files["d/go.mod"] += "\nignore ./left\n"
+			module(t, files)
+			git(t, "init", "-q")
+			git(t, "add", "-A")
+			git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+			put(t, tc.files)
+			for _, name := range tc.gone {
+				if err := os.RemoveAll(name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			code, stdout, stderr := printed(append([]string{"run", "--new=HEAD"}, tc.args...)...)
+			_, got, _ := strings.Cut(strings.TrimSuffix(stdout, "\n"), "; not linted: ")
+			if code != 0 || got != tc.want {
+				t.Errorf("exit code %d, not linted %q, want %q\n%s%s", code, got, tc.want, stdout, stderr)
+			}
+		})
+	}
+	t.Run("json", func(t *testing.T) {
+		module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "a/go.mod": mod("a"), "b/go.mod": mod("b")})
+		git(t, "init", "-q")
+		git(t, "add", "-A")
+		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+		put(t, map[string]string{"b/x.go": "package b\n"})
+		_, stdout, _ := printed("run", "--new=HEAD", "--format", "json")
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+		if want := fmt.Sprintf(`"OtherModules":[%q,%q],"ChangedModules":[%q]`, a, b, b); !strings.Contains(stdout, want) {
+			t.Errorf("no %s in\n%s", want, stdout)
+		}
+	})
+}
+
 // CI runs the target work to check all modules of a repository, so one that nobody
 // added to the go.work must not pass in silence.
 func TestOutcomeNamesModulesThatAWorkspaceLeavesOut(t *testing.T) {
