@@ -495,6 +495,45 @@ func (c *refCutoff) fillRefs(pr *pendingRefs) []byte {
 	return encodeRefs(pr.rs)
 }
 
+// missesFor reports whether p's entry cannot hold whatever its undecided dependencies turn
+// out to be: something that p refers to changed in one that this run computed. In one
+// that has an entry for its new source, the change may be known, and p have an entry
+// for it too (computation.bringBack).
+func (c *refCutoff) missesFor(p *load.Package) bool {
+	e := c.state[p].entry
+	if e == nil || len(e.Refs) == 0 {
+		return false
+	}
+	var rs *refSet
+	for _, d := range c.state[p].depList(p) {
+		ds := c.state[d]
+		if !ds.decided || !ds.miss || ds.types == nil {
+			continue
+		}
+		i := slices.IndexFunc(e.Deps, func(r depRef) bool { return r.ID == d.ID })
+		if i < 0 || e.Deps[i].API == ds.surface.API {
+			continue
+		}
+		if rs == nil {
+			if rs = decodeRefs(e.Refs); rs == nil {
+				return false
+			}
+		}
+		for _, r := range rs.Deps {
+			if r.Pkg != d.ID {
+				continue
+			}
+			if k, ok := r.hashUnder(ds.surface.API); ok && k == r.Hash {
+				continue
+			}
+			if k, ok := c.objects.hashObjects(ds.types, r.Names); !ok || k != r.Hash {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // validThroughRefs reports whether p's entry still holds although the API
 // of some dependencies changed: their facts are the same, none is imported
 // with a dot, and the objects p refers to in each hash as recorded, by the

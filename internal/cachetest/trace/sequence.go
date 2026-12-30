@@ -214,7 +214,8 @@ func (c *treeCopy) age() {
 }
 
 // removeForbidden removes dir, also when a change took the permissions of
-// a directory in it.
+// a directory in it. A process of the go command can still write there after the run, such
+// as for telemetry once a change removed its setting, so it tries for a few seconds.
 func removeForbidden(dir string) error {
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil && d != nil && d.IsDir() && os.Chmod(path, 0o755) == nil {
@@ -222,5 +223,12 @@ func removeForbidden(dir string) error {
 		}
 		return nil
 	})
-	return os.RemoveAll(dir)
+	var err error
+	for range 20 {
+		if err = os.RemoveAll(dir); err == nil {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return err
 }

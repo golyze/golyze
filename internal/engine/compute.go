@@ -267,6 +267,20 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 			}
 		}
 	}
+	// So is one that has to be computed whatever becomes of the packages that it waits
+	// for, when all of these are in the wave. A wave of its own would check again what it
+	// imports.
+	for _, p := range c.order {
+		st := c.state[p]
+		if st.decided || st.miss || slices.ContainsFunc(st.depList(p), func(d *load.Package) bool { return !c.state[d].decided && !inWave[d] }) {
+			continue
+		}
+		if c.cut.missesFor(p) {
+			st.miss = true
+			inWave[p] = true
+			misses = append(misses, p)
+		}
+	}
 	return misses
 }
 

@@ -632,6 +632,26 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2026-12-30: a change of a widely used type takes fewer waves
+
+A package waited until all that it imports was decided, even when it refers to something
+that has changed. So a new field in a struct had its importers computed one import level at a
+time, and each wave type-checks again what its packages import. A package now joins the
+wave of the packages that it waits for when it has to be computed in any case.
+
+A run after a new field, with `golyze:recommended`, 4 CPUs on linux/amd64, one run each. The
+packages computed are the same:
+
+| Repository, struct | cold | before | after | waves | packages |
+|---|---|---|---|---|---|
+| gitea, `repo.Repository` | 3.2s | 8.5s | 3.8s | 21 to 7 | 382 |
+| tailscale, `tailcfg.Node` | 3.4s | 6.0s | 3.6s | 17 to 8 | 328 |
+| prometheus, `labels.Label` | 2.3s | 4.1s | 2.4s | 11 to 5 | 79 |
+| gh-cli, `iostreams.IOStreams` | 1.3s | 2.3s | 1.2s | 12 to 5 | 466 |
+
+52 random edits of helm, gh-cli, caddy and lazygit, about half of them of a struct or an interface, gave
+the same output with the cache as with `--no-cache` each time, with all built-in rules.
+
 ### 2026-12-30: a new pure function no longer has every importer checked again
 
 The digest of a package's facts also covered which functions never return, wrap Printf,
