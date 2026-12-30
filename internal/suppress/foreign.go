@@ -160,6 +160,23 @@ func ForeignComments(f *ast.File) []ForeignComment {
 	return out
 }
 
+// NolintLines returns the lines of code that golangci-lint takes a //nolint on a line of
+// its own to be for: what starts on the next line in the same column, bodies included.
+func NolintLines(fset *token.FileSet, f *ast.File, c *ast.Comment) (Lines, bool) {
+	tf := fset.File(c.Pos())
+	at := func(p token.Pos) token.Position { return tf.PositionFor(p, false) }
+	next := at(c.End()).Line + 1
+	if next >= tf.LineCount() {
+		return Lines{}, false // code on the last line has no body below it
+	}
+	for _, n := range startingIn(f, tf.LineStart(next), tf.LineStart(next+1)) {
+		if at(n.Pos()).Column == at(c.Pos()).Column {
+			return Lines{next, at(n.End()).Line}, true
+		}
+	}
+	return Lines{}, false
+}
+
 func toolOf(form string) string {
 	if strings.HasPrefix(form, "#") {
 		return "nosec"

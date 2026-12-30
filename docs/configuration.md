@@ -302,7 +302,7 @@ rules:
 
 ### Comments of other tools
 
-Only `//golyze:ignore` and `//golyze:ignore-file` suppress findings. golyze does not honor `//nolint`, `#nosec`, `//lint:ignore`, `//revive:disable` and the other suppression comments of golangci-lint and its linters. The rule `golyze/foreign-suppression` reports each of them, with the comment to write if the finding is to stay suppressed:
+Only `//golyze:ignore` and `//golyze:ignore-file` suppress findings. golyze does not honor `//nolint`, `#nosec`, `//lint:ignore`, `//revive:disable` and the other suppression comments of golangci-lint and its linters. The rule `golyze/foreign-suppression` reports each of them, with the comment to write if the finding is to stay suppressed, or that the old one can be removed:
 
 ```console
 $ golyze run
@@ -311,7 +311,10 @@ a.go:10:35: error: golyze does not honor //nolint; write //golyze:ignore staticc
 golyze: fail: 2 errors in 1 package
 ```
 
-- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. For a name in `//nolint`, that is also the [rule that you added](cli.md#golyze-rule-add) with the same name, whatever the case of the letters: `//nolint:noctx` names `local/noctx`. An added rule with another name is only named for a `//nolint` that lists no linters. `staticcheck/ST1000` counts too, although the old comment is what it reports, since the doc comment is then missing. When there are none, as for a linter that golyze neither has built in nor got from `golyze rule add`, the message has `<rule> <reason>` instead. `//golyze:ignore` does not cover the body of a function, so give each finding there that is to stay suppressed its own comment. Then remove the old one, unless a build with other tags needs it. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
+- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. For a name in `//nolint`, that is also the [rule that you added](cli.md#golyze-rule-add) with the same name, whatever the case of the letters: `//nolint:noctx` names `local/noctx`. An added rule with another name is only named for a `//nolint` that lists no linters. `staticcheck/ST1000` counts too, although the old comment is what it reports, since the doc comment is then missing. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
+- **`it is for findings inside the code below`:** a `//nolint` above a function also covers its body in golangci-lint, and `//golyze:ignore` does not. When the linters that it names report only there, the message has the lines. Give each finding there that is to stay suppressed its own comment, and remove the old one.
+- **`this run has no error or warning that it is for, so it can be removed`:** nothing is left to suppress, as for a linter that golyze neither has built in nor got from `golyze rule add`. The message speaks only of this run. Before you remove the comment, think of a rule that is `off` or at `shadow` and that you want to turn on, and of builds with other tags: they can still report something there.
+- **`not every rule could run here`:** the package has a type error, for example, so golyze cannot tell whether something is left to suppress.
 - **Its level** is `error` in `golyze:recommended`. With `off`, the comments still suppress nothing.
 - **Comments that say something about the code** or ask for a check, such as `//exhaustive:enforce` and `//bodyclose:handled`, are not reported. An analyzer that you added as a [Go rule](custom-rules.md#analyzers) reads its own comments as it does elsewhere.
 

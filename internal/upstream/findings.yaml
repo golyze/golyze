@@ -32,7 +32,7 @@ modules:
       staticcheck/SA4023: Knows that a function of another package of the main module never returns nil (#581). go-libp2p's RunServer returns only with an error, so the comparison is always true. Related information on the line of its finding is left out (#1071), as it adds no other place to look at. The findings are the same.
       staticcheck/SA4031: Related information that two findings share now stands below each of them (#1071), where it was listed once before. The findings are the same.
       staticcheck/SA9008: Related information that two findings share now stands below each of them (#1071), where it was listed once before. The findings are the same.
-      golyze/foreign-suppression: The message says what to do about a comment that no code follows, where //golyze:ignore would suppress nothing (#692). The findings are the same.
+      golyze/foreign-suppression: The message says what to do about a comment that no code follows, where //golyze:ignore would suppress nothing (#692), that one with nothing to suppress can be removed, and in which lines of a body the findings of a //nolint are (#1234). The findings are the same.
       golyze/missing-baseline: Removed with the approval of suppressions (#696). golyze run --new lists what is recorded.
       golyze/new-suppression: Removed with the approval of suppressions (#696). golyze/suppression-reason asks for a reason, and golyze run --new lists new suppressions.
       golyze/weakened-config: Removed with the approval of suppressions (#696). golyze run --new lists a configuration that got weaker.
