@@ -1,0 +1,58 @@
+name: bench gate
+description: Measure one part of a Bench run into RUNNER_TEMP/run. The binaries have to be in RUNNER_TEMP/bin.
+inputs:
+  part:
+    description: The part as JSON, from the step plan in bench.yaml.
+    required: true
+  page:
+    description: Measure for the benchmarks page, which needs the times of every scenario and only changes of 10%.
+    default: "false"
+  least:
+    description: Samples that every scenario gets at least.
+    default: "0"
+  head-delay:
+    description: Fraction of each head run's wall time added to it by sleeping.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: $/.github/actions/cgo-headers
+      if: contains(inputs.part, '"fyne"') || contains(inputs.part, '"ebiten"')
+    # A loop cannot use an action. JOBS in bench.yaml has at most five.
+    - uses: $/.github/actions/bench-corpus
+      with:
+        repo: ${{ fromJSON(inputs.part).fetch[0] }}
+        build-cache: ${{ contains(fromJSON(inputs.part).fetch[0], ',') }}
+    - uses: $/.github/actions/bench-corpus
+      if: fromJSON(inputs.part).fetch[1]
+      with:
+        repo: ${{ fromJSON(inputs.part).fetch[1] }}
+    - uses: $/.github/actions/bench-corpus
+      if: fromJSON(inputs.part).fetch[2]
+      with:
+        repo: ${{ fromJSON(inputs.part).fetch[2] }}
+    - uses: $/.github/actions/bench-corpus
+      if: fromJSON(inputs.part).fetch[3]
+      with:
+        repo: ${{ fromJSON(inputs.part).fetch[3] }}
+    - uses: $/.github/actions/bench-corpus
+      if: fromJSON(inputs.part).fetch[4]
+      with:
+        repo: ${{ fromJSON(inputs.part).fetch[4] }}
+    - shell: bash
+      env:
+        PART: ${{ inputs.part }}
+        PAGE: ${{ inputs.page }}
+        LEAST: ${{ inputs.least || '0' }}
+        GOLYZE_BENCH_HEAD_DELAY: ${{ inputs.head-delay }}
+        GOLYZE_BENCH_MIN_FREE_GB: "5"
+      run: |
+        export GOLYZE_BENCH_GOLYZE="$RUNNER_TEMP/bin/golyze-head" GOLYZE_BENCH_GOLYZE_BASE="$RUNNER_TEMP/bin/golyze-base"
+        export GOLYZE_BENCH_GOLYZE_PUBLISHED="$RUNNER_TEMP/bin/published/head" GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED="$RUNNER_TEMP/bin/published/base"
+        nproc
+        grep -m1 'model name' /proc/cpuinfo
+        df -h "$GITHUB_WORKSPACE"
+        flags=(-least "$LEAST")
+        if [ "$PAGE" = true ]; then flags=(-least 16 -all -threshold 10); fi
+        "$RUNNER_TEMP/bin/bench" gate "${flags[@]}" -recommended="$(jq -r '.recommended // false' <<< "$PART")" \
+          -repo "$(jq -r '.repos | join(",")' <<< "$PART")" -scenario "$(jq -r .scenarios <<< "$PART")" -run "$RUNNER_TEMP/run"

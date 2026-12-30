@@ -1,26 +1,44 @@
 name: bench corpus
-description: Fetch one repository of the benchmark corpus into .bench, from the cache when it is there. The binary bench has to be in RUNNER_TEMP/bin.
+description: Fetch repositories of the benchmark corpus into .bench, from the cache when they are there. The binary bench has to be in RUNNER_TEMP/bin.
 inputs:
   repo:
-    description: The name of the repository in bench/corpus.json.
+    description: The names of the repositories in bench/corpus.json, comma-separated. They share one cache.
     required: true
+  build-cache:
+    description: Also compile and cache what the repositories with cgo need in the Go build cache.
+    default: "false"
 runs:
   using: composite
   steps:
-    # Only clones and downloaded modules are cached: every scenario
-    # starts from the Go build cache and tool cache it defines.
+    # Clones and downloaded modules, and with build-cache the C code: every
+    # scenario starts from the Go build cache and tool cache it defines.
+    - id: key
+      shell: bash
+      env:
+        REPO: ${{ inputs.repo }}
+        BUILD_CACHE: ${{ inputs.build-cache }}
+        PREFIX: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}
+      run: |
+        key=$PREFIX-${REPO//,/+}
+        {
+          echo "path<<EOF"
+          echo .bench/gomodcache
+          for r in ${REPO//,/ }; do echo ".bench/repos/$r"; done
+          if [ "$BUILD_CACHE" = true ]; then echo .bench/gocache/warm; key=$key-built; fi
+          echo EOF
+          echo "key=$key"
+        } >> "$GITHUB_OUTPUT"
     - id: cache
       uses: actions/cache/restore@v6.1.0
       with:
-        path: |
-          .bench/gomodcache
-          .bench/repos/${{ inputs.repo }}
-        key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ inputs.repo }}
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.key }}
     - shell: bash
       env:
         REPO: ${{ inputs.repo }}
+        BUILD_CACHE: ${{ inputs.build-cache }}
       run: |
-        "$RUNNER_TEMP/bin/bench" fetch -repo "$REPO"
+        "$RUNNER_TEMP/bin/bench" fetch -export="$BUILD_CACHE" -repo "$REPO"
         # Go makes modules read-only, and the cache of the next repository of
         # the job can hold the same ones.
         if [ -d .bench/gomodcache ]; then chmod -R u+w .bench/gomodcache; fi
@@ -29,7 +47,5 @@ runs:
     - if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6.1.0
       with:
-        path: |
-          .bench/gomodcache
-          .bench/repos/${{ inputs.repo }}
-        key: bench-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bench/corpus.json') }}-${{ inputs.repo }}
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.key }}

@@ -101,43 +101,24 @@ func TestUpdatePage(t *testing.T) {
 
 func TestStale(t *testing.T) {
 	page := &benchpage.Data{Golyze: "v0.1.0", Go: "1.27.5", Staticcheck: "v0.8.2", Repos: []benchpage.Repo{{Name: "a"}, {Name: "b"}}}
-	const csv = `,golyze-base,,golyze,,,
-,sec/op,CI,sec/op,CI,vs base,P
-Warm/repo=a/procs=0,0.1,1%%,0.1,1%%,%s,p=0.000 n=10
-EditApi/repo=b/procs=0,0.1,1%%,0.1,1%%,%s,p=0.000 n=10
-CiCold/repo=a/procs=0,0.1,1%%,0.2,1%%,+100.00%%,p=0.000 n=10
-geomean,0.1,,0.1,,+0.00%%,
-`
-	run := func(warm, api string, again float64, repos ...string) string {
+	run := func(warm, api float64, repos ...string) string {
 		t.Helper()
-		dir := t.TempDir()
-		write := func(name string, samples []Sample) {
-			var b strings.Builder
-			for _, s := range samples {
-				line, _ := json.Marshal(s)
-				b.Write(append(line, '\n'))
-			}
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(b.String()), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
 		var samples []Sample
 		for _, repo := range repos {
 			for _, s := range pageScenarios() {
-				samples = append(samples, Sample{Repo: repo, Tool: "golyze", Scenario: s, WallSec: 1}, Sample{Repo: repo, Tool: "golyze-base", Scenario: s, WallSec: 1})
+				head := 1.0
+				switch {
+				case repo == "a" && s == scenarioWarm:
+					head = warm
+				case repo == "b" && s == scenarioEditAPI:
+					head = api
+				}
+				samples = append(samples, Sample{Repo: repo, Tool: "golyze", Scenario: s, WallSec: head}, Sample{Repo: repo, Tool: "golyze-base", Scenario: s, WallSec: 1})
 			}
+			// Not on the page.
+			samples = append(samples, Sample{Repo: repo, Tool: "golyze", Scenario: scenarioCICold, WallSec: 2}, Sample{Repo: repo, Tool: "golyze-base", Scenario: scenarioCICold, WallSec: 1})
 		}
-		write("samples.jsonl", samples)
-		write("again/samples.jsonl", []Sample{
-			{Repo: "a", Tool: "golyze", Scenario: scenarioWarm, WallSec: again}, {Repo: "a", Tool: "golyze-base", Scenario: scenarioWarm, WallSec: 1},
-		})
-		if err := os.WriteFile(filepath.Join(dir, "benchstat.csv"), fmt.Appendf(nil, csv, warm, api), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return dir
+		return writeSamples(t, samples)
 	}
 	for _, tt := range []struct {
 		name            string
@@ -146,14 +127,12 @@ geomean,0.1,,0.1,,+0.00%%,
 		want            []string // lines of the issue, none when it is not to be open
 		failed, keeping bool
 	}{
-		{name: "nothing moved", dir: run("+9.00%", "~", 1, "a", "b"), goVersion: "1.27.5"},
-		{name: "slower twice", dir: run("+12.00%", "~", 1.11, "a", "b"), goVersion: "1.27.5", want: []string{"- a, warm: +12%"}},
-		{name: "slower once", dir: run("+12.00%", "~", 1.05, "a", "b"), goVersion: "1.27.5"},
-		{name: "slower and not measured again", dir: run("~", "+12.00%", 1, "a", "b"), goVersion: "1.27.5", failed: true, keeping: true},
-		{name: "faster", dir: run("~", "-30.00%", 1, "a", "b"), goVersion: "1.27.5", want: []string{"- b, edit-api: -30%"}},
-		{name: "another Go", dir: run("~", "~", 1, "a", "b"), goVersion: "1.28.0", want: []string{"- The page has the go vet of Go 1.27.5, and the corpus is on Go 1.28.0."}},
-		{name: "one repository missing", dir: run("~", "~", 1, "a"), goVersion: "1.27.5", failed: true, keeping: true},
-		{name: "one missing and one moved", dir: run("-12.00%", "~", 1, "a"), goVersion: "1.27.5", want: []string{"- a, warm: -12%"}, failed: true},
+		{name: "nothing moved", dir: run(1.09, 1, "a", "b"), goVersion: "1.27.5"},
+		{name: "slower", dir: run(1.12, 1, "a", "b"), goVersion: "1.27.5", want: []string{"- a, warm: +12%"}},
+		{name: "faster", dir: run(1, 0.7, "a", "b"), goVersion: "1.27.5", want: []string{"- b, edit-api: -30%"}},
+		{name: "another Go", dir: run(1, 1, "a", "b"), goVersion: "1.28.0", want: []string{"- The page has the go vet of Go 1.27.5, and the corpus is on Go 1.28.0."}},
+		{name: "one repository missing", dir: run(1, 1, "a"), goVersion: "1.27.5", failed: true, keeping: true},
+		{name: "one missing and one moved", dir: run(0.88, 1, "a"), goVersion: "1.27.5", want: []string{"- a, warm: -12%"}, failed: true},
 		{name: "nothing measured", dir: t.TempDir(), goVersion: "1.27.5", failed: true, keeping: true},
 	} {
 		out := filepath.Join(t.TempDir(), "report.json")

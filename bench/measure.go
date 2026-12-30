@@ -157,18 +157,19 @@ type repoMeasurer struct {
 // The OS page cache is not dropped between samples (that needs root on
 // macOS), so every scenario here reads source files from memory.
 func (m repoMeasurer) warmBuildCache() error {
-	needed, err := m.needsExportData()
-	if err != nil {
+	if err := m.fillBuildCache(); err != nil {
 		return err
 	}
-	if needed {
-		args := append([]string{"go", "list", "-e", "-deps", "-test", "-export", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
-		env := m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"})
-		if err := mustRun(m.w.repo(m.r), env, args...); err != nil {
-			return err
-		}
-	}
 	return m.primeTools()
+}
+
+func (m repoMeasurer) fillBuildCache() error {
+	needed, err := m.needsExportData()
+	if err != nil || !needed {
+		return err
+	}
+	args := append([]string{"go", "list", "-e", "-deps", "-test", "-export", "-f", "{{.ImportPath}}"}, m.r.patterns(m.w.repo(m.r))...)
+	return mustRun(m.w.repo(m.r), m.c.env(m.w, m.r, map[string]string{"GOPROXY": "off"}), args...)
 }
 
 // needsExportData reports whether the runs read what go list -export caches.
@@ -274,20 +275,26 @@ func (m repoMeasurer) scenario(sc string, procs int, filled bool) (out []Sample,
 				}
 			}
 			res, err := lint(m.c, m.w, t, m.r, opts(t, gocache))
-			s := Sample{
-				Repo: m.r.Name, Tool: t.name, Scenario: sc, Procs: procs, Index: i,
-				WallSec: res.Usage.Wall.Seconds(), UserSec: res.Usage.User.Seconds(), SysSec: res.Usage.Sys.Seconds(),
-				MaxRSSMB: float64(res.Usage.MaxRSS) / (1 << 20),
-			}
-			if err != nil {
-				s.Error = firstLine(err.Error())
-			} else {
-				s.Issues = res.Found
-			}
+			s := newSample(m.r, t, sc, i, res, err)
+			s.Procs = procs
 			out = append(out, s)
 		}
 	}
 	return out, nil
+}
+
+func newSample(r Repo, t linter, scenario string, index int, res runResult, err error) Sample {
+	s := Sample{
+		Repo: r.Name, Tool: t.name, Scenario: scenario, Index: index,
+		WallSec: res.Usage.Wall.Seconds(), UserSec: res.Usage.User.Seconds(), SysSec: res.Usage.Sys.Seconds(),
+		MaxRSSMB: float64(res.Usage.MaxRSS) / (1 << 20),
+	}
+	if err != nil {
+		s.Error = firstLine(err.Error())
+	} else {
+		s.Issues = res.Found
+	}
+	return s
 }
 
 type meta struct {
