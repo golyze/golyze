@@ -389,21 +389,30 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 		}
 		c.ignoresDir = globsIn
 	}
-	if len(f.Builds) > 1 {
-		return nil, fmt.Errorf("%s: builds: the prototype supports one build", path)
-	}
-	for name, b := range f.Builds {
-		for i, tag := range b.Tags {
+	for _, at := range lines.builds {
+		for i, tag := range f.Builds[at.name].Tags {
 			// go list splits such an entry and golyze's own listing does not,
 			// which leaves the files of the tags out without a word.
 			if strings.ContainsFunc(tag, separatesTags) {
-				at := path
-				if i < len(lines.tags) {
-					at = fmt.Sprintf("%s:%d", path, lines.tags[i])
+				where := path
+				if i < len(at.tags) {
+					where = fmt.Sprintf("%s:%d", path, at.tags[i])
 				}
-				return nil, fmt.Errorf("%s: builds: %s: tags: %q is not one build tag: write each tag as its own entry, without spaces, commas or quotes", at, escape.Text(name), tag)
+				return nil, fmt.Errorf("%s: builds: %s: tags: %q is not one build tag: write each tag as its own entry, without spaces, commas or quotes", where, escape.Text(at.name), tag)
 			}
 		}
+	}
+	if len(lines.builds) > 1 {
+		var runs []string
+		for _, at := range lines.builds[1:] {
+			setting := escape.Setting("GOFLAGS", goload.GoFlagsWithTags(f.Builds[at.name].Tags))
+			runs = append(runs, setting+" golyze run for "+escape.Text(at.name))
+		}
+		second := lines.builds[1]
+		return nil, fmt.Errorf("%s:%d: builds: %s: builds can have one entry today: keep only %s, and run %s",
+			path, second.line, escape.Text(second.name), escape.Text(lines.builds[0].name), strings.Join(runs, ", "))
+	}
+	for _, b := range f.Builds {
 		c.tags = nil
 		if tags := b.Tags; tags != nil {
 			// Asked only of the runs that reach the build, as it can start go.
