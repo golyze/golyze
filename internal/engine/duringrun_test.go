@@ -248,15 +248,21 @@ func TestVerifyTellsTheTextThatWasParsed(t *testing.T) {
 	}
 	for _, saved := range []bool{false, true} {
 		save(before)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
 		ctxt := build.Default
+		// Preparse asks for the path once it has read the file. Without the wait,
+		// Parse can be first and read the file itself.
+		read := make(chan struct{})
+		ctxt.JoinPath = func(elem ...string) string {
+			close(read)
+			return filepath.Join(elem...)
+		}
 		fset := token.NewFileSet()
-		pre := check.StartPreparse(fset, &ctxt, 1, func(fn func(string, []fs.DirEntry)) {
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				t.Error(err)
-			}
-			fn(dir, entries)
-		})
+		pre := check.StartPreparse(fset, &ctxt, 1, func(fn func(string, []fs.DirEntry)) { fn(dir, entries) })
+		<-read
 		u := &check.Unit{Pkg: &load.Package{Sources: []string{name}}, Mode: check.ModeFull}
 		check.Parse(check.Options{Fset: fset, Preparse: pre}, u)
 		if saved {
