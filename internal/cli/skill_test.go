@@ -198,6 +198,30 @@ func skillModule(t *testing.T) {
 	})
 }
 
+// Without a version, mise can pin a release from before the one that writes the record.
+func TestSkillsPinAVersion(t *testing.T) {
+	skills, err := skill.All()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := 0
+	for _, s := range skills {
+		for _, m := range codeSpan.FindAllStringSubmatch(s.Text, -1) {
+			// The bare command, without what it installs, is prose.
+			if !strings.HasPrefix(m[1], "mise use --") {
+				continue
+			}
+			pins++
+			if !strings.HasSuffix(m[1], "@<version>") {
+				t.Errorf("%s: `%s` names no version", s.Name, m[1])
+			}
+		}
+	}
+	if pins == 0 {
+		t.Error("no skill installs golyze with mise")
+	}
+}
+
 func TestSkillCommandsIn(t *testing.T) {
 	const text = "# golyze\n\n```sh\ngolyze run --new\ngolyze rule list # all\n```\n\n" +
 		"Run `golyze explain <rule>` or `GOOS=windows golyze run x.go`, with `--fix` too, `golyze`, `.golyze.yaml` and `golyze/typecheck`.\n\n" +
