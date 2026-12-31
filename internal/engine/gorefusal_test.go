@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -103,6 +104,38 @@ func TestGoRefusal(t *testing.T) {
 				"a/b_test.go:5:6 golyze/typecheck multiple definitions of TestMain",
 			},
 		},
+		"C files without cgo": {
+			files: map[string]string{
+				"a/a.go": "package a\n\nimport _ \"example.com/m/b\"\n\nfunc F(s string) { s = s }\n", "a/native.c": "int f(void) { return 0; }\n",
+				"b/a.go": generated + "package b\n", "b/b.go": "package b\n", "b/native.f": "",
+				"c/c.go": "package c\n", "c/native_plan9.c": "", // left out
+				"d/d_plan9.go": "package d\n", "d/native.c": "", // no package
+			},
+			want: []string{
+				"a/a.go:1:1 golyze/typecheck C source files not allowed when not using cgo or SWIG: native.c", "a/a.go:5:20 govet/assign",
+				"b/a.go:3:1 golyze/typecheck Fortran source files not allowed when not using cgo or SWIG: native.f",
+			},
+		},
+		"names that go passes to no tool": {
+			files: map[string]string{"a/a.go": "package a\n", "a/+b.go": "package a\n", "+b/b.go": "package b\n\nimport \"fmt\"\n\nfunc F(s string) { s = s; fmt.Println(s) }\n"},
+			want: []string{
+				"+b/b.go:1:1 golyze/typecheck invalid input directory name \"+b\"", "a/+b.go:1:1 golyze/typecheck invalid input file name \"+b.go\"",
+			},
+		},
+		"wrong #cgo lines": {
+			files: map[string]string{
+				"a/a.go": "package a\n\nimport _ \"example.com/m/b\"\n",
+				"b/a.go": "package b\n", "b/b.go": "package b\n\n// #cgo FOO: -lx\nimport \"C\"\n",
+			},
+			want: []string{"b/b.go:4:8 golyze/typecheck invalid #cgo verb: #cgo FOO: -lx"},
+		},
+		"an import in two spellings": {
+			files: map[string]string{
+				"a/a.go": "package a\n\nimport _ \"example.com/m/b\"\n", "a/other.go": "package a\n\nimport _ \"example.com/m/B\"\n",
+				"b/b.go": "package b\n", "B/b.go": "package b\n",
+			},
+			want: []string{"a/a.go:3:8 golyze/typecheck case-insensitive import collision: \"example.com/m/b\" and \"example.com/m/B\""},
+		},
 		"in generated files": {
 			files: map[string]string{"a/a.go": generated + private, "b/b.go": generated + missing, "b/c.go": "package a\n"},
 			want:  []string{"a/a.go:5:8 golyze/typecheck " + refused, "b/b.go:5:8 golyze/typecheck " + noMod},
@@ -142,6 +175,26 @@ func TestGoRefusal(t *testing.T) {
 	}
 }
 
+// Two files of a package that only a file system like that of Linux tells apart.
+func TestGoRefusalOfFileNames(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  govet/assign: error\n",
+		"a/a.go": "package a\n", "a/A.go": "package a\n", "b/x.go": "package b\n", "b/X_plan9.go": "package b\n", "b/x_plan9.go": "package b\n",
+	})
+	if entries, _ := os.ReadDir(filepath.Join(dir, "a")); len(entries) < 2 {
+		t.Skip("the file system does not tell the names apart")
+	}
+	got, _ := lintTree(t, dir, "")
+	want := []string{
+		"a/A.go:1:1 golyze/typecheck case-insensitive file name collision: \"A.go\" and \"a.go\"",
+		"b/x.go:1:1 golyze/typecheck case-insensitive file name collision: \"X_plan9.go\" and \"x_plan9.go\"",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // What go says, and where, follows an edit that leaves the entries and the
 // listing of a run otherwise good.
 func TestGoRefusalWithCache(t *testing.T) {
@@ -152,6 +205,8 @@ func TestGoRefusalWithCache(t *testing.T) {
 		noFile = " golyze/typecheck pattern x.txt: no matching files found"
 		noDir  = "a/a.go:6:2 golyze/typecheck no required module provides package example.com/m/gone"
 		noGo   = "a/a.go:6:2 golyze/typecheck build constraints exclude all Go files in "
+		cFile  = "gone/g.go:1:1 golyze/typecheck C source files not allowed when not using cgo or SWIG: g.c"
+		cMoved = "gone/g.go:2:1 golyze/typecheck C source files not allowed when not using cgo or SWIG: g.c"
 	)
 	dir, cacheDir := t.TempDir(), t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -168,6 +223,10 @@ func TestGoRefusalWithCache(t *testing.T) {
 		{"and back", map[string]string{"a/a.go": embed}, []string{"a/a.go:9:12" + noFile, noDir}},
 		{"the file is there", map[string]string{"a/x.txt": "x"}, []string{noDir}},
 		{"the import has a directory", map[string]string{"gone/g_plan9.go": "package gone\n"}, []string{noGo}},
+		{"and a file", map[string]string{"gone/g.go": "package gone\n"}, nil},
+		{"and a C file", map[string]string{"gone/g.c": ""}, []string{cFile}},
+		{"the package clause moves", map[string]string{"gone/g.go": "\npackage gone\n"}, []string{cMoved}},
+		{"the package uses cgo", map[string]string{"gone/g.go": "package gone\n\nimport \"C\"\n"}, nil},
 	} {
 		writeTree(t, dir, step.files)
 		for _, run := range []string{"after the edit", "without a change"} {

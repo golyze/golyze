@@ -1,0 +1,11 @@
+A file name that go does not pass to the tools that it runs.
+want: fallback: file name +b.go
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- a.go --
+package m
+-- +b.go --
+package m

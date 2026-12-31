@@ -58,9 +58,8 @@ type Package struct {
 	Standard      bool
 	ForTest       string
 	Errors        []string
-	// ErrorAt is where go puts Errors[0] when that is in Sources; without
-	// one, its Filename is empty.
-	ErrorAt token.Position
+	// Refusals are the errors of go that a run has to report in this package.
+	Refusals []Refusal
 	// StrayTest is set when Errors[0] is about a test file that a run without the
 	// tests does not read.
 	StrayTest *StrayTest
@@ -894,47 +893,6 @@ func nameExternalTests(g *Graph, edited map[string]string) {
 			p.Name = f.Name.Name + "_test"
 		}
 	}
-}
-
-// placeErrors sets ErrorAt. go writes a position relative to its working
-// directory.
-func (g *Graph) placeErrors(o Options) {
-	cwd, err := goCwd(o)
-	if err != nil {
-		return
-	}
-	for _, l := range g.listed {
-		if l.Error == nil {
-			continue
-		}
-		rest, column, ok := cutNumber(l.Error.Pos)
-		name, line, ok2 := cutNumber(rest)
-		if !ok || !ok2 {
-			continue
-		}
-		if !filepath.IsAbs(name) {
-			name = filepath.Join(cwd, name)
-		}
-		fi, err := os.Stat(name)
-		p := g.ByID[l.ImportPath]
-		i := slices.IndexFunc(p.Sources, func(f string) bool {
-			if f == name {
-				return true
-			}
-			other, otherErr := os.Stat(f)
-			return err == nil && otherErr == nil && os.SameFile(fi, other)
-		})
-		if i >= 0 {
-			p.ErrorAt = token.Position{Filename: p.Sources[i], Line: line, Column: column}
-		}
-	}
-}
-
-// cutNumber cuts the number after the last colon off s.
-func cutNumber(s string) (rest string, n int, ok bool) {
-	rest, number, ok := strings.CutLast(s, ":")
-	n, err := strconv.Atoi(number)
-	return rest, n, ok && err == nil
 }
 
 // mergeCopies makes one package of the variants go list splits off without

@@ -265,11 +265,14 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
 - **It uses what another package declares with a type that does not exist:** the first such use, with the package to fix. The package can have no error of its own, or only false ones that come from the missing type. When it has errors of its own too, golyze reports only those.
 - **A package that it imports, or one that the declarations of that package need, has a syntax error and is not in the targets:** the error, with the package that has it, at each import that leads to it. In the targets, the package reports the error itself, also with `--new`, where the targets of the command count, not the whole module that golyze lints. golyze does not read the function bodies of most dependencies, so it does not see the errors in them, nor in a package that only they use.
 - **An import cycle:** each import of the cycle in the targets, with the packages in order. When all of those packages are outside the targets, for example in a module that `replace` takes from a directory, the finding is at the import in a target that leads to them.
-- **The go command refuses to build it:** the go command's message. go names one of the last three of these in a package at a time:
-  - an import that it cannot build, such as of a module that `go.mod` does not require, at each place that imports it;
-  - in a target, the import of a program;
-  - in a target, the import of an internal package;
-  - in a target, a `//go:embed` pattern that matches no file.
+- **The go command refuses to build it:** the go command's message. The first of these is reported at each place that imports the package. Of the others, which are reported in a target, go names one in a package at a time:
+  - an import that it cannot build, such as of a module that `go.mod` does not require;
+  - the import of a program;
+  - the import of an internal package;
+  - a `//go:embed` pattern that matches no file;
+  - a package that is imported in two spellings, such as `example.com/m/util` and `example.com/m/Util`;
+  - a `#cgo` line that is not valid;
+  - what is wrong with the package as a whole, at a package clause: C, C++, Objective-C or Fortran files without a file that imports `"C"`, two file names that differ only in letter case, or the name of a file or directory that starts with a character such as `+`.
 - **Only the compiler or `go test` refuses it,** in a target. golyze then still analyzes the package:
   - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill;
   - a wrong `//go:linkname` directive;
