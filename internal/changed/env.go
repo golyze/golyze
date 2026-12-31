@@ -100,8 +100,9 @@ func (t *Tree) moved(word, separators string) string {
 	return out.String()
 }
 
-// relink makes the symbolic links of the tree that git has with an absolute path
-// into the repository lead to the tree's own file, by a relative path.
+// relink makes the symbolic links of the tree that git has lead where they lead in the
+// working tree: into the repository to the tree's own file, by a relative path, and out
+// of it by an absolute one, since the tree does not have what lies beside the repository.
 func (t *Tree) relink(index string) error {
 	top := t.Path(t.repo.Root)
 	out, err := t.repo.git(call{env: []string{"GIT_WORK_TREE=" + top, "GIT_INDEX_FILE=" + index}}, "ls-files", "--stage", "-z")
@@ -119,21 +120,39 @@ func (t *Tree) relink(index string) error {
 		}
 		_, name, _ := strings.Cut(entry, "\t")
 		to, err := in.Readlink(name)
-		if err != nil || !filepath.IsAbs(to) {
+		if err != nil {
 			continue // a file where the system has no links
 		}
-		if _, inRepo := t.repo.Rel(to); !inRepo {
-			continue
+		had := to
+		if !filepath.IsAbs(to) {
+			to = filepath.Join(t.repo.Root, filepath.Dir(name), to)
+			if _, inRepo := relTo(t.repo.Root, to); inRepo {
+				continue
+			}
 		}
-		rel, err := filepath.Rel(filepath.Dir(filepath.Join(top, name)), t.Path(to))
-		if err != nil {
-			return err
+		_, inRepo := t.repo.Rel(to)
+		if !inRepo {
+			// By way of a link beside the repository it can lead back to the files as they
+			// are now, in which a new finding would count as old.
+			if real, err := filepath.EvalSymlinks(to); err == nil {
+				if _, inRepo = t.repo.Rel(real); inRepo {
+					to = real
+				}
+			}
+		}
+		if inRepo {
+			if to, err = filepath.Rel(filepath.Dir(filepath.Join(top, name)), t.Path(to)); err != nil {
+				return err
+			}
+		}
+		if to == had {
+			continue
 		}
 		if err := in.Remove(name); err != nil {
 			return err
 		}
-		if err := in.Symlink(rel, name); err != nil {
-			return fmt.Errorf("%s cannot lead into the copy of the repository: %w", name, err)
+		if err := in.Symlink(to, name); err != nil {
+			return fmt.Errorf("%s cannot be a link in the copy of the repository: %w", name, err)
 		}
 	}
 	return nil
