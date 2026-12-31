@@ -803,7 +803,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	return code
 }
 
-// writeForeign says what to do about recorded comments for other linters: in a
+// writeForeign says what to do about recorded comments of golangci-lint or staticcheck: in a
 // repository that keeps such a linter, each new one would fail golyze run.
 func (u *recordUpdate) writeForeign(w io.Writer) {
 	if !slices.ContainsFunc(u.modules, func(m *moduleUpdate) bool {
@@ -811,7 +811,7 @@ func (u *recordUpdate) writeForeign(w io.Writer) {
 	}) {
 		return
 	}
-	fmt.Fprintf(w, "golyze run reports each new comment for another linter, such as //nolint; if the repository keeps that linter, list its comments in the option allow of %s: golyze explain %[1]s describes it\n", linters.ForeignSuppression)
+	fmt.Fprintf(w, "golyze run reports each new comment for golangci-lint or staticcheck, such as //nolint; if the repository keeps that linter, list its comments in the option allow of %s: golyze explain %[1]s describes it\n", linters.ForeignSuppression)
 }
 
 // writeCompared says, after a refusal, how to compare with another commit than the

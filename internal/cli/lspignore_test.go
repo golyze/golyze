@@ -49,7 +49,7 @@ func (e *editor) found(dir string, unsaved map[string]string) []string {
 	for i := range out {
 		out[i] = regexp.MustCompile(`:\d+:\d+:`).ReplaceAllString(out[i], ":")
 		// golyze/foreign-suppression names the rules that still report something.
-		out[i] = regexp.MustCompile(`write //golyze:ignore \S+ <reason>`).ReplaceAllString(out[i], "this run has no error or warning that it is for, so it can be removed")
+		out[i] = regexp.MustCompile(`write //golyze:ignore \S+ <reason>, and remove this comment`).ReplaceAllString(out[i], "this run has no error or warning that it is for; remove it")
 	}
 	slices.Sort(out)
 	return out

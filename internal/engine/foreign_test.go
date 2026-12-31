@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go/parser"
 	"go/token"
 	"maps"
 	"os"
@@ -88,23 +89,36 @@ func TestForeign(t *testing.T) {
 		if want, err := os.ReadFile(golden); err != nil || text != string(want) {
 			t.Errorf("%s is not what golyze reports (%v):\n%s", golden, err, text)
 		}
-		for _, reader := range suppress.Readers() {
-			if !slices.ContainsFunc(comments, func(c string) bool { return strings.HasPrefix(c, reader+"/") }) {
-				t.Errorf("testdata/foreign has no comment of %s", reader)
+	}
+	// The golden file has only those of nolint and unused, also with the others there.
+	for _, reader := range suppress.Readers() {
+		files, _ := filepath.Glob(filepath.Join(dir, reader, "*.go"))
+		if !slices.ContainsFunc(files, func(file string) bool {
+			f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
+			if err != nil {
+				t.Fatal(err)
 			}
+			return slices.ContainsFunc(suppress.ParseForeign(f), func(c suppress.Foreign) bool { return c.Reader == reader })
+		}) {
+			t.Errorf("testdata/foreign has no comment of %s", reader)
 		}
 	}
 }
 
 func TestForeignSuppression(t *testing.T) {
 	useIdentRules(t)
-	GoRules = append(GoRules, identRule("Vet", "vet", func(*analysis.Pass) bool { return true }), identRule("gosec", "sec", func(*analysis.Pass) bool { return true }))
+	GoRules = append(GoRules, identRule("Vet", "vet", func(*analysis.Pass) bool { return true }), identRule("gosec", "sec", func(*analysis.Pass) bool { return true }),
+		identRule("contextcheck", "ctx", func(*analysis.Pass) bool { return true }), identRule("ireturn", "ret", func(*analysis.Pass) bool { return true }))
 	const (
-		on      = "  golyze/foreign-suppression: error\n"
-		rule    = "golyze/foreign-suppression golyze does not honor "
-		nothing = "; this run has no error or warning that it is for, so it can be removed"
-		noCode  = "; no code starts on the next line, so it can be removed"
-		stopped = "; not every rule could run here: fix that first, then run golyze again to see what to do"
+		kept     = "the repository runs no linter that reads it, such as golangci-lint"
+		keptLint = "the repository runs no linter that reads it, such as staticcheck"
+		on       = "  golyze/foreign-suppression: error\n"
+		rule     = "golyze/foreign-suppression golyze does not honor "
+		nothing  = "; this run has no error or warning that it is for; remove it if " + kept
+		lints    = "; this run has no error or warning that it is for; remove it if " + keptLint
+		then     = ", and remove this comment if " + kept
+		noCode   = "; no code starts on the next line; remove it if " + kept
+		stopped  = "; not every rule could run here: fix that first, then run golyze again to see what to do"
 	)
 	for name, tc := range map[string]struct {
 		yaml  string // added to identRules
@@ -132,16 +146,16 @@ func TestForeignSuppression(t *testing.T) {
 			},
 			want: []string{
 				"all.go:3:13 local/bad bad1",
-				"all.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad,local/worse",
+				"all.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad,local/worse" + then,
 				"all.go:3:5 local/worse worse1",
 				"apart.go:1:1 " + rule + "//nolint" + noCode,
 				"apart.go:5:5 local/bad bad8",
-				"below.go:3:1 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"below.go:3:1 " + rule + "//nolint; write //golyze:ignore local/bad" + then,
 				"below.go:5:2 local/bad bad4",
 				"below.go:6:2 local/bad bad5",
 				"below.go:9:5 local/worse worse5",
 				"clause.go:1:11 " + rule + "//nolint" + nothing,
-				"doc.go:3:1 " + rule + "//nolint; write //golyze:ignore-file local/bad",
+				"doc.go:3:1 " + rule + "//nolint; write //golyze:ignore-file local/bad" + then,
 				"doc.go:6:5 local/bad bad7",
 				"hidden.go:4:14 " + rule + "//nolint" + nothing,
 				"nocode.go:3:1 " + rule + "//nolint" + noCode,
@@ -149,7 +163,7 @@ func TestForeignSuppression(t *testing.T) {
 				"none.go:3:11 " + rule + "//nolint" + nothing,
 				"other.go:3:14 " + rule + "//nolint" + nothing,
 				"other.go:3:5 local/bad bad2",
-				"wide.go:3:1 " + rule + "//lint:file-ignore" + nothing,
+				"wide.go:3:1 " + rule + "//lint:file-ignore" + lints,
 				"wide.go:5:5 local/bad bad9",
 			},
 		},
@@ -167,31 +181,30 @@ func TestForeignSuppression(t *testing.T) {
 			},
 			want: []string{
 				"a.go:3:13 local/bad bad1",
-				"a.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"a.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad" + then,
 				"a.go:3:5 local/worse worse1",
-				"alias.go:3:16 " + rule + "//nolint; write //golyze:ignore local/Vet",
+				"alias.go:3:16 " + rule + "//nolint; write //golyze:ignore local/Vet" + then,
 				"alias.go:3:5 local/Vet vetted",
-				"body.go:3:1 " + rule + "//nolint; it is for findings inside the code below, so write instead //golyze:ignore local/bad at lines 5, 6",
+				"body.go:3:1 " + rule + "//nolint; it is for findings inside the code below, so write //golyze:ignore local/bad at lines 5, 6" + then,
 				"body.go:5:6 local/bad bad4",
-				"body.go:6:11 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"body.go:6:11 " + rule + "//nolint; write //golyze:ignore local/bad" + then,
 				"body.go:6:6 local/bad bad4",
-				"file.go:1:1 " + rule + "//nolint; write //golyze:ignore-file local/bad",
+				"file.go:1:1 " + rule + "//nolint; write //golyze:ignore-file local/bad" + then,
 				"file.go:4:5 local/bad bad5",
 				"none.go:3:11 " + rule + "//nolint" + nothing,
 				"none.go:5:14 " + rule + "//nolint" + nothing,
 				"none.go:5:5 local/bad bad3",
 				"own.go:3:11 local/bad bad7",
-				"own.go:3:20 " + rule + "#nosec" + nothing,
 				"own.go:3:5 local/gosec sec1",
 				"several.go:3:13 local/bad bad2",
-				"several.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad,local/worse",
+				"several.go:3:22 " + rule + "//nolint; write //golyze:ignore local/bad,local/worse" + then,
 				"several.go:3:5 local/worse worse2",
 				"shadow.go:3:14 " + rule + "//nolint" + nothing,
 				"shadow.go:3:5 local/bad bad6",
 			},
 		},
 		"allowed": {
-			yaml: "  golyze/foreign-suppression: { level: warning, options: { allow: [nolint, nosec] } }\noverrides:\n  - files: [b.go]\n    rules:\n      golyze/foreign-suppression: { level: error, options: { allow: [lint] } }\n  - files: [c.go]\n    rules:\n      golyze/foreign-suppression: off\n",
+			yaml: "  golyze/foreign-suppression: { level: warning, options: { allow: [nolint] } }\noverrides:\n  - files: [b.go]\n    rules:\n      golyze/foreign-suppression: { level: error, options: { allow: [lint] } }\n  - files: [c.go]\n    rules:\n      golyze/foreign-suppression: off\n",
 			files: map[string]string{
 				"a.go": "package m\n\nvar bad1 int //nolint:local\n\n//lint:ignore SA1019 why\nvar a int // #nosec\n",
 				"b.go": "package m\n\nvar bad2 int //nolint:local\n\n//lint:ignore SA1019 why\nvar b int // #nosec\n",
@@ -199,10 +212,9 @@ func TestForeignSuppression(t *testing.T) {
 			},
 			want: []string{
 				"a.go:3:5 local/bad bad1",
-				"a.go:5:1 " + rule + "//lint:ignore" + nothing,
-				"b.go:3:14 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"a.go:5:1 " + rule + "//lint:ignore" + lints,
+				"b.go:3:14 " + rule + "//nolint; write //golyze:ignore local/bad" + then,
 				"b.go:3:5 local/bad bad2",
-				"b.go:6:11 " + rule + "#nosec" + nothing,
 				"c.go:3:5 local/bad bad3",
 			},
 		},
@@ -215,32 +227,32 @@ func TestForeignSuppression(t *testing.T) {
 				"shadow.go":  "package m\n\n//nolint:local\nfunc h() {\n\ttype bad1 int\n}\n",
 				"others.go":  "package m\n\n//nolint:errcheck\nfunc i() {\n\ttype bad1 int\n}\n",
 				// Neither golangci-lint nor staticcheck takes these to be for the body.
-				"notall.go": "package m\n\n//nolint:local\n//nolint:local\nfunc j() {\n\ttype bad1 int\n}\n\nfunc k() { //nolint:local\n\ttype bad2 int\n}\n\n//lint:ignore bad why\nfunc l() {\n\ttype bad3 int\n}\n",
+				"notall.go": "package m\n\n//nolint:local\n//nolint:local\nfunc j() {\n\ttype bad1 int\n}\n\nfunc k() { //nolint:local\n\ttype bad2 int\n}\n\n//lint:ignore SA1019 why\nfunc l() {\n\ttype bad3 int\n}\n",
 				"last.go":   "package m\n\n//nolint:local\nvar x int",
 			},
 			want: []string{
-				"at.go:3:1 " + rule + "//nolint; write //golyze:ignore local/bad <reason>",
+				"at.go:3:1 " + rule + "//nolint; write //golyze:ignore local/bad <reason>" + then,
 				"at.go:4:6 local/bad badOne",
 				"at.go:5:7 local/bad bad1",
 				"last.go:3:1 " + rule + "//nolint" + nothing,
 				"many.go:10:7 local/bad bad6",
 				"many.go:11:7 local/bad bad7",
-				"many.go:3:1 " + rule + "//nolint; it is for findings inside the code below, so write instead //golyze:ignore local/bad <reason> at lines 5, 6, 7, 8, 9, and likewise at 2 more lines",
+				"many.go:3:1 " + rule + "//nolint; it is for findings inside the code below, so write //golyze:ignore local/bad <reason> at lines 5, 6, 7, 8, 9, and likewise at 2 more lines" + then,
 				"many.go:5:7 local/bad bad1",
 				"many.go:6:7 local/bad bad2",
 				"many.go:7:7 local/bad bad3",
 				"many.go:8:7 local/bad bad4",
 				"many.go:9:7 local/bad bad5",
 				"notall.go:10:7 local/bad bad2",
-				"notall.go:13:1 " + rule + "//lint:ignore" + nothing,
+				"notall.go:13:1 " + rule + "//lint:ignore" + lints,
 				"notall.go:15:7 local/bad bad3",
 				"notall.go:3:1 " + rule + "//nolint" + nothing,
-				"notall.go:4:1 " + rule + "//nolint; it is for findings inside the code below, so write instead //golyze:ignore local/bad <reason> at line 6",
+				"notall.go:4:1 " + rule + "//nolint; it is for findings inside the code below, so write //golyze:ignore local/bad <reason> at line 6" + then,
 				"notall.go:6:7 local/bad bad1",
 				"notall.go:9:12 " + rule + "//nolint" + nothing,
 				"others.go:3:1 " + rule + "//nolint" + nothing,
 				"others.go:5:7 local/bad bad1",
-				"several.go:3:1 " + rule + "//nolint; it is for findings inside the code below, so write instead //golyze:ignore local/bad,local/worse <reason> at lines 5, 7 and //golyze:ignore local/worse <reason> at line 6",
+				"several.go:3:1 " + rule + "//nolint; it is for findings inside the code below, so write //golyze:ignore local/bad,local/worse <reason> at lines 5, 7 and //golyze:ignore local/worse <reason> at line 6" + then,
 				"several.go:5:17 local/bad bad1",
 				"several.go:5:23 local/worse worse1",
 				"several.go:6:7 local/worse worse2",
@@ -254,21 +266,41 @@ func TestForeignSuppression(t *testing.T) {
 			yaml:  on + "  golyze/suppression-reason: error\n",
 			files: map[string]string{"a.go": "package m\n\nvar bad1 int //nolint:local\n"},
 			want: []string{
-				"a.go:3:14 " + rule + "//nolint; write //golyze:ignore local/bad <reason>",
+				"a.go:3:14 " + rule + "//nolint; write //golyze:ignore local/bad <reason>" + then,
 				"a.go:3:5 local/bad bad1",
 			},
 		},
+		"read by analyzers": {
+			yaml: on,
+			files: map[string]string{
+				"own.go":     "package m\n\n//exhaustive:ignore\nvar sec1 int // #nosec G304\n\n//lint:ignore nilerr why\nvar a int //nozero\n\n//revive:disable\n\nvar b int //permit:print\n",
+				"nolint.go":  "package m\n\nvar c int //nolint:contextcheck\n\nvar d int //nolint:ContextCheck,ireturn\n",
+				"norule.go":  "package m\n\nvar e int //nolint:errortype,nilaway\n",
+				"all.go":     "package m\n\nvar f int //nolint\n",
+				"beside.go":  "package m\n\nvar bad1 int //nolint:ireturn,bad\n\nvar g int //nolint:errcheck,ireturn,dupl\n",
+				"lint.go":    "package m\n\n//lint:ignore SA1019,nilerr why\nvar h int\n",
+				"nothing.go": "package m\n\n//lint:ignore\nvar i int\n",
+			},
+			want: []string{
+				"all.go:3:11 " + rule + "//nolint" + nothing,
+				"beside.go:3:14 " + rule + "//nolint for bad; write //golyze:ignore local/bad, and take bad out of this comment if " + kept,
+				"beside.go:3:5 local/bad bad1",
+				"beside.go:5:11 " + rule + "//nolint for errcheck,dupl; this run has no error or warning that it is for; take errcheck,dupl out of it if " + kept,
+				"lint.go:3:1 " + rule + "//lint:ignore for SA1019; this run has no error or warning that it is for; take SA1019 out of it if " + keptLint,
+				"norule.go:3:11 " + rule + "//nolint" + nothing,
+				"nothing.go:3:1 " + rule + "//lint:ignore" + lints,
+			},
+		},
 		"allowed beside another": {
-			yaml: "  golyze/foreign-suppression: { level: error, options: { allow: [nolint, godoclint, ginkgo-linter] } }\n",
+			yaml: "  golyze/foreign-suppression: { level: error, options: { allow: [nolint] } }\n",
 			files: map[string]string{
 				"a.go": "package m\n\n/* #nosec\n ginkgo-linter:ignore-len-assert-warning */\nvar a int //nolint:local //godoclint:disable max-len\n",
 				"b.go": "package m\n\n//lint:ignore SA1019 why //nolint\nvar b int\n",
 				"c.go": "package m\n\n//lint:ignore SA1019 why //godoclint:disable\nvar c int\n",
 			},
 			want: []string{
-				"a.go:3:1 " + rule + "#nosec" + nothing,
-				"b.go:3:1 " + rule + "//lint:ignore" + nothing,
-				"c.go:3:1 " + rule + "//lint:ignore" + nothing,
+				"b.go:3:1 " + rule + "//lint:ignore" + lints,
+				"c.go:3:1 " + rule + "//lint:ignore" + lints,
 			},
 		},
 		"suppressed": {
@@ -298,9 +330,9 @@ func TestForeignSuppression(t *testing.T) {
 				"a_test.go": "package m\n\nvar bad1 int //nolint:local\n",
 			},
 			want: []string{
-				"a.go:3:17 " + rule + "//nolint; write //golyze:ignore local/intest",
+				"a.go:3:17 " + rule + "//nolint; write //golyze:ignore local/intest" + then,
 				"a.go:3:5 local/intest intest1",
-				"a_test.go:3:14 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"a_test.go:3:14 " + rule + "//nolint; write //golyze:ignore local/bad" + then,
 				"a_test.go:3:5 local/bad bad1",
 			},
 		},
@@ -320,7 +352,7 @@ func TestForeignSuppression(t *testing.T) {
 			yaml:  on,
 			files: map[string]string{"a.go": "package m\n\n//line b.go:50\n\nvar bad1 int //nolint:local\n"},
 			want: []string{
-				"a.go:5:14 " + rule + "//nolint; write //golyze:ignore local/bad",
+				"a.go:5:14 " + rule + "//nolint; write //golyze:ignore local/bad" + then,
 				"b.go:51:0 local/bad bad1",
 			},
 		},
@@ -346,7 +378,7 @@ func TestForeignSuppression(t *testing.T) {
 
 // The nearest .golyze.yaml of a file sets the rule and what it allows.
 func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
-	const src = "package x\n\nvar a int //nolint\n\nvar b int // #nosec\n"
+	const src = "package x\n\nvar a int //nolint\n\n//lint:ignore SA1019 why\nvar b int\n"
 	n := newNestedTree(t, map[string]string{
 		".golyze.yaml":         "rules: { golyze/foreign-suppression: error }\n",
 		"a.go":                 src,
@@ -368,8 +400,8 @@ func TestForeignSuppressionOfNestedConfigurations(t *testing.T) {
 	}
 }
 
-// Every comment that lint directives and one line share is reported.
-func TestForeignSuppressionsOnOneLine(t *testing.T) {
+// A comment of an analyzer before a //nolint on its line is not reported with it.
+func TestForeignSuppressionBesideAnotherComment(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
@@ -378,8 +410,7 @@ func TestForeignSuppressionsOnOneLine(t *testing.T) {
 	})
 	got, _ := lintTree(t, dir, "")
 	want := []string{
-		"a.go:5:26 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore govet/assign <reason>",
-		"a.go:5:8 golyze/foreign-suppression golyze does not honor #nosec; this run has no error or warning that it is for, so it can be removed",
+		"a.go:5:26 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore govet/assign <reason>, and remove this comment if the repository runs no linter that reads it, such as golangci-lint",
 	}
 	got = slices.DeleteFunc(got, func(s string) bool { return !strings.Contains(s, "golyze/foreign-suppression") })
 	if !slices.Equal(got, want) {
@@ -423,7 +454,7 @@ func TestForeignSuppressionWithCgo(t *testing.T) {
 	})
 	got, _ := lintTree(t, dir, "")
 	want := []string{
-		"a.go:6:20 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore local/bad",
+		"a.go:6:20 golyze/foreign-suppression golyze does not honor //nolint; write //golyze:ignore local/bad, and remove this comment if the repository runs no linter that reads it, such as golangci-lint",
 		"a.go:6:5 local/bad bad1",
 	}
 	if !slices.Equal(got, want) {
@@ -465,10 +496,11 @@ func c() {} //nolint
 	for _, is := range res.Issues {
 		if is.Rule == linters.ForeignSuppression {
 			write := strings.TrimPrefix(strings.TrimPrefix(is.Text, "golyze does not honor //nolint; "), "write ")
-			got = append(got, fmt.Sprintf("%d %s", is.Pos.Line, strings.TrimSuffix(write, " <reason>")))
+			write, _, _ = strings.Cut(write, ", and remove this comment")
+			got = append(got, fmt.Sprintf("%d %s", is.Pos.Line, write))
 		}
 	}
-	const none, unused = "this run has no error or warning that it is for, so it can be removed", "//golyze:ignore unused/unused-object"
+	const none, unused = "this run has no error or warning that it is for; remove it if the repository runs no linter that reads it, such as golangci-lint", "//golyze:ignore unused/unused-object"
 	want := []string{
 		"1 //golyze:ignore-file staticcheck/ST1000,unused/unused-object", "4 " + none, "7 " + unused, "8 " + unused,
 		"11 " + unused, "12 " + unused,
@@ -517,7 +549,7 @@ func TestForeignSuppressionOfAFailedRule(t *testing.T) {
 	}
 	want := []string{
 		"3 golyze does not honor //nolint; not every rule could run here: fix that first, then run golyze again to see what to do",
-		"5 golyze does not honor //nolint; this run has no error or warning that it is for, so it can be removed",
+		"5 golyze does not honor //nolint; this run has no error or warning that it is for; remove it if the repository runs no linter that reads it, such as golangci-lint",
 	}
 	if !slices.Equal(got, want) || len(res.Errors) == 0 {
 		t.Errorf("got %q and the errors %v, want %q", got, res.Errors, want)

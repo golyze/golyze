@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"maps"
@@ -74,25 +75,28 @@ func (t *Tree) Now(diff *Diff, files []string) []Moved {
 	return out
 }
 
-// Suppression is a comment that hides findings.
+// Suppression is a comment that hides findings, or can.
 type Suppression struct {
 	File         string // absolute
 	Line, Column int
 	Text         string
+	// Of are the analyzers that read the comment by themselves. golyze does not know
+	// whether one runs and goes by it. Without any, it is a comment of golyze.
+	Of []string
 }
 
 // NewSuppressions returns the suppression comments that the change added to
 // files, which are absolute names among changed, the files that the change added
 // or edited. A comment that moved or was renamed with its code is not added, as
-// with findings. The comments of other tools hide nothing: they are findings of
-// golyze/foreign-suppression.
+// with findings. Those of golangci-lint and staticcheck hide nothing: they are findings of
+// golyze/foreign-suppression. rules are the names of the rules that the repository adds.
 //
 // All of changed is matched before files narrows the result: a comment that
 // stayed in another file would otherwise stand for an added one.
 //
 // renamed returns the text of a file, named as it was at ref, with the IDs that rules
 // have now: a comment with another name for the same rule is not added either.
-func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []string, renamed func(name string, data []byte) []byte) ([]Suppression, error) {
+func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files, rules []string, renamed func(name string, data []byte) []byte) ([]Suppression, error) {
 	texts := lineTexts{}
 	var news, olds []*finding
 	var found []Suppression
@@ -107,7 +111,7 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []strin
 			return nil, err
 		}
 		texts[file] = bytes.Split(data, []byte("\n"))
-		for _, s := range suppressionsIn(file, data) {
+		for _, s := range suppressionsIn(file, data, rules) {
 			found = append(found, s)
 			wanted = wanted || slices.Contains(files, file)
 			news = append(news, commentAt(s, texts[file], finding{file: diff.Old(name), line: diff.OldLine(name, s.Line), path: file}))
@@ -125,7 +129,7 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files []strin
 		data := renamed(name, contents[i])
 		key := ref.Commit + ":" + name
 		texts[key] = bytes.Split(data, []byte("\n"))
-		for _, s := range suppressionsIn(name, data) {
+		for _, s := range suppressionsIn(name, data, rules) {
 			olds = append(olds, commentAt(s, texts[key], finding{file: name, line: s.Line, path: key}))
 		}
 	}
@@ -197,8 +201,8 @@ func commentAt(s Suppression, lines [][]byte, f finding) *finding {
 	return &f
 }
 
-// suppressionsIn returns the comments of a file that hide findings.
-func suppressionsIn(name string, data []byte) []Suppression {
+// suppressionsIn returns the comments of a file that hide findings, or can.
+func suppressionsIn(name string, data []byte, rules []string) []Suppression {
 	fset := token.NewFileSet()
 	// What parses of a broken file still has its comments.
 	f, _ := parser.ParseFile(fset, name, data, parser.ParseComments|parser.SkipObjectResolution)
@@ -211,11 +215,15 @@ func suppressionsIn(name string, data []byte) []Suppression {
 			valid[c.Pos.Offset] = true
 		}
 	}
+	of := map[*ast.Comment][]string{}
+	for _, c := range suppress.ForeignComments(f) {
+		_, of[c.Comment], _ = c.Split(rules)
+	}
 	var out []Suppression
 	for _, g := range f.Comments {
 		for _, c := range g.List {
-			if p := fset.PositionFor(c.Pos(), false); valid[p.Offset] {
-				out = append(out, Suppression{File: name, Line: p.Line, Column: p.Column, Text: c.Text})
+			if p := fset.PositionFor(c.Pos(), false); valid[p.Offset] || len(of[c]) > 0 {
+				out = append(out, Suppression{File: name, Line: p.Line, Column: p.Column, Text: c.Text, Of: of[c]})
 			}
 		}
 	}

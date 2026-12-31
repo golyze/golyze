@@ -68,7 +68,7 @@ Commit `.golyze.yaml` and `.golyze`. Where the modules need another command, suc
 
 ### If you keep another linter
 
-golyze leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. List the comments of the other linter in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression` before you record, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](golangci-lint.md) says which checks of golangci-lint golyze has, and which it lacks.
+golyze leaves the configuration of another linter, such as golangci-lint, as it is, and both can run side by side. When you keep golangci-lint or staticcheck, list its comments, `nolint` or `lint`, in the option [`allow`](configuration.md#comments-of-other-tools) of `golyze/foreign-suppression` before you record, or each new `//nolint` fails `golyze run`. [golyze for golangci-lint users](golangci-lint.md) says which checks of golangci-lint golyze has, and which it lacks.
 
 ## Lint your module
 

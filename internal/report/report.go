@@ -390,10 +390,12 @@ type Weaker struct {
 	Text string
 }
 
-// Suppression is a comment that hides issues.
+// Suppression is a comment that hides issues, or can.
 type Suppression struct {
 	Text string
-	Pos  Position
+	// Of are the analyzers that read the comment by themselves, unless it is golyze's.
+	Of  []string `json:",omitempty"`
+	Pos Position
 }
 
 // NotChecked is a file that the run did not check.

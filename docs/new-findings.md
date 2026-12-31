@@ -84,7 +84,7 @@ A finding is not new when the code before the change had:
 | Code was moved here from another module | All of its findings, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](cli-baseline-update.md) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
 | Other findings are now under an old `//nolint` | The comment is not new |
-| An old `//nolint` or other comment of another tool was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
+| An old comment of golangci-lint or staticcheck, such as `//nolint`, was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
 | The change raised the `go` line of `go.mod` | The old findings that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](run-messages.md#go-went-from-121-to-127-which-shows) has their number |
 | The change brought a file into the build, by its build constraint, its name or [`builds`](configuration.md#files) | The old findings of the file are not new: the code before the change is linted with the file in the build too. [A line](run-messages.md#xgo-came-into-the-build-which-shows) has their number |
@@ -153,7 +153,7 @@ In the `json` format, the new findings are in `Issues` as always. The report als
 |---|---|
 | `Reference` | `Commit` and `Name` of what the run compared with |
 | `Existing` | The number of findings not shown |
-| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
+| `NewSuppressions`, `NotChecked`, `NotCompared` | What the lines of these names say. In `NewSuppressions`, a comment that an analyzer reads by itself has the names of the analyzers as `Of`. In `NotCompared`, an entry about a single file that git ignores also has its `Filename` |
 | `Recorded` | `Rule` and `Count` of each rule, when the [baseline](configuration.md#old-findings) grew |
 | `Behind` | When commits of the revision that the change does not have decide what is listed: their number as `Commits`, the `MergeBase`, and the places of the new findings in code that only they changed as `Findings` |
 | `RaisedGo` | `Pos`, `Text` (what follows the position) and `Rules` (a `Rule` and `Count` each) of each raised `go` line that shows old findings, when there is one |

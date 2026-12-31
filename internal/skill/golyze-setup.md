@@ -18,7 +18,7 @@ Run it at the root of the repository. Its first line names every module that the
 ## 2. Look at the repository
 
 - **Findings.** Run `golyze run` as `golyze init` printed it, for each module that it named. With more than about ten modules, take those with the most code. Read the code of the findings, not only the messages.
-- **Other linters.** Look for the configuration of golangci-lint, gosec, revive and the like, and for their runs in CI. golyze reports the comments that they read, such as `//nolint`, as `golyze/foreign-suppression`.
+- **Other linters.** Look for the configuration of golangci-lint, gosec, revive and the like, and for their runs in CI. golyze reports the comments of golangci-lint and staticcheck, such as `//nolint`, as `golyze/foreign-suppression`.
 - **How tools are installed**, for people and in CI: `mise.toml`, `flake.nix`, a `Brewfile`, the workflows in `.github/workflows`.
 - **Agents.** Which of `.claude`, `.agents` and `.codex` there are, and whether one skill directory is a link to another. A `skills-lock.json` means that `npx skills` installs the skills. Read `AGENTS.md`, `CLAUDE.md` and the other instructions, and see whether one is a link to another or includes it.
 - **What Git ignores.** Run `git check-ignore -v` with the path of each file that you would write or install. It answers for files that do not exist yet too: `.golyze.yaml`, a file of the record such as `.golyze/baseline/govet/unusedresult.yaml`, and the skill, such as `.claude/skills/golyze/SKILL.md`. It prints the pattern and its place before each ignored file. A pattern that starts with `!` is an exception: Git does not ignore that file.
@@ -28,11 +28,11 @@ Run it at the root of the repository. Its first line names every module that the
 Send one message with these points, each with what you would write or run. Leave out what the repository has already.
 
 - **Findings:** how many there are, by rule. Name those that look like real mistakes, with the place and why, and propose to fix them. Propose to record the others, so that `golyze run` passes and reports only new ones. In a repository with many modules, recording can wait: `golyze run --new` shows only what a change adds, also without a record.
-- **Other linters:** when the repository keeps one whose comments golyze reports, the option `allow`, with the first word of each comment that you found:
+- **Other linters:** when the repository keeps golangci-lint or staticcheck, the option `allow`, with `nolint` for the comments of golangci-lint and `lint` for `//lint:ignore`, whichever you found:
 
   ```yaml
   rules:
-    golyze/foreign-suppression: { level: error, options: { allow: [nolint, nosec] } }
+    golyze/foreign-suppression: { level: error, options: { allow: [nolint, lint] } }
   ```
 
 - **golyze for the team and CI:** the way that the repository installs its other tools.

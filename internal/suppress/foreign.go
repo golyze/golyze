@@ -14,8 +14,7 @@ import (
 const Nolint = "nolint"
 
 // Foreign is a suppression comment of another tool, as one of its readers
-// takes it: a //nolint:contextcheck is one for Nolint and one for
-// contextcheck, which looks for it by itself.
+// takes it.
 type Foreign struct {
 	// Reader is Nolint, or the name of the linter that reads the comment by
 	// itself.
@@ -53,17 +52,18 @@ func (form foreignForm) find(g *ast.CommentGroup) []Foreign {
 	return form.read(g)
 }
 
-// foreignForms are the suppression comments of golangci-lint and of its
-// linters, by reader. Left out are the comments that tell a linter
+// foreignForms are the suppression comments of golangci-lint and of
+// analyzers, by reader. Left out are the comments that tell a linter
 // what the code does or what to check, such as //bodyclose:handled,
 // //exhaustruct:optional and //exhaustive:enforce: they correct what the linter
-// knows, and keep their effect on one that a repository adds.
+// knows, and hide nothing.
 var foreignForms = []foreignForm{
 	{Nolint, "nolint", "//nolint", each(readNolint)},
-	{"contextcheck", "contextcheck", "//nolint", each(readContextcheck)},
+	{"checklocks", "+checklocksignore", "// +checklocksignore", each(readChecklocks)},
 	{"exhaustive", "exhaustive:", "", each(readExhaustive)},
 	{"exhaustruct", "exhaustruct:", "//exhaustruct:ignore", each(readExhaustruct)},
-	{"exhaustruct_v5", "exhaustruct:", "//exhaustruct:ignore", each(readExhaustructV5)},
+	{"exhaustruct", "exhaustruct:", "//exhaustruct:ignore", each(readExhaustructV5)},
+	{"forbidigo", "permit:", "//permit", each(readForbidigo)},
 	{"ginkgolinter", "ginkgo-linter:", "", each(readGinkgolinter)},
 	{"gocognit", "gocognit:", "//gocognit:ignore", each(exactly("//gocognit:ignore"))},
 	{"gocyclo", "gocyclo:", "//gocyclo:ignore", each(readGocyclo)},
@@ -76,8 +76,15 @@ var foreignForms = []foreignForm{
 	{"unused", "lint:", "", each(readUnused)},
 }
 
-// ForeignTools are the words that tell the comments of ForeignComments apart.
-var ForeignTools = []string{"exhaustive", "exhaustruct", "ginkgo-linter", "gocognit", "gocyclo", "godoclint", "gosec", "iface", "lint", "nolint", "nosec", "nozero", "revive"}
+// nolintReaders are the analyzers that read a //nolint with their name by themselves.
+var nolintReaders = []string{"contextcheck", "errortype", "ireturn", "nilaway"}
+
+// staticcheckRe matches what a //lint:ignore names for staticcheck: a check or a pattern
+// of checks. Any other name is for an analyzer that looks for its own.
+var staticcheckRe = regexp.MustCompile(`(?i)^(?:SA|ST|S|QF|U)?[\d*?\[]`)
+
+// RunnerWords are what the comments that golangci-lint and staticcheck read start with.
+var RunnerWords = []string{"lint", Nolint}
 
 // Readers lists Nolint and the linters that read comments of their own.
 func Readers() []string {
@@ -115,13 +122,14 @@ func ParseForeign(f *ast.File) []Foreign {
 type ForeignComment struct {
 	Comment *ast.Comment
 	Group   *ast.CommentGroup
-	// Form is how it starts, such as //nolint or #nosec, and Tool the one of
-	// ForeignTools in it.
-	Form, Tool string
-	Readings   []Foreign
+	// Form is how it starts, such as //nolint or #nosec.
+	Form     string
+	Readings []Foreign
 	// Checks are what a //lint:ignore or //lint:file-ignore names, also when it
 	// has no reader here.
 	Checks []string
+	// Part has the names that Split left in a list from which it took others.
+	Part []string
 	// AboutFile: it says so itself, wherever it stands.
 	AboutFile bool
 }
@@ -153,7 +161,6 @@ func ForeignComments(f *ast.File) []ForeignComment {
 			if m != nil {
 				fc.Checks, fc.AboutFile = listOf(m[2], ","), m[1] != ""
 			}
-			fc.Tool = toolOf(fc.Form)
 			out = append(out, fc)
 		}
 	}
@@ -177,27 +184,64 @@ func NolintLines(fset *token.FileSet, f *ast.File, c *ast.Comment) (Lines, bool)
 	return Lines{}, false
 }
 
-func toolOf(form string) string {
-	if strings.HasPrefix(form, "#") {
-		return "nosec"
+// Split divides a comment by who reads it. golangci-lint and staticcheck go by a comment
+// when they show the findings of their analyzers. golyze has their place, so nothing goes
+// by it here: runner is what they read, if ok. Other analyzers look for the comment by
+// themselves, wherever they run.
+//
+// rules are the names of the rules that the repository adds. Only among them does an
+// analyzer count that reads a //nolint, since golangci-lint reads the same name.
+func (c ForeignComment) Split(rules []string) (runner ForeignComment, analyzers []string, ok bool) {
+	runner = c
+	runner.Readings = nil
+	for _, r := range c.Readings {
+		switch r.Reader {
+		case Nolint:
+			var own []string
+			r.Names, own = divide(r.Names, func(name string) bool {
+				return !slices.Contains(nolintReaders, strings.ToLower(name)) || !slices.Contains(rules, strings.ToLower(name))
+			})
+			if len(own) > 0 {
+				runner.Part = r.Names
+			}
+			if len(own) == 0 || len(r.Names) > 0 {
+				runner.Readings = append(runner.Readings, r)
+			}
+			for _, name := range own {
+				analyzers = append(analyzers, strings.ToLower(name))
+			}
+		case "unused": // a check of staticcheck
+			runner.Readings = append(runner.Readings, r)
+		default:
+			analyzers = append(analyzers, r.Reader)
+		}
 	}
-	tool, _, _ := strings.Cut(strings.TrimPrefix(form, "//"), ":")
-	return tool
+	checks, own := divide(c.Checks, staticcheckRe.MatchString)
+	if runner.Checks = checks; len(own) > 0 {
+		runner.Part = checks
+	}
+	analyzers = append(analyzers, own...)
+	slices.Sort(analyzers)
+	// A //lint:ignore that names nothing is a mistake that staticcheck reports.
+	ok = len(runner.Readings)+len(checks) > 0 || len(analyzers) == 0
+	return runner, slices.Compact(analyzers), ok
 }
 
-// Except returns the comment as it is without what the tools read in it, and
-// whether anything is left: one comment can hold those of several.
-func (c ForeignComment) Except(tools []string) (ForeignComment, bool) {
-	c.Readings = slices.DeleteFunc(slices.Clone(c.Readings), func(r Foreign) bool { return slices.Contains(tools, toolOf(r.form)) })
-	if !slices.Contains(tools, c.Tool) {
-		return c, true
+func divide(names []string, in func(string) bool) (yes, no []string) {
+	for _, name := range names {
+		if in(name) {
+			yes = append(yes, name)
+		} else {
+			no = append(no, name)
+		}
 	}
-	if len(c.Readings) == 0 {
-		return c, false
-	}
-	c.Form = c.Readings[0].form
-	c.Tool, c.Checks = toolOf(c.Form), nil
-	return c, true
+	return yes, no
+}
+
+// Word returns the one of RunnerWords that a comment of a runner starts with.
+func (c ForeignComment) Word() string {
+	word, _, _ := strings.Cut(strings.TrimPrefix(c.Form, "//"), ":")
+	return word
 }
 
 // Within reports whether the comment starts as another one does and is for no more
@@ -209,14 +253,7 @@ func (c ForeignComment) Within(other ForeignComment) bool {
 }
 
 func (f Foreign) within(other Foreign) bool {
-	switch {
-	case len(other.Names) == 0 && (f.Reader == other.Reader || other.Reader == Nolint):
-		return true
-	case f.Reader == other.Reader:
-		return len(f.Names) > 0 && subset(f.Names, other.Names)
-	}
-	// contextcheck reads a //nolint by itself.
-	return other.Reader == Nolint && subset([]string{f.Reader}, other.Names)
+	return f.Reader == other.Reader && (len(other.Names) == 0 || len(f.Names) > 0 && subset(f.Names, other.Names))
 }
 
 func subset(names, of []string) bool {
@@ -287,14 +324,18 @@ func readNolint(text string) (Foreign, bool) {
 	return f, true
 }
 
-var contextcheckRe = regexp.MustCompile(`^//\s?nolint:`)
+func readChecklocks(text string) (Foreign, bool) {
+	return Foreign{}, strings.HasPrefix(text, "// +checklocksignore")
+}
 
-func readContextcheck(text string) (Foreign, bool) {
-	if !contextcheckRe.MatchString(text) || !strings.Contains(text, "contextcheck") {
+var forbidigoRe = regexp.MustCompile(`^//\s?permit:(\S+)`)
+
+func readForbidigo(text string) (Foreign, bool) {
+	m := forbidigoRe.FindStringSubmatch(text)
+	if m == nil {
 		return Foreign{}, false
 	}
-	_, reason, _ := strings.Cut(text[2:], "//")
-	return Foreign{Reason: strings.TrimSpace(reason)}, true
+	return Foreign{Names: m[1:]}, true
 }
 
 func readExhaustive(text string) (Foreign, bool) {

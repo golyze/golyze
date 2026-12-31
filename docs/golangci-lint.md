@@ -37,7 +37,7 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
    ...
    $ golyze run
    ...
-   state.go:152:56: error: golyze does not honor //nolint; this run has no error or warning that it is for, so it can be removed (golyze/foreign-suppression)
+   state.go:152:56: error: golyze does not honor //nolint; this run has no error or warning that it is for; remove it if the repository runs no linter that reads it, such as golangci-lint (golyze/foreign-suppression)
    golyze: fail: 1037 errors in 99 packages
    ```
 
@@ -48,10 +48,10 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
      - golyze:recommended
 
    rules:
-     golyze/foreign-suppression: { level: error, options: { allow: [nolint, nosec, revive] } }
+     golyze/foreign-suppression: { level: error, options: { allow: [nolint] } }
    ```
 
-   The messages of `golyze run` say which comments there are. [Comments of other tools](configuration.md#comments-of-other-tools) has the names for `allow`. In Fiber, these three leave nothing to report.
+   With the comments of staticcheck in the code, such as `//lint:ignore SA1019`, write `[nolint, lint]`. golyze does not report the comments that an analyzer reads by itself, such as `#nosec` ([Comments of other tools](configuration.md#comments-of-other-tools)). In Fiber, `nolint` leaves nothing to report.
 
 3. **Record what is left**, if there is something that you do not fix now:
 

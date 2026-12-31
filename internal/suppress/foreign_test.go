@@ -21,7 +21,9 @@ func TestParseForeign(t *testing.T) {
 		{"//nolint:all legacy code", []string{"nolint (legacy code)"}},
 		{"//nolint:errcheck,ALL", []string{"nolint"}},
 		{"//nolintlint", nil},
-		{"//nolint:contextcheck // a reason", []string{"nolint contextcheck (a reason)", "contextcheck (a reason)"}},
+		{"//nolint:contextcheck // a reason", []string{"nolint contextcheck (a reason)"}},
+		{"// +checklocksignore", []string{"checklocks"}},
+		{"// +checklocks:mu", nil},
 		{"//exhaustive:ignore", []string{"exhaustive"}},
 		{"//exhaustive:ignore-default-case-required", []string{"exhaustive"}},
 		{"//exhaustive:defrequire=0", []string{"exhaustive"}},
@@ -29,12 +31,15 @@ func TestParseForeign(t *testing.T) {
 		{"//exhaustive:enforce", nil},
 		{"// exhaustive:ignore", nil},
 		{"//exhaustive:ignore a reason", nil}, // an error to exhaustive
-		{"//exhaustruct:ignore a reason", []string{"exhaustruct (a reason)", "exhaustruct_v5 (a reason)"}},
-		{"//exhaustruct:optional,ignore a reason", []string{"exhaustruct_v5 (a reason)"}},
-		{"//exhaustruct:ignore,enforce a reason", []string{"exhaustruct (a reason)", "exhaustruct_v5 (a reason)"}},
-		{"/*exhaustruct:ignore*/", []string{"exhaustruct_v5"}},
+		{"//exhaustruct:ignore a reason", []string{"exhaustruct (a reason)", "exhaustruct (a reason)"}},
+		{"//exhaustruct:optional,ignore a reason", []string{"exhaustruct (a reason)"}},
+		{"//exhaustruct:ignore,enforce a reason", []string{"exhaustruct (a reason)", "exhaustruct (a reason)"}},
+		{"/*exhaustruct:ignore*/", []string{"exhaustruct"}},
 		{"//exhaustruct:optional", nil},
 		{"//exhaustruct:enforce", nil},
+		{"//permit:fmt.Println a reason", []string{"forbidigo fmt.Println"}},
+		{"// permit:fmt.Println", []string{"forbidigo fmt.Println"}},
+		{"// see permit:fmt.Println", nil},
 		{"// ginkgo-linter:ignore-len-assert-warning", []string{"ginkgolinter"}},
 		{"/*\n\tginkgo-linter:ignore-nil-assert-warning\n*/", []string{"ginkgolinter"}},
 		{"// ginkgo-linter:ignore-all", nil},
@@ -131,6 +136,57 @@ func TestForeignCommentWithin(t *testing.T) {
 		}
 		if got := cs[0].Within(cs[1]); got != tc.want {
 			t.Errorf("%q within %q: %t", tc.comment, tc.other, got)
+		}
+	}
+}
+
+func TestForeignCommentSplit(t *testing.T) {
+	rules := []string{"contextcheck", "ireturn", "gosec"}
+	for _, tc := range []struct {
+		comment   string
+		runner    string // what golangci-lint or staticcheck reads: the names, or "all"
+		part      string
+		analyzers string
+	}{
+		{comment: "//nolint", runner: "all"},
+		{comment: "//nolint:errcheck,gosec", runner: "errcheck,gosec"},
+		{comment: "//nolint:contextcheck", analyzers: "contextcheck"},
+		{comment: "//nolint:nilaway,errortype", runner: "nilaway,errortype"}, // no such rules
+		{comment: "//nolint:IReturn,errcheck", runner: "errcheck", part: "errcheck", analyzers: "ireturn"},
+		{comment: "//nolint:errcheck //godoclint:disable", runner: "errcheck", analyzers: "godoclint"},
+		{comment: "// #nosec G304", analyzers: "gosec"},
+		{comment: "//exhaustruct:ignore", analyzers: "exhaustruct"},
+		{comment: "//revive:disable", analyzers: "revive"},
+		{comment: "//lint:ignore SA1019 why", runner: "SA1019"},
+		{comment: "//lint:file-ignore U1000,ST* why", runner: "U1000,ST*"},
+		{comment: "//lint:ignore * why", runner: "*"},
+		{comment: "//lint:ignore sa1019 why", runner: "sa1019"},
+		{comment: "//lint:ignore nilerr why", analyzers: "nilerr"},
+		{comment: "// lint:ignore nilerr why", analyzers: "nilerr"},
+		{comment: "//lint:ignore SA1019,nilerr,called why", runner: "SA1019", part: "SA1019", analyzers: "called,nilerr"},
+		{comment: "//lint:ignore", runner: "all"},
+	} {
+		f, err := parser.ParseFile(token.NewFileSet(), "a.go", "package p\n\n"+tc.comment+"\nvar x int\n", parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs := ForeignComments(f)
+		if len(cs) != 1 {
+			t.Fatalf("%q: %d comments", tc.comment, len(cs))
+		}
+		runner, analyzers, ok := cs[0].Split(rules)
+		names := runner.Checks
+		for _, r := range runner.Readings {
+			if r.Reader == Nolint {
+				names = r.Names
+			}
+		}
+		got := strings.Join(names, ",")
+		if ok && got == "" {
+			got = "all"
+		}
+		if got != tc.runner || strings.Join(runner.Part, ",") != tc.part || strings.Join(analyzers, ",") != tc.analyzers {
+			t.Errorf("%q: got %q, part %q, analyzers %q", tc.comment, got, runner.Part, analyzers)
 		}
 	}
 }

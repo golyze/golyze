@@ -128,7 +128,7 @@ main.go:5:2: at the root (local/call)
 		"a/.golyze.yaml": on + "  golyze/unused-suppression: error\n  golyze/foreign-suppression: error\n",
 	})
 	want("suppressions", ".", 1, "a/a.go:6:18: local/call suppresses nothing here; remove it (golyze/unused-suppression)\n"+
-		"a/a.go:11:2: in a (local/call)\na/a.go:11:11: golyze does not honor //nolint; write //golyze:ignore local/call (golyze/foreign-suppression)\n1 finding can be fixed with --fix\n")
+		"a/a.go:11:2: in a (local/call)\na/a.go:11:11: golyze does not honor //nolint; write //golyze:ignore local/call, and remove this comment if the repository runs no linter that reads it, such as golangci-lint (golyze/foreign-suppression)\n1 finding can be fixed with --fix\n")
 	put(t, files)
 
 	put(t, map[string]string{"a/wrong.go": "package a\n\nvar X int = \"s\"\n", "off/wrong.go": "package off\n\nvar X int = \"s\"\n"})

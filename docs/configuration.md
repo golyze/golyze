@@ -302,30 +302,41 @@ rules:
 
 ### Comments of other tools
 
-Only `//golyze:ignore` and `//golyze:ignore-file` suppress findings. golyze does not honor `//nolint`, `#nosec`, `//lint:ignore`, `//revive:disable` and the other suppression comments of golangci-lint and its linters. The rule `golyze/foreign-suppression` reports each of them, with the comment to write if the finding is to stay suppressed, or that the old one can be removed:
+What a suppression comment of another tool does depends on what reads it:
+
+| Comment | Read by | In golyze |
+|---|---|---|
+| `//nolint` | golangci-lint, for the findings of all its linters | It hides nothing, and `golyze/foreign-suppression` reports it |
+| `//lint:ignore` and `//lint:file-ignore` with a check of staticcheck | staticcheck | The same |
+| `#nosec`, `//exhaustive:ignore`, `//revive:disable` and others | The analyzer itself, such as gosec | It hides findings of that analyzer when you have it as a [Go rule](custom-rules.md#analyzers), and nothing else. No finding: [`golyze run --new` lists it](run-messages.md#new-suppression) when a change adds it |
+
+The rule `golyze/foreign-suppression` says which comment to write if the finding is to stay suppressed:
 
 ```console
 $ golyze run
 a.go:10:22: error: SA1019: os.SEEK_END has been deprecated since Go 1.7: Use io.SeekStart, io.SeekCurrent, and io.SeekEnd. (staticcheck/SA1019)
-a.go:10:35: error: golyze does not honor //nolint; write //golyze:ignore staticcheck/SA1019 (golyze/foreign-suppression)
+a.go:10:35: error: golyze does not honor //nolint; write //golyze:ignore staticcheck/SA1019 <reason>, and remove this comment if the repository runs no linter that reads it, such as golangci-lint (golyze/foreign-suppression)
 golyze: fail: 2 errors in 1 package
 ```
 
-- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. For a name in `//nolint`, that is also the [rule that you added](cli-rule-add.md) with the same name, whatever the case of the letters: `//nolint:noctx` names `local/noctx`. An added rule with another name is only named for a `//nolint` that lists no linters. `staticcheck/ST1000` counts too, although the old comment is what it reports, since the doc comment is then missing. The message also asks for a `<reason>` where `golyze/suppression-reason` is on.
-- **`it is for findings inside the code below`:** a `//nolint` above a function also covers its body in golangci-lint, and `//golyze:ignore` does not. When the linters that it names report only there, the message has the lines. Give each finding there that is to stay suppressed its own comment, and remove the old one.
-- **`this run has no error or warning that it is for, so it can be removed`:** nothing is left to suppress, as for a linter that golyze neither has built in nor got from `golyze rule add`. The message speaks only of this run. Before you remove the comment, think of a rule that is `off` or at `shadow` and that you want to turn on, and of builds with other tags: they can still report something there.
+- **The rule IDs** are those that report something where the new comment would cover it, of the linters and rules that the old one names. For a name in `//nolint`, that is also the [rule that you added](cli-rule-add.md) with the same name, whatever the case of the letters: `//nolint:noctx` names `local/noctx`. An added rule with another name is only named for a `//nolint` that lists no linters. `staticcheck/ST1000` counts too, although the old comment is what it reports, since the doc comment is then missing. The message asks for a `<reason>` where `golyze/suppression-reason` is on.
+- **`it is for findings inside the code below`:** a `//nolint` above a function also covers its body in golangci-lint, and `//golyze:ignore` does not. When the linters that it names report only there, the message has the lines. Give each finding there that is to stay suppressed its own comment.
+- **`this run has no error or warning that it is for`:** nothing is left to suppress, as for a linter that golyze neither has built in nor got from `golyze rule add`. The message speaks only of this run. Before you remove the comment, think of a rule that is `off` or at `shadow` and that you want to turn on, and of builds with other tags: they can still report something there.
+- **`if the repository runs no linter that reads it`:** golyze does not look for other linters. When the repository still runs one, removing the comment would bring the finding back there.
+- **`//lint:ignore for SA1019`:** the comment also names an analyzer, as in `//lint:ignore SA1019,nilerr`, which nilerr reads. The message is about `SA1019` alone.
 - **`not every rule could run here`:** the package has a type error, for example, so golyze cannot tell whether something is left to suppress.
 - **Its level** is `error` in `golyze:recommended`. With `off`, the comments still suppress nothing.
-- **Comments that say something about the code** or ask for a check, such as `//exhaustive:enforce` and `//bodyclose:handled`, are not reported. An analyzer that you added as a [Go rule](custom-rules.md#analyzers) reads its own comments as it does elsewhere.
+- **`//nolint:contextcheck`:** the analyzers contextcheck, errortype, ireturn and nilaway read a `//nolint` with their name too. If you have the one it names as a rule, such as `local/contextcheck`, the comment is not reported.
+- **Comments that say something about the code** or ask for a check, such as `//exhaustive:enforce` and `//bodyclose:handled`, are not reported.
 
-If the repository still runs the other tool as well, the option `allow` lists comments not to report. They suppress nothing in golyze all the same:
+If the repository still runs golangci-lint or staticcheck, the option `allow` lists their comments by the first word, `nolint` or `lint`, and golyze does not report them. They suppress nothing in golyze all the same:
 
 ```yaml
 rules:
-  golyze/foreign-suppression: { level: error, options: { allow: [nosec] } }
+  golyze/foreign-suppression: { level: error, options: { allow: [nolint] } }
 ```
 
-A comment is listed by its first word: `exhaustive`, `exhaustruct`, `ginkgo-linter`, `gocognit`, `gocyclo`, `godoclint`, `gosec`, `iface`, `lint`, `nolint`, `nosec`, `nozero`, `revive`. For a single place, write `//golyze:ignore golyze/foreign-suppression` and why.
+For a single place, write `//golyze:ignore golyze/foreign-suppression` and why.
 
 ### New suppressions and weaker configuration
 

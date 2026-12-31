@@ -28,9 +28,9 @@ func yield() {
 
 ## `golyze/foreign-suppression`
 
-Report a suppression comment of another tool, such as //nolint or #nosec.
+Report a //nolint of golangci-lint, or a //lint:ignore of staticcheck.
 
-golyze does not honor the comments of other linters, so this one hides nothing. A reader takes the finding for settled although no tool looks at the comment. Fix the code, or write a `//golyze:ignore` comment with the rule and the reason. A repository that still runs the other linter can allow its comments.
+golyze does not honor the comments of golangci-lint and staticcheck, so this one hides nothing. A reader takes the finding for settled although no tool looks at the comment. Fix the code, or write a `//golyze:ignore` comment with the rule and the reason. A repository that still runs the other linter can allow its comments.
 
 Reported:
 

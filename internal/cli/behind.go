@@ -82,7 +82,9 @@ func (p *forkPoint) ownLines(c *comparison, o engine.Options, records *changedBa
 		if err != nil {
 			return err
 		}
-		suppressions = slices.DeleteFunc(slices.Clone(suppressions), func(s changed.Suppression) bool { return !slices.Contains(own, s) })
+		suppressions = slices.DeleteFunc(slices.Clone(suppressions), func(s changed.Suppression) bool {
+			return !slices.ContainsFunc(own, func(o changed.Suppression) bool { return o.File == s.File && o.Line == s.Line && o.Column == s.Column })
+		})
 	}
 	p.leftOut = !slices.Equal(weaker, c.weaker) || !slices.Equal(recorded, c.recorded) || len(suppressions) < len(c.suppressions)
 	c.weaker, c.recorded, c.suppressions = weaker, recorded, suppressions
