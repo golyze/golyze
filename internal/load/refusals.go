@@ -96,9 +96,9 @@ func (g *Graph) place(p *Package, at, text, cwd string) map[*Package]Refusal {
 }
 
 // Unlisted reports whether go gave up on p before it looked at its imports, as it
-// does for the name of a file.
+// does for the name of a file. Refusals[0] then says why.
 func (p *Package) Unlisted() bool {
-	if len(p.Errors) == 0 {
+	if len(p.Refusals) == 0 {
 		return false
 	}
 	for path := range p.ImportMap {

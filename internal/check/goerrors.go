@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/golyze/golyze/internal/load"
 )
 
 // omitForUnlistedImports leaves only go's error in u when go listed no imports
@@ -20,10 +18,7 @@ func (u *Unit) omitForUnlistedImports(fset *token.FileSet) bool {
 	if len(u.ParseErrors) > 0 || len(u.Files) == 0 || !u.Pkg.Unlisted() {
 		return false
 	}
-	r := load.Refusal{Text: u.Pkg.Errors[0]}
-	if len(u.Pkg.Refusals) > 0 {
-		r = u.Pkg.Refusals[0]
-	}
+	r := u.Pkg.Refusals[0]
 	u.Omitted = append(u.Omitted, u.TypeErrors...)
 	u.TypeErrors = []types.Error{{Fset: fset, Pos: u.refusedAt(fset, r.At), Msg: r.Text}}
 	return true
