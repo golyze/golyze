@@ -198,7 +198,11 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	writeBroughtBack(w, c.broughtBack, rel)
 	writeUnedited(w, c.unedited, rel)
 	for _, s := range c.suppressions {
-		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(strings.Join(strings.Fields(s.Text), " ")))
+		text := strings.Join(strings.Fields(s.Text), " ")
+		if len(s.Of) > 0 {
+			text += " (a suppression comment of " + strings.Join(s.Of, " and ") + ")"
+		}
+		fmt.Fprintf(w, "new suppression: %s:%d: %s\n", name(s.File), s.Line, escape.Text(text))
 	}
 	for _, f := range c.notChecked {
 		fmt.Fprintf(w, "not checked: %s (%s)\n", name(f), excludedReason)
@@ -251,7 +255,7 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		out.Unedited = append(out.Unedited, u.Unedited)
 	}
 	for _, s := range c.suppressions {
-		out.NewSuppressions = append(out.NewSuppressions, report.Suppression{Text: s.Text, Pos: report.Position{Filename: s.File, Line: s.Line, Column: s.Column}})
+		out.NewSuppressions = append(out.NewSuppressions, report.Suppression{Text: s.Text, Of: s.Of, Pos: report.Position{Filename: s.File, Line: s.Line, Column: s.Column}})
 	}
 	for _, f := range c.notChecked {
 		out.NotChecked = append(out.NotChecked, report.NotChecked{Filename: f, Reason: excludedReason})
@@ -373,7 +377,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			name, ok := repo.Rel(file)
 			return !ok || !touched[name]
 		})
-		return repo.NewSuppressions(ref, diff, since, files, renamed)
+		return repo.NewSuppressions(ref, diff, since, files, c.now.GoRuleNames(), renamed)
 	}
 	c.suppressions, err = c.suppressionsSince(c.reference, diff, renamed)
 	return err

@@ -110,7 +110,7 @@ golyze: pass: 0 findings in 2 packages; 4 in the baseline not shown
 
 **[All rules](https://golyze.dev/rules)** are on one page, with what each reports.
 
-- **On without a configuration:** 50 rules about mistakes, each shown in a program that goes wrong, from staticcheck, govet and golyze itself, and a rule against `//nolint` and the other comments that golyze does not honor. `golyze:modern` adds the rules of `go fix`. [Presets](https://golyze.dev/configuration#presets) says how they are chosen.
+- **On without a configuration:** 50 rules about mistakes, each shown in a program that goes wrong, from staticcheck, govet and golyze itself, and a rule against `//nolint` and `//lint:ignore`, which golyze does not honor. `golyze:modern` adds the rules of `go fix`. [Presets](https://golyze.dev/configuration#presets) says how they are chosen.
 - **An analyzer that golyze does not have:** `golyze rule add` with its package. See [Custom rules](#custom-rules).
 - **A single built-in rule:** give it a level under `rules`.
 

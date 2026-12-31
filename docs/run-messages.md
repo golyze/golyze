@@ -10,7 +10,7 @@ Most of them come from `golyze run --new`, before the last line. They are about 
 | [`not compared:`](#not-compared) | New findings in a package or file can be missing | Yes |
 | [`not checked:`](#not-checked) | This build leaves out a file that you changed | Yes, run golyze for the other build |
 | [`weaker:`](#weaker) | The change makes golyze check less | Undo it, unless you mean it |
-| [`new suppression:`](#new-suppression) | The change added a `//golyze:ignore` comment | No, it is for the reviewer |
+| [`new suppression:`](#new-suppression) | The change added a suppression comment, such as `//golyze:ignore` or `#nosec` | No, it is for the reviewer |
 | [`recorded:`](#recorded) | The change recorded more old findings | No, it is for the reviewer |
 | [`this branch does not have 1 commit of main`](#this-branch-does-not-have-1-commit-of-main) | The branch is behind, which decides what is listed | Merge, or pass the `--new` that the line names |
 | [`go.mod:3: go went from 1.21 to 1.27, which shows`](#go-went-from-121-to-127-which-shows) | The raised `go` line shows old findings | Run the command that the line names |
@@ -46,7 +46,7 @@ This happens when the package did not type-check before the change, imports one 
 **What to do:** run `golyze run` with the package, such as `golyze run internal/db`. It lists all findings there, old ones too. Fix those that are yours.
 
 - **Not reported:** the findings in its files, also those that the change did add there.
-- **Reported all the same:** findings in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
+- **Reported all the same:** findings in a file that the change added, and added comments of golangci-lint and staticcheck ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
 - **After a change of [`builds`](configuration.md#files):** the tags from before the change decide. A package that does not type-check only with the new ones, or that they brought into the build, is compared, so its errors are new.
 - **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
 - **When the line is printed:** when there is a finding to compare that is not at `shadow`.
@@ -100,11 +100,18 @@ The change makes golyze check less than before. The line is there so that a revi
 
 ## `new suppression:`
 
-The change added a `//golyze:ignore` or `//golyze:ignore-file` comment. The line lets a reviewer read the reason.
+The change added a `//golyze:ignore` or `//golyze:ignore-file` comment, or one that an analyzer reads by itself, such as `#nosec`. The line lets a reviewer read the reason:
 
-**What to do:** nothing, when the comment gives a reason. Without one, the comment is a finding of [`golyze/suppression-reason`](configuration.md#suppressions).
+```text
+new suppression: internal/db/client.go:42: //golyze:ignore local/errcheck best-effort cleanup
+new suppression: internal/db/dump.go:17: // #nosec G304 (a suppression comment of gosec)
+```
 
-A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new finding of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
+**What to do:** nothing, when the comment gives a reason. A `//golyze:ignore` without one is a finding of [`golyze/suppression-reason`](configuration.md#suppressions).
+
+**A comment of an analyzer** hides findings only when that analyzer is one of your [Go rules](custom-rules.md#analyzers). The line does not say whether it is, nor whether the comment hides anything. golyze knows the comments of checklocks, exhaustive, exhaustruct, forbidigo, ginkgolinter, gocognit, gocyclo, godoclint, gosec, iface, makezero, nilerr and revive, each `//lint:ignore` for a name that is no check of staticcheck, and a `//nolint` for contextcheck, errortype, ireturn or nilaway when you have a rule with that name.
+
+A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint`, or a `//lint:ignore` for staticcheck, hides nothing, so an added one is a new finding of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
 
 ## `recorded:`
 

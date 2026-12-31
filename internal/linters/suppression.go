@@ -33,40 +33,44 @@ func ReasonPattern(options map[string]any) (*regexp.Regexp, error) {
 }
 
 // AllowedForeign reads the option `allow` of ForeignSuppression likewise: the
-// suppress.ForeignTools whose comments it does not report.
+// suppress.RunnerWords whose comments it does not report.
 func AllowedForeign(options map[string]any) ([]string, error) {
 	v, ok := options["allow"]
 	if !ok {
 		return nil, nil
 	}
-	return foreignTools(v)
+	return runnerWords(v)
 }
 
-func foreignTools(v any) ([]string, error) {
-	var tools []string
-	if err := decodeInto(&tools, v); err != nil {
+func runnerWords(v any) ([]string, error) {
+	var words []string
+	if err := decodeInto(&words, v); err != nil {
 		return nil, err
 	}
-	for _, tool := range tools {
-		if !slices.Contains(suppress.ForeignTools, tool) {
-			return nil, fmt.Errorf("unknown comment %q (have %s)", tool, strings.Join(suppress.ForeignTools, ", "))
+	for _, word := range words {
+		if !slices.Contains(suppress.RunnerWords, word) {
+			return nil, fmt.Errorf("the rule reports no comment that starts with %q: remove it from the list (have %s)", word, strings.Join(suppress.RunnerWords, ", "))
 		}
 	}
-	return tools, nil
+	return words, nil
 }
 
-const foreignDoc = `Report a suppression comment of another tool, such as //nolint or #nosec.
-golyze honors none of them, whatever the level of this rule: only
-//golyze:ignore and //golyze:ignore-file suppress findings. If the finding is to
-stay suppressed, replace the comment by the one that the message gives, with the
-reason after the rule IDs. Otherwise remove it.
+const foreignDoc = `Report a //nolint of golangci-lint, or a //lint:ignore of staticcheck.
+golyze honors neither of them, nor //lint:file-ignore, whatever the level of this
+rule. If the finding is to stay suppressed, write the //golyze:ignore that the
+message gives, with the reason after the rule IDs. Remove the other comment if
+the repository runs no linter that reads it.
 
-Comments that tell a linter what the code does or what to check, such as
-//exhaustive:enforce, keep their effect and are not reported.
+A comment that an analyzer reads by itself, such as #nosec for gosec, is not
+reported: it works when the analyzer is a rule in .golyze/rules. A //lint:ignore
+with a name that is no check of staticcheck is one of these. So is a //nolint
+with contextcheck, errortype, ireturn or nilaway, if the repository has a rule
+of that name. golyze run --new lists those that a change adds, whether or not
+they hide anything.
 
-The option allow is for a repository that still runs the other tool. It lists
-the first words of the comments that stay without a report, such as nolint,
-nosec or lint. golyze does not honor these comments either.`
+The option allow is for a repository that still runs golangci-lint or
+staticcheck. It lists the first words of the comments that stay without a
+report: nolint, lint. golyze does not honor these comments either.`
 
 // suppressionLinter declares golyze's own rules: those about suppression
 // comments, and those about code. The engine reports the first, since it alone
@@ -92,7 +96,7 @@ func suppressionLinter() *Linter {
 	l.Declare = func() map[string][]Option {
 		return map[string][]Option{
 			reason.Name:  {parsedOption("pattern", StringType, "", &pattern, optionalPattern)},
-			foreign.Name: {parsedOption("allow", StringsType, []string{}, &allow, foreignTools)},
+			foreign.Name: {parsedOption("allow", StringsType, []string{}, &allow, runnerWords)},
 		}
 	}
 	return l

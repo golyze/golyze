@@ -302,8 +302,8 @@ func TestSuppressionRulesInConfig(t *testing.T) {
 		"rules:\n  golyze/unused-suppression: { level: warning, options: { x: 1 } }\n":             `golyze/unused-suppression: unknown option "x" (the rule has no options)`,
 		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: \"(\" } }\n":   "golyze/suppression-reason: option \"pattern\": error parsing regexp: missing closing ): `(`",
 		"rules:\n  golyze/suppression-reason: { level: warning, options: { pattern: x } }\n":       "",
-		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [nosec] } }\n":  "",
-		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [gosek] } }\n":  `golyze/foreign-suppression: option "allow": unknown comment "gosek" (have exhaustive, exhaustruct, ginkgo-linter, gocognit, gocyclo, godoclint, gosec, iface, lint, nolint, nosec, nozero, revive)`,
+		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [lint] } }\n":   "",
+		"rules:\n  golyze/foreign-suppression: { level: warning, options: { allow: [nosec] } }\n":  `golyze/foreign-suppression: option "allow": the rule reports no comment that starts with "nosec": remove it from the list (have lint, nolint)`,
 		"rules:\n  nolintlint/directive: error\n":                                                  `unknown linter "nolintlint" in rule ID "nolintlint/directive"` + notBuiltIn,
 	} {
 		dir := t.TempDir()

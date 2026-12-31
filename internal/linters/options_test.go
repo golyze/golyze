@@ -103,7 +103,7 @@ func TestOptionsAndFacts(t *testing.T) {
 // optionSamples are values for the options that do not take an arbitrary one
 // of their type.
 var optionSamples = map[string]any{
-	"golyze/foreign-suppression allow": []any{"nosec"},
+	"golyze/foreign-suppression allow": []any{"nolint"},
 }
 
 // flagState describes what the flags of l's analyzers hold, beyond the text

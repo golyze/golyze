@@ -24,6 +24,8 @@ import (
 type foreignComment struct {
 	Pos  token.Position
 	Form string
+	// Part is what the message is about when analyzers read the rest of the comment.
+	Part []string
 	// File: the comment to write is a //golyze:ignore-file, and Below: this one
 	// stands below the package clause, where such a comment cannot.
 	File, Below bool
@@ -38,8 +40,7 @@ type foreignComment struct {
 	All            bool
 	Linters, Rules []string
 	// Nolint are the names in a //nolint, in lower case. A Go rule called like
-	// one counts as that linter. The comments of a single linter do not name it:
-	// an added analyzer honors its own, so they do not cover what it reports.
+	// one counts as that linter.
 	Nolint []string
 	Place  report.Place
 	// End is where the comment ends. A finding there is not about it: code can
@@ -65,20 +66,21 @@ func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.
 	}
 	// Checks has read the same option without an error.
 	allowed, _ := linters.AllowedForeign(rule.Options)
+	rules := GoRuleNames()
 	var out []foreignComment
 	for _, c := range found {
-		c, ok := c.Except(allowed)
-		if !ok {
+		c, _, ok := c.Split(rules)
+		if !ok || slices.Contains(allowed, c.Word()) {
 			continue
 		}
 		above := c.Comment.Pos() < f.Package
-		fc := foreignComment{Pos: fset.PositionFor(c.Comment.Pos(), false), Form: c.Form, File: above || c.AboutFile, Below: !above}
+		fc := foreignComment{Pos: fset.PositionFor(c.Comment.Pos(), false), Form: c.Form, Part: c.Part, File: above || c.AboutFile, Below: !above}
 		switch {
 		case !fc.File:
 			fc.Scope = suppress.ScopeAt(fset, f, c.Group, c.Comment)
-		case c.AboutFile || f.Doc == c.Group || c.Tool == "revive" || c.Tool == "godoclint":
+		case c.AboutFile || f.Doc == c.Group:
 			fc.Scope.WholeFile = true
-		} // the other tools look only at the code right below
+		} // any other one is only for the code right below
 		fc.name(c)
 		fc.Alone = !suppress.FollowsCode(fset, f, c.Comment)
 		if fc.Alone && !fc.File && slices.ContainsFunc(c.Readings, func(r suppress.Foreign) bool { return r.Reader == suppress.Nolint }) {
@@ -95,20 +97,16 @@ func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.
 func (fc *foreignComment) name(c suppress.ForeignComment) {
 	for _, r := range c.Readings {
 		switch {
-		case r.Reader == suppress.Nolint && len(r.Names) == 0:
+		case r.Reader != suppress.Nolint:
+			fc.Linters = append(fc.Linters, r.Reader)
+		case len(r.Names) == 0:
 			fc.All = true
-		case r.Reader == suppress.Nolint:
+		default:
 			aliases := linters.NolintAliases()
 			for _, n := range r.Names {
 				n = strings.ToLower(n)
 				fc.Linters = append(fc.Linters, cmp.Or(aliases[n], n))
 				fc.Nolint = append(fc.Nolint, n)
-			}
-		case len(r.Names) == 0:
-			fc.Linters = append(fc.Linters, r.Reader)
-		default:
-			for _, n := range r.Names {
-				fc.Rules = append(fc.Rules, r.Reader+"/"+n)
 			}
 		}
 	}
@@ -224,29 +222,48 @@ func foreignSuppressions(l *config.Lookup, comments []foreignComment, found []re
 			reason = " <reason>"
 		}
 		var do string
+		then := ", and " + fc.remove("this comment")
 		switch {
 		case len(here) > 0 && !fc.File:
-			do = "write //golyze:ignore " + ruleList(here) + reason
+			do = "write //golyze:ignore " + ruleList(here) + reason + then
 		case len(here) > 0:
 			do = "write //golyze:ignore-file " + ruleList(here) + reason
 			if fc.Below {
 				do += " above the package clause"
 			}
+			do += then
 		case len(inBody) > 0:
-			do = "it is for findings inside the code below, so write instead " + atLines(inBody, reason)
+			do = "it is for findings inside the code below, so write " + atLines(inBody, reason) + then
 		case fc.Alone && !fc.Scope.WholeFile && len(fc.Scope.Covered) == 0:
-			do = "no code starts on the next line, so it can be removed"
+			do = "no code starts on the next line; " + fc.remove("it")
 		case fc.Untyped || slices.ContainsFunc(failed, fc.namesRule):
 			do = "not every rule could run here: fix that first, then run golyze again to see what to do"
 		default:
-			do = "this run has no error or warning that it is for, so it can be removed"
+			do = "this run has no error or warning that it is for; " + fc.remove("it")
 		}
-		text := fmt.Sprintf("golyze does not honor %s; %s", fc.Form, do)
+		form := fc.Form
+		if len(fc.Part) > 0 {
+			form += " for " + strings.Join(fc.Part, ",")
+		}
+		text := fmt.Sprintf("golyze does not honor %s; %s", form, do)
 		is := ownIssue(linters.ForeignSuppression, c.LevelFor(linters.ForeignSuppression, fc.Pos.Filename), fc.Pos, text)
 		is.Place, is.WholeFile = fc.Place, fc.File
 		out = append(out, is)
 	}
 	return out
+}
+
+// remove says to take the comment out, which the text calls it. golyze cannot tell
+// whether the repository runs another tool that needs the comment, so it names the condition.
+func (fc *foreignComment) remove(it string) string {
+	do, reader := "remove "+it, "golangci-lint"
+	if len(fc.Part) > 0 {
+		do = "take " + strings.Join(fc.Part, ",") + " out of " + it
+	}
+	if fc.Form != "//nolint" {
+		reader = "staticcheck"
+	}
+	return do + " if the repository runs no linter that reads it, such as " + reader
 }
 
 func ruleList(ids []string) string {

@@ -24,7 +24,7 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 | `golyze/invalid-suppression` | Report a mistake in a //golyze:ignore comment. Always an error; .golyze.yaml cannot set it. |  |  |
 | `golyze/suppression-reason` | Report a //golyze:ignore comment without a reason. | [recommended](recommended-rules.md#golyzesuppression-reason) |  |
 | `golyze/unused-suppression` | Report a rule ID in a //golyze:ignore comment that suppressed nothing. |  | ✓ |
-| `golyze/foreign-suppression` | Report a suppression comment of another tool, such as //nolint or #nosec. | [recommended](recommended-rules.md#golyzeforeign-suppression) |  |
+| `golyze/foreign-suppression` | Report a //nolint of golangci-lint, or a //lint:ignore of staticcheck. | [recommended](recommended-rules.md#golyzeforeign-suppression) |  |
 | `golyze/lost-write` | Report a change to a copy of a struct that nothing reads. |  |  |
 | `golyze/scanner-err-in-loop` | Report Scanner.Err checked only inside the Scan loop. | [recommended](recommended-rules.md#golyzescanner-err-in-loop) |  |
 | `golyze/json-trailing-input` | Report Decoder.More used to find input after a JSON value. | [recommended](recommended-rules.md#golyzejson-trailing-input) |  |

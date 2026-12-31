@@ -202,7 +202,7 @@ func TestBaselineUpdateNamesIgnoredRecord(t *testing.T) {
 // A repository that keeps the other linter has to list its comments.
 func TestBaselineUpdateNamesTheOptionForForeignComments(t *testing.T) {
 	const comment = "package m\n\nfunc A() int { return 1 } //nolint:gosec\n"
-	const says = "golyze run reports each new comment for another linter, such as //nolint;"
+	const says = "golyze run reports each new comment for golangci-lint or staticcheck, such as //nolint;"
 	initGit(t, map[string]string{"go.mod": goMod, "a.go": comment, ".golyze.yaml": initConfig})
 	commitAll(t)
 	for _, want := range []bool{true, false} { // and nothing once they are recorded

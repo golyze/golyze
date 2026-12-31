@@ -43,7 +43,7 @@ A finding is in new code when the code before the change did not have it, and th
   When the change is the revert of a fix, the entries that it brings back have to be [written by hand](new-findings.md#reverts-of-a-fix), as the output says.
 
   Resolve conflicts in the code first. With targets or `--rules`, or without the code before the change, as in a shallow clone, it exits with 2 and writes nothing.
-- **Comments for other linters:** when it records more findings of `golyze/foreign-suppression` than before, it names the option [`allow`](configuration.md#comments-of-other-tools). A repository that keeps the other linter lists its comments there, or each new one fails `golyze run`.
+- **Comments for golangci-lint or staticcheck:** when it records more findings of `golyze/foreign-suppression` than before, it names the option [`allow`](configuration.md#comments-of-other-tools). A repository that keeps golangci-lint or staticcheck lists its comments there, or each new one fails `golyze run`.
 - **Files that git ignores:** when git ignores a file of the record that the command wrote, as with `local/` in `.gitignore` for the rules of your own, the output names it, with the pattern and its place. It will not be committed, so other machines, such as CI, report its findings.
 - **Code that git ignores:** golyze cannot tell whether the change wrote what is in such a file, so it records its findings instead of refusing them. When it records more of a file than before, it names the file, unless that is generated. Look at the findings with the command at the end of the line, and fix those that are new:
 
