@@ -235,7 +235,7 @@ site-check: site-install && site-links
 # golyze.dev are looked up in the built site, since the published one does not
 # have the pages and headings of the change yet.
 site-links:
-    lychee --offline --include-fragments --no-progress --remap "https://golyze\.dev/([^#]+) file://$PWD/site/.vitepress/dist/\$1.html" *.md docs/*.md docs/brand/*.md
+    lychee --offline --include-fragments --no-progress --remap "https://golyze\.dev/([^#.]+)(#.*)?\$ file://$PWD/site/.vitepress/dist/\$1.html\$2" --remap "https://golyze\.dev/([^#]+\.(?:md|txt))\$ file://$PWD/site/.vitepress/dist/\$1" *.md docs/*.md docs/brand/*.md site/.vitepress/dist/llms.txt
     lychee --offline --include-fragments --no-progress --root-dir "$PWD/site/.vitepress/dist" site/.vitepress/dist/*.html
 
 # Serve the documentation site and reload it on a change of docs.

@@ -1,26 +1,34 @@
 # Messages of a run
 
-This page explains the lines that `golyze run` can print besides the findings and the outcome.
+Look up a line that `golyze run` printed and that is not a finding. Each heading has the words of a line, and its section says what the line means and what to do.
 
-Before the last line, `golyze run --new` says what the findings alone do not show. None of these lines changes the exit code, and targets do not narrow the first three:
+Most of them come from `golyze run --new`, before the last line. They are about your change, and tell what the findings alone do not show. None of them changes the exit code. `nothing to compare:`, `weaker:` and `recorded:` are about the whole change also when you name targets.
 
-| Line | What it says |
-|---|---|
-| `nothing to compare:` | No file differs from the revision, so the run could not have found anything new |
-| `weaker:` | The change makes golyze check less |
-| `recorded:` | The change recorded more old findings of a rule than there were |
-| `this branch does not have 1 commit of main` | The revision has commits that the change does not have, and they decide what is listed |
-| `go.mod:3: go went from 1.21 to 1.27, which shows` | The change raised the `go` line, for which old code has more findings |
-| `x.go came into the build, which shows` | The change edited a build constraint or [`builds`](configuration.md#files), or renamed a file, so that the build has the file now, with its old findings |
-| `this change makes golyze check more, which shows` | The change turned a rule on, or made one stricter, and old code has findings of it that are not in the baseline |
-| `the baseline no longer covers` | The change took away entries of the baseline that old findings need, or renamed or moved the code of these findings |
-| `1 finding is not new (m.go:6): the change brings back code` | The change brings back code together with its entries in the baseline, [as a revert does](new-findings.md#reverts-of-a-fix). The line names the last commit that had both, and the one that changed them |
-| `2 findings are in code that this change did not edit` | The change caused findings elsewhere, and `golyze baseline update` can record them |
-| `new suppression:` | The change added a `//golyze:ignore` or `//golyze:ignore-file` comment |
-| `not checked:` | The build leaves out a Go or assembly file that the change added or edited |
-| `not compared:` | A package could not be compared, so none of the findings in its old files are reported. Or git ignores a file that has findings |
+| Line | In short | Do something? |
+|---|---|---|
+| [`nothing to compare:`](#nothing-to-compare) | No file differs, so the run could find nothing new | Compare with an earlier commit, if you expected a change |
+| [`not compared:`](#not-compared) | New findings in a package or file can be missing | Yes |
+| [`not checked:`](#not-checked) | This build leaves out a file that you changed | Yes, run golyze for the other build |
+| [`weaker:`](#weaker) | The change makes golyze check less | Undo it, unless you mean it |
+| [`new suppression:`](#new-suppression) | The change added a `//golyze:ignore` comment | No, it is for the reviewer |
+| [`recorded:`](#recorded) | The change recorded more old findings | No, it is for the reviewer |
+| [`this branch does not have 1 commit of main`](#this-branch-does-not-have-1-commit-of-main) | The branch is behind, which decides what is listed | Merge, or pass the `--new` that the line names |
+| [`go.mod:3: go went from 1.21 to 1.27, which shows`](#go-went-from-121-to-127-which-shows) | The raised `go` line shows old findings | Run the command that the line names |
+| [`x.go came into the build, which shows`](#xgo-came-into-the-build-which-shows) | The build has a file now, with its old findings | Run the command that the line names |
+| [`this change makes golyze check more, which shows`](#this-change-makes-golyze-check-more-which-shows) | A rule that is on now, or stricter, has old findings | Run the command that the line names |
+| [`the baseline no longer covers`](#the-baseline-no-longer-covers) | Old findings lost their entries in the baseline | Run the command, or undo the change to the baseline |
+| [`2 findings are in code that this change did not edit`](#findings-are-in-code-that-this-change-did-not-edit) | The change caused findings elsewhere | Fix them, or record them |
+| [`1 finding is not new`](#1-finding-is-not-new) | The change brings back code with its recorded finding | No |
 
-**`nothing to compare:`** also comes after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself. To check those commits, name an earlier one with `--new=REV`:
+[Other lines](#other-lines) has the last line of a run, and those that are not about a change.
+
+## `nothing to compare:`
+
+No file differs from the revision that golyze compares with, so the run could not have found anything new. A `pass` after this line says nothing about your code.
+
+You also see it after a push to the default branch, whatever the last commits added, because the merge base is then the commit itself.
+
+**What to do:** to check commits that are already there, name an earlier one with `--new=REV`:
 
 ```text
 nothing to compare: no file differs from origin/main; --new=REV compares with an earlier commit
@@ -29,7 +37,46 @@ golyze: pass: 0 findings in 31 packages; new since origin/main (2 existing not s
 
 The files are those that git tracks or would add, and submodules are left out. Their clean filters do not run, so a tree with a file that needs one, such as one in Git LFS, can get no line although it has no change. When a `not compared:` line names a file that git ignores, this one says `no other file differs`.
 
-**`weaker:`** shows the reviewer each of these. `--rules` does not narrow the list either.
+## `not compared:`
+
+golyze could not compare a package with its code before the change, so it cannot tell old findings from new ones. It reports none of those in the old files of the package, and new ones can be missing.
+
+This happens when the package did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old findings would look new.
+
+**What to do:** run `golyze run` with the package, such as `golyze run internal/db`. It lists all findings there, old ones too. Fix those that are yours.
+
+- **Not reported:** the findings in its files, also those that the change did add there.
+- **Reported all the same:** findings in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
+- **After a change of [`builds`](configuration.md#files):** the tags from before the change decide. A package that does not type-check only with the new ones, or that they brought into the build, is compared, so its errors are new.
+- **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
+- **When the line is printed:** when there is a finding to compare that is not at `shadow`.
+- **Importers:** any other package that imports one with type errors is compared, and can show old findings as new once those are fixed.
+
+### A file that git ignores
+
+The line can also name a file. git ignores it, as when `app` in `.gitignore`, meant for a binary, also matches `cmd/app/`. git does not have the file as it was before the change, so golyze cannot tell which of its findings are new:
+
+```text
+not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so its 1 finding can be new): see golyze run cmd/app/env.go
+nothing to compare: no other file differs from HEAD; --new=REV compares with an earlier commit
+golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
+```
+
+- **What to do:** run the command at the end of the line, which lists the findings. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
+- **Not named:** a file without a finding that `golyze run` reports, and generated files, also in assembly.
+- **More than four files:** the text format names the first three and has the number of the others.
+
+## `not checked:`
+
+The change added or edited a Go or assembly file that this build leaves out, by its build constraints or its name (`x_linux.go`, `x_amd64.s`). golyze did not lint it.
+
+**What to do:** run golyze again for a build that has the file, such as `GOOS=linux golyze run --new` or `GOFLAGS=-tags=integration golyze run --new`. Without `--new`, it would also report their old findings that are not in the [baseline](cli-run.md#with-a-baseline). A file that this build leaves out too is listed again. Generated files, files in `ignores`, and files that golyze lints in no build, such as those in `vendor`, are not listed.
+
+## `weaker:`
+
+The change makes golyze check less than before. The line is there so that a reviewer sees it. `--rules` does not narrow the list.
+
+**What to do:** undo it when you did not mean it, as when an override got lost in a merge. When you did, leave the line for the reviewer.
 
 | What the change did | Example of the line |
 |---|---|
@@ -51,70 +98,115 @@ The files are those that git tracks or would add, and submodules are left out. T
 - **Not listed:** a new version of a module that the [Go rules](custom-rules.md) require, although an analyzer from it can detect less, an equivalent rewrite, a rule of your own that was only renamed, what an upgrade of golyze changed in a preset, and the first `.golyze.yaml` of a module. Fixes are not compared, and options and `builds` only for an added `.golyze.yaml`.
 - **When golyze cannot read the configuration from before the change,** it says so on stderr and lists nothing.
 
-**`recorded:`** names the rule and the number, as in `recorded: staticcheck/SA1019: 27 more existing findings`.
+## `new suppression:`
 
-**`this branch does not have 1 commit of main`** comes when `REV` has moved on since the branch was cut, as when you run the command of the CI workflow in a branch that is behind:
+The change added a `//golyze:ignore` or `//golyze:ignore-file` comment. The line lets a reviewer read the reason.
+
+**What to do:** nothing, when the comment gives a reason. Without one, the comment is a finding of [`golyze/suppression-reason`](configuration.md#suppressions).
+
+A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new finding of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
+
+## `recorded:`
+
+The change recorded more old findings of a rule in the baseline than there were, as when it turns on a rule. The line names the rule and the number: `recorded: staticcheck/SA1019: 27 more existing findings`.
+
+**What to do:** nothing, when you ran `golyze baseline update` for that. A reviewer can look at the new entries in `.golyze/baseline/`.
+
+## `this branch does not have 1 commit of main`
+
+`REV` in `--new=REV` has commits that your branch does not have, because it moved on since the branch was cut. You see this when you run the command of the CI workflow in a branch that is behind:
 
 ```text
 this branch does not have 1 commit of main, and lines about what only that commit changed are left out; to compare with where the branch started, pass --new=1d7101035c1b
 golyze: pass: 0 findings in 1 package; new since main (1 existing not shown)
 ```
 
+**What to do:** merge the branch of `REV`, or pass the `--new` that the line ends with. Do not fix findings that a commit of `REV` has already fixed.
+
 - **Left out** are the lines `weaker:`, `recorded:`, `new suppression:` and `the change brings back code` about what only commits of `REV` did, such as a rule that they turned on. What the branch did itself is still listed: golyze compares with the merge base for it.
-- **Findings** are still compared with `REV`. One that a commit of `REV` fixed counts as new in a branch without that commit, and the line names such code: `1 finding is in code that only that commit changed (m.go:3)`. Do not fix it again: merge the branch of `REV`, or pass the `--new` that the line ends with.
+- **Findings** are still compared with `REV`. One that a commit of `REV` fixed counts as new in a branch without that commit, and the line names such code: `1 finding is in code that only that commit changed (m.go:3)`.
 - **No line** when none of this applies, or when the two branches have no merge base or several. Then the other lines have all that differs from `REV`.
 
-**`go.mod:3: go went from ... to ..., which shows`** has the number of these findings by rule, without those that are in the baseline already. It counts them as the baseline does:
+## `go went from 1.21 to 1.27, which shows`
+
+The change raised the `go` line of `go.mod`, and some rules find more in code for a newer Go. The findings are in old code, not in yours. The line starts with the place in `go.mod`, and has their number by rule, without those that are in the baseline already. It counts them as the baseline does:
 
 ```text
 go.mod:3: go went from 1.21 to 1.27, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too
 golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 ```
 
-- **What to do:** leave that code as it is, and run [the command](cli-baseline-update.md) as the line has it. When golyze does not run in the module of the `go.mod`, the command changes to the directory of the module first, as in `(cd 'api' && golyze baseline update)`. For findings in files that only some builds have, it has a setting such as `GOOS=linux`, and after a run with `--config`, that flag. After `--new=REV`, the line can name [no command](#the-command-that-records-old-findings). Until then, `golyze run` fails on the findings, or lists them when all are at `warning`.
+**What to do:** leave that code as it is, and run [the command](cli-baseline-update.md) as the line has it. When golyze does not run in the module of the `go.mod`, the command changes to the directory of the module first, as in `(cd 'api' && golyze baseline update)`. For findings in files that only some builds have, it has a setting such as `GOOS=linux`, and after a run with `--config`, that flag. After `--new=REV`, the line can name [no command](#the-command-that-records-old-findings). Until then, `golyze run` fails on the findings, or lists them when all are at `warning`.
+
 - **With `go test`:** the last part is there when findings of `govet` are among them. `go test` runs some of the vet checks itself and does not read the baseline, so fix what it reports.
 - **A rule that fails on the old code:** golyze also lints it with the old `go` line, for this number. A rule that returns an error there is not in the line, since golyze cannot tell how many of its findings the raise shows. A `golyze: at HEAD:` line on stderr says why it failed, with the revision in place of `HEAD`.
 
-**`x.go came into the build, which shows`** is about a file that this build left out before the change, such as one that lost its `//go:build integration`, that was `x_windows.go`, or whose tag is now one that the run sets, also since the change added it to [`builds`](configuration.md#files) in `.golyze.yaml`. golyze never checked it, so its old findings are neither new nor recorded:
+## `x.go came into the build, which shows`
+
+The change brought a file into the build that golyze did not check before, so its old findings are neither new nor recorded. This happens when the change edited a build constraint or [`builds`](configuration.md#files), or renamed the file. Examples are a file that lost its `//go:build integration`, or that was `x_windows.go`.
 
 ```text
 x.go came into the build, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too
 golyze: pass: 0 findings in 1 package; new since HEAD (1 existing not shown)
 ```
 
-- **What to do:** the same as for a raised `go` line. Run the command as the line has it.
+**What to do:** the same as for [a raised `go` line](#go-went-from-121-to-127-which-shows). Leave the code as it is, and run the command as the line has it.
+
 - **Still new:** what the change wrote in the file, and a finding that another part of the change causes there, such as a call of a function that it also deprecated.
 - **Other files:** a finding that the file causes in them is new, as any that the change causes elsewhere. Examples are a function that only a removed stub called, which is unused now, and a caller of a function that the file marks as deprecated. After a change of `builds`, such a finding is an old one, since golyze lints the code before the change with the tags of now, and the line `this change makes golyze check more` has it.
 - **A stub that the change took out of the build,** such as one with `//go:build !integration` that declares the same functions, is left out for this comparison, since the old code would not compile with both.
 - **When the old findings are new all the same:** when the code before the change does not type-check with the file in the build, also by a change of `builds`, or when git does not take the file for a renamed one, since the change rewrote most of it.
 
-**`this change makes golyze check more, which shows`** and **`the baseline no longer covers`** are about old findings on which `golyze run` did not fail before the change and does now, so that it would fail on the default branch after the merge:
+## `this change makes golyze check more, which shows`
+
+The change turned a rule on, or made one stricter, and old code has findings of it that are not in the baseline. `golyze run` did not fail on them before the change and does now, so it would fail on the default branch after the merge:
 
 ```text
 this change makes golyze check more, which shows 12 findings in code from before this change (modernize/any 12); golyze run fails on them until golyze baseline update records them
-the baseline no longer covers 1 finding in code from before this change (govet/assign 1); golyze run fails on it until golyze baseline update records it
 golyze: pass: 0 findings in 31 packages; new since origin/main (13 existing not shown)
 ```
 
-- **What to do:** run the command as the line has it, and commit the files that it changes. Both lines name the same [command](#the-command-that-records-old-findings) for a module. If the change was not meant to touch the baseline, as in a conflict that was resolved the wrong way, undo that instead.
+**What to do:** run the [command](#the-command-that-records-old-findings) as the line has it, and commit the files that it changes.
+
 - **What makes golyze check more:** a rule that is on now, or at `error` and no longer at `warning`, an override or a glob in `ignores` that is gone, other options or `builds`, code that moved to where more rules apply, an edited [rule of your own](custom-rules.md), and a [premise](custom-rules.md#premises) that holds now.
 - **What the number has:** each old finding that `golyze run` reports now and did not report before, with the configuration and the baseline of then. A finding on which it already failed before the change is not in it, so a repository that uses only `--new` sees the first line when it turns a rule on, and never the second. The lines above, about a raised `go` line and files that came into the build, have their findings alone.
 - **On a branch that lacks commits of `REV`,** only what the branch itself did counts, not what these commits did to the configuration and the baseline.
 - **When golyze cannot lint the code before the change with the configuration that it had,** it says so on stderr, and the lines are missing.
 
-**`... in code that this change did not edit`** is about findings that the change caused elsewhere, such as in the callers of a function that it deprecated:
+## `the baseline no longer covers`
+
+The change took away entries of the baseline that old findings need, or renamed or moved the code of these findings. As with the line above, `golyze run` would fail on them after the merge:
+
+```text
+the baseline no longer covers 1 finding in code from before this change (govet/assign 1); golyze run fails on it until golyze baseline update records it
+```
+
+**What to do:** run the [command](#the-command-that-records-old-findings) as the line has it, and commit the files that it changes. If the change was not meant to touch the baseline, as in a conflict that was resolved the wrong way, undo that instead.
+
+A module that has both lines names the same command in both. What the [number](#this-change-makes-golyze-check-more-which-shows) counts is the same too.
+
+## `findings are in code that this change did not edit`
+
+The change caused findings elsewhere, such as in the callers of a function that it deprecated. The line names the places:
 
 ```text
 2 findings are in code that this change did not edit (main.go:6, main.go:10): fix them if you can; to accept them as existing findings instead, run this and commit the files that it changes: golyze baseline update
 golyze: fail: 2 errors in 1 package; new since origin/main (0 existing not shown)
 ```
 
-- **What to do:** fix them when you can. Otherwise run the command at the end of the line, which [records](cli-baseline-update.md) them, and the run no longer fails on them.
+**What to do:** fix them when you can. Otherwise run the command at the end of the line, which [records](cli-baseline-update.md) them, and the run no longer fails on them.
+
 - **Files that only some builds have:** the command then starts with the settings of the build that has them, such as `GOOS=linux golyze baseline update` for `app_linux.go`. Run it as it is, also on another system: without them it would record nothing there. golyze goes by the build constraints and the names of the files with the findings. For a finding in a file of every build that only one build shows, as when the function is deprecated in `lib_linux.go`, set `GOOS` yourself.
 - **Not named:** the findings that the command refuses. These are the ones in code that the change wrote or edited, and code that does not compile. Neither are those in a file that git ignores, since golyze cannot tell whether the change wrote them. The command does record them, and [names the file](cli-baseline-update.md).
 - **No line** although there are such findings: when the command would write nothing, as for a package that did not type-check before.
 - **No command** in the line: when it would compare with [another commit](#the-command-that-records-old-findings) than the run.
 - **More than four places:** the text format names the first three and has the number of the others.
+
+## `1 finding is not new`
+
+The change brings back code together with its entries in the baseline, [as a revert does](new-findings.md#reverts-of-a-fix). The line goes on with the place, as in `(m.go:6): the change brings back code`, and names the last commit that had both, and the one that changed them.
+
+**What to do:** nothing, when you meant to revert. Otherwise fix the finding.
 
 ## The command that records old findings
 
@@ -132,29 +224,20 @@ this change makes golyze check more, which shows 2 findings in code from before 
 
 A line that ends with `until it is fixed or recorded` is about a module for which the command would write nothing, as when a package did not type-check before.
 
-The line about code that the change did not edit is left out in that case. The one about findings that are gone is there only with a command.
+The line about [code that the change did not edit](#findings-are-in-code-that-this-change-did-not-edit) is left out in that case. The one about findings that are gone is there only with a command.
 
-**`new suppression:`** fails nothing, but a comment without a reason is a finding of [`golyze/suppression-reason`](configuration.md#suppressions). A comment that moved with its code is not new, and neither is one at the end of a line when the same comment left another line of that file. A `//nolint` or `#nosec` hides nothing, so an added one is a new finding of [`golyze/foreign-suppression`](configuration.md#comments-of-other-tools) instead.
+## Other lines
 
-**`not checked:`** is about files that the build leaves out by their build constraints or their name (`x_linux.go`, `x_amd64.s`). To check them, run golyze again for a build that has them, such as `GOOS=linux golyze run --new` or `GOFLAGS=-tags=integration golyze run --new`. Without `--new`, it would also report their old findings that are not in the [baseline](cli-run.md#with-a-baseline). A file that this build leaves out too is listed again. Generated files, files in `ignores`, and files that golyze lints in no build, such as those in `vendor`, are not listed.
-
-**`not compared:`** is about a package that did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old findings would look new.
-
-- **Not reported:** the findings in its files, also those that the change did add there.
-- **Reported all the same:** findings in a file that the change added, and added comments of other tools ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
-- **After a change of [`builds`](configuration.md#files):** the tags from before the change decide. A package that does not type-check only with the new ones, or that they brought into the build, is compared, so its errors are new.
-- **Generated code:** a package also counts as not type-checking when the files that git ignores, which are taken as they are now, no longer fit the old code, as after generated code changed with its callers.
-- **When the line is printed:** when there is a finding to compare that is not at `shadow`.
-- **Importers:** any other package that imports one with type errors is compared, and can show old findings as new once those are fixed.
-
-**`not compared:` with a file** is about a file that git ignores, as when `app` in `.gitignore`, meant for a binary, also matches `cmd/app/`. git does not have the file as it was before the change, so golyze cannot tell which of its findings are new:
-
-```text
-not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so its 1 finding can be new): see golyze run cmd/app/env.go
-nothing to compare: no other file differs from HEAD; --new=REV compares with an earlier commit
-golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
-```
-
-- **What to do:** run the command at the end of the line, which lists the findings. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
-- **Not named:** a file without a finding that `golyze run` reports, and generated files, also in assembly.
-- **More than four files:** the text format names the first three and has the number of the others.
+| Line | What it says |
+|---|---|
+| `golyze: pass:`, `golyze: fail:` | [How the run ended](cli.md#the-outcome). It is always the last line |
+| `golyze: error: the run did not finish` | golyze could not do it, and a line above says why. The [exit code](cli.md#exit-codes) is 2 |
+| `... in the baseline not shown` | The run left out [recorded findings](cli-run.md#with-a-baseline) |
+| `not linted: 1 other module (sub)` | [Another module](cli-run.md#what-a-run-leaves-out) needs a run of its own |
+| `not linted: 1 directory that go cannot import (a b)` | go does not allow [the name of the directory](cli-run.md#what-a-run-leaves-out) |
+| `not analyzed because of errors: 1 package (a)` | More findings can appear once [the package compiles](cli-run.md#code-that-does-not-compile) |
+| `3 recorded findings are gone; run: golyze baseline update` | You fixed old findings, and [the record](cli-run.md#with-a-baseline) can shrink |
+| `3 findings are recorded without a file` | An older golyze wrote [the record](cli-run.md#with-a-baseline) |
+| `is not needed in this module`, `is no longer needed` | [The premise](cli-run.md#rules-that-are-not-needed) of a rule does not hold |
+| `golyze: the type check has been running on` | A package or rule takes [more than 10 seconds](cli-run.md#slow-runs) |
+| `golyze: slow:` | The run needs [more memory](cli-run.md#slow-runs) than it may use |

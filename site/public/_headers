@@ -2,3 +2,7 @@
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+
+# Copies of the pages for agents, which a search engine should not list.
+/*.md
+  X-Robots-Tag: noindex

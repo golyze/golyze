@@ -86,16 +86,16 @@ A finding is not new when the code before the change had:
 | Other findings are now under an old `//nolint` | The comment is not new |
 | An old `//nolint` or other comment of another tool was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
-| The change raised the `go` line of `go.mod` | The old findings that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](run-messages.md) has their number |
-| The change brought a file into the build, by its build constraint, its name or [`builds`](configuration.md#files) | The old findings of the file are not new: the code before the change is linted with the file in the build too. [A line](run-messages.md) has their number |
-| The change turned a rule on | Its old findings are not new, in a nested `.golyze.yaml` too. [A line](run-messages.md) has the number of those that are not in the baseline |
+| The change raised the `go` line of `go.mod` | The old findings that only the raise shows are not new, whatever the rule: the code before the change is linted for the later version of Go too. [A line](run-messages.md#go-went-from-121-to-127-which-shows) has their number |
+| The change brought a file into the build, by its build constraint, its name or [`builds`](configuration.md#files) | The old findings of the file are not new: the code before the change is linted with the file in the build too. [A line](run-messages.md#xgo-came-into-the-build-which-shows) has their number |
+| The change turned a rule on | Its old findings are not new, in a nested `.golyze.yaml` too. [A line](run-messages.md#this-change-makes-golyze-check-more-which-shows) has the number of those that are not in the baseline |
 | A declaration or import with a finding in the [baseline](cli-run.md#with-a-baseline) was written or edited | The finding, although the baseline has it, unless the change [brings back](#reverts-of-a-fix) code that had it |
 | The change caused a finding elsewhere, such as in a caller of a function that is deprecated now | The finding, until it is fixed or [recorded](cli-baseline-update.md) |
 | [cgo fails](cli-run.md#packages-that-use-cgo) on a package in the current code | That failure, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing |
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
-- **Files that git ignores** are not compared either, since git does not have them as they were. [A line](run-messages.md) names those with findings, unless they are generated.
+- **Files that git ignores** are not compared either, since git does not have them as they were. [A line](run-messages.md#a-file-that-git-ignores) names those with findings, unless they are generated.
 
 ## Reverts of a fix
 

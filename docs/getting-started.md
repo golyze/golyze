@@ -98,13 +98,13 @@ gh skill install golyze/golyze golyze --agent claude-code   # .claude/skills
 gh skill install golyze/golyze golyze --agent codex         # .agents/skills, which Cursor, Gemini CLI and others read too
 ```
 
-For agents without skills, add this line to the file with their instructions, such as `AGENTS.md`:
+Then add this line to the file with their instructions, such as `AGENTS.md`, since an agent can leave a skill closed:
 
 ```md
 - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
 ```
 
-The agent sees only the findings it added, and asks you before it adds a suppression or weakens a rule. [Install the skill](cli-skill.md#install-the-skill) says how to update it, and how to install it without `gh`.
+The agent sees only the findings it added, and asks you before it adds a suppression or weakens a rule. [Coding agents](coding-agents.md) has more about both. [Install the skill](cli-skill.md#install-the-skill) says how to update it, and how to install it without `gh`.
 
 ## Run it in CI
 
