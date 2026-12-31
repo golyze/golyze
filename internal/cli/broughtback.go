@@ -88,7 +88,7 @@ func (u *recordUpdate) lostEntries(rel func(string) string) map[report.Issue]los
 			edits[e] += escape.Text(file)
 			if slices.Contains(m.record.Conflicts, path) {
 				warn = u.stderr
-				edits[e] += ", run git add " + escape.Text(baseline.ShellQuote(file))
+				edits[e] += ", run git add " + escape.Text(baseline.ShellQuote(escape.Operand(file)))
 			}
 		}
 		if len(sought) == 0 {

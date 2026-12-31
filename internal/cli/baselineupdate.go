@@ -924,7 +924,7 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	var files []string
 	for _, m := range u.modules {
 		for _, path := range m.record.Conflicts {
-			files = append(files, baseline.ShellQuote(rel(path)))
+			files = append(files, baseline.ShellQuote(escape.Operand(rel(path))))
 		}
 	}
 	if len(files) == 0 {

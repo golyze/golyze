@@ -148,7 +148,7 @@ func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string
 			return
 		}
 		name := rel(f.Path)
-		fmt.Fprintf(w, "not compared: %s (%s): see %s %s\n", escape.Text(name), escape.Text(f.reason(rel)), f.lists(), escape.Text(shellArg(name)))
+		fmt.Fprintf(w, "not compared: %s (%s): see %s %s\n", escape.Text(name), escape.Text(f.reason(rel)), f.lists(), escape.Text(shellArg(escape.Operand(name))))
 	}
 }
 
