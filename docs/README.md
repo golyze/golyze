@@ -7,9 +7,10 @@ golyze is a Go linter for AI coding agents. A repository adopts analyzers while 
 - [Getting started](getting-started.md): from the installation to pull requests in CI
 - [What golyze reports](what-golyze-reports.md): how levels, comments, the baseline and `--new` decide what you see
 - [Command line](cli.md): every command, with a page for each, exit codes and output formats
+- [Coding agents](coding-agents.md): have your agent run golyze, and what it leaves to you
 - [New findings](new-findings.md): `golyze run --new`, for what a change added, also in pull requests
 - [Fixes](fixes.md): what `golyze run --fix` changes and what it leaves alone
-- [Messages of a run](run-messages.md): what the lines before the outcome mean
+- [Messages of a run](run-messages.md): look up a line that `golyze run` printed, and what to do about it
 - [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `.golyze.yaml` and suppression comments
 - [golyze for golangci-lint users](golangci-lint.md): what golyze checks and what it lacks, how to run both, and how to move a linter

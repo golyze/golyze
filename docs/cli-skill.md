@@ -20,7 +20,7 @@ Both commands work in any directory and without network access. An unknown name 
 
 ## Install the skill
 
-Agents find a skill in a directory of the repository. The one to install there is short: it says when to use golyze, and has the agent run `golyze skill get golyze`. [Getting started](getting-started.md#have-agents-run-it) has the commands that install it with [`gh skill`](https://cli.github.com/manual/gh_skill), in GitHub CLI 2.90.0 or later, once for each directory that your agents read.
+Agents find a skill in a directory of the repository. The one to install there is short: it says when to use golyze, and has the agent run `golyze skill get golyze`. [Coding agents](coding-agents.md) has the line for `AGENTS.md` that goes with it. [Getting started](getting-started.md#have-agents-run-it) has the commands that install it with [`gh skill`](https://cli.github.com/manual/gh_skill), in GitHub CLI 2.90.0 or later, once for each directory that your agents read.
 
 - **To update it,** run `gh skill update golyze`. It seldom changes, since the instructions are part of golyze.
 - **For all your repositories,** add `--scope user`. The agent uses golyze only in those with a `.golyze.yaml`, or when you ask it to set golyze up.

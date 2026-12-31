@@ -443,7 +443,7 @@ New code then has to follow the rule, and the old code can stay as it is. [Adopt
    golyze: pass: the record matches the code
    ```
 
-3. Commit `.golyze.yaml` and `.golyze`. Without the record, `golyze run --new` still passes, and [a line](run-messages.md) says how many findings `golyze run` will fail on.
+3. Commit `.golyze.yaml` and `.golyze`. Without the record, `golyze run --new` still passes, and [a line](run-messages.md#this-change-makes-golyze-check-more-which-shows) says how many findings `golyze run` will fail on.
 
 ### The record
 
@@ -466,7 +466,7 @@ Each rule with recorded findings has one file. It counts by package directory, d
 | When | What to do |
 |---|---|
 | A pull request turns a rule on, fixes or moves code with recorded findings, or upgrades golyze | Run `golyze baseline update` in it |
-| A function was renamed or moved to another file or package, or its file was renamed | The same: until then, `golyze run` reports its findings, and `golyze run --new` [says so](run-messages.md) in the pull request. Both name the command |
+| A function was renamed or moved to another file or package, or its file was renamed | The same: until then, `golyze run` reports its findings, and `golyze run --new` [says so](run-messages.md#the-baseline-no-longer-covers) in the pull request. Both name the command |
 | A pull request conflicts in the record | Run `golyze baseline update`, which [resolves the conflict](cli-baseline-update.md), and `git add` the files that it names |
 | You upgrade from a golyze that wrote declarations without their files, and `golyze run` says `recorded without a file` | Run `golyze baseline update`, once for [each build](cli-baseline-update.md) that golyze checks |
 | You upgrade from a golyze that had `.golyze/approvals`, and `golyze run` exits with 2 and names the old files | Delete `.golyze/approvals`, `.golyze/baseline` and `.golyze/config`, and run `golyze baseline update` |

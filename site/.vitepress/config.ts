@@ -1,11 +1,11 @@
-import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type DefaultTheme, defineConfigWithTheme, type HeadConfig, type MarkdownEnv } from 'vitepress';
 import { consoleCommands } from '../console.ts';
 import { installExamples, installWays } from '../install.ts';
 import { moved } from '../moved.ts';
-import { describe } from '../pages.ts';
+import { asMarkdown, describe } from '../pages.ts';
 import { checkSource, frontmatter, type PageState, plainMarkdown, plainPages } from '../plain.ts';
 import { highlight, readme, startPage } from '../readme.ts';
 import { restoreInstall } from './theme/install.ts';
@@ -60,6 +60,7 @@ const menu: MenuGroup[] = [
   {
     title: 'Guides',
     pages: [
+      page('coding-agents', 'Coding agents'),
       page('new-findings', 'New findings'),
       page('fixes', 'Fixes'),
       page('adopt-an-analyzer', 'Adopt an analyzer'),
@@ -143,8 +144,18 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
     if (published.has(data.relativePath))
       return { description: describe(readFileSync(docs + data.relativePath, 'utf8')) };
   },
-  buildEnd({ outDir }) {
+  buildEnd({ outDir, site }) {
     copyFileSync(`${docs}brand/golyze-social-preview.png`, join(outDir, 'social-preview.png'));
+    // The pages as Markdown for agents, and the list of them that they look for.
+    const file = (name: string) => readFileSync(docs + name, 'utf8');
+    for (const name of published) writeFileSync(join(outDir, name), asMarkdown(file(name), published, repo));
+    const lists = menu.map(({ title = 'Start', pages }) => {
+      const all = pages.flatMap((p) => [p, ...p.children]).filter((p) => published.has(p.file));
+      const name = (p: MenuPage) => (p.file.startsWith('cli-') ? `golyze ${p.text}` : p.text);
+      const items = all.map((p) => `- [${name(p)}](${home}${p.file}): ${describe(file(p.file))}`);
+      return `## ${title}\n\n${items.join('\n')}\n`;
+    });
+    writeFileSync(join(outDir, 'llms.txt'), `# golyze\n\n> ${site.description}\n\n${lists.join('\n')}`);
   },
   // Text in the fonts of the site from the first paint on.
   transformHead: ({ assets, pageData, title, description }) => [
@@ -160,6 +171,9 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
       'og:image': `${home}social-preview.png`,
     }).map(([property, content]): HeadConfig => ['meta', { property, content }]),
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ...(published.has(pageData.relativePath)
+      ? [['link', { rel: 'alternate', type: 'text/markdown', href: `/${pageData.relativePath}` }] satisfies HeadConfig]
+      : []),
   ],
   themeConfig: {
     repo,
