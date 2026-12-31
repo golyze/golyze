@@ -10,10 +10,10 @@ import (
 	"go/scanner"
 	"go/token"
 	"io"
-	"maps"
 	"math/bits"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -63,6 +63,11 @@ func OtherBuilds(tags, files []string) []OtherBuild {
 		return nil
 	}
 	this := fileContext(ReadGoEnv(Options{}), tags)
+	bare := this
+	bare.GOOS, bare.GOARCH, bare.CgoEnabled = runtime.GOOS, runtime.GOARCH, true
+	if GoFlagsSetTags() {
+		bare.BuildTags = nil
+	}
 	goFiles := map[string][]excluded{} // by directory
 	var out []OtherBuild
 	for _, path := range files {
@@ -91,7 +96,7 @@ func OtherBuilds(tags, files []string) []OtherBuild {
 			}
 			f.constraints = constraintLines(parsed)
 		}
-		if b, ok := otherBuild(this, f); ok {
+		if b, ok := otherBuild(this, bare, f); ok {
 			b.File = path
 			out = append(out, b)
 		}
@@ -106,26 +111,42 @@ func BuildsBeside(tags, leftOut []string) func(path string) (OtherBuild, bool) {
 	if len(builds) == 0 {
 		return func(string) (OtherBuild, bool) { return OtherBuild{}, false }
 	}
-	env := ReadGoEnv(Options{})
-	contexts := make([]gobuild.Context, len(builds))
-	for i, b := range builds {
-		of := maps.Clone(env)
-		for _, setting := range b.Env {
-			name, value, _ := strings.Cut(setting, "=")
-			of[name] = value
-		}
-		if contexts[i] = fileContext(of, tags); b.Tags != nil {
-			contexts[i].BuildTags = b.Tags
-		}
-	}
+	this := fileContext(ReadGoEnv(Options{}), tags)
 	return func(path string) (OtherBuild, bool) {
 		f, ok := readExcluded(path)
-		i := slices.IndexFunc(contexts, func(ctxt gobuild.Context) bool { return ok && f.in(ctxt) })
-		if i < 0 {
+		if !ok {
 			return OtherBuild{}, false
 		}
-		return builds[i], true
+		for _, b := range builds {
+			if f.in(b.on(this)) {
+				return b, true
+			}
+			withCgo := OtherBuild{Env: append(slices.Clone(b.Env), "CGO_ENABLED=1"), Tags: b.Tags}
+			if !slices.Contains(b.Env, "CGO_ENABLED=0") && f.in(withCgo.on(this)) {
+				return withCgo, true
+			}
+		}
+		return OtherBuild{}, false
 	}
+}
+
+// on returns the build that these settings make of another one.
+func (b OtherBuild) on(ctxt gobuild.Context) gobuild.Context {
+	for _, setting := range b.Env {
+		// Without a word, go has no cgo for another system. CGO_ENABLED is the last one.
+		switch name, value, _ := strings.Cut(setting, "="); name {
+		case "GOOS":
+			ctxt.GOOS, ctxt.CgoEnabled = value, false
+		case "GOARCH":
+			ctxt.GOARCH, ctxt.CgoEnabled = value, false
+		case "CGO_ENABLED":
+			ctxt.CgoEnabled = value == "1"
+		}
+	}
+	if b.Tags != nil {
+		ctxt.BuildTags = b.Tags
+	}
+	return ctxt
 }
 
 // DistinctBuilds returns the builds without their files, the one with most of them first.
@@ -155,6 +176,8 @@ func DistinctBuilds(of []OtherBuild) []OtherBuild {
 type excluded struct {
 	name string // without its directory
 	text []byte
+	// usesC says that only a build with cgo has it, whatever its constraints.
+	usesC bool
 	// constraints are the constraint lines that can name a tag it needs.
 	constraints []string
 	// beside are the Go files in the directory of assembly. go builds none without one
@@ -167,7 +190,12 @@ func readExcluded(path string) (excluded, bool) {
 		return excluded{}, false
 	}
 	text, err := os.ReadFile(path)
-	return excluded{name: filepath.Base(path), text: text}, err == nil
+	f := excluded{name: filepath.Base(path), text: text}
+	if strings.HasSuffix(path, ".go") && bytes.Contains(text, quotedC) {
+		parsed := f.parse(parser.ImportsOnly)
+		f.usesC = parsed != nil && usesC(parsed)
+	}
+	return f, err == nil
 }
 
 // goFilesIn returns the files in dir that go takes for Go files.
@@ -196,7 +224,7 @@ func (f *excluded) parse(mode parser.Mode) *ast.File {
 
 // in reports whether a build has the file.
 func (f *excluded) in(ctxt gobuild.Context) bool {
-	return builds(ctxt, f.name, f.text) &&
+	return builds(ctxt, f.name, f.text) && (ctxt.CgoEnabled || !f.usesC) &&
 		(f.beside == nil || slices.ContainsFunc(f.beside, func(g excluded) bool { return g.in(ctxt) }))
 }
 
@@ -227,30 +255,25 @@ func declares(d ast.Decl) bool {
 	return !ok || g.Tok != token.IMPORT
 }
 
-func otherBuild(this gobuild.Context, f excluded) (OtherBuild, bool) {
+// otherBuild returns the build nearest to this one that has a file which this one leaves
+// out. bare is the build of a run without settings.
+func otherBuild(this, bare gobuild.Context, f excluded) (OtherBuild, bool) {
+	if f.in(this) {
+		return OtherBuild{}, false // no setting is why it is left out
+	}
 	try := func(ctxt gobuild.Context, withTags bool) (OtherBuild, bool) {
-		var b OtherBuild
 		if !f.in(ctxt) {
-			if withTags {
-				b.Tags = tagsFor(ctxt, f)
+			if !withTags {
+				return OtherBuild{}, false
 			}
-			if len(b.Tags) == 0 {
+			if ctxt.BuildTags = tagsFor(ctxt, f); len(ctxt.BuildTags) == 0 {
 				return OtherBuild{}, false
 			}
 		}
-		cross := ctxt.GOOS != this.GOOS || ctxt.GOARCH != this.GOARCH
-		if ctxt.GOOS != this.GOOS {
-			b.Env = append(b.Env, "GOOS="+ctxt.GOOS)
-		}
-		if ctxt.GOARCH != this.GOARCH {
-			b.Env = append(b.Env, "GOARCH="+ctxt.GOARCH)
-		}
-		// Without a word, go has no cgo for another system.
-		switch {
-		case ctxt.CgoEnabled && (cross || !this.CgoEnabled):
-			b.Env = append(b.Env, "CGO_ENABLED=1")
-		case !ctxt.CgoEnabled && !cross && this.CgoEnabled:
-			b.Env = append(b.Env, "CGO_ENABLED=0")
+		b := f.settings(ctxt, this)
+		// Whoever set some of this build in front of the command may leave them out next.
+		if !f.in(b.on(bare)) {
+			b = f.settings(ctxt, this, bare)
 		}
 		return b, true
 	}
@@ -262,15 +285,50 @@ func otherBuild(this gobuild.Context, f excluded) (OtherBuild, bool) {
 	if b, ok := try(toggled, false); ok {
 		return b, true
 	}
-	for _, how := range []struct{ cgo, tags bool }{{false, false}, {true, false}, {false, true}} {
+	elsewhere := func(cgo, withTags bool) (OtherBuild, bool) {
 		for _, to := range portsNear(this) {
-			to.CgoEnabled = how.cgo
-			if b, ok := try(to, how.tags); ok {
+			to.CgoEnabled = cgo
+			if b, ok := try(to, withTags); ok {
 				return b, true
 			}
 		}
+		return OtherBuild{}, false
 	}
-	return OtherBuild{}, false
+	for _, how := range []struct{ cgo, tags bool }{{false, false}, {true, false}, {false, true}} {
+		if b, ok := elsewhere(how.cgo, how.tags); ok {
+			return b, true
+		}
+	}
+	if b, ok := try(toggled, true); ok {
+		return b, true
+	}
+	return elsewhere(true, true)
+}
+
+// settings returns those of a build that has the file which one of the others does not
+// have. That for cgo is there only when the file depends on it.
+func (f *excluded) settings(of gobuild.Context, others ...gobuild.Context) OtherBuild {
+	var b OtherBuild
+	differs := func(from func(gobuild.Context) bool) bool { return slices.ContainsFunc(others, from) }
+	if differs(func(o gobuild.Context) bool { return o.GOOS != of.GOOS }) {
+		b.Env = append(b.Env, "GOOS="+of.GOOS)
+	}
+	if differs(func(o gobuild.Context) bool { return o.GOARCH != of.GOARCH }) {
+		b.Env = append(b.Env, "GOARCH="+of.GOARCH)
+	}
+	toggled := of
+	toggled.CgoEnabled = !of.CgoEnabled
+	if !f.in(toggled) && (len(b.Env) > 0 || differs(func(o gobuild.Context) bool { return o.CgoEnabled != of.CgoEnabled })) {
+		value := "0"
+		if of.CgoEnabled {
+			value = "1"
+		}
+		b.Env = append(b.Env, "CGO_ENABLED="+value)
+	}
+	if differs(func(o gobuild.Context) bool { return !slices.Equal(o.BuildTags, of.BuildTags) }) {
+		b.Tags = append([]string{}, of.BuildTags...)
+	}
+	return b
 }
 
 // portsNear returns a build for each other port: first those of this system, and of

@@ -71,14 +71,15 @@ var skipBodies = true
 func run(pass *analysis.Pass) (any, error) {
 	cfgs := pass.ResultOf[ctrlflow.Analyzer].(*ctrlflow.CFGs)
 	prog := ir.NewProgram(pass.Fset, ir.GlobalDebug)
-	prog.SetNoReturn(cfgs.NoReturn)
+	noReturn := cfgs.NoReturn
 	if importuse.Apart(pass.Files) {
 		// ctrlflow knows of the others in the package only when they are called in a
 		// statement of their own, and of all when it sees the package.
-		prog.SetNoReturn(func(fn *types.Func) bool {
+		noReturn = func(fn *types.Func) bool {
 			return cfgs.NoReturn(fn) || fn.Pkg() == pass.Pkg && pass.ImportObjectFact(fn, reflect.New(noReturnType).Interface().(analysis.Fact))
-		})
+		}
 	}
+	prog.SetNoReturn(noReturn)
 
 	used := importuse.Referenced(pass)
 	imports := pass.Pkg.Imports()
@@ -112,7 +113,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	if skipBodies {
 		skipGenerated(pass, irpkg)
-		skipUnread(pass, irpkg)
+		skipUnread(pass, irpkg, noReturn)
 	}
 	irpkg.Build()
 

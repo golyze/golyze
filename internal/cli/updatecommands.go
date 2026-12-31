@@ -7,6 +7,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
@@ -46,7 +47,7 @@ func (u *updateCommands) ofRun(found []report.Issue) string {
 		command += " --rules " + shellArg(strings.Join(u.rules, ","))
 	}
 	for _, arg := range u.targets {
-		command += " " + baseline.ShellQuote(arg)
+		command += " " + baseline.ShellQuote(escape.Operand(arg))
 	}
 	return command
 }

@@ -176,7 +176,7 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 
 // outside is the entry of what is outside all declarations of a file.
 func outside(file string, test bool) baseline.Entry {
-	return place{path.Dir(file), test, baseline.FileMark + path.Base(file)}.entry(file)
+	return place{path.Dir(file), test, baseline.OfFile(file)}.entry(file)
 }
 
 // kept returns a function that reports whether a file that the run did not check
@@ -786,8 +786,8 @@ func (e *Edits) MovedFrom(module string, entry baseline.Entry) (baseline.Entry, 
 func (e *Edits) before(name string, p report.Place) (place, bool) {
 	old := cmp.Or(e.diff.Old(name), name)
 	at := place{path.Dir(old), p.ExternalTest, p.Decl}
-	if decl, ok := strings.CutSuffix(p.Decl, baseline.FileMark+path.Base(name)); ok {
-		at.decl = decl + baseline.FileMark + path.Base(old)
+	if decl, ok := strings.CutSuffix(p.Decl, baseline.OfFile(name)); ok {
+		at.decl = decl + baseline.OfFile(old)
 	}
 	if was, ok := e.was[at]; ok {
 		return was, was.dir != at.dir || was.test != at.test || withoutStar(was.decl) != withoutStar(at.decl)

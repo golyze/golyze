@@ -19,6 +19,7 @@ What `cmd/golyze` links on Linux, macOS and Windows.
 | golang.org/x/mod | BSD-3-Clause |
 | golang.org/x/sync | BSD-3-Clause |
 | golang.org/x/sys | BSD-3-Clause |
+| golang.org/x/text | BSD-3-Clause |
 | golang.org/x/tools | BSD-3-Clause |
 | google.golang.org/protobuf | BSD-3-Clause |
 | gopkg.in/yaml.v3 | Apache-2.0, MIT |
@@ -44,6 +45,7 @@ Each text follows the files that hold it.
 - golang.org/x/mod: LICENSE
 - golang.org/x/sync: LICENSE
 - golang.org/x/sys: LICENSE
+- golang.org/x/text: LICENSE
 - golang.org/x/tools: LICENSE
 - internal/third_party/xtools: LICENSE
 

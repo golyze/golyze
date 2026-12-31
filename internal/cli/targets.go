@@ -9,6 +9,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
@@ -87,7 +88,7 @@ func sameScope(dir, module string, targets, rules []string) string {
 				}
 			}
 		}
-		paths += " " + shellArg(t)
+		paths += " " + shellArg(escape.Operand(t))
 	}
 	return flags + paths
 }
