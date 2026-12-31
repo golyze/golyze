@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // callRule is the source of a rule module with the rule local/call, which
@@ -85,7 +87,7 @@ func TestGoRulesOfSeveralConfigurations(t *testing.T) {
 		cmd := exec.CommandContext(ctx, bin, append([]string{"run"}, args...)...)
 		cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.WaitDelay = filepath.Join(top, dir), &stdout, &stderr, time.Second
 		_ = cmd.Run()
-		return cmd.ProcessState.ExitCode(), summarized(stdout.String()), stderr.String()
+		return cmd.ProcessState.ExitCode(), summarized(stdout.String()), cachetest.Untimed(stderr.String())
 	}
 	want := func(what, dir string, code int, want string, args ...string) string {
 		t.Helper()
@@ -132,7 +134,7 @@ main.go:5:2: at the root (local/call)
 	put(t, map[string]string{"a/wrong.go": "package a\n\nvar X int = \"s\"\n", "off/wrong.go": "package off\n\nvar X int = \"s\"\n"})
 	for range 2 {
 		out, _ := exec.Command(bin, "run").CombinedOutput()
-		if !strings.HasSuffix(string(out), "; not analyzed because of errors: 2 packages (a, off)\n") {
+		if !strings.HasSuffix(cachetest.Untimed(string(out)), "; not analyzed because of errors: 2 packages (a, off)\n") {
 			t.Errorf("packages with errors, of which another golyze lints one:\n%s", out)
 		}
 	}
@@ -148,7 +150,7 @@ main.go:5:2: at the root (local/call)
 	updateWith(t, bin, "local/call: 4 more\nlocal/more: 1 more\n"+matches)
 	for _, tc := range [][]string{{"no recorded violations\n", "local/call", "./off"}, {"b/...  1\n", "local/more"}, {"a  2\n", "local/call", "./a"}, {"b/...  1\n", "local/more", "./b", "./off"}} {
 		out, err := exec.Command(bin, append([]string{"baseline", "--rules"}, tc[1:]...)...).CombinedOutput()
-		if err != nil || string(out) != tc[0] {
+		if err != nil || cachetest.Untimed(string(out)) != tc[0] {
 			t.Errorf("baseline --rules %q: %v\n%s", tc[1:], err, out)
 		}
 	}

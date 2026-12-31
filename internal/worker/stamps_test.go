@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/mod/modfile"
 )
@@ -56,6 +57,20 @@ func TestTouched(t *testing.T) {
 		must(err)
 		return c
 	}
+	// settled looks again while the last change is so recent that another one could
+	// leave the stamps as they are. A look runs the go command, and few are needed.
+	settled := func() content {
+		t.Helper()
+		for deadline := time.Now().Add(time.Minute); ; {
+			c := look()
+			if c.stamps.doubt == "" {
+				return c
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("without a change: %s", c.stamps.doubt)
+			}
+		}
+	}
 	// edit writes to the file in place, and puts its content and time back.
 	edit := func(name string) func() {
 		return func() {
@@ -74,7 +89,6 @@ func TestTouched(t *testing.T) {
 			must(os.Rename(at(name), at("aside")), os.WriteFile(at(name), nil, 0o644), os.Remove(at(name)), os.Rename(at("aside"), at(name)))
 		}
 	}
-	before := look()
 	for _, tc := range []struct {
 		name   string
 		change func()
@@ -99,6 +113,7 @@ func TestTouched(t *testing.T) {
 		}, "link"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			before := settled()
 			tc.change()
 			after := look()
 			if after.sum != before.sum {
@@ -111,7 +126,6 @@ func TestTouched(t *testing.T) {
 			if got := after.stamps.touched(before.stamps); got != want {
 				t.Errorf("got %q, want %q", got, want)
 			}
-			before = after
 		})
 	}
 

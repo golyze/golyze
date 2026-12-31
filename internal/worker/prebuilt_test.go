@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"golang.org/x/mod/modfile"
 )
 
@@ -186,8 +187,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		if err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
 		}
-		// Not these, which depend on the time. The last two are only of a slow run.
-		out = regexp.MustCompile(`(?m)^golyze: (building |\d+ of \d+ packages done after |this run took ).*\n`).ReplaceAllString(string(b), "")
+		out = cachetest.Untimed(string(b))
 		infos, _ := filepath.Glob(filepath.Join(cacheDir, "worker", "*", infoFile))
 		if len(infos) == 1 {
 			data, err := os.ReadFile(infos[0])

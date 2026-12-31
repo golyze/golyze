@@ -391,7 +391,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - A no-change rerun returns the previous result without calling `go list`, after checking that these inputs are unchanged:
   - the modification time and size of every listed source file, `replace` and `go.work` targets and `vendor/` included, and the content hash of recently modified ones, for an edit within one timestamp tick;
   - the other inputs of the package listing (see [Inputs of the listing](#inputs-of-the-listing));
-  - the environment variables that go reads, the `go env -w` settings file, the GOPATH under the home directory when none is set, the GOROOT path, and the Go toolchain version;
+  - the environment variables that go reads, the `go env -w` settings file, and the GOPATH under the home directory when none is set;
   - what `pkg-config --cflags` answers for the packages that ask it;
   - golyze's configuration and rule files, and the files that a linter reads by itself.
 - A run keeps no result for that when one of these inputs changed while it ran, since the stored stamp would go with a result of the text before.
@@ -428,7 +428,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - The types of packages in the module cache are kept as export data, by the same key as their API hash. After an edit, more than half of the work was to parse and check these packages again for the few that import them. The types are stored only for packages that a later run needed again, so a run without a cache does not encode any.
   - A package whose export data is larger than its source is checked from source each time, and only that is recorded. Export data repeats what the package refers to in others: on tailscale all of it takes 162 MB, and 16 MB without those packages.
   - A run spends at most about 100ms on encoding. After a change of much of a module, later runs store the rest.
-  - Function bodies refer to what export data lacks. When an analyzer [asks about one](#facts-and-dependency-packages), the package is checked from source beside the stored types.
+  - Function bodies refer to what export data lacks. When an analyzer [asks about one](#facts-and-dependency-packages), or about a function that calls one, the package is checked from source beside the stored types.
   - They are not used with Go rules that golyze cannot limit to what the source refers to, or that read the positions of declarations, as several published analyzers do.
 - Facts are stored with the entry, and their digest takes part in the validity check. The hash of a type covers the facts of its package, since `d.New().F.Old()` may have to report a deprecated method of a package that the importer does not import. The references of a dependency in the main module include those of the bodies that its facts come from.
 - The digest covers the values that gob sends, not its bytes, whose order changes between processes. With a Go rule whose facts use gob themselves, such as NilAway, importers can be checked again without need, never too rarely.
@@ -466,6 +466,9 @@ These decide which packages and files a run covers, beside the listed files and 
 - **Where an import would be** in another module that can change, when no module has it or one with a longer path does.
 - **The directories that a `//go:embed` pattern leads through or embeds:** a `go.mod` in one takes its files out of the package ([#1171](https://github.com/golyze/golyze/issues/1171)).
 - **Go files that a pattern matches in a directory without a listed package.** An edit of a build constraint can bring the package back.
+- **What the names of programs lead to in PATH,** which changes without a change of PATH: the path and the build ID of the `go` command, also after an upgrade in place ([#1378](https://github.com/golyze/golyze/issues/1378)), and whether there is a C compiler, without which go turns cgo off ([#1379](https://github.com/golyze/golyze/issues/1379)). Another compiler of that name is not noticed.
+  - A `go` that is no part of a Go installation, such as a shim of a version manager, picks one by files that golyze does not know. So each run asks it for GOROOT and the version, which takes one process: 30ms for a shim of mise. Rejected: asking every `go`, which takes 13ms where a run without changes takes 30ms.
+- **The directories of the modules in the module cache, and GOROOT:** golyze reads no file there again, and without them it type-checked and analyzed as if they were empty ([#1361](https://github.com/golyze/golyze/issues/1361)). Only a run after an edit looks for them, one by one as the go command does: with no change, the version in `go.mod` still stands for what the module had. A run that could not download a module keeps no result, since the go command tries again in the next one.
 - **Files that go names but cannot use:** a malformed `//go:build` line, or a symbolic link that leads nowhere, whose directory does not change when its target appears.
 
 A stamp also holds permissions, which change no modification time. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read.
@@ -1123,6 +1126,7 @@ Built in [#678](https://github.com/golyze/golyze/issues/678) (the list of `--new
     - Files that never build together can declare the same name, and shared a number until [#1096](https://github.com/golyze/golyze/issues/1096), so a new violation in the file with fewer passed.
     - The price is that an entry goes stale when its function or file moves. `golyze baseline update` takes the number along, and a run that fails because of it names the command.
     - Rejected: the file only for names that several files declare, since adding a file for another system would change the entries of the first one; an entry for each build, which records most violations once per build; and the build constraint in place of the file, which changes with every edit of it.
+    - The name has composed letters (Unicode NFC), whatever form the disk lists. macOS can list a name decomposed that git has composed, and a record from there did not apply on Linux ([#1376](https://github.com/golyze/golyze/issues/1376)). Two files that differ only in this share an entry. Rejected: the name that git has, which every run would have to ask git for.
     - An entry without a file, from an older golyze, allows nothing, and `golyze run` names the command. Rejected: reading it for every file, which keeps the shared number.
   - Neither line numbers nor message text are recorded: edits elsewhere would invalidate the first, and golyze rewrites messages when it ports rules.
 - **A number** is from 1 to 1,000,000. What golyze cannot read is an error (exit code 2), and so is a record of an older golyze: the message says which directories to delete.
