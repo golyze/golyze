@@ -18,8 +18,8 @@ import (
 
 // editedFiles returns the Go files whose contents changed since the
 // manifest was written, when nothing else did: no directory gained or lost
-// a file, and no other input (go.mod, configuration, non-Go sources)
-// changed. ok is false otherwise. A directory whose modification time
+// a file, no name in PATH leads to another program, and no other input
+// (go.mod, configuration, non-Go sources) changed. ok is false otherwise. A directory whose modification time
 // changed still counts as unchanged when it holds the names it held, as
 // after an editor or an agent saves a file by renaming a temporary file
 // over it; names returns the previous run's names of each directory.
@@ -77,7 +77,7 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 		}
 		edited = append(edited, st.Path)
 	}
-	return edited, true
+	return edited, m.samePrograms()
 }
 
 // constraintHeader hashes the text before the package clause of a Go file
