@@ -35,5 +35,5 @@ func CommandAt(dir, to, command string) string {
 	if rel, err := filepath.Rel(dir, to); err == nil && len(rel) < len(to) {
 		to = rel
 	}
-	return "(cd " + ShellQuote(to) + " && " + command + ")"
+	return "(cd " + ShellQuote(escape.Operand(to)) + " && " + command + ")"
 }

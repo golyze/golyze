@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // wantFiles compares files with their expected text, and checks that nothing
@@ -1050,7 +1052,7 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		cmd := exec.Command(bin, "run", "--fix", flag)
 		var stdout, stderr strings.Builder
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil || strings.Count(stdout.String(), ": fixed: ") != 3 || strings.Contains(stderr.String(), "golyze") {
+		if err := cmd.Run(); err != nil || strings.Count(stdout.String(), ": fixed: ") != 3 || strings.Contains(cachetest.Untimed(stderr.String()), "golyze") {
 			t.Errorf("%s: %v\n%s%s", flag, err, &stdout, &stderr)
 		}
 		wantFiles(t, map[string]string{
@@ -1099,7 +1101,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
 	cmd := exec.Command(bin, "run", "--fix")
 	out, _ := cmd.CombinedOutput()
 	const want = "golyze: the fix of local/is is left out at main.go:11: the code does not type-check with it (main.go:11 with the fixes: cannot use v (variable of interface type any) as error value in argument to is: "
-	if !strings.HasPrefix(string(out), want) || strings.Count(string(out), "left out") != 1 || strings.Count(string(out), ": fixed: ") != 2 {
+	if !strings.HasPrefix(cachetest.Untimed(string(out)), want) || strings.Count(string(out), "left out") != 1 || strings.Count(string(out), ": fixed: ") != 2 {
 		t.Errorf("%s", out)
 	}
 	wantFiles(t, map[string]string{"main.go": strings.NewReplacer("(v error) bool { return v == io.EOF", "(v error) bool { return is(v, io.EOF)", "io.EOF == v", "is(io.EOF, v)").Replace(src)})
@@ -1140,7 +1142,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "rename", Doc: "rename", Run: rename
 	const want = "golyze: the fixes of local/rename in example.com/m/p are left out: the code does not type-check with them (main.go:5 with the fixes: undefined: p.Old)\n"
 	for range 2 {
 		out, _ := exec.Command(bin, "run", "--fix").CombinedOutput()
-		if !strings.HasPrefix(string(out), want) {
+		if !strings.HasPrefix(cachetest.Untimed(string(out)), want) {
 			t.Errorf("%swant\n%s", out, want)
 		}
 	}

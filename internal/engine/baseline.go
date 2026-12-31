@@ -241,7 +241,7 @@ func newDeclFinder(u *check.Unit, fset *token.FileSet) *declFinder {
 func (d *declFinder) at(pos token.Position) report.Place {
 	dir := filepath.Dir(pos.Filename)
 	if filepath.Ext(pos.Filename) != ".go" {
-		return report.Place{Dir: dir, Decl: baseline.FileMark + filepath.Base(pos.Filename)} // go.mod
+		return report.Place{Dir: dir, Decl: baseline.OfFile(pos.Filename)} // go.mod
 	}
 	decls, ok := d.files[pos.Filename]
 	if !ok {

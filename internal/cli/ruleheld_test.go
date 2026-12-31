@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // golyze rule held lists what golyze run leaves out of a rule, with each reason.
@@ -36,7 +38,7 @@ ignores:
 		t.Helper()
 		for range 2 { // the second time from the cache
 			out, err := exec.Command(bin, "rule", "held", "local/call").CombinedOutput()
-			if err != nil || string(out) != want {
+			if err != nil || cachetest.Untimed(string(out)) != want {
 				t.Errorf("%v:\n%s\nwant:\n%s", err, out, want)
 			}
 		}
@@ -107,7 +109,7 @@ can open files or read the environment by itself, which may keep it out of a go.
 `
 	for _, args := range [][]string{nil, {"--config", ".golyze.yaml"}} {
 		out, err := exec.Command(bin, append([]string{"rule", "held", "local/call"}, args...)...).CombinedOutput()
-		if err != nil || string(out) != want {
+		if err != nil || cachetest.Untimed(string(out)) != want {
 			t.Errorf("%q: %v:\n%s\nwant:\n%s", args, err, out, want)
 		}
 	}

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"os"
 	"path"
@@ -10,10 +11,36 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/changed"
+	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
+
+// lintWhole lints all of the modules that the patterns in whole name, and what the targets
+// add to them. A module has no package when the target reaches others through it, as work
+// does in a module that has none. It is then left out, unless nothing else is left to
+// lint. It returns the patterns that it linted.
+func lintWhole(o engine.Options, whole, targets []string) (*engine.Result, []string, error) {
+	for {
+		o.Patterns = slices.Clone(whole)
+		for _, p := range targets {
+			if !slices.Contains(o.Patterns, p) {
+				o.Patterns = append(o.Patterns, p)
+			}
+		}
+		res, err := engine.Run(o)
+		none, ok := errors.AsType[*engine.UsageError](err)
+		if !ok {
+			return res, o.Patterns, err
+		}
+		left := slices.DeleteFunc(slices.Clone(whole), func(p string) bool { return names(none.Patterns, p) && !names(targets, p) })
+		if len(left) == len(whole) || len(left)+len(targets) == 0 {
+			return nil, o.Patterns, err
+		}
+		whole = left
+	}
+}
 
 // linted lists the directories of the modules that the run lints packages of.
 func (b *changedBaseline) linted() []string {

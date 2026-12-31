@@ -149,38 +149,22 @@ func (r *changedRun) lintNow() error {
 		return err
 	}
 	r.targets, r.modules = targets, newModuleSet(r.repo, r.dir, r.o.Patterns, targets.Patterns(), own)
-	linted := r.modules.all
-	r.o.Compare, r.o.Within, r.o.Patterns = true, targets, nil
-	for _, m := range linted {
-		r.o.Patterns = append(r.o.Patterns, below(r.dir, cmp.Or(m, r.dir)))
+	r.o.Compare, r.o.Within = true, targets
+	pattern := func(m string) string { return below(r.dir, cmp.Or(m, r.dir)) }
+	for _, m := range r.modules.all {
+		r.patterns = append(r.patterns, pattern(m))
 	}
-	for _, p := range targets.Patterns() {
-		if !slices.Contains(r.o.Patterns, p) {
-			r.o.Patterns = append(r.o.Patterns, p)
-		}
-	}
-	r.patterns = slices.Clone(r.o.Patterns)
-	now, err := engine.Run(r.o)
-	for r.modules.own == "" || len(linted) > 1 {
-		// A module of the workspace can have no packages for this build.
-		var ue *engine.UsageError
-		if !errors.As(err, &ue) {
-			break
-		}
-		n := len(r.o.Patterns)
-		for i := range slices.Backward(linted) {
-			if p := r.o.Patterns[i]; names(ue.Patterns, p) && !names(targets.Patterns(), p) {
-				r.o.Patterns, linted = slices.Delete(r.o.Patterns, i, i+1), slices.Delete(slices.Clone(linted), i, i+1)
-			}
-		}
-		if len(r.o.Patterns) == n || n == 0 {
-			break
-		}
-		now, err = engine.Run(r.o)
-	}
+	now, patterns, err := lintWhole(r.o, r.patterns, targets.Patterns())
 	if err != nil {
 		return err
 	}
+	for _, p := range targets.Patterns() {
+		if !slices.Contains(r.patterns, p) {
+			r.patterns = append(r.patterns, p)
+		}
+	}
+	linted := slices.DeleteFunc(slices.Clone(r.modules.all), func(m string) bool { return !slices.Contains(patterns, pattern(m)) })
+	r.o.Patterns = patterns
 	targets.Tags = now.Tags
 	// Before anything reads the findings, as baseline update does without
 	// asking the targets.

@@ -107,22 +107,17 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		// Without a pattern that matches nothing, all of each module: the numbers are
 		// those of whole packages, and those that go cannot load are missing.
-		o.Patterns = nil
+		var whole []string
 		for _, m := range named {
-			o.Patterns = append(o.Patterns, below(dir, m))
-		}
-		for _, p := range targets.Patterns() {
-			if !slices.Contains(o.Patterns, p) {
-				o.Patterns = append(o.Patterns, p)
-			}
+			whole = append(whole, below(dir, m))
 		}
 		// Above the modules, only files that are never linted were named. Without a
 		// pattern go would take ./..., which names nothing there.
-		if len(o.Patterns) == 0 && noModule != nil {
-			o.Patterns = []string{below(dir, workspace[0])}
+		if len(whole)+len(targets.Patterns()) == 0 && noModule != nil {
+			whole = []string{below(dir, workspace[0])}
 		}
 		o.Rules = slices.Sorted(maps.Keys(recorded))
-		res, err := engine.Run(o)
+		res, _, err := lintWhole(o, whole, targets.Patterns())
 		if err != nil {
 			return fail(err)
 		}

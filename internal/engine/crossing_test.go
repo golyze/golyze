@@ -35,6 +35,7 @@ func TestEveryFieldCrosses(t *testing.T) {
 		lost(v.Type(), map[reflect.Type]bool{}, func(in reflect.Type, field string) {
 			switch in.String() + "." + field {
 			case "engine.manifest.headers", "engine.manifest.dirNames": // each has a key of its own
+			case "engine.manifest.samePrograms": // readManifest makes it from Programs
 			case "report.Issue.fix": // see encodeFixes
 			default:
 				t.Errorf("%s: %s.%s is not exported", c.name, in, field)
