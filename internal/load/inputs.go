@@ -10,6 +10,7 @@ import (
 
 	"github.com/golyze/golyze/internal/gocmd"
 	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 )
 
 // SkippedDir reports whether go leaves directories of this name, with all in
@@ -30,6 +31,8 @@ type ModuleInputs struct {
 	// Dir is the directory that go runs in, as go names it.
 	Dir     string
 	Modules []LocalModule
+	// Required are those of the require directives of the main modules.
+	Required []module.Version
 	// Files are those whose text go reads. Some may not exist.
 	Files []string
 	// Absent are the paths where go looked for a go.work or go.mod, or for a
@@ -259,6 +262,9 @@ func (in *ModuleInputs) main(dir, alternative string, replaced map[string]bool) 
 	}
 	if f.Module != nil {
 		in.Modules = append(in.Modules, LocalModule{Path: f.Module.Mod.Path, Dir: dir, Main: true})
+	}
+	for _, r := range f.Require {
+		in.Required = append(in.Required, r.Mod)
 	}
 	in.replace(dir, f.Replace, replaced)
 }

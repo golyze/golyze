@@ -88,6 +88,10 @@ such as `slices.Compare`, which upstream reports although the code does not
 compile without the declared type.
 `internal/third_party/staticcheck/testdata/redundanttype` holds the example.
 
+SA5012 reports calls in `defer` and `go` statements, and calls such as `f(g())` where `g` gives
+several arguments. Upstream panics there.
+`internal/third_party/staticcheck/testdata/sa5012` holds the examples.
+
 SA1019 also reports what is deprecated in a package of a module whose path has
 no dot, such as `myapp/a`, which upstream takes for one of the standard library
 that its list does not know. The package itself says that it belongs to a module, with

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // golyze rule held says where its list says nothing, since no run runs the rule.
@@ -27,7 +29,7 @@ func TestRuleHeldNamesWhereTheRuleDoesNotRun(t *testing.T) {
 	held := func(want string) {
 		t.Helper()
 		out, err := exec.Command(bin, "rule", "held", "local/call").CombinedOutput()
-		if want = "golyze holds back no finding of local/call\n" + want; err != nil || string(out) != want {
+		if want = "golyze holds back no finding of local/call\n" + want; err != nil || cachetest.Untimed(string(out)) != want {
 			t.Errorf("%v:\n%s\nwant:\n%s", err, out, want)
 		}
 	}
