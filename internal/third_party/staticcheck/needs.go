@@ -4,7 +4,9 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
+	"golang.org/x/tools/go/cfg"
 	xtypeutil "golang.org/x/tools/go/types/typeutil"
 	"honnef.co/go/tools/analysis/facts/purity"
 	"honnef.co/go/tools/staticcheck/sa1023"
@@ -35,12 +37,7 @@ func init() {
 	buildir.NeedsCallers(sa1025.Analyzer, "(*time.Timer).Reset")
 	buildir.Needs(sa2003.Analyzer, defersLock)
 	buildir.Needs(sa4005.Analyzer, setsField)
-	buildir.Needs(sa4008.Analyzer, func(f *buildir.Func) (bool, func(ast.Node) bool) {
-		return false, func(n ast.Node) bool {
-			loop, ok := n.(*ast.ForStmt)
-			return ok && mayNotCount(f, loop)
-		}
-	})
+	buildir.Needs(sa4008.Analyzer, mayNotCount)
 	buildir.NeedsCallers(sa4012.Analyzer, "math.NaN")
 	buildir.Needs(sa4017.Analyzer, dropsResult)
 	buildir.Needs(sa5000.Analyzer, setsNilMap)
@@ -122,56 +119,110 @@ func eachSet(f func(ast.Expr) bool) func(ast.Node) bool {
 // mayNotCount is of SA4008, which looks at loops with a variable that is set, compared
 // and counted up. What the comparison reads changes when the loop goes on after its body,
 // and then the check has nothing to report.
-func mayNotCount(f *buildir.Func, loop *ast.ForStmt) bool {
-	init, ok := loop.Init.(*ast.AssignStmt)
-	if !ok || len(init.Lhs) != 1 {
+func mayNotCount(f *buildir.Func) (bool, func(ast.Node) bool) {
+	var (
+		loops []*ast.ForStmt // those that count what they compare
+		lits  []*ast.FuncLit
+	)
+	return false, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case nil:
+			return len(loops) > 0 && !goOn(f, lits, loops)
+		case *ast.FuncLit:
+			lits = append(lits, n)
+		case *ast.ForStmt:
+			init, ok := n.Init.(*ast.AssignStmt)
+			if !ok || len(init.Lhs) != 1 {
+				return false
+			}
+			cond, ok := n.Cond.(*ast.BinaryExpr)
+			if !ok {
+				return false
+			}
+			x, ok := cond.X.(*ast.Ident)
+			if !ok {
+				return false
+			}
+			post, ok := n.Post.(*ast.IncDecStmt)
+			if !ok {
+				return false
+			}
+			counts, ok := ast.Unparen(post.X).(*ast.Ident)
+			if !ok || f.Info.ObjectOf(counts) != f.Info.ObjectOf(x) {
+				return true
+			}
+			loops = append(loops, n)
+		}
 		return false
 	}
-	cond, ok := loop.Cond.(*ast.BinaryExpr)
-	if !ok {
-		return false
-	}
-	x, ok := cond.X.(*ast.Ident)
-	if !ok {
-		return false
-	}
-	post, ok := loop.Post.(*ast.IncDecStmt)
-	if !ok {
-		return false
-	}
-	counts, ok := ast.Unparen(post.X).(*ast.Ident)
-	return !ok || f.Info.ObjectOf(counts) != f.Info.ObjectOf(x) || mayLeave(f, loop.Body.List)
 }
 
-// mayLeave reports whether the end of some statements may be out of reach.
-func mayLeave(f *buildir.Func, stmts []ast.Stmt) bool {
-	for _, s := range stmts {
-		switch s := s.(type) {
-		case *ast.AssignStmt, *ast.IncDecStmt, *ast.DeclStmt, *ast.EmptyStmt, *ast.SendStmt, *ast.DeferStmt, *ast.GoStmt, *ast.RangeStmt:
-		case *ast.ExprStmt:
-			call, ok := ast.Unparen(s.X).(*ast.CallExpr)
-			if !ok {
-				continue // it receives from a channel
+// goOn reports whether each of the loops surely gets from its body to its post statement.
+func goOn(f *buildir.Func, lits []*ast.FuncLit, loops []*ast.ForStmt) bool {
+	on := 0
+	known := eachBlock(f, lits, func(b *cfg.Block) bool {
+		if !b.Live {
+			return true
+		}
+		if loop, ok := b.Stmt.(*ast.ForStmt); ok && b.Kind == cfg.KindForPost && slices.Contains(loops, loop) {
+			on++
+		}
+		return !stopsUnseen(f, b, func(n ast.Node) bool {
+			return slices.ContainsFunc(loops, func(l *ast.ForStmt) bool { return l.Pos() <= n.Pos() && n.Pos() < l.End() })
+		})
+	})
+	return known && on == len(loops)
+}
+
+// eachBlock calls visit for the blocks of the control flow graphs of a function and of the
+// literals in it, until visit returns false. It reports whether it went through all.
+func eachBlock(f *buildir.Func, lits []*ast.FuncLit, visit func(*cfg.Block) bool) bool {
+	each := func(g *cfg.CFG) bool {
+		if g == nil {
+			return false // ctrlflow makes none for the functions that it knows by name
+		}
+		for _, b := range g.Blocks {
+			if !visit(b) {
+				return false
 			}
-			if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok && id.Name == "panic" {
-				return true
+		}
+		return true
+	}
+	if !each(f.CFGs.FuncDecl(f.Decl)) {
+		return false
+	}
+	for _, lit := range lits {
+		if !each(f.CFGs.FuncLit(lit)) {
+			return false
+		}
+	}
+	return true
+}
+
+// stopsUnseen reports whether a block may go on in the control flow graph where it ends in
+// the IR: the graph sees a call that never returns only when it is a statement, and the IR
+// sees it in any expression. Only the nodes for which in returns true count.
+func stopsUnseen(f *buildir.Func, b *cfg.Block, in func(ast.Node) bool) bool {
+	for i, n := range b.Nodes {
+		if i == len(b.Nodes)-1 && len(b.Succs) == 0 || !in(n) {
+			continue
+		}
+		found := false
+		ast.Inspect(n, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.Ident:
+				switch obj := f.Info.Uses[n].(type) {
+				case *types.Func:
+					found = found || f.NoReturn(obj)
+				case *types.Builtin:
+					found = found || obj.Name() == "panic"
+				}
 			}
-			if fn := xtypeutil.StaticCallee(f.Info, call); fn != nil && f.CFGs.NoReturn(fn) {
-				return true
-			}
-		case *ast.BlockStmt:
-			if mayLeave(f, s.List) {
-				return true
-			}
-		case *ast.IfStmt:
-			if s.Else != nil && mayLeave(f, s.Body.List) && mayLeave(f, []ast.Stmt{s.Else}) {
-				return true
-			}
-		case *ast.ForStmt:
-			if s.Cond == nil {
-				return true
-			}
-		default:
+			return !found
+		})
+		if found {
 			return true
 		}
 	}
@@ -190,6 +241,14 @@ func setsNilMap(f *buildir.Func) (bool, func(ast.Node) bool) {
 		return ok
 	}
 	sets, isNil := false, false
+	// toNil notes that a nil becomes a value of the type of to. The type that go/types has
+	// for the nil itself is untyped.
+	toNil := func(to, e ast.Expr) {
+		if id, ok := ast.Unparen(e).(*ast.Ident); ok && isMap(to) {
+			_, ok := f.Info.Uses[id].(*types.Nil)
+			isNil = isNil || ok
+		}
+	}
 	set := eachSet(func(e ast.Expr) bool {
 		i, ok := e.(*ast.IndexExpr)
 		if !ok || !isMap(i.X) {
@@ -211,13 +270,22 @@ func setsNilMap(f *buildir.Func) (bool, func(ast.Node) bool) {
 		switch n := n.(type) {
 		case nil:
 			return sets && isNil
-		case *ast.Ident:
-			if _, ok := f.Info.Uses[n].(*types.Nil); ok && isMap(n) {
-				isNil = true
+		case *ast.CallExpr:
+			if len(n.Args) == 1 && f.Info.Types[n.Fun].IsType() {
+				toNil(n.Fun, n.Args[0])
+			}
+		case *ast.AssignStmt:
+			if len(n.Lhs) == len(n.Rhs) {
+				for i, r := range n.Rhs {
+					toNil(n.Lhs[i], r)
+				}
 			}
 		case *ast.ValueSpec:
 			if len(n.Values) == 0 && isMap(n.Type) {
 				isNil = true
+			}
+			for _, v := range n.Values {
+				toNil(n.Names[0], v)
 			}
 		case *ast.FuncType:
 			if n.Results != nil {
@@ -235,8 +303,7 @@ func setsNilMap(f *buildir.Func) (bool, func(ast.Node) bool) {
 // dropsResult is of SA4017, which looks for calls of pure functions whose result nothing
 // in the IR refers to: one that is a statement or is assigned to _, but also one that is
 // assigned to a variable that is not read before it is set again. A variable counts as
-// read when it is set once and appears anywhere but where the IR may not refer to it. So
-// one that is only read in code that is never reached is missed.
+// read when it is set once and appears anywhere but where the IR may not refer to it.
 func dropsResult(f *buildir.Func) (bool, func(ast.Node) bool) {
 	pure := false // the function refers to one that may be pure
 	return false, func(n ast.Node) bool {
@@ -262,6 +329,7 @@ func resultsDropped(f *buildir.Func) func(ast.Node) bool {
 		sets     = map[*types.Var]int{}
 		reads    = map[*types.Var]int{}
 		assigns  []*types.Var
+		lits     []*ast.FuncLit
 		mayBeOne = func(call *ast.CallExpr) bool {
 			fn := xtypeutil.StaticCallee(f.Info, call)
 			if fn == nil {
@@ -298,6 +366,17 @@ func resultsDropped(f *buildir.Func) func(ast.Node) bool {
 		return false
 	}
 	unread := func(v *types.Var) { reads[v]-- }
+	// unreadIn is for what the IR has nothing of.
+	unreadIn := func(n ast.Node) {
+		ast.Inspect(n, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				if v, ok := f.Info.Uses[id].(*types.Var); ok {
+					unread(v)
+				}
+			}
+			return true
+		})
+	}
 	drop := func(e ast.Expr) { found = calls(e, unread) || found }
 	assign := func(lhs, rhs ast.Expr) {
 		id, ok := ast.Unparen(lhs).(*ast.Ident)
@@ -337,20 +416,38 @@ func resultsDropped(f *buildir.Func) func(ast.Node) bool {
 	return func(n ast.Node) bool {
 		switch n := n.(type) {
 		case nil:
+			if !found && len(assigns) > 0 {
+				found = !eachBlock(f, lits, func(b *cfg.Block) bool {
+					if b.Live {
+						return !stopsUnseen(f, b, func(ast.Node) bool { return true })
+					}
+					for _, n := range b.Nodes {
+						unreadIn(n)
+					}
+					return true
+				})
+			}
 			for _, v := range assigns {
 				found = found || sets[v] != 1 || reads[v] <= 0
 			}
 			return found || values && dynamic
+		case *ast.FuncLit:
+			lits = append(lits, n)
 		case *ast.Ident:
 			switch obj := f.Info.Uses[n].(type) {
 			case *types.Var:
 				reads[obj]++
 			case *types.Func:
 				values = values || !called[n] && purity.MayBePure(obj)
+				// Nothing after a call that never returns can refer to its result.
+				found = found || f.NoReturn(obj) && purity.MayBePure(obj)
 			}
 		case *ast.CallExpr:
 			if id := calledName(n); id != nil {
 				called[id] = true
+			}
+			if f.Info.Types[n].Value != nil {
+				unreadIn(n) // as in len of an array
 			}
 		case *ast.ExprStmt:
 			drop(n.X)
@@ -391,7 +488,7 @@ func resultsDropped(f *buildir.Func) func(ast.Node) bool {
 			drop(n.X) // only the length of an array matters
 		// Without code in the branches, no branch is left in the IR.
 		case *ast.IfStmt:
-			if empty(n.Body) && (n.Else == nil || empty(n.Else)) {
+			if empty(n.Body) && empty(n.Else) {
 				drop(n.Cond)
 			}
 		case *ast.ForStmt:
@@ -401,11 +498,13 @@ func resultsDropped(f *buildir.Func) func(ast.Node) bool {
 		case *ast.SwitchStmt:
 			if n.Tag != nil {
 				drop(n.Tag)
-				break
+				if f.Info.Types[n.Tag].Value == nil {
+					break
+				}
 			}
 			for _, c := range n.Body.List {
-				if c := c.(*ast.CaseClause); empty(&ast.BlockStmt{List: c.Body}) {
-					for _, e := range c.List {
+				if empty(c) {
+					for _, e := range c.(*ast.CaseClause).List {
 						drop(e)
 					}
 				}
@@ -433,24 +532,30 @@ func calledName(call *ast.CallExpr) *ast.Ident {
 	return nil
 }
 
-// empty reports whether a statement does nothing but maybe jump.
+// empty reports whether the IR may have nothing of a statement but a jump.
 func empty(s ast.Stmt) bool {
+	all := func(l []ast.Stmt) bool { return !slices.ContainsFunc(l, func(s ast.Stmt) bool { return !empty(s) }) }
 	switch s := s.(type) {
-	case *ast.EmptyStmt, *ast.BranchStmt, *ast.DeclStmt:
+	case nil, *ast.EmptyStmt, *ast.BranchStmt, *ast.DeclStmt:
 		return true
 	case *ast.ReturnStmt:
 		return len(s.Results) == 0
 	case *ast.LabeledStmt:
 		return empty(s.Stmt)
 	case *ast.BlockStmt:
-		for _, s := range s.List {
-			if !empty(s) {
-				return false
-			}
-		}
-		return true
+		return all(s.List)
 	case *ast.IfStmt:
-		return s.Init == nil && empty(s.Body) && (s.Else == nil || empty(s.Else))
+		return s.Init == nil && empty(s.Body) && empty(s.Else)
+	case *ast.ForStmt:
+		return s.Init == nil && s.Cond == nil && empty(s.Body)
+	case *ast.SwitchStmt:
+		return s.Init == nil && empty(s.Body)
+	case *ast.SelectStmt:
+		return empty(s.Body)
+	case *ast.CaseClause:
+		return all(s.Body)
+	case *ast.CommClause:
+		return s.Comm == nil && all(s.Body)
 	}
 	return false
 }
