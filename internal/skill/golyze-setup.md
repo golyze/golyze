@@ -38,9 +38,11 @@ Send one message with these points, each with what you would write or run. Leave
 
   | With | Write or run |
   |---|---|
-  | mise | `mise use --pin github:golyze/golyze` |
+  | mise | `mise use --pin github:golyze/golyze@<version>` |
   | Nix | the flake input `github:golyze/golyze/nix`, and its `packages.<system>.default` |
   | Homebrew | `brew "golyze/tap/golyze"` in the `Brewfile` |
+
+  The team and CI need the version that writes the record, since another one can report what is recorded. For mise, `<version>` is what `golyze version` prints, such as `v0.0.13`. Without it, mise takes an older release for a day after a new one. Nix and Homebrew give the latest release. When that is not what `golyze version` prints, or when it prints no release, as with `(devel)` or `v0.0.14-0.20261231081525-f2c10e24564e`, propose to record with the release that the team gets. For mise, leave out `@<version>` when you run no release.
 
   Do not propose `go install` or `go get -tool`: neither builds golyze, because its `go.mod` has a `replace`. In CI, propose a step for pull requests that runs `golyze run --new="origin/$GITHUB_BASE_REF"` where `golyze init` printed `golyze run`. It needs the whole history, which is `fetch-depth: 0` for `actions/checkout`.
 - **The skill that has agents run golyze:** for the agents that the repository has files of, and once when their skill directories are the same one. With a `skills-lock.json`, that is `npx skills add golyze/golyze --skill golyze --agent claude-code --yes`. Otherwise it is `gh skill install golyze/golyze golyze --agent claude-code`. For `.agents`, which Codex, Cursor, Gemini CLI and others read, the agent is `codex`.
@@ -56,8 +58,9 @@ End with the question which of these to do. Then stop, and wait for the answer.
 
 1. Add the option `allow` first, so that the comments do not get into the record.
 2. Fix what was agreed on.
-3. Record the rest with `golyze baseline update`, as `golyze init` printed it. It compares with a commit, and refuses findings in code that is not on the default branch yet: tell the user about those, and do not run `golyze baseline update --base <commit>` to get around it. In a repository without a commit, ask the user to commit the code first.
-4. Do the other points. When a command fails, say so and go on with the next point. Do not write by hand what the command would have installed.
-5. Run `golyze run` for the modules that you recorded. It has to pass.
+3. Install golyze for the team, when that was agreed on. From here on, run the golyze that the team gets: after `mise use`, that is `mise exec -- golyze` in place of `golyze`.
+4. Record the rest with `golyze baseline update`, as `golyze init` printed it. It compares with a commit, and refuses findings in code that is not on the default branch yet: tell the user about those, and do not run `golyze baseline update --base <commit>` to get around it. In a repository without a commit, ask the user to commit the code first.
+5. Do the other points. When a command fails, say so and go on with the next point. Do not write by hand what the command would have installed.
+6. Run `golyze run` for the modules that you recorded. It has to pass.
 
 Do not commit unless the user asked for it. Tell them what you changed, what is left, and to commit `.golyze.yaml` and the `.golyze` directories with the rest.

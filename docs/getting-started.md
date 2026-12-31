@@ -18,7 +18,7 @@ brew install golyze/tap/golyze
 mise use --pin github:golyze/golyze
 ```
 
-This writes the version to `mise.toml`. Commit the file, and your team and CI get the same one. By default, mise waits a day before it offers a new release.
+This writes the version to `mise.toml`. Commit the file, and your team and CI get the same one. By default, mise waits a day before it offers a new release. When you have recorded findings with a golyze from elsewhere, pin the version that `golyze version` prints, as in `mise use --pin github:golyze/golyze@v0.0.13`: an older one can fail on that record.
 
 ### Nix
 
