@@ -433,22 +433,16 @@ type listedPackage struct {
 // flags returns what go build in dir needs for the rules in the packages mods, and
 // its environment. golyze is golyze's go.mod.
 func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []string) (flags, flagEnv []string, err error) {
-	var wg sync.WaitGroup
-	var lists [2][]listedPackage
-	var errs [2]error
-	env = slices.Clip(env)
-	for i, env := range [][]string{env, append(env, "CGO_ENABLED=0")} {
-		wg.Go(func() { lists[i], errs[i] = listPackages(dir, mods, env) })
-	}
-	wg.Wait()
-	if err := errors.Join(errs[:]...); err != nil {
+	list, cgo, err := listWithCgo(dir, mods, env)
+	if err != nil {
 		return nil, nil, err
 	}
+	env = slices.Clip(env)
 	// -v prints what is compiled.
 	flags = append(slices.Clone(PrebuiltFlags), "-v")
 	shared := sharedModules(golyze)
 	dirs := map[string]string{} // of the modules that are not shared
-	for _, l := range lists[0] {
+	for _, l := range list {
 		if l.Module != nil && (!shared[l.Module.Path] || l.Module.Replace != nil) {
 			dirs[l.Module.Path] = l.Module.Dir
 		}
@@ -474,7 +468,7 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 	}
 	flags = append(flags, ldflags)
 	flagEnv = append(env, "GOCACHE="+p.objects, "GOCACHEPROG=")
-	if sameFiles(lists[0], lists[1]) {
+	if !cgo {
 		// The archive has the standard library without cgo. With it, the go command
 		// compiles net and what imports it. The rules must not notice.
 		flagEnv = append(flagEnv, "CGO_ENABLED=0")
@@ -482,7 +476,22 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 	return flags, flagEnv, nil
 }
 
-// listPackages lists the packages outside the standard library that pkgs need.
+// listWithCgo lists the packages outside the standard library that pkgs need, and
+// reports whether they need cgo: without it, the go command selects other files.
+func listWithCgo(dir string, pkgs, env []string) (list []listedPackage, cgo bool, err error) {
+	var wg sync.WaitGroup
+	var lists [2][]listedPackage
+	var errs [2]error
+	env = slices.Clip(env)
+	for i, env := range [][]string{env, append(env, "CGO_ENABLED=0")} {
+		wg.Go(func() { lists[i], errs[i] = listPackages(dir, pkgs, env) })
+	}
+	wg.Wait()
+	return lists[0], !sameFiles(lists[0], lists[1]), errors.Join(errs[:]...)
+}
+
+// listPackages lists the packages that pkgs need, without those of the standard library
+// except plugin, which does nothing without cgo.
 func listPackages(dir string, pkgs, env []string) ([]listedPackage, error) {
 	out, err := gocmd.In{Dir: dir, Env: env}.Output(context.Background(), append([]string{"list", "-e", "-deps", "-json=ImportPath,Standard,GoFiles,CgoFiles,Module"}, pkgs...)...)
 	if err != nil {
@@ -494,7 +503,7 @@ func listPackages(dir string, pkgs, env []string) ([]listedPackage, error) {
 		if err := dec.Decode(&l); err != nil {
 			return nil, err
 		}
-		if !l.Standard {
+		if !l.Standard || l.ImportPath == "plugin" {
 			list = append(list, l)
 		}
 	}
