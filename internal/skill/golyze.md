@@ -86,7 +86,7 @@ Never turn off a rule whose name starts with `golyze/` to get past a finding. On
 
 ## The record of old findings
 
-`.golyze/baseline/` has the findings that were there before, which `golyze run` does not show. `golyze baseline` lists how many are left. Make the record match the code with this command, which you can run without asking:
+`.golyze/baseline/` has the findings that were there before, which `golyze run` does not show. `golyze baseline` lists how many are left. When it ends with `1 recorded finding is gone; run: ...`, run that command and list again, since code that was renamed or moved can still have the finding. Make the record match the code with this command, which you can run without asking:
 
 ```sh
 golyze baseline update

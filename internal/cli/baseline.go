@@ -16,6 +16,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
@@ -127,6 +128,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			return fail(err)
 		}
 		writeMisnamed(inv.stderr, lookup, packageDirs(res), relativeTo(dir))
+		absent := changed.NewLeftOutFiles()
 		var lefts []*baselineLeft
 		for _, m := range res.ModuleDirs {
 			reached := slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, m) })
@@ -145,7 +147,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			if err != nil {
 				return fail(err)
 			}
-			left := &baselineLeft{res: res, module: m, record: record}
+			left := &baselineLeft{res: res, module: m, record: record, absent: absent}
 			if len(inv.args) > 0 {
 				left.targets = targets
 			}
@@ -165,15 +167,6 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		totals, directories := map[row]int{}, map[row]int{}
 		for _, l := range lefts {
-			older := 0
-			for e, n := range l.record.Violations {
-				if e.Older() {
-					older += n
-				}
-			}
-			if older > 0 {
-				writeOlder(inv.stderr, older, baseline.CommandIn(dir, l.module, baseline.UpdateCommand))
-			}
 			counts, err := l.counts()
 			if err != nil {
 				return fail(err)
@@ -193,12 +186,27 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			}
 			l.left = counts
 		}
-		if *findings {
-			writeFindings(inv.stdout, lefts, relativeTo(dir))
-		} else if len(only) == 1 {
-			writeNumbers(inv.stdout, directories)
-		} else {
-			writeNumbers(inv.stdout, totals)
+		records := map[string]*baseline.Record{}
+		for _, l := range lefts {
+			whole := slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, l.module) })
+			records[l.module] = l.comparable(only, whole)
+		}
+		o.Absent = absent
+		if err := res.CompareWith(records, o); err != nil {
+			return fail(err)
+		}
+		var gone strings.Builder
+		if len(res.OfBaseline.Fewer) > 0 {
+			updates := &updateCommands{dir: dir, config: *cfgPath, rules: only, tags: res.Tags}
+			writeFewer(&gone, res.OfBaseline, updates, renamedFiles(res), true)
+		}
+		switch {
+		case *findings:
+			writeFindings(inv.stdout, lefts, relativeTo(dir), gone.String())
+		case len(only) == 1:
+			writeNumbers(inv.stdout, directories, gone.String())
+		default:
+			writeNumbers(inv.stdout, totals, gone.String())
 		}
 		noteLeftOut(res.Issues, res.Tags, shownFrom(dir), tagsForRun(res, shownFrom(dir)))
 		return unrecorded{res}.writeUnrecordable(inv.stderr, relativeTo(dir))
@@ -258,6 +266,7 @@ type baselineLeft struct {
 	module  string
 	record  *baseline.Record
 	targets *engine.Targets // nil for all
+	absent  engine.AbsentFiles
 	// covered are the findings that the targets cover, once counts has run.
 	covered []report.Issue
 	// left is what of counts is listed.
@@ -311,7 +320,7 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 				continue
 			}
 		}
-		if there[e] < n && (l.isOff(e.Rule) || missing(e)) {
+		if there[e] < n && (l.isOff(e.Rule) || missing(e) || l.absent.Absent(l.module, e)) {
 			ok := true
 			if l.targets != nil {
 				var err error
@@ -332,6 +341,27 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 	return out, nil
 }
 
+// comparable returns the record with what the run can compare with the code: of the rules
+// in only, unless that is nil, and of a module that it did not lint as a whole, of the
+// packages that it linted or that are gone. The targets do not count, since a finding
+// can have moved out of them.
+func (l *baselineLeft) comparable(only []string, whole bool) *baseline.Record {
+	out := *l.record
+	out.Violations = maps.Clone(out.Violations)
+	unseen := map[string]bool{}
+	maps.DeleteFunc(out.Violations, func(e baseline.Entry, _ int) bool {
+		if only != nil && !slices.Contains(only, e.Rule) {
+			return true
+		}
+		if _, known := unseen[e.Dir]; !whole && !known {
+			unseen[e.Dir] = !slices.Contains(l.res.Packages[l.module], filepath.Join(l.module, filepath.FromSlash(e.Dir))) &&
+				len(baseline.ReadSource(l.module, e.Dir).Files) > 0
+		}
+		return unseen[e.Dir]
+	})
+	return &out
+}
+
 // coversEntry reports whether the targets have the package of an entry. A target
 // that is a file stands for its package, and the package may have no file that
 // the build takes.
@@ -348,8 +378,8 @@ func (l *baselineLeft) coversEntry(e baseline.Entry) (bool, error) {
 
 // writeFindings lists the findings of the entries that are left of each module.
 // Where the code has more than the record, nothing tells which are the old ones,
-// so it lists them all.
-func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) {
+// so it lists them all. gone is what writeFewer says.
+func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string, gone string) {
 	var found []report.Issue
 	unseen, off, noPremise, ignored := 0, 0, 0, 0
 	for _, l := range lefts {
@@ -379,7 +409,10 @@ func writeFindings(w io.Writer, lefts []*baselineLeft, rel func(string) string) 
 	if ignored > 0 {
 		line += fmt.Sprintf("; %d more in the record in ignored files", ignored)
 	}
-	fmt.Fprintln(w, line)
+	if len(found)+unseen+off+noPremise+ignored > 0 || gone == "" {
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprint(w, gone)
 }
 
 // byDirectory adds up the entries in each directory directly below from, by the
@@ -414,9 +447,10 @@ type row struct{ name, note string }
 
 const offNote, premiseNote, ignoredNote = " (off)", " (premise)", " (ignored)"
 
-// writeNumbers lists the numbers, the largest first.
-func writeNumbers(w io.Writer, numbers map[row]int) {
-	if len(numbers) == 0 {
+// writeNumbers lists the numbers, the largest first, and then gone, which is what
+// writeFewer says.
+func writeNumbers(w io.Writer, numbers map[row]int, gone string) {
+	if len(numbers) == 0 && gone == "" {
 		fmt.Fprintln(w, "no recorded violations")
 		return
 	}
@@ -429,6 +463,7 @@ func writeNumbers(w io.Writer, numbers map[row]int) {
 	for _, r := range rows {
 		fmt.Fprintf(w, "%-*s  %*d%s\n", wide, escape.Text(r.name), digits, numbers[r], r.note)
 	}
+	fmt.Fprint(w, gone)
 }
 
 // rulesFlag declares --rules, which adds the rule IDs of its value to rules.

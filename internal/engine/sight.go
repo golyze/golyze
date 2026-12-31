@@ -212,6 +212,17 @@ func (r *Result) StillEntryOf(is report.Issue, dir string) (baseline.Entry, bool
 	return e, ok && module == dir
 }
 
+// CompareWith sets OfBaseline by the records of some of the modules, as a run with
+// Options.Baseline and Options.Fewer does by all. o are the options of this run, which
+// needs Compare and Fresh and has to cover the entries of the records.
+func (r *Result) CompareWith(records map[string]*baseline.Record, o Options) (err error) {
+	b := baselines(records)
+	_, _, renamed := b.hide(r.Issues, r.Issues, o.absent)
+	r.OfBaseline = OfBaseline{Renamed: b.at(renamed, r.Issues), Fewer: b.fewer(r.Issues, func() *sight { return r.sight }, o.absent)}
+	r.OfBaseline.Beside, err = r.buildsBeside(o)
+	return err
+}
+
 // Missing tells of the entries of the module in dir, one of ModuleDirs, whether the
 // run could have left out findings of them that are in the code. The run needs
 // Options.Fresh.

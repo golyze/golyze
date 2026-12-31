@@ -1021,8 +1021,9 @@ func (u *moduleUpdate) changes() (more, fewer, moved baseline.Counts) {
 // change edited, removed or moved. renamed is that of renamedFiles: without the settings of
 // one, a second command would take a renamed declaration out of the record and not put it
 // back. What is gone in this build can still be there in another one, and nothing here tells
-// the two apart.
-func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, renamed map[string][]string) {
+// the two apart. all is for a list of the record: it also tells of what the command leaves
+// in it, and of what it takes out without the code before the change.
+func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, renamed map[string][]string, all bool) {
 	for _, module := range slices.Sorted(maps.Keys(of.Fewer)) {
 		record, err := baseline.Load(module)
 		if err != nil {
@@ -1030,10 +1031,10 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 		}
 		update := updates.in(module)
 		edits, known := update.edits()
-		if !known {
+		if !known && !all {
 			continue
 		}
-		n, older, elsewhere := 0, 0, 0
+		n, older, elsewhere, kept := 0, 0, 0, 0
 		var other load.OtherBuild
 		files := slices.Clone(renamed[module])
 		for _, entry := range slices.Sorted(maps.Keys(of.Fewer[module])) {
@@ -1052,6 +1053,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 				if edits != nil {
 					left = edits.Left(module, e, recorded, left)
 				}
+				kept += left - (recorded - less)
 				if left == recorded {
 					continue
 				}
@@ -1064,6 +1066,13 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 					}
 				}
 			}
+		}
+		if all && kept > 0 {
+			are, them := "are", "them"
+			if kept == 1 {
+				are, them = "is", "it"
+			}
+			fmt.Fprintf(w, "%s %s gone from code that this change did not edit, so %s keeps %s; there is nothing to do\n", count(kept, "recorded finding"), are, baseline.UpdateCommand, them)
 		}
 		if older == 0 && n == 0 {
 			continue

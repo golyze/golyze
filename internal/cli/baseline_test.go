@@ -368,14 +368,14 @@ func TestBaselineLists(t *testing.T) {
 
 	// What is fixed is not left, and what golyze cannot see is as it was recorded.
 	put(t, map[string]string{"a.go": "package m\n", "p/p.go": in("p") + "\nfunc C() {\n\terrors.New(\"d\")\n}\n", ".golyze.yaml": dropped + "  local/f: off\n"})
-	want("local/f             11 (off)\ngovet/unusedresult   9\n")
-	want("0 recorded findings; 11 more in the record where the rule is off\n", "--findings", "--rules", "local/f")
+	want("local/f             11 (off)\ngovet/unusedresult   9\n4 recorded findings are gone; run: golyze baseline update\n")
+	want("0 recorded findings; 11 more in the record where the rule is off\n2 recorded findings are gone; run: golyze baseline update --rules local/f\n", "--findings", "--rules", "local/f")
 	// One that the change adds in another function is not recorded.
 	if _, stdout, _ := run("baseline", "--findings"); strings.Contains(stdout, "p/p.go:16") || !strings.Contains(stdout, "\n9 recorded findings; 11 more in the record where") {
 		t.Errorf("--findings lists\n%s", stdout)
 	}
 	put(t, map[string]string{"p/x/y/y.go": in("y") + "\nvar x int = \"\"\n"})
-	if code, stdout, stderr := run("baseline"); code != 1 || !strings.HasSuffix(stdout, "govet/unusedresult   9\n") || !strings.Contains(stderr, "p/x/y/y.go:14:") {
+	if code, stdout, stderr := run("baseline"); code != 1 || !strings.Contains(stdout, "govet/unusedresult   9\n") || !strings.Contains(stderr, "p/x/y/y.go:14:") {
 		t.Errorf("a type error: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 
