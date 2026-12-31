@@ -70,8 +70,8 @@ func (b *intoBuild) asItWas(found, old *findings) *findings {
 		if !ok {
 			continue
 		}
-		if decl, ok := strings.CutSuffix(is.Place.Decl, baseline.FileMark+filepath.Base(name)); ok {
-			is.Place.Decl = decl + baseline.FileMark + filepath.Base(to)
+		if decl, ok := strings.CutSuffix(is.Place.Decl, baseline.OfFile(name)); ok {
+			is.Place.Decl = decl + baseline.OfFile(to)
 		}
 		rename(&is.Pos.Filename)
 		rename(&is.Source.Filename)

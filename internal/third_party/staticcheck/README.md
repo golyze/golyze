@@ -29,6 +29,7 @@ The version, and the files that differ from upstream, are in
 
 `go test ./internal/third_party/staticcheck` runs the upstream test data of
 each copy and of every check on the IR; `go test ./internal/third_party/staticcheck/buildir`
-compares the facts of a generated file with and without its bodies. The upstream test data runs with
-only the functions that the check says it needs, so a condition in `needs.go` that no longer fits a new version of the check fails there. Update a copy by taking the upstream file
+compares the facts of a generated file with and without its bodies. `TestNeedsKeepFindings` runs each
+check with a condition in `needs.go` on the IR of all functions, over the upstream test data of every check and
+`testdata/needs`, and fails for a finding in a function that the condition leaves out. Update a copy by taking the upstream file
 again and reapplying the lines marked `golyze:`.

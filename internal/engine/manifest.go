@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
@@ -55,6 +56,10 @@ type manifest struct {
 	// which no stamp of Files or Dirs covers.
 	CHeaders  []load.Header
 	PkgConfig []load.PkgConfig
+	// Programs are not in Files: another one can come to a name in PATH.
+	Programs programs
+	// samePrograms reports whether they hold, and looks once.
+	samePrograms func() bool
 	// Views are those of the scope.
 	Views []config.View
 	// SkippedUnread: the run passed over a file or a target that another one,
@@ -89,6 +94,7 @@ func readManifest(store *cache.Store, k cache.Key) *manifest {
 	if gob.NewDecoder(bytes.NewReader(b)).Decode(&m) != nil {
 		return nil
 	}
+	m.samePrograms = sync.OnceValue(m.Programs.hold)
 	return &m
 }
 
@@ -101,8 +107,9 @@ func (m *manifest) unchanged() bool {
 	// Beside the stamps, since each answer takes a process.
 	pkgConfig := make(chan bool, 1)
 	go func() { pkgConfig <- load.SamePkgConfig(m.PkgConfig) }()
+	go m.samePrograms()
 	return m.sameCacheDir() && m.unchangedAmong(m.Files, m.Dirs) && m.unchangedAmong(m.RecordFiles, m.RecordDirs) &&
-		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() }) && load.SameHeaders(m.CHeaders) && <-pkgConfig
+		!slices.ContainsFunc(m.Views, func(v config.View) bool { return !v.Holds() }) && load.SameHeaders(m.CHeaders) && m.samePrograms() && <-pkgConfig
 }
 
 func (m *manifest) sameCacheDir() bool {
