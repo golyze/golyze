@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -87,6 +88,22 @@ func TestGoRefusal(t *testing.T) {
 				"b/b.go:8:3 golyze/typecheck misplaced go:embed directive", "b/b.go:9:6 golyze/typecheck missing function body",
 				"c/c.go:3:3 golyze/typecheck //go:linkname only allowed", "c/c.go:4:6 golyze/typecheck missing function body",
 				"e/x/x.go:3:6 golyze/typecheck missing function body",
+			},
+		},
+		"several files for a variable that holds one": {
+			files: map[string]string{
+				"a/a.go":      "package a\n\nimport \"embed\"\n\ntype T string\n\n//go:embed sql/*.sql\nvar a string\n\n//go:embed sql\nvar b []byte\n\n//go:embed x\n//go:embed \"y z\"\nvar c T\n\n//go:embed sql x\nvar d embed.FS\n",
+				"a/right.go":  "package a\n\nimport _ \"embed\"\n\n//go:embed x `x`\n//go:embed x\nvar e string\n\n//go:embed one\nvar f string\n\n//go:embed */1.sql\nvar g string\n",
+				"a/a_test.go": "package a\n\nimport _ \"embed\"\n\n//go:embed all:one\nvar h string\n",
+				"a/sql/1.sql": "", "a/sql/2.sql": "", "a/x": "", "a/y z": "", "a/one/1": "", "a/one/.2": "", "a/one/_3/4": "",
+				"b/b.go": "package b\n\nimport _ \"embed\"\n\n//go:embed \"x\nvar s string\n",
+			},
+			want: []string{
+				"a/a.go:11:5 golyze/typecheck invalid go:embed: multiple files for type []byte",
+				"a/a.go:15:5 golyze/typecheck invalid go:embed: multiple files for type T",
+				"a/a.go:8:5 golyze/typecheck invalid go:embed: multiple files for type string",
+				"a/a_test.go:6:5 golyze/typecheck invalid go:embed: multiple files for type string",
+				"b/b.go:5:3 golyze/typecheck invalid quoted string in //go:embed: \"x",
 			},
 		},
 		"tests that go test refuses": {
@@ -176,6 +193,31 @@ func TestGoRefusalWithCache(t *testing.T) {
 			want := slices.Sorted(slices.Values(step.want))
 			if !slices.EqualFunc(fresh, want, strings.HasPrefix) {
 				t.Fatalf("%s, %s: got %q, want %q", step.name, run, fresh, want)
+			}
+		}
+	}
+}
+
+// A file that comes or goes changes what a pattern names, not the Go files.
+func TestSecondEmbeddedFileWithCache(t *testing.T) {
+	const said = "a/a.go:6:5 golyze/typecheck invalid go:embed: multiple files for type string"
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  govet/assign: error\n",
+		"a/a.go":       "package a\n\nimport _ \"embed\"\n\n//go:embed sql/*.sql\nvar S string\n",
+		"a/sql/1.sql":  "",
+	})
+	second := filepath.Join(dir, "a", "sql", "2.sql")
+	for _, want := range [][]string{nil, {said}, nil} {
+		if want != nil {
+			writeTree(t, dir, map[string]string{"a/sql/2.sql": ""})
+		} else if err := os.RemoveAll(second); err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range []string{"after the edit", "without a change"} {
+			if fresh, _ := cachetest.Check(t, run, cacheDir, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) }); !slices.Equal(fresh, want) {
+				t.Errorf("%s: got %q, want %q", run, fresh, want)
 			}
 		}
 	}
