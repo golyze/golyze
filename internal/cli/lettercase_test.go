@@ -60,8 +60,7 @@ func TestRunNewAfterAnotherLetterCase(t *testing.T) {
 	renameTo(t, "lib/lib.go", "lib/LIB.go")
 	renameTo(t, "lib", "tmp", "Lib")
 	wantSinceHead(t, 1, "Lib/LIB.go:12 govet/unusedresult\n"+
-		uncovered+inOld("1 finding", "govet/unusedresult 1", "golyze baseline update")+
-		"1 recorded finding is gone; run: golyze baseline update\n"+
+		uncovered+inOldElsewhere("1 finding", "govet/unusedresult 1")+
 		"1 new since HEAD (1 existing not shown)\n")
 }
 
