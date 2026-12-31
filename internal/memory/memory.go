@@ -19,7 +19,8 @@ import (
 	"time"
 )
 
-// Limit is what a run starts with, and may always use.
+// Limit is what a run starts with, and may always use, unless it is a process of a run in
+// a container (see keeper.least).
 const Limit = 3 << 30
 
 const (
@@ -27,6 +28,8 @@ const (
 	often = 0.3
 	// long is how long a process runs before it is worth a line that it was slow.
 	long = 5 * time.Second
+	// spare is what a process that waits may take at least, such as to read a result.
+	spare = 128 << 20
 	// maximumEnv tells a process that golyze starts how far it may go, in bytes.
 	maximumEnv = "GOLYZE_INTERNAL_MEMORY"
 )
@@ -80,29 +83,43 @@ type keeper struct {
 	limit, maximum int64
 	// whole is the maximum of a process that lints alone.
 	whole int64
+	// least is what each process gets when several share the maximum. A machine can do
+	// with more than half of its memory; a container kills what goes past its limit.
+	least int64
 	last  sample
 	// hot counts the collections in a row that took too much.
 	hot int
 }
 
-// collected takes note of a collection, and returns the limit when it raised it, or 0.
-func (k *keeper) collected(s sample) int64 {
+// set changes the limit. The caller has the lock, so that what the runtime has is what the
+// last call set.
+func (k *keeper) set(limit int64) {
+	if limit == k.limit {
+		return
+	}
+	k.limit = limit
+	if k == process {
+		debug.SetMemoryLimit(limit)
+	}
+}
+
+// collected takes note of a collection, and raises the limit when it is too low.
+func (k *keeper) collected(s sample) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	busy, collecting := s.busy-k.last.busy, s.collecting-k.last.collecting
 	if k.last = s; busy <= 0 {
-		return 0 // the runtime counts at the end of a collection
+		return // the runtime counts at the end of a collection
 	}
 	if collecting <= often*busy {
 		k.hot = 0
-		return 0
+		return
 	}
 	if k.hot++; k.hot < 2 || 2*s.live <= k.limit || k.limit >= k.maximum {
-		return 0
+		return
 	}
 	k.hot = 0
-	k.limit = min(k.maximum, s.live/2*5)
-	return k.limit
+	k.set(min(k.maximum, s.live/2*5))
 }
 
 // slow says whether the process, which ran for so long, had too little memory.
@@ -119,8 +136,30 @@ func (k *keeper) slow(s sample, ran time.Duration) *Slow {
 func (k *keeper) divide(processes int) int64 {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.maximum = max(Limit, k.whole/int64(max(1, processes)))
+	k.maximum = max(k.least, k.whole/int64(max(1, processes)))
+	k.set(min(k.limit, k.maximum))
 	return k.maximum
+}
+
+// lend returns the part of the maximum for a process that lints while this one waits, and
+// what to call after it. free gives the garbage back to the system and returns what is
+// left. That takes time, so only a process with which the two could go past the maximum
+// calls it.
+func (k *keeper) lend(free func() int64) (part int64, ended func()) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	limit, maximum := k.limit, k.maximum
+	if k.limit+Limit > k.whole {
+		held := free()
+		k.set(min(k.limit, held+max(held/4, spare)))
+	}
+	k.maximum = k.limit
+	return max(k.least, k.whole/2, k.whole-k.limit), func() {
+		k.mu.Lock()
+		defer k.mu.Unlock()
+		k.maximum = maximum
+		k.set(limit)
+	}
 }
 
 var (
@@ -142,22 +181,16 @@ func Start() bool {
 	}
 	started = time.Now()
 	debug.SetGCPercent(-1)
-	debug.SetMemoryLimit(Limit)
-	k := &keeper{limit: Limit, maximum: Limit}
-	process = k
-	given, err := strconv.ParseInt(os.Getenv(maximumEnv), 10, 64)
-	if err == nil {
-		k.maximum = max(Limit, given)
-	} else {
-		k.maximum = maximumOf(machine())
+	total, cgroup, known := machine()
+	k := &keeper{least: leastOf(total, cgroup, known), whole: maximumOf(total, cgroup, known)}
+	if given, err := strconv.ParseInt(os.Getenv(maximumEnv), 10, 64); err == nil {
+		k.whole = max(k.least, given)
 	}
-	k.whole = k.maximum
+	k.limit, k.maximum = min(Limit, k.whole), k.whole
+	process = k
+	debug.SetMemoryLimit(k.limit)
 	if k.maximum > Limit {
-		afterEach(func() {
-			if limit := k.collected(read()); limit > 0 {
-				debug.SetMemoryLimit(limit)
-			}
-		})
+		afterEach(func() { k.collected(read()) })
 	}
 	return true
 }
@@ -184,6 +217,33 @@ func maximumOf(total, cgroup int64, known bool) int64 {
 		return max(Limit, cgroup/4*3)
 	}
 	return max(Limit, total/2)
+}
+
+// leastOf is keeper.least, from the same as maximumOf.
+func leastOf(total, cgroup int64, known bool) int64 {
+	if known && cgroup > 0 && cgroup < total {
+		return 0
+	}
+	return Limit
+}
+
+// Lend is for a process that lints while this one only waits for it. It returns the
+// environment that has it use what this one leaves of the memory, and what to call when it
+// has ended.
+func Lend() (env []string, ended func()) {
+	if process == nil {
+		return nil, func() {}
+	}
+	part, ended := process.lend(freed)
+	return []string{Maximum(part)}, ended
+}
+
+// freed gives the garbage back to the system, and returns what the runtime still has.
+func freed() int64 {
+	debug.FreeOSMemory()
+	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
+	metrics.Read(s)
+	return int64(s[0].Value.Uint64() - s[1].Value.Uint64())
 }
 
 // Divide shares the maximum among processes that lint at the same time, this one
