@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // goRuleModule makes a module with the Go rule local/r the working directory
@@ -307,7 +309,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 		t.Errorf("trace: %d bytes, %v", len(b), err)
 	}
 	updateWith(t, bin, "local/r: 1 more\n"+matches)
-	if out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput(); err != nil || string(out) != "golyze: pass: 0 findings in 1 package; 1 in the baseline not shown\n" {
+	if out, err := exec.Command(bin, "run", "--format", "text").CombinedOutput(); err != nil || cachetest.Untimed(string(out)) != "golyze: pass: 0 findings in 1 package; 1 in the baseline not shown\n" {
 		t.Errorf("run with a baseline: %v:\n%s", err, out)
 	}
 }
@@ -607,7 +609,7 @@ var Analyzers = []*analysis.Analyzer{
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("golyze %s: %v\n%s%s", strings.Join(args, " "), err, &out, &errs)
 		}
-		return out.String(), errs.String()
+		return out.String(), cachetest.Untimed(errs.String())
 	}
 	const says = `golyze: example.com/m: local/r: cannot show a finding without a position (the rule has to report it in a Go file): "about the package", and the same in 1 other package; golyze run leaves it out at shadow, and fails at warning and error` + "\n"
 	if _, errs := run("run"); errs != "" {

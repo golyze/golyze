@@ -56,7 +56,7 @@ func (f *LeftOutFiles) Absent(module string, e baseline.Entry) bool {
 	if e.Older() {
 		return false
 	}
-	if _, err := os.Lstat(filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName())); err == nil {
+	if _, err := os.Lstat(e.PathIn(module)); err == nil {
 		return false
 	}
 	l, known := f.of[module]
@@ -74,7 +74,7 @@ func (f *LeftOutFiles) Absent(module string, e baseline.Entry) bool {
 		return false
 	}
 	dir, ok := l.dirOf(module, e)
-	return ok && slices.Contains(l.dirs[dir], path.Join(dir, e.FileName()))
+	return ok && slices.ContainsFunc(l.dirs[dir], func(name string) bool { return baseline.FileName(name) == e.FileName() })
 }
 
 // Read returns the index files that git has answered from, as they were before.
@@ -112,7 +112,7 @@ func (l *LeftOut) Has(module string, e baseline.Entry) bool {
 	}
 	var names []string
 	for _, name := range l.dirs[dir] {
-		if strings.TrimPrefix(e.Decl, baseline.FileMark) == path.Base(name) {
+		if e.Decl == baseline.OfFile(name) {
 			return true
 		}
 		if path.Ext(name) == ".go" {
