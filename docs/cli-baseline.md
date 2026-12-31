@@ -34,5 +34,7 @@ local/errcheck       139
 staticcheck/ST1003     8 (off)
 local/errcheck         3 (ignored)
 ```
+- **Recorded findings that the code no longer has** are not in the list. A line after it has their number, as in [`golyze run`](cli-run.md#with-a-baseline): `1 recorded finding is gone; run: golyze baseline update`. They were fixed, or their function or file was renamed or moved. In the second case they are left to fix, and in the list again after the command. The line is about the whole module, whatever the paths, since a finding can have moved out of them. `no recorded violations` therefore means that the record has none of these either.
+  - `1 recorded finding is gone from code that this change did not edit` needs nothing. [The command](cli-baseline-update.md) takes it out when it runs without other changes.
 - **`--config FILE`** uses this configuration for every file, as `golyze run` does.
 - **Exit code:** 0, also with nothing left. Code that does not compile, or that golyze could not analyze, is handled as by `golyze baseline update`.

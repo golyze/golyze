@@ -236,7 +236,7 @@ The line about [code that the change did not edit](#findings-are-in-code-that-th
 | `not linted: 1 other module (sub)` | [Another module](cli-run.md#what-a-run-leaves-out) needs a run of its own |
 | `not linted: 1 directory that go cannot import (a b)` | go does not allow [the name of the directory](cli-run.md#what-a-run-leaves-out) |
 | `not analyzed because of errors: 1 package (a)` | More findings can appear once [the package compiles](cli-run.md#code-that-does-not-compile) |
-| `3 recorded findings are gone; run: golyze baseline update` | You fixed old findings, and [the record](cli-run.md#with-a-baseline) can shrink |
+| `3 recorded findings are gone; run: golyze baseline update` | You fixed old findings, or renamed or moved their code, and [the record](cli-run.md#with-a-baseline) has to follow |
 | `3 findings are recorded without a file` | An older golyze wrote [the record](cli-run.md#with-a-baseline) |
 | `is not needed in this module`, `is no longer needed` | [The premise](cli-run.md#rules-that-are-not-needed) of a rule does not hold |
 | `golyze: the type check has been running on` | A package or rule takes [more than 10 seconds](cli-run.md#slow-runs) |

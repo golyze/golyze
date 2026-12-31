@@ -1086,7 +1086,7 @@ Built in [#678](https://github.com/golyze/golyze/issues/678) (the list of `--new
   - Code that a change brings back together with its entries is [not new](#code-that-a-change-brings-back).
 - **One file per rule**, `.golyze/baseline/<rule ID>.yaml`. Two branches that turn on different rules merge, and a finished rule is a file that is gone.
 - **The pull request that fixes a violation lowers the record.** Forgetting it fails nothing, and `golyze run --new` still reports a violation that comes back, unless [its old code](#code-that-a-change-brings-back) does. The command touches only what the change touched. *This may be looked at again.*
-- **`golyze baseline` lists what is left** per rule, and per directory for one rule. Teams of `CODEOWNERS` are not read: one directory often has several.
+- **`golyze baseline` lists what is left** per rule, and per directory for one rule. Teams of `CODEOWNERS` are not read: one directory often has several. After the list, it tells what the record has and the code does not, from the same code as `golyze run` ([#1384](https://github.com/golyze/golyze/issues/1384)): after a rename, `no recorded violations` hid findings that are left.
 - **There are no approvals.** `golyze approve`, `golyze/new-suppression`, `golyze/weakened-config` and `golyze/missing-baseline` went away. Of 120 commits in 40 public Go repositories that added a suppression comment, 100 had a legitimate reason, and an approval stops all of them. No other linter was found that asks for one.
 
 **What is given up**
