@@ -129,11 +129,18 @@ func run(o Options) (*Result, error) {
 	if manifests && load.ModuleRoot(o.CacheDir) != "" {
 		cacheDir = nameStamp{o.CacheDir, cache.OthersKey(o.CacheDir)}
 	}
+	var inPath programs
+	if manifests {
+		inPath.Go = findGo()
+	}
 	PrepareHeap()
 	l := &listing{o: o, logf: logf, lookup: lookup, ed: ed, store: store, targets: t}
 	defer l.stop()
 	if err := l.list(prev); err != nil {
 		return nil, err
+	}
+	if manifests {
+		inPath.listed(o.Dir, l.graph.GoEnv)
 	}
 	skippedUnread, err := l.narrow()
 	if err != nil {
@@ -310,7 +317,7 @@ func run(o Options) (*Result, error) {
 	logf("reported %d issues after %d waves", len(res.Issues), c.waves)
 	logf("%s", memory.State())
 	if manifests {
-		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: r.cgoFailed || !answered, PkgConfig: pkgConfig, SkippedUnread: skippedUnread}
+		m := &manifest{Written: time.Now().UnixNano(), Kept: res.Kept, Tests: lopts.Tests, CgoFailed: r.cgoFailed || !answered, PkgConfig: pkgConfig, Programs: inPath, SkippedUnread: skippedUnread}
 		for _, e := range res.Errors {
 			m.Errors = append(m.Errors, e.Error())
 		}
