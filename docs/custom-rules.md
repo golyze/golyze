@@ -25,7 +25,7 @@ next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then
 - The rule reports calls of `time.Now` and passes its test as it is, so a later failure comes from your edit.
 - The files go to `.golyze/rules/` next to the `.golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `.golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli-init.md) first, which turns on the rules of `golyze:recommended` for the module and is therefore the user's decision.
 - A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
-- At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it.
+- At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it. While another Go rule is at `warning` or `error`, it prints a [`weaker:` line](run-messages.md#weaker) for the changed code all the same, since it cannot tell which rule uses which code.
 
 `.golyze/rules/` is a Go module of its own, which keeps the rules' dependencies out of your project. `golyze rule new` and [`golyze rule add`](#use-a-published-one) create it when there is none. Its path ends in `/rules`, such as `example.com/shop/rules`, or in `/golyzerules` when your module already has a package at that path. In a repository with a `go.work` file, set `GOWORK=off` for the `go` commands that you run there.
 
