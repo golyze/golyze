@@ -27,6 +27,7 @@ workflows:
     '.github/workflows/cache-trace.yaml':
         - 'actions/checkout@v6.0.2'
         - 'actions/setup-go@v7.1.0'
+        - 'actions/upload-artifact@v7.0.2'
     '.github/workflows/ci.yaml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v6.0.2'

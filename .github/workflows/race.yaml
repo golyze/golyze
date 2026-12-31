@@ -26,14 +26,11 @@ concurrency:
 
 jobs:
   race:
-    name: race (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) }})
+    name: race (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { part: engine, shard: 1/2 }
-          - { part: engine, shard: 2/2 }
-          - { part: others }
+        shard: [1/2, 2/2]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -43,5 +40,4 @@ jobs:
       - uses: $/.github/actions/setup
       - run: just test-race -count=1 -vet=off
         env:
-          PART: ${{ matrix.part }}
           SHARD: ${{ matrix.shard }}

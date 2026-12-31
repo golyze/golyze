@@ -52,6 +52,11 @@ func buildGolyze(src string) (string, error) {
 		return "", err
 	}
 	bin := filepath.Join(dir, "golyze")
+	// `just test-cli` has built one for all of its processes. TestMain removes the
+	// directory that it is in, so each has a link of its own.
+	if built := os.Getenv("GOLYZE_TEST_GOLYZE"); built != "" {
+		return bin, os.Link(built, bin)
+	}
 	build := exec.Command("go", "build", "-o", bin, "./cmd/golyze")
 	build.Dir = src
 	if out, err := build.CombinedOutput(); err != nil {

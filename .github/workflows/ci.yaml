@@ -56,6 +56,16 @@ jobs:
       - run: just format-check
       - run: just lint
         if: ${{ !cancelled() }}
+      # What the job build compiled on main for the last change of go.mod. Without
+      # it, the next step takes two minutes longer.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: build-${{ runner.os }}-${{ runner.arch }}-
+      - run: just build-platforms
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       # The jdx/arbitre action does not verify what it downloads. Renovate
       # updates both values together (see renovate.json5).
       - name: Install arbitre
@@ -164,9 +174,10 @@ jobs:
 
   # The platforms of a release besides Linux on amd64, which the part release of
   # the job test builds with the same script. A tag cannot be taken back, so a
-  # platform that does not build has to fail before it.
+  # platform that does not build has to fail before it. A pull request only
+  # compiles golyze for them, in the job lint.
   build:
-    if: ${{ !inputs.docs-only }}
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -174,7 +185,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
       - run: release/build.sh darwin/amd64 darwin/arm64 linux/arm64
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # The job test covers Linux. Only macOS shows whether a release for it builds
   # and runs a golyze with Go rules, and a tag cannot be taken back. A macOS

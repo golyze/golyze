@@ -36,6 +36,7 @@ type options struct {
 	only, onlyTree     *regexp.Regexp
 	procs              int
 	sequences          int
+	sample             int
 	goCaches           []string
 	seed               uint64
 	verbose            bool
@@ -51,9 +52,14 @@ func main() {
 	flag.StringVar(&onlyTree, "tree", "", "lint only the trees whose names match this regular expression")
 	flag.IntVar(&o.procs, "j", runtime.GOMAXPROCS(0), "how many golyzes run at once")
 	flag.IntVar(&o.sequences, "sequences", 0, "instead of each change alone, make this many random sequences of them, and shorten those that give a difference")
-	flag.Uint64Var(&o.seed, "seed", 1, "what the sequences are drawn from")
+	flag.IntVar(&o.sample, "sample", 1, "make only one in this many of the changes, and with another -seed others")
+	flag.Uint64Var(&o.seed, "seed", 1, "what the sequences and the sample are drawn from")
 	flag.BoolVar(&o.verbose, "v", false, "print the paths")
 	flag.Parse()
+	if o.sample < 1 || o.sample > 1 && o.sequences > 0 {
+		fmt.Fprintln(os.Stderr, "trace: -sample takes a number from 1, and does not go with -sequences")
+		os.Exit(2)
+	}
 	o.only, o.onlyTree = regexp.MustCompile(only), regexp.MustCompile(onlyTree)
 	if err := run(o); err != nil {
 		fmt.Fprintf(os.Stderr, "trace: %q\n", err.Error())
@@ -111,6 +117,8 @@ func run(o options) error {
 	if o.sequences > 0 {
 		return o.runSequences(jobs, tmp)
 	}
+	planned := len(jobs)
+	jobs = sampleOf(jobs, o.sample, o.seed)
 	start := time.Now()
 	next, results := make(chan job), make([][]result, o.procs)
 	errs := make([]error, o.procs)
@@ -155,11 +163,11 @@ func run(o options) error {
 		paths[r.tree.name+": "+r.m.path] = true
 		fmt.Printf("%s: %s, %s (%s):\n    %s\n", r.tree.name, r.m.name(), r.step, r.use, strings.ReplaceAll(strings.TrimSpace(r.diff), "\n", "\n    "))
 	}
-	fmt.Printf("%d changes in %s. At %d paths, the cache changes what golyze reports, in %d runs. %d more differences did not come again.\n", len(jobs), time.Since(start).Round(time.Second), len(paths), len(found)-unsteady, unsteady)
+	fmt.Printf("%d of %d changes in %s. At %d paths, the cache changes what golyze reports, in %d runs. %d more differences did not come again.\n", len(jobs), planned, time.Since(start).Round(time.Second), len(paths), len(found)-unsteady, unsteady)
 	for i, k := range known {
 		if seen[i] > 0 {
 			fmt.Printf("known, after %d changes: %s: %s: %s\n", seen[i], k.tree, k.change, k.why)
-		} else if o.only.String() == "" && slices.ContainsFunc(jobs, func(j job) bool { return j.tree.name == k.tree }) {
+		} else if o.only.String() == "" && o.sample == 1 && slices.ContainsFunc(jobs, func(j job) bool { return j.tree.name == k.tree }) {
 			errs = append(errs, fmt.Errorf("a known difference is gone, so take it out of known.go: %s: %s, %s", k.tree, k.change, k.step))
 		}
 	}
@@ -167,6 +175,18 @@ func run(o options) error {
 		errs = append(errs, errors.New("the cache changes what golyze reports"))
 	}
 	return errors.Join(errs...)
+}
+
+// sampleOf returns one in n of the jobs. The seeds from 0 to n-1 together give all.
+// Neighbors, which are the changes at one path, go to different samples.
+func sampleOf(jobs []job, n int, seed uint64) []job {
+	var out []job
+	for i, j := range jobs {
+		if uint64(i)%uint64(n) == seed%uint64(n) {
+			out = append(out, j)
+		}
+	}
+	return out
 }
 
 // goCaches returns the settings for the go command's own caches. By default they

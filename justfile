@@ -85,14 +85,20 @@ docs-readers:
 # test's limit of 10 minutes.
 test *args: (test-others args) (test-release args) (test-cli args)
 
-# Everything that test-release and test-cli leave out. The longest package,
-# internal/engine, uses the cores that the copied code leaves idle.
+# Everything that test-release and test-cli leave out. internal/engine takes as
+# long as all the others, and its tests run one after the other on two cores at
+# most, so two processes share them while the other packages use what is left.
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    packages=$(go list ./... | grep -v '/internal/cli$')
-    go test {{ args }} -skip '^TestReleasedGolyze$' $packages
-    (cd .golyze/rules && go test {{ args }} ./...)
+    packages=$(go list ./... | grep -vE '/internal/(cli|engine)$')
+    PROCESSES=2 just spread ./internal/engine {{ args }} &
+    engine=$!
+    failed=0
+    go test {{ args }} -skip '^TestReleasedGolyze$' $packages || failed=1
+    wait "$engine" || failed=1
+    (cd .golyze/rules && go test {{ args }} ./...) || failed=1
+    exit "$failed"
 
 # Builds a release of this source and compares its two ways to build Go rules, the
 # full build and GOLYZE_RULE_BUILD=prebuilt, and checks what auto picks: all have to
@@ -111,22 +117,54 @@ test-docs *args:
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    dir=$(mktemp -d)
+    trap 'rm -r "$dir"' EXIT
+    # Or every process would link the golyze that its tests with Go rules run.
+    go build -o "$dir/golyze" ./cmd/golyze
+    GOLYZE_TEST_GOLYZE="$dir/golyze" just spread ./internal/cli {{ args }}
+
+# Runs the tests of one package in PROCESSES processes at once. Each takes the
+# next few tests when it is done, so that all end at about the same time. Of a
+# process that passes, only the last line is shown, unless there is a -v.
+# SHARD=1/2 runs half of the tests.
+[private]
+spread package *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
     # The -run that picks the tests of a process would replace this one.
     if [[ " {{ args }}" =~ \ --?run[=\ ] ]]; then
-        exec go test {{ args }} ./internal/cli
+        exec go test {{ args }} {{ package }}
     fi
-    list=$(go test {{ args }} -list . ./internal/cli)
-    shard=${SHARD:-1/1}
-    names=$(grep -E '^(Test|Example|Fuzz)' <<< "$list" | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n')
-    pids=()
-    for i in 0 1 2 3; do
-        run=$(awk -v i="$i" 'NR % 4 == i' <<< "$names" | paste -sd '|' -)
-        go test {{ args }} -run "^($run)\$" ./internal/cli &
-        pids+=($!)
+    dir=$(mktemp -d)
+    trap 'rm -r "$dir"' EXIT
+    # The test binary knows the flags of go test under longer names, and not
+    # those for the build.
+    build=() flags=()
+    for arg in {{ args }}; do
+        case "$arg" in
+            -vet=* | -race | -tags=*) build+=("$arg") ;;
+            -*) flags+=("-test.${arg#-}") ;;
+            *) echo "write the value of a flag after a =, not as $arg" >&2; exit 2 ;;
+        esac
     done
-    failed=0
-    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-    exit "$failed"
+    go test "${build[@]}" -c -o "$dir/test" {{ package }}
+    cd {{ package }}
+    shard=${SHARD:-1/1}
+    "$dir/test" -test.list . | grep -E '^(Test|Example|Fuzz)' | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n' > "$dir/names"
+    cat > "$dir/some" <<'EOF'
+    #!/usr/bin/env bash
+    binary=$1 count=$2 flags=("${@:3:$2}")
+    shift $((2 + count))
+    names=$(IFS='|'; echo "$*")
+    if ! out=$("$binary" "${flags[@]}" -test.timeout 10m -test.run "^($names)\$" 2>&1); then
+        printf '%s\nFAIL: a process with these tests: %s\n' "$out" "$*"
+        exit 1
+    fi
+    if [[ " ${flags[*]}" == *" -test.v"* ]]; then printf '%s\n' "$out"; fi
+    EOF
+    # xargs goes on after a process that fails, and fails at the end.
+    xargs -P "${PROCESSES:-4}" -n 4 bash "$dir/some" "$dir/test" "${#flags[@]}" "${flags[@]}" < "$dir/names"
+    echo "ok  {{ package }}: $(wc -l < "$dir/names") tests in ${SECONDS}s"
 
 # Lints the test data of golyze's dependencies and of go/types with every
 # built-in rule, see internal/crashcheck. CI runs it when a linter or the
@@ -146,24 +184,16 @@ cache-trace *args:
     go run ./internal/cachetest/trace -golyze "$bin/golyze" -source "$PWD" {{ args }}
 
 # The packages that work concurrently, with the race detector: a data race passes
-# every other check. SHARD=1/2 runs half of the tests of internal/engine, which
-# take longest, and PART=others the other packages. CI runs it when one of the
+# every other check. SHARD=1/2 runs half of the tests. CI runs it when one of the
 # packages changes, see race.yaml.
 test-race *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ "${PART:-others}" = others ]; then
-        go test -race {{ args }} ./internal/load ./internal/check ./internal/driver
-    fi
-    if [ "${PART:-engine}" = engine ]; then
-        binary=$(mktemp -d)/engine.test
-        trap 'rm -r "$(dirname "$binary")"' EXIT
-        go test -race -c -o "$binary" ./internal/engine
-        cd internal/engine
-        shard=${SHARD:-1/1}
-        names=$("$binary" -test.list . | grep -E '^(Test|Example|Fuzz)' | awk -v i="${shard%/*}" -v n="${shard#*/}" 'NR % n == i % n' | paste -sd '|' -)
-        "$binary" -test.timeout 20m -test.run "^($names)\$"
-    fi
+    failed=0
+    for package in load check driver engine; do
+        just spread "./internal/$package" -race {{ args }} || failed=1
+    done
+    exit "$failed"
 
 # The configuration of docs/editors.md in the Neovim that GOLYZE_TEST_NVIM
 # names. CI runs it with the versions in ci.yaml; `just test` skips it.
@@ -173,6 +203,15 @@ test-neovim *args:
 
 build:
     go build ./...
+
+# Compiles golyze for the platforms of a release besides Linux on amd64, with the
+# flags of release/build.sh. CI runs it on pull requests, and the script on main.
+build-platforms:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for target in darwin/amd64 darwin/arm64 linux/arm64; do
+        GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /dev/null ./cmd/golyze
+    done
 
 # Check the code of the documentation site, build it, and check the links and
 # anchors of the Markdown and of the built pages. The site turns a link to a
