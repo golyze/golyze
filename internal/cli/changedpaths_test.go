@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,6 +106,78 @@ func TestRunNewWithAnAbsoluteLinkIntoTheRepository(t *testing.T) {
 	wantSinceHead(t, 1, "pkg/f.go:4 govet/assign\n1 new since HEAD (0 existing not shown)\n")
 	commitAll(t)
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+}
+
+// A relative link that leads out of the repository leads the code before a change to
+// the same place, or that code would not type-check.
+func TestRunNewWithARelativeLinkOutOfTheRepository(t *testing.T) {
+	const (
+		file   = "package m\n\nvar _ = Shared\n"
+		module = "package m\n\nimport \"example.com/l\"\n\nvar _ = l.Shared\n"
+		added  = "\nfunc A(x int) int {\n\tx = x\n\treturn x\n}\n"
+	)
+	for name, tc := range map[string]struct {
+		link, to, use string
+		files         map[string]string
+	}{
+		"a file": {"shared.go", "../shared/shared.go", file, nil},
+		"a file through a link to the repository": {"shared.go", "../alias/inside.src", file, nil},
+		"a replaced module":                       {"l", "../l", module, map[string]string{"go.mod": goMod + "\nrequire example.com/l v0.0.0\n\nreplace example.com/l => ./l\n"}},
+		"a module of the workspace":               {"l", "../l", module, map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./l\n)\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ownGit(t)
+			t.Setenv("GOWORK", "")
+			t.Chdir(t.TempDir())
+			put(t, map[string]string{
+				"shared/shared.go": "package m\n\nfunc Shared() {}\n",
+				"l/go.mod":         "module example.com/l\n\ngo 1.25\n", "l/l.go": "package l\n\nfunc Shared() {}\n",
+				"repo/go.mod": goMod, "repo/.golyze.yaml": "rules:\n  govet/assign: error\n", "repo/use.go": tc.use,
+				"repo/inside.src": "package m\n\nfunc Shared() {}\n",
+			})
+			if err := os.Symlink("repo", "alias"); err != nil {
+				t.Skip(err)
+			}
+			t.Chdir("repo")
+			put(t, tc.files)
+			if err := os.Symlink(filepath.FromSlash(tc.to), tc.link); err != nil {
+				t.Skip(err)
+			}
+			git(t, "init", "-q")
+			commitAll(t)
+			put(t, map[string]string{"use.go": tc.use + added})
+			line := strings.Count(tc.use, "\n") + 3
+			wantSinceHead(t, 1, fmt.Sprintf("use.go:%d govet/assign\n1 new since HEAD (0 existing not shown)\n", line))
+			commitAll(t)
+			wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+		})
+	}
+}
+
+// A link that leads back into the repository by way of another link must not lead the
+// code before a change to the files as they are now.
+func TestRunNewWithALinkBackIntoTheRepository(t *testing.T) {
+	for _, absolute := range []bool{false, true} {
+		t.Run(fmt.Sprintf("absolute %t", absolute), func(t *testing.T) {
+			ownGit(t)
+			t.Chdir(t.TempDir())
+			put(t, map[string]string{"repo/go.mod": goMod, "repo/.golyze.yaml": "rules:\n  govet/assign: error\n", "repo/s/f.src": "package m\n\nfunc F(x int) int {\n\treturn x\n}\n"})
+			to := filepath.Join("..", "alias")
+			if absolute {
+				to = filepath.Join(workingDir(t), "alias")
+			}
+			for link, to := range map[string]string{"alias": "repo", "repo/self": to, "repo/f.go": "self/s/f.src"} {
+				if err := os.Symlink(filepath.FromSlash(to), filepath.FromSlash(link)); err != nil {
+					t.Skip(err)
+				}
+			}
+			t.Chdir("repo")
+			git(t, "init", "-q")
+			commitAll(t)
+			put(t, map[string]string{"s/f.src": "package m\n\nfunc F(x int) int {\n\tx = x\n\treturn x\n}\n"})
+			wantSinceHead(t, 1, "f.go:4 govet/assign\n1 new since HEAD (0 existing not shown)\n")
+		})
+	}
 }
 
 // The import path of a package that moved, of one that was renamed too, and of a

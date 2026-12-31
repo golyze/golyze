@@ -276,7 +276,7 @@ func (t *Tree) hasDir(dir string) bool {
 // the repository can be.
 func (r *Repo) openTree(cacheDir string, without bool) (*Tree, string, error) {
 	if cacheDir != "" {
-		key := cache.NewHasher("changed").String("relative links").String(r.Root)
+		key := cache.NewHasher("changed").String("links").String(r.Root)
 		if without {
 			key = key.String("without")
 		}
