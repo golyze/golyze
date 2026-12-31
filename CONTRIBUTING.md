@@ -120,10 +120,11 @@ Both start from edits that someone thought of. `just cache-trace` starts from wh
 ```sh
 just cache-trace                              # each change alone
 just cache-trace -tree '^embed$' -v           # one module, with the paths and who read them
+just cache-trace -sample 3 -seed 2            # one in three of the changes; seeds 0 to 2 give all
 just cache-trace -sequences 1000 -seed 2      # random sequences of changes, shortened when one fails
 ```
 
-It needs Linux, `strace` and a user other than root. [A workflow](.github/workflows/cache-trace.yaml) runs it on a pull request that changes what golyze reads or caches. It fails on a difference that is not in [`known.go`](internal/cachetest/trace/known.go), and on one in there that is gone. `-golyze` takes a build of any version, so it also tells which one brought a difference.
+It needs Linux, `strace` and a user other than root. [A workflow](.github/workflows/cache-trace.yaml) makes all changes and 1,000 sequences every night, and keeps an issue open while there is a difference. On a pull request that changes what golyze reads or caches, it makes a third of the changes and 150 sequences, and the number of the pull request decides which. The command fails on a difference that is not in [`known.go`](internal/cachetest/trace/known.go), and on one in there that is gone. `-golyze` takes a build of any version, so it also tells which one brought a difference.
 
 ## Both builds of Go rules
 
@@ -144,7 +145,7 @@ Fix what it finds. A failure that cannot be fixed yet goes in [`internal/crashch
 
 ## Data races
 
-`just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain.
+`just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain. The job `test (others)` then leaves these packages out. It also leaves out the tests of the copied code when a pull request does not change it. On `main` it runs all.
 
 ## Linters and copied code
 

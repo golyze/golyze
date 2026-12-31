@@ -136,8 +136,10 @@ jobs:
           HEAD_INPUT: ${{ inputs.head }}
           BASE_INPUT: ${{ inputs.base }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-          # Cold runs with published analyzers take too long for a pull request.
-          SCENARIOS: ${{ inputs.scenarios || (github.event_name == 'schedule' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold,published-dev-cold') || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
+          # Cold runs with published analyzers take too long for a pull request. It
+          # also leaves out ci-cold and published-edit-shift, which nearly repeat
+          # dev-cold and published-edit-append (see bench/README.md, "CI").
+          SCENARIOS: ${{ inputs.scenarios || (github.event_name == 'schedule' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold,published-dev-cold') || (github.event_name == 'pull_request' && inputs.base == '' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-api') || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
           # The repositories that share a job: first those of speed-short, then
           # the rest of speed in jobs of up to about 20 minutes. Those in one
           # string also share a cache. A repository that is not here gets its

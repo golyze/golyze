@@ -2,9 +2,13 @@ name: Cache inputs
 
 # Follows with strace what golyze and the processes it starts read, changes what
 # is at each path, and compares a cached run with one on an empty cache (see
-# CONTRIBUTING.md, "The cache"). It takes some minutes, so a pull request runs it
-# only when it changes what golyze reads or what it keeps in the cache.
+# CONTRIBUTING.md, "The cache"). All of it takes about 20 minutes, so it runs at
+# night and keeps an issue open while there is a difference. A pull request that
+# changes what golyze reads or what it keeps in the cache makes some of the
+# changes, and another one makes others.
 on:
+  schedule:
+    - cron: "47 19 * * *"
   workflow_dispatch:
     inputs:
       seed:
@@ -32,10 +36,11 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   trace:
+    if: github.event_name == 'pull_request'
     name: trace (${{ matrix.changes }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -43,18 +48,78 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The changes at one path follow each other, so a sample still has one
+          # for nearly every path.
           - changes: one at a time
-            args: ""
+            args: -sample 3
           - changes: in sequences
-            args: -sequences ${{ inputs.sequences || '300' }} -seed ${{ inputs.seed || '1' }}
+            args: -sequences 150
     env:
-      ARGS: ${{ matrix.args }}
+      ARGS: ${{ matrix.args }} -seed ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v6.0.2
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+        with:
+          cache: "true"
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config
       - run: |
           read -ra args <<<"$ARGS"
           just cache-trace "${args[@]}"
+
+  all:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SEQUENCES: ${{ inputs.sequences || '1000' }}
+      # Other sequences every night.
+      SEED: ${{ inputs.seed || github.run_number }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          cache: "true"
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config
+      # The report is described in internal/scheduled.
+      - name: Make the changes
+        run: |
+          set -o pipefail
+          report='{"Check": "cache-inputs", "Subject": "kinds of changes", "Advice": "look at the log of the run.", "Issues": [], "Failed": []}'
+          trace() {
+            local key=$1 log="$RUNNER_TEMP/$1.txt"
+            shift
+            if just cache-trace "$@" 2>&1 | tee "$log"; then return; fi
+            # An issue has room for 65,536 characters.
+            report=$(jq --arg key "$key" --arg command "just cache-trace $*" --rawfile log "$log" '
+              if $log | test("the cache changes what golyze reports|a known difference is gone") then
+                .Issues += [{
+                  Key: $key,
+                  Title: "A cached run differs from one on an empty cache (\($command))",
+                  Body: "`\($command)` fails on `main`. CONTRIBUTING.md, \"The cache\", describes the command. [The run](\(env.RUN_URL)) printed:\n\n~~~~text\n\($log[-50000:])\n~~~~"
+                }]
+              else .Failed += [{Key: $key, Error: $log[-500:]}] end' <<< "$report")
+          }
+          trace single
+          trace sequences -sequences "$SEQUENCES" -seed "$SEED"
+          echo "$report" > "$RUNNER_TEMP/report.json"
+          jq . "$RUNNER_TEMP/report.json"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: report
+          overwrite: true
+          path: ${{ runner.temp }}/report.json
+          if-no-files-found: error
+
+  issues:
+    needs: all
+    permissions:
+      contents: read
+      issues: write
+    uses: $/.github/workflows/scheduled-issues.yaml
+    with:
+      report: report
