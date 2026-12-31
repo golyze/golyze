@@ -418,6 +418,7 @@ func (d *onDemand) file(on *node, tf *token.File) (*sourceFile, error) {
 // neverReturns reports whether a function or method of on's package that is called k.name
 // may never return, as far as k.depth lets it look.
 func (d *onDemand) neverReturns(on *node, k neverKey) bool {
+	on = d.withBodies(on) // a function that never returns often calls an unexported one
 	st := on.functions()
 	st.mu.Lock()
 	never, ok := st.never[k]

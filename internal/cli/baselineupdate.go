@@ -267,16 +267,11 @@ func (u *recordUpdate) lint(o engine.Options, since newFlag, modules []string) e
 		u.noBase = err
 		o.Compare = true
 		// The numbers are those of whole packages.
-		o.Patterns = nil
+		var whole []string
 		for _, m := range modules {
-			o.Patterns = append(o.Patterns, below(o.Dir, m))
+			whole = append(whole, below(o.Dir, m))
 		}
-		for _, p := range u.targets.Patterns() {
-			if !slices.Contains(o.Patterns, p) {
-				o.Patterns = append(o.Patterns, p)
-			}
-		}
-		u.now, err = engine.Run(o)
+		u.now, _, err = lintWhole(o, whole, u.targets.Patterns())
 		return err
 	}
 	if err != nil {

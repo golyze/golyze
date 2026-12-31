@@ -90,6 +90,22 @@ func TestGoRefusal(t *testing.T) {
 				"e/x/x.go:3:6 golyze/typecheck missing function body",
 			},
 		},
+		"several files for a variable that holds one": {
+			files: map[string]string{
+				"a/a.go":      "package a\n\nimport \"embed\"\n\ntype T string\n\n//go:embed sql/*.sql\nvar a string\n\n//go:embed sql\nvar b []byte\n\n//go:embed x\n//go:embed \"y z\"\nvar c T\n\n//go:embed sql x\nvar d embed.FS\n",
+				"a/right.go":  "package a\n\nimport _ \"embed\"\n\n//go:embed x `x`\n//go:embed x\nvar e string\n\n//go:embed one\nvar f string\n\n//go:embed */1.sql\nvar g string\n",
+				"a/a_test.go": "package a\n\nimport _ \"embed\"\n\n//go:embed all:one\nvar h string\n",
+				"a/sql/1.sql": "", "a/sql/2.sql": "", "a/x": "", "a/y z": "", "a/one/1": "", "a/one/.2": "", "a/one/_3/4": "",
+				"b/b.go": "package b\n\nimport _ \"embed\"\n\n//go:embed \"x\nvar s string\n",
+			},
+			want: []string{
+				"a/a.go:11:5 golyze/typecheck invalid go:embed: multiple files for type []byte",
+				"a/a.go:15:5 golyze/typecheck invalid go:embed: multiple files for type T",
+				"a/a.go:8:5 golyze/typecheck invalid go:embed: multiple files for type string",
+				"a/a_test.go:6:5 golyze/typecheck invalid go:embed: multiple files for type string",
+				"b/b.go:5:3 golyze/typecheck invalid quoted string in //go:embed: \"x",
+			},
+		},
 		"tests that go test refuses": {
 			files: map[string]string{
 				"a/a.go":      "package a\n",

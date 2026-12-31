@@ -274,7 +274,7 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - a `#cgo` line that is not valid;
   - what is wrong with the package as a whole, at a package clause: C, C++, Objective-C or Fortran files without a file that imports `"C"`, two file names that differ only in letter case, or the name of a file or directory that starts with a character such as `+`.
 - **Only the compiler or `go test` refuses it,** in a target. golyze then still analyzes the package:
-  - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill;
+  - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill, such as a `string` when the patterns name several files;
   - a wrong `//go:linkname` directive;
   - a function without a body in a package with only Go files;
   - a test, benchmark, fuzz test or `TestMain` with a wrong signature, or a second `TestMain` in the external test package.
