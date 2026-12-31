@@ -172,3 +172,60 @@ func TestStoredTypes(t *testing.T) {
 		}
 	}
 }
+
+// TestModuleCacheRemoved removes a module that the runs before have the types of, as `go
+// clean -modcache` does, and gets it back without a change in the module that is linted.
+func TestModuleCacheRemoved(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, cache := t.TempDir(), t.TempDir()
+	modcache := filepath.Join(dir, "modcache")
+	download := func() {
+		t.Helper()
+		intoModuleCache(t, modcache, "example.com/dep", "v1.0.0", cachetest.Files{
+			"go.mod": "module example.com/dep\n\ngo 1.27\n",
+			"p/p.go": "package p\n\nimport \"fmt\"\n\nfunc Logf(format string, args ...any) { fmt.Printf(format, args...) }\n" +
+				"\nfunc padding() {\n" + strings.Repeat("\tprintln(\"a body that no importer needs\")\n", 100) + "}\n",
+		})
+	}
+	download()
+	const uses = "package m\n\nimport \"example.com/dep/p\"\n\nfunc F() { p.Logf(\"x\") }\n"
+	files := cachetest.Files{
+		"m/go.mod": "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n", "m/m.go": uses, "m/.golyze.yaml": cachetest.Config("govet/printf: error"),
+	}
+	if err := files.Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	run := cachetest.Command{Exe: exe, Dir: filepath.Join(dir, "m"), Args: []string{"./..."}, Limit: time.Minute, Env: []string{
+		keptEnv + "=2", "GOMODCACHE=" + modcache, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOSUMDB=off",
+	}}.Run
+	edit := func(added string) {
+		t.Helper()
+		if err := (cachetest.Files{"m/m.go": uses + added}).Write(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(cache)
+	edit("\nfunc G() {}\n")
+	run(cache)
+	if err := os.RemoveAll(filepath.Join(modcache, "example.com")); err != nil {
+		t.Fatal(err)
+	}
+	edit("\nfunc G() { p.Logf(\"%d\", \"x\") }\n")
+	for _, step := range []struct{ name, want string }{
+		{"without the module", "module lookup disabled by GOPROXY=off"},
+		{"with the module again", "govet/printf"},
+	} {
+		if step.want == "govet/printf" {
+			download()
+		}
+		for _, again := range []string{"", ", again"} {
+			lines, _ := cachetest.Check(t, step.name+again, cache, run)
+			if got := strings.Join(lines, "\n"); !strings.Contains(got, step.want) {
+				t.Errorf("%s: want %q in\n%s", step.name, step.want, got)
+			}
+		}
+	}
+}

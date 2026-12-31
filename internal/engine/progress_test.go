@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/config"
 )
 
@@ -34,6 +35,9 @@ golyze: finishing after 20s
 `
 	if w.String() != want {
 		t.Errorf("printed %q, want %q", w.String(), want)
+	}
+	if left := cachetest.Untimed(w.String()); left != "" {
+		t.Errorf("cachetest.Untimed leaves %q", left)
 	}
 }
 
@@ -87,6 +91,9 @@ func TestWriteLong(t *testing.T) {
 			var w strings.Builder
 			if err := c.times.WriteLong(&w); err != nil || w.String() != c.want {
 				t.Errorf("printed %q, %v, want %q", w.String(), err, c.want)
+			}
+			if left := cachetest.Untimed(w.String()); left != "" {
+				t.Errorf("cachetest.Untimed leaves %q", left)
 			}
 		})
 	}
