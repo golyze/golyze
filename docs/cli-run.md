@@ -269,7 +269,7 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - an import that it cannot build, such as of a module that `go.mod` does not require, at each place that imports it;
   - in a target, the import of a program;
   - in a target, the import of an internal package;
-  - in a target, a `//go:embed` pattern that matches no file, or one that go cannot embed, such as a file behind a symbolic link to a directory.
+  - in a target, a `//go:embed` pattern that matches no file.
 - **Only the compiler or `go test` refuses it,** in a target. golyze then still analyzes the package:
   - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill;
   - a wrong `//go:linkname` directive;
