@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -361,7 +360,7 @@ func (u *moduleUpdate) covers(e baseline.Entry) (bool, error) {
 	if !u.has(e.Rule) {
 		return false, nil
 	}
-	return u.named.CoversFile(filepath.Join(u.dir, filepath.FromSlash(e.Dir), cmp.Or(e.FileName(), "_.go")))
+	return u.named.CoversFile(e.PathIn(u.dir))
 }
 
 // has reports whether the command is about a rule.
@@ -866,7 +865,7 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 	loweredIn, inAssembly := map[string]bool{}, map[string]bool{} // by directory
 	lower := func(m *moduleUpdate, e baseline.Entry) {
 		dir := pathname.Real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
-		from = append(from, filepath.Join(dir, cmp.Or(e.FileName(), "_.go")))
+		from = append(from, filepath.Join(dir, filepath.Base(e.PathIn(m.dir))))
 		loweredIn[dir] = true
 		inAssembly[dir] = inAssembly[dir] || report.IsAssembly(e.FileName())
 	}
@@ -1056,7 +1055,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 					continue
 				}
 				n += recorded - left
-				files = append(files, filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName()))
+				files = append(files, e.PathIn(module))
 				if b, ok := of.Beside[module][entry]; ok {
 					elsewhere += recorded - left
 					if other.Env == nil && other.Tags == nil {

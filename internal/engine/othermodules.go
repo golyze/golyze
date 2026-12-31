@@ -279,7 +279,7 @@ func (r *Result) buildsBeside(o Options) (map[string]map[string]load.OtherBuild,
 			if err != nil {
 				continue
 			}
-			if b, ok := beside(filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName())); ok {
+			if b, ok := beside(e.PathIn(module)); ok {
 				if out == nil {
 					out = map[string]map[string]load.OtherBuild{}
 				}
