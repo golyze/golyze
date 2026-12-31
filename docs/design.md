@@ -407,7 +407,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
   - Neither does a change between `shadow`, `warning` and `error`, the step that repositories take most often: an entry keeps what a rule finds at any level but `off`, and each run applies the level of now.
   - A rule that an override turns on runs only on the packages that have such a file. Otherwise a cached result would lack its failure on another one.
   - An entry holds only for the whole configuration when a `//line` directive puts a finding in a file that is not the package's, or when a Go rule at `shadow` reports where golyze cannot show it.
-- The source hash holds what the listing says of each import (`load.Stated`): its name, why it is refused, and why go cannot build it. It also holds the module's path, version and go line, and the contents of `go.mod` only while an enabled check may read the file (`Check.IgnoresGoMod`).
+- The source hash holds what the listing says of each import (`load.Stated`): its name, why it is refused, and why go cannot build it. It also holds the module's path, version and go line, for a package in the module cache its directory there, which names what replaces the module ([#1351](https://github.com/golyze/golyze/issues/1351)), and the contents of `go.mod` only while an enabled check may read the file (`Check.IgnoresGoMod`).
 - The built-in linters read nothing but Go code and golyze's configuration. `local/linterinput` reports a direct read of another file in `internal/linters`, but does not see one inside a linter's own module. For Go rules, see [Go rules](#go-rules).
 
 **What reaches importers**

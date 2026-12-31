@@ -39,10 +39,11 @@ func intoModuleCache(t *testing.T, modcache, path, version string, files cachete
 
 // TestCachedVersions is TestCachedEdits for modules in the module cache, whose
 // files golyze does not read to find out whether they changed: the version
-// stands for them. The edit names another version in go.mod.
+// stands for them. The edit names another version in go.mod, or what replaces the module.
 func TestCachedVersions(t *testing.T) {
 	const (
 		dep      = "example.com/dep"
+		fork     = "example.com/fork"
 		shows    = "example.com/shows"
 		plain    = "package dep\n\ntype T struct{}\n\nfunc (T) Close() {}\n"
 		depMod   = "module example.com/dep\n\ngo 1.27\n"
@@ -64,11 +65,13 @@ func TestCachedVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, version string
-		rule          string // which reports something else in this version
+		name, goMod string
+		rule        string // which reports something else in this version
 	}{
-		{"method deprecated", "v1.1.0", "SA1019"},
-		{"type with a lock", "v1.2.0", "copylocks"},
+		{"method deprecated", strings.Replace(goMod, "dep v1.0.0", "dep v1.1.0", 1), "SA1019"},
+		{"type with a lock", strings.Replace(goMod, "dep v1.0.0", "dep v1.2.0", 1), "copylocks"},
+		{"replaced by a version", goMod + "\nreplace example.com/dep => example.com/dep v1.1.0\n", "SA1019"},
+		{"replaced by a fork", goMod + "\nreplace example.com/dep => example.com/fork v1.0.0\n", "copylocks"},
 	} {
 		for _, config := range []struct{ name, text string }{
 			{"SA1019", cachetest.Config(cachetest.Deprecated)},
@@ -82,6 +85,7 @@ func TestCachedVersions(t *testing.T) {
 				for version, text := range versions {
 					intoModuleCache(t, modcache, dep, version, cachetest.Files{"go.mod": depMod, "dep.go": text})
 				}
+				intoModuleCache(t, modcache, fork, "v1.0.0", cachetest.Files{"go.mod": depMod, "dep.go": versions["v1.2.0"]})
 				intoModuleCache(t, modcache, shows, "v1.0.0", cachetest.Files{
 					"go.mod":   showsMod,
 					"shows.go": "package shows\n\nimport \"example.com/dep\"\n\nvar T dep.T\n",
@@ -95,12 +99,12 @@ func TestCachedVersions(t *testing.T) {
 					keptEnv + "=2", "GOMODCACHE=" + modcache, "GOFLAGS=-mod=mod", "GOPROXY=off", "GOSUMDB=off",
 				}}.Run
 				base, _ := run(cache)
-				edit := cachetest.Edit{Write: cachetest.Files{"m/go.mod": strings.Replace(goMod, "dep v1.0.0", "dep "+tc.version, 1)}}
+				edit := cachetest.Edit{Write: cachetest.Files{"m/go.mod": tc.goMod}}
 				undo, err := edit.Apply(dir)
 				if err != nil {
 					t.Fatal(err)
 				}
-				edited, _ := cachetest.Check(t, "with "+tc.version, cache, run)
+				edited, _ := cachetest.Check(t, "after the edit", cache, run)
 				seen := config.name == "many" || config.name == tc.rule
 				if same := slices.Equal(edited, base); same == seen {
 					t.Errorf("the version leaves what golyze reports as it was: %v, want %v\n%s", same, !seen, strings.Join(edited, "\n"))
@@ -108,7 +112,7 @@ func TestCachedVersions(t *testing.T) {
 				if err := undo(); err != nil {
 					t.Fatal(err)
 				}
-				cachetest.Check(t, "with v1.0.0 again", cache, run)
+				cachetest.Check(t, "after going back", cache, run)
 			})
 		}
 	}
