@@ -277,7 +277,7 @@ func (s *sight) reach(e baseline.Entry, src *baseline.Source) Reach {
 	// No Go file has what an entry about go.mod or assembly counts.
 	if name, ok := strings.CutPrefix(e.Decl, baseline.FileMark); ok && (name == "go.mod" || report.IsAssembly(name)) {
 		// Removing a line of `ignores` brings back nothing of a file that is gone.
-		if at := of(filepath.Join(src.Dir, name)); at != InIgnored && at != NoPremise || src.Has(e) {
+		if at := of(src.Path(name)); at != InIgnored && at != NoPremise || src.Has(e) {
 			return at
 		}
 		return Reachable
@@ -330,7 +330,7 @@ func (s *sight) reach(e baseline.Entry, src *baseline.Source) Reach {
 func (s *sight) misses(e baseline.Entry, src *baseline.Source) bool {
 	// No Go file has what an entry about go.mod or assembly counts.
 	if name, ok := strings.CutPrefix(e.Decl, baseline.FileMark); ok && (name == "go.mod" || report.IsAssembly(name)) {
-		file := filepath.Join(src.Dir, name)
+		file := src.Path(name)
 		return src.Has(e) && (!s.files[file] || s.levelIn(e.Rule, file) == config.Off)
 	}
 	if e.Rule == linters.UnusedSuppression && s.silenced[report.Place{Dir: src.Dir, Decl: e.Decl, ExternalTest: e.Test}] {

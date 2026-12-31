@@ -271,7 +271,7 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - in a target, the import of an internal package;
   - in a target, a `//go:embed` pattern that matches no file.
 - **Only the compiler or `go test` refuses it,** in a target. golyze then still analyzes the package:
-  - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill;
+  - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill, such as a `string` when the patterns name several files;
   - a wrong `//go:linkname` directive;
   - a function without a body in a package with only Go files;
   - a test, benchmark, fuzz test or `TestMain` with a wrong signature, or a second `TestMain` in the external test package.

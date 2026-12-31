@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/cachetest"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/worker"
 )
@@ -47,7 +48,7 @@ func golyze(t *testing.T, dir string, args ...string) string {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if code := cmd.ProcessState.ExitCode(); code != 1 || stderr.Len() > 0 {
+	if code := cmd.ProcessState.ExitCode(); code != 1 || cachetest.Untimed(stderr.String()) != "" {
 		t.Errorf("golyze %s: %v:\n%s%s", strings.Join(args, " "), err, out, stderr.String())
 	}
 	return summarized(string(out))

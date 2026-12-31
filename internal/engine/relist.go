@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/gob"
+	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"io/fs"
 	"os"
@@ -18,8 +20,8 @@ import (
 
 // editedFiles returns the Go files whose contents changed since the
 // manifest was written, when nothing else did: no directory gained or lost
-// a file, and no other input (go.mod, configuration, non-Go sources)
-// changed. ok is false otherwise. A directory whose modification time
+// a file, no name in PATH leads to another program, and no other input
+// (go.mod, configuration, non-Go sources) changed. ok is false otherwise. A directory whose modification time
 // changed still counts as unchanged when it holds the names it held, as
 // after an editor or an agent saves a file by renaming a temporary file
 // over it; names returns the previous run's names of each directory.
@@ -77,7 +79,7 @@ func (m *manifest) editedFiles(names func() map[string]cache.Key) (edited []stri
 		}
 		edited = append(edited, st.Path)
 	}
-	return edited, true
+	return edited, m.samePrograms()
 }
 
 // constraintHeader hashes the text before the package clause of a Go file
@@ -101,17 +103,36 @@ func constraintHeader(src []byte) cache.Key {
 
 // embedLines hashes the //go:embed lines of a Go file, which name the
 // files go list embeds in its package, or is the zero key for a file
-// without one. A line inside a string or a comment counts too: that only
-// costs a listing.
+// without one. It finds them as go/build does, in a file that imports embed
+// and by its tokens: the text of a line stays the same when the comment or
+// the string around it goes away.
 func embedLines(src []byte) cache.Key {
 	if !bytes.Contains(src, []byte("//go:embed")) {
 		return cache.Key{}
 	}
 	h := cache.NewHasher("embed")
-	for line := range bytes.Lines(src) {
-		if line = bytes.TrimSpace(line); bytes.HasPrefix(line, []byte("//go:embed")) {
-			h.Bytes(line)
+	f, err := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+	if err != nil {
+		return h.Bytes(src).Sum()
+	}
+	if !slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return strings.Trim(s.Path.Value, "`\"") == "embed" }) {
+		return cache.Key{}
+	}
+	found := false
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, nil, scanner.ScanComments)
+	for {
+		_, tok, text := s.Scan()
+		if tok == token.EOF {
+			break
 		}
+		if tok == token.COMMENT && strings.HasPrefix(text, "//go:embed") {
+			h.String(text)
+			found = true
+		}
+	}
+	if !found {
+		return cache.Key{}
 	}
 	return h.Sum()
 }
