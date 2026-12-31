@@ -390,8 +390,8 @@ func TestInitRefuses(t *testing.T) {
 		{"one above a workspace", "w", map[string]string{".golyze.yaml": own, "w/go.work": workspaceOf("./a"), "w/a/go.mod": goMod}, "../.golyze.yaml applies to this workspace already: run golyze baseline update to record what is there; nothing was written"},
 		{"one above several modules", "w", map[string]string{".golyze.yaml": own, "w/a/go.mod": goMod, "w/b/go.mod": goMod}, "../.golyze.yaml applies to the modules below already: run golyze baseline update in each of them to record what is there; nothing was written"},
 		{"one in each module", "", map[string]string{"a/go.mod": goMod, "a/.golyze.yaml": own}, "has a .golyze.yaml already; nothing was written"},
-		{"no module", "", map[string]string{"a.txt": ""}, "there is no go.mod in"},
-		{"a module elsewhere", "docs", map[string]string{"docs/a.txt": "", "svc/go.mod": goMod}, "there is no go.mod in"},
+		{"no module", "", map[string]string{"a.txt": ""}, "found no go.mod in"},
+		{"a module elsewhere", "docs", map[string]string{"docs/a.txt": "", "svc/go.mod": goMod}, "found no go.mod in"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			initRepo(t, c.files)
@@ -408,6 +408,15 @@ func TestInitRefuses(t *testing.T) {
 		}
 		wantRefused(t, 2, ".golyze.yaml already exists")
 	})
+}
+
+func TestInitNamesModulesThatGitIgnores(t *testing.T) {
+	initGit(t, map[string]string{"a/go.mod": goMod, "a/a.go": "package m\n", "b/go.mod": goMod, ".gitignore": "/a/\ngo.mod\n"})
+	wantRefused(t, 2, " or above it, and Git ignores those below it, such as a/go.mod: to set one up all the same, run: (cd 'a' && golyze init)\n")
+	t.Chdir("a")
+	wantInit(t, 0, "Wrote .golyze.yaml, which applies to this module.\ngit ignores .golyze.yaml, by the pattern /a/ in ../.gitignore:1.")
+	t.Chdir("../b")
+	wantInit(t, 0, "Wrote .golyze.yaml, which applies to this module.\nTo see")
 }
 
 // A .golyze.yaml that was empty when golyze run cached its results is not the one

@@ -98,7 +98,7 @@ func placeOfInit(dir string) (initPlace, error) {
 		modules = slices.Insert(slices.DeleteFunc(modules, func(m string) bool { return m == module }), 0, module)
 	}
 	if len(modules) == 0 {
-		return p, fmt.Errorf("there is no go.mod in %s, above it or below it: run golyze init in a Go module, or in a directory that has some", dir)
+		return p, noModules(dir)
 	}
 	p.lookup = config.NearestWith(p.config(), []byte(initConfig), engine.Presets)
 	p.modules = slices.DeleteFunc(withPackages(p.top, modules), func(m string) bool { return p.lookup.Path(m) != p.config() })
@@ -106,6 +106,23 @@ func placeOfInit(dir string) (initPlace, error) {
 		p.modules = []string{module} // the others have a .golyze.yaml of their own
 	}
 	return p, nil
+}
+
+// noModules says why golyze init has nothing to set up in dir.
+func noModules(dir string) error {
+	var mods []string
+	for _, m := range engine.OtherModules(dir) {
+		mods = append(mods, filepath.Join(m, "go.mod"))
+	}
+	if repo, err := changed.Open(dir); err == nil {
+		if ignored, _ := repo.Ignored(mods); len(ignored) > 0 {
+			mod := ignored[0].Path
+			return fmt.Errorf("there is no go.mod in %s or above it, and Git ignores those below it, such as %s: to set one up all the same, run: %s",
+				dir, relativeTo(dir)(mod), baseline.CommandAt(dir, filepath.Dir(mod), "golyze init"))
+		}
+	}
+	// There can be some in a repository of its own, or in a directory such as testdata.
+	return fmt.Errorf("found no go.mod in %s, above it or below it: run golyze init in a Go module, or in a directory that has some", dir)
 }
 
 // modulesBelow returns the modules below dir, those in used among them.
