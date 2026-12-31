@@ -87,12 +87,12 @@ test *args: (test-others args) (test-release args) (test-cli args)
 
 # Everything that test-release and test-cli leave out. internal/engine takes as
 # long as all the others, and its tests run one after the other on two cores at
-# most, so two processes share them while the other packages use what is left.
+# most, so three processes share them while the other packages use what is left.
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
     packages=$(go list ./... | grep -vE '/internal/(cli|engine)$')
-    PROCESSES=2 just spread ./internal/engine {{ args }} &
+    PROCESSES=3 just spread ./internal/engine {{ args }} &
     engine=$!
     failed=0
     go test {{ args }} -skip '^TestReleasedGolyze$' $packages || failed=1
@@ -121,7 +121,8 @@ test-cli *args:
     trap 'rm -r "$dir"' EXIT
     # Or every process would link the golyze that its tests with Go rules run.
     go build -o "$dir/golyze" ./cmd/golyze
-    GOLYZE_TEST_GOLYZE="$dir/golyze" just spread ./internal/cli {{ args }}
+    # They wait for git and go most of the time, so four would leave cores idle.
+    PROCESSES=8 GOLYZE_TEST_GOLYZE="$dir/golyze" just spread ./internal/cli {{ args }}
 
 # Runs the tests of one package in PROCESSES processes at once. Each takes the
 # next few tests when it is done, so that all end at about the same time. Of a

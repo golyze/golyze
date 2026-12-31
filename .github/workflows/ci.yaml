@@ -122,7 +122,7 @@ jobs:
       # Some tests build golyze from its source, which go does not track as
       # their input, so a result from the restored cache could be stale. The
       # job lint vets the tests too, with more analyzers.
-      - run: just "test-$PART" -count=1 -vet=off
+      - run: time just "test-$PART" -count=1 -vet=off
         env:
           PART: ${{ matrix.part }}
           SHARD: ${{ matrix.shard }}

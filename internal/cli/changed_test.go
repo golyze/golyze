@@ -66,9 +66,11 @@ func TestMain(m *testing.M) {
 // background after a commit, which changes .git while a test compares the files
 // of a repository or removes it. It goes through the environment, so that it
 // also reaches the tests that commit with the configuration of the machine.
+// Neither does git wait for the disk, as these repositories need not outlive a crash.
 func noGitMaintenance() error {
-	return errors.Join(os.Setenv("GIT_CONFIG_COUNT", "1"),
-		os.Setenv("GIT_CONFIG_KEY_0", "maintenance.auto"), os.Setenv("GIT_CONFIG_VALUE_0", "false"))
+	return errors.Join(os.Setenv("GIT_CONFIG_COUNT", "2"),
+		os.Setenv("GIT_CONFIG_KEY_0", "maintenance.auto"), os.Setenv("GIT_CONFIG_VALUE_0", "false"),
+		os.Setenv("GIT_CONFIG_KEY_1", "core.fsync"), os.Setenv("GIT_CONFIG_VALUE_1", "none"))
 }
 
 // A test that commits has not to call anything for noGitMaintenance to hold.
