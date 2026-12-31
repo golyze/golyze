@@ -91,11 +91,15 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | In `.golangci.yml` | In `.golyze.yaml` |
 |---|---|
 | `linters.enable` | An entry under `rules` for each check |
+| `linters.default` | `standard`, the default: [what golyze checks without a configuration](#what-golyze-checks-without-a-configuration) compares the two. `none`: leave `extends` out, so that only the rules under `rules` run, without golyze's two about suppression comments. Keep it when you take entries from [the list of the default checks](#the-default-checks-of-golangci-lint), which leaves out those that `golyze:recommended` turns on. `all` and `fast`: none; turn on each rule by its ID |
+| `linters.disable` | Each rule of the linter that is on, set to `off`; no entry names a whole linter. [`golyze config show <file>`](cli-config-show.md) lists the rules |
 | `linters.settings` | [`options`](configuration.md#rules) of the rule, or [Go](#settings-with-several-entries) for several entries |
-| `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}` |
+| `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}`. golangci-lint matches an entry against the path of a file, so one such as `examples$`, as `golangci-lint migrate` writes, excludes no Go file: leave it out. `examples/` is `**/examples/**` |
 | `linters.exclusions.rules` with `path` and `linters` | [`overrides`](configuration.md#options-per-file) that turn the rule `off` |
 | `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
 | `linters.exclusions.presets` | None |
+| `linters.exclusions.generated` | `strict`, the default: nothing, golyze skips these [generated files](configuration.md#files) too. `lax`: list in `ignores` the files that only `lax` skips. `disable`: none; golyze does not check a generated Go file |
+| `run.tests: false` | `ignores: ["**/*_test.go"]`. With this glob, golyze does not load test files either |
 | `run.build-tags` | [`builds`](configuration.md#files) |
 | `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](new-findings.md) |
 | `formatters` | None |
@@ -110,6 +114,8 @@ These settings need no Go, though they look as if they had no counterpart:
 | `default-signifies-exhaustive: true` of exhaustive | `local/exhaustive: { level: error, options: { d: true } }` |
 
 Write the path of the file with [`${configDir}`](custom-rules.md#analyzers): a relative path works only where golyze starts in the directory of the file.
+
+golyze [does not notice an edit](custom-rules.md#write-one) of the file of `exclude`. After one, run `golyze run --no-cache`, and in CI that saves the [cache](cli.md#cache), pass the flag on every run. Such a run stores nothing, so a later run without the flag can still give the old result.
 
 ### Settings with several entries
 
