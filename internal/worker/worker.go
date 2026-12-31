@@ -217,6 +217,7 @@ func (b *builder) identify() error {
 	if err := hashInputs(h, rules, replaced, b.env); err != nil {
 		return err
 	}
+	fmt.Fprintf(h, "go\x00%q\x00", userGo(b.env))
 	b.root = cache.Worker.In(b.o.CacheDir)
 	b.fullKey = hex.EncodeToString(h.Sum(nil))[:32]
 	// Both binaries stay in the cache, to compare them.

@@ -114,7 +114,11 @@ func lintPass(req passRequest, stderr, warn io.Writer) (*passResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := readResult[passResult](exec.Command(exe, passName), req, stderr, func(warning string) { _, _ = io.WriteString(warn, warning) })
+	cmd := exec.Command(exe, passName)
+	share, ended := memory.Lend()
+	defer ended()
+	cmd.Env = append(cmd.Environ(), share...)
+	res, err := readResult[passResult](cmd, req, stderr, func(warning string) { _, _ = io.WriteString(warn, warning) })
 	if err == nil && res.Err != "" {
 		err = errors.New(res.Err)
 	}
