@@ -91,7 +91,7 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | In `.golangci.yml` | In `.golyze.yaml` |
 |---|---|
 | `linters.enable` | An entry under `rules` for each check |
-| `linters.default` | `standard`, the default: [what golyze checks without a configuration](#what-golyze-checks-without-a-configuration) compares the two. `none`: leave `extends` out, so that only the rules under `rules` run, without golyze's two about suppression comments. `all` and `fast`: none; turn on each rule by its ID |
+| `linters.default` | `standard`, the default: [what golyze checks without a configuration](#what-golyze-checks-without-a-configuration) compares the two. `none`: leave `extends` out, so that only the rules under `rules` run, without golyze's two about suppression comments. Keep it when you take entries from [the list of the default checks](#the-default-checks-of-golangci-lint), which leaves out those that `golyze:recommended` turns on. `all` and `fast`: none; turn on each rule by its ID |
 | `linters.disable` | Each rule of the linter that is on, set to `off`; no entry names a whole linter. [`golyze config show <file>`](cli-config-show.md) lists the rules |
 | `linters.settings` | [`options`](configuration.md#rules) of the rule, or [Go](#settings-with-several-entries) for several entries |
 | `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}`. golangci-lint matches an entry against the path of a file, so one such as `examples$`, as `golangci-lint migrate` writes, excludes no Go file: leave it out. `examples/` is `**/examples/**` |
