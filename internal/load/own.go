@@ -867,7 +867,7 @@ func (l *ownLister) resolve(importer *ownPkg, imp string) (*ownPkg, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	if err := checkInternal(importer, f.ip); err != nil {
+	if err := checkInternal(importer, f); err != nil {
 		return nil, err
 	}
 	p, err := l.load(f.ip, f.dir, f.m, f.std, false)
@@ -935,20 +935,22 @@ func (l *ownLister) locate(imp string, fromStd bool) found {
 }
 
 // checkInternal declines an import that breaks the internal rule.
-func checkInternal(importer *ownPkg, ip string) error {
-	i := strings.LastIndex("/"+ip+"/", "/internal/")
+func checkInternal(importer *ownPkg, f found) error {
+	i := strings.LastIndex("/"+f.ip+"/", "/internal/")
 	if i < 0 {
 		return nil
 	}
 	parent := ""
 	if i > 0 {
-		parent = ip[:i-1]
+		parent = f.ip[:i-1]
 	}
 	from := importer.path
-	if parent == "" || from == parent || strings.HasPrefix(from, parent+"/") {
+	// The parent of internal/x of the standard library holds that library alone.
+	within := parent == "" || from == parent || strings.HasPrefix(from, parent+"/")
+	if within && (importer.standard || !f.std) {
 		return nil
 	}
-	return decline("%s imports internal package %s", from, ip)
+	return decline("%s imports internal package %s", from, f.ip)
 }
 
 // isGoDir reports whether dir holds a .go file, which is what go asks of
