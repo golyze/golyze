@@ -21,6 +21,7 @@ Run it at the root of the repository. Its first line names every module that the
 - **Other linters.** Look for the configuration of golangci-lint, gosec, revive and the like, and for their runs in CI. golyze reports the comments that they read, such as `//nolint`, as `golyze/foreign-suppression`.
 - **How tools are installed**, for people and in CI: `mise.toml`, `flake.nix`, a `Brewfile`, the workflows in `.github/workflows`.
 - **Agents.** Which of `.claude`, `.agents` and `.codex` there are, and whether one skill directory is a link to another. A `skills-lock.json` means that `npx skills` installs the skills. Read `AGENTS.md`, `CLAUDE.md` and the other instructions, and see whether one is a link to another or includes it.
+- **What Git ignores.** Run `git check-ignore -v` with the path of each file that you would write or install. It answers for files that do not exist yet too: `.golyze.yaml`, a file of the record such as `.golyze/baseline/govet/unusedresult.yaml`, and the skill, such as `.claude/skills/golyze/SKILL.md`. It prints the pattern and its place before each ignored file. A pattern that starts with `!` is an exception: Git does not ignore that file.
 
 ## 3. Propose
 
@@ -52,6 +53,16 @@ Send one message with these points, each with what you would write or run. Leave
   - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
   ```
 
+- **Files that Git ignores:** each of them, with the pattern and its place. The team and CI do not get these files. Propose exceptions, to go below the pattern in its `.gitignore`, or in the one at the root when the pattern is in a file that is not in the repository. For `.golyze.yaml`, that is `!/.golyze.yaml`. Git does not look into an ignored directory, so a file in one needs an exception for each directory above it. For the skill below an ignored `.claude`, these five lines keep the rest ignored:
+
+  ```md
+  !/.claude/
+  /.claude/*
+  !/.claude/skills/
+  /.claude/skills/*
+  !/.claude/skills/golyze/
+  ```
+
 End with the question which of these to do. Then stop, and wait for the answer.
 
 ## 4. Do what the user agreed to
@@ -62,5 +73,6 @@ End with the question which of these to do. Then stop, and wait for the answer.
 4. Record the rest with `golyze baseline update`, as `golyze init` printed it. It compares with a commit, and refuses findings in code that is not on the default branch yet: tell the user about those, and do not run `golyze baseline update --base <commit>` to get around it. In a repository without a commit, ask the user to commit the code first.
 5. Do the other points. When a command fails, say so and go on with the next point. Do not write by hand what the command would have installed.
 6. Run `golyze run` for the modules that you recorded. It has to pass.
+7. Run `git check-ignore -v` again, with the files that you wrote and installed.
 
-Do not commit unless the user asked for it. Tell them what you changed, what is left, and to commit `.golyze.yaml` and the `.golyze` directories with the rest.
+Do not commit unless the user asked for it. Tell them what you changed, what is left, which files Git still ignores, and to commit `.golyze.yaml` and the `.golyze` directories with the rest.

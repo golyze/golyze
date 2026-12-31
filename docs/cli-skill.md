@@ -14,7 +14,7 @@ A skill tells a coding agent how to work with golyze. It is part of the binary, 
 
 - **`golyze`** covers which command to run after an edit, how to read the findings, and what to do when one cannot be fixed. It has the agent ask you before it adds a suppression, records a baseline or weakens a rule.
 - **`golyze-rule`** covers [rules of your own](custom-rules.md). The agent looks for conventions in `AGENTS.md` and `CLAUDE.md` that a linter can check, and proposes them. The rules you agree to it writes, tests and adds at `shadow`, and it asks you before one goes to `warning` or `error`.
-- **`golyze-setup`** covers setting golyze up in a repository. The agent runs [`golyze init`](cli-init.md) and looks at the findings, the other linters, how the repository installs its tools, and its files for agents. Then it proposes in one message what to fix and record, the option [`allow`](configuration.md#comments-of-other-tools), golyze for the team and CI, the skill to install, and a line for `AGENTS.md`. It writes nothing but `.golyze.yaml` before you answer.
+- **`golyze-setup`** covers setting golyze up in a repository. The agent runs [`golyze init`](cli-init.md) and looks at the findings, the other linters, how the repository installs its tools, and its files for agents. Then it proposes in one message what to fix and record, the option [`allow`](configuration.md#comments-of-other-tools), golyze for the team and CI, the skill to install, a line for `AGENTS.md`, and exceptions for the files of the setup that Git ignores. It writes nothing but `.golyze.yaml` before you answer.
 
 Both commands work in any directory and without network access. An unknown name exits with code 2 and lists the skills.
 
