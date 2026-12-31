@@ -390,7 +390,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 		noSize = u.checkSizes(info, check)
 	}
 	pkg, info := u.Types, u.Info
-	unread := u.omitForUnreadImports(o.Fset)
+	unread := u.omitForUnlistedImports(o.Fset) || u.omitForUnreadImports(o.Fset)
 	// A syntax error says itself why a package is not analyzed, so there only
 	// type errors need missingTypes: they can come from what cgo failed on. A
 	// size without a value counts as one, since errors about it are left out.

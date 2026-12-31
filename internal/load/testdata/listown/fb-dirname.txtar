@@ -1,0 +1,9 @@
+A directory name that go does not pass to the tools that it runs.
+want: fallback: name of the directory
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- +d/d.go --
+package d

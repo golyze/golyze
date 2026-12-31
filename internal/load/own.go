@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -594,7 +595,7 @@ func (l *ownLister) read(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 	if len(bp.InvalidGoFiles) > 0 {
 		return nil, decline("%s: invalid files %v", ip, bp.InvalidGoFiles)
 	}
-	if err := checkFiles(ip, bp); err != nil {
+	if err := checkNames(ip, dir, bp, nil); err != nil {
 		return nil, err
 	}
 	p := &ownPkg{path: ip, dir: dir, bp: bp, module: m, standard: std, matched: matched, importMap: map[string]string{}}
@@ -652,12 +653,16 @@ func (s *sharedDirs) reader(ctxt gobuild.Context) func(string, gobuild.ImportMod
 	}
 }
 
-// checkFiles declines the file names go rejects.
-func checkFiles(ip string, bp *gobuild.Package) error {
+// checkNames declines a package for the names that go rejects: its own, and those
+// of its files, also of one that the build leaves out.
+func checkNames(ip, dir string, bp *gobuild.Package, embed []string) error {
+	if !safeArg(ip) || !safeArg(path.Base(ip)) || strings.ContainsAny(dir, "\r\n") {
+		return decline("%s: name of the directory", ip)
+	}
 	seen := map[string]string{}
-	for _, list := range [][]string{bp.GoFiles, bp.CgoFiles, bp.TestGoFiles, bp.XTestGoFiles, bp.CFiles, bp.CXXFiles, bp.MFiles, bp.HFiles, bp.FFiles, bp.SFiles, bp.SysoFiles, bp.SwigFiles, bp.SwigCXXFiles} {
+	for _, list := range [][]string{bp.GoFiles, bp.CgoFiles, bp.IgnoredGoFiles, bp.IgnoredOtherFiles, bp.TestGoFiles, bp.XTestGoFiles, bp.CFiles, bp.CXXFiles, bp.MFiles, bp.HFiles, bp.FFiles, bp.SFiles, bp.SysoFiles, bp.SwigFiles, bp.SwigCXXFiles, embed} {
 		for _, f := range list {
-			if strings.HasPrefix(f, "_cgo_") || strings.HasPrefix(f, "-") || strings.ContainsAny(f, "\r\n") {
+			if strings.HasPrefix(f, "_cgo_") || !safeArg(f) {
 				return decline("%s: file name %s", ip, f)
 			}
 			low := strings.ToLower(f)
@@ -786,6 +791,11 @@ func (l *ownLister) resolveImports(p *ownPkg) error {
 	}
 	if p.embed, err = ResolveEmbed(p.dir, bp.EmbedPatterns); err != nil {
 		return decline("%s: %v", p.path, err)
+	}
+	if len(p.embed) > 0 {
+		if err := checkNames(p.path, p.dir, bp, p.embed); err != nil {
+			return err
+		}
 	}
 	if !p.matched {
 		return nil

@@ -407,11 +407,11 @@ func TestOutcomeNamesUnimportableDirectories(t *testing.T) {
 		wantOutcome(t, 0, line)
 	})
 	t.Run("a leading dash", func(t *testing.T) {
-		// Only the whole import path cannot start with one.
+		// go can import them, but builds none.
 		module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "-foo/p.go": src, "x/-bar/p.go": src})
-		wantOutcome(t, 0, "golyze: pass: 0 findings in 3 packages")
-		wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package", "./x/...")
-		wantOutcome(t, 0, "golyze: pass: 0 findings in 3 packages", "example.com/m/...")
+		wantOutcome(t, 1, "golyze: fail: 2 errors in 3 packages")
+		wantOutcome(t, 1, "golyze: fail: 1 error in 1 package", "./x/...")
+		wantOutcome(t, 1, "golyze: fail: 2 errors in 3 packages", "example.com/m/...")
 	})
 	t.Run("beside a package with errors", func(t *testing.T) {
 		module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n\nvar X int = \"s\"\n", "a b/p.go": src})

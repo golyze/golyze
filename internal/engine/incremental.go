@@ -641,6 +641,10 @@ func goModsOf(p *load.Package) []string {
 func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
 	// The name of an external test package comes from a file that is not its own.
 	h := cache.NewHasher("src").String(p.ID).String(p.Name)
+	// Go puts some of them here for another package, which is not in this hash.
+	for _, r := range p.Refusals {
+		h.String(filepath.Base(r.At.Filename)).Int(int64(r.At.Line)).String(r.Text)
+	}
 	if !p.Standard {
 		h.Int(int64(len(p.SrcImports)))
 		for _, path := range p.SrcImports {

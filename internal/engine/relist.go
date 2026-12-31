@@ -283,7 +283,7 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 			return false
 		}
 		for _, p := range pkgs {
-			if p.Cgo || p.Name != name || p.ErrorAt.Filename != "" {
+			if p.Cgo || p.Name != name || len(p.Refusals) > 0 {
 				return false
 			}
 			// Where go found several package names, an edit can change which
