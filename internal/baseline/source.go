@@ -75,11 +75,14 @@ func ParseSource(path string, text []byte) SourceFile {
 	return SourceFile{Path: path, Decls: DeclsOf(fset, f, path), Generated: ast.IsGenerated(f), Broken: err != nil}
 }
 
+// Path returns the path of a file in the directory by its FileName.
+func (s *Source) Path(name string) string { return onDisk(s.Dir, name) }
+
 // Has reports whether the code has the declaration of an entry, or can have it
 // in a file that does not parse.
 func (s *Source) Has(e Entry) bool {
 	if name, ok := otherFile(e); ok {
-		_, err := os.Stat(filepath.Join(s.Dir, name))
+		_, err := os.Stat(s.Path(name))
 		return err == nil
 	}
 	return slices.ContainsFunc(s.Files, func(f SourceFile) bool { return f.CanHave(e) })

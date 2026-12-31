@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/golyze/golyze/internal/cachetest"
 )
 
 var (
@@ -17,7 +19,9 @@ var (
 // TestOneLinePerIssue check: the level of each finding, and the outcome apart
 // from the findings that it says are not listed. Of those it keeps the number
 // of listed findings with them, as in "1 finding (2 in the baseline not shown)".
+// The lines of a slow run are left out too, since the output can have standard error.
 func summarized(stdout string) string {
+	stdout = cachetest.Untimed(stdout)
 	if strings.HasPrefix(stdout, "{") {
 		return jsonOutcome.ReplaceAllString(stdout, "}\n")
 	}
