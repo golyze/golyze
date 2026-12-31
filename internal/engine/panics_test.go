@@ -12,20 +12,97 @@ import (
 
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/load"
 )
 
-func TestFoldPanics(t *testing.T) {
+func TestFoldFailures(t *testing.T) {
 	a, helper := &analysis.Analyzer{Name: "a"}, &analysis.Analyzer{Name: "helper"}
-	panicked := func(a *analysis.Analyzer, pkg string) error {
-		return &driver.PanicError{Package: pkg, Analyzer: a, Value: "no", Stack: "stack of " + pkg + "\n"}
+	failed := func(a *analysis.Analyzer, pkg string, dependency bool, err error) error {
+		path, _, _ := strings.Cut(pkg, " ")
+		return &driver.AnalyzerError{Package: &load.Package{ID: pkg, PkgPath: path}, Dependency: dependency, Analyzer: a, Err: err}
 	}
-	other := errors.New("other")
-	got := fmt.Sprintf("%q", foldPanics([]error{panicked(a, "p2"), other, panicked(helper, "p1"), panicked(a, "p1"), panicked(a, "p3")}, nil))
+	panicked := func(a *analysis.Analyzer, pkg string, dependency bool) error {
+		return failed(a, pkg, dependency, &driver.PanicError{Value: "no", Stack: "stack of " + pkg + "\n"})
+	}
+	other, no := errors.New("other"), errors.New("no")
+	got := fmt.Sprintf("%q", foldFailures([]error{
+		panicked(a, "p2", false), other, panicked(helper, "p1", false), panicked(a, "p1", false), panicked(a, "p3", false),
+		panicked(a, "a", true), panicked(a, "p1 [p2.test]", true),
+		failed(a, "p1", false, no), failed(a, "d2", true, no), failed(a, "p2", false, no), failed(a, "d1", true, no),
+	}, nil, func(*driver.AnalyzerError) []*linters.Check { return nil }))
 	want := fmt.Sprintf("%q", []error{
-		errors.New("p1: a: panic: no\nit also panicked in 2 other packages\nstack of p1"), other, errors.New("p1: helper: panic: no\nstack of p1"),
+		errors.New("p1: a: panic: no\nit also panicked in 3 other packages\nstack of p1"), other, errors.New("p1: helper: panic: no\nstack of p1"),
+		errors.New("p1: a: no"), errors.New("d1: a: no\nit also failed in 1 other package"), errors.New("p2: a: no"),
 	})
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A rule that fails on a dependency lacks facts for the packages that import it, so the
+// run fails, also when a cache has all other packages.
+func TestRuleFailsOnDependency(t *testing.T) {
+	fails := func(path string, err error) func(*analysis.Pass) (any, error) {
+		return func(pass *analysis.Pass) (any, error) {
+			if pass.Pkg.Path() != path {
+				return nil, nil
+			}
+			if err == nil {
+				panic("no")
+			}
+			return nil, err
+		}
+	}
+	nothing := func(*analysis.Pass) (any, error) { return nil, nil }
+	facts, no := []analysis.Fact{new(codedFact)}, errors.New("no")
+	helper := &analysis.Analyzer{Name: "helper", Doc: "helper", Run: fails("example.com/lib", nil)}
+	useGoRules(t,
+		&analysis.Analyzer{Name: "panics", Doc: "panics", FactTypes: facts, Run: fails("example.com/lib", nil)},
+		&analysis.Analyzer{Name: "errs", Doc: "errs", FactTypes: facts, Run: fails("example.com/lib", no)},
+		&analysis.Analyzer{Name: "std", Doc: "std", FactTypes: facts, Run: fails("errors", no)},
+		&analysis.Analyzer{Name: "needs", Doc: "needs", FactTypes: facts, Requires: []*analysis.Analyzer{helper}, Run: nothing},
+		&analysis.Analyzer{Name: "nofacts", Doc: "nofacts", Run: fails("example.com/lib", no)},
+		&analysis.Analyzer{Name: "cgo", Doc: "cgo", FactTypes: facts, Run: fails("runtime/cgo", no)},
+	)
+	const off = "\nto run golyze without it, set %[1]s to off in .golyze.yaml"
+	for _, tc := range []struct{ name, config, want string }{
+		{"panic", "rules:\n  local/panics: error\n", "example.com/lib: local/panics: panic: no" + fmt.Sprintf(off, "local/panics") + "\ngoroutine "},
+		{"error", "rules:\n  local/errs: error\n", "example.com/lib: local/errs: no" + fmt.Sprintf(off, "local/errs")},
+		{"standard library", "rules:\n  local/std: error\n", "errors: local/std: no" + fmt.Sprintf(off, "local/std")},
+		{"what the rule requires", "rules:\n  local/needs: error\n", "example.com/lib: helper: panic: no" + fmt.Sprintf(off, "local/needs") + "\ngoroutine "},
+		{"no facts", "rules:\n  local/nofacts: error\n", ""},
+		{"off", "rules:\n  local/errs: off\n  local/nofacts: error\n", ""},
+		{"off where the import is", "rules:\n  local/errs: error\n", ""},
+		{"without cgo's types", "rules:\n  local/cgo: error\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNestedTree(t, map[string]string{
+				"lib/go.mod": "module example.com/lib\n\ngo 1.27\n", "lib/lib.go": "package lib\n\nimport \"errors\"\n\nvar Err = errors.New(\"\")\n",
+				"m/go.mod":       "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+				"m/.golyze.yaml": tc.config,
+				"m/a/a.go":       "package a\n\nimport \"example.com/lib\"\n\nvar Err = lib.Err\n",
+				"m/b/b.go":       "package b\n\nimport _ \"runtime/cgo\"\n",
+			})
+			if tc.name == "off where the import is" {
+				n.put(map[string]string{"m/a/.golyze.yaml": "rules:\n  local/errs: off\n"})
+			}
+			for _, run := range []string{"first", "same", "edited"} {
+				if run == "edited" {
+					n.put(map[string]string{"m/a/b.go": "package a\n"})
+				}
+				res, err := Run(Options{Dir: filepath.Join(n.dir, "m"), Patterns: []string{"./..."}, Configs: config.Nearest(Presets), CacheDir: n.cache})
+				if err != nil {
+					t.Fatal(err)
+				}
+				switch {
+				case tc.want == "" && len(res.Errors) > 0:
+					t.Errorf("%s run: %v", run, res.Errors)
+				case tc.want != "" && (len(res.Errors) != 1 || !strings.HasPrefix(res.Errors[0].Error(), tc.want)):
+					t.Errorf("%s run: got %q, want %q", run, res.Errors, tc.want)
+				}
+			}
+		})
 	}
 }
 

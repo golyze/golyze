@@ -567,16 +567,12 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 		}
 		reported := n.failed[n.twins[a]]
 		n.mu.Unlock()
-		if err != nil {
-			if n.root && !reported {
-				if p, ok := err.(*PanicError); ok {
-					p.Package, p.Analyzer = u.Pkg.ID, n.original(a)
-				} else {
-					err = fmt.Errorf("%s: %s: %w", u.Pkg.ID, n.original(a).Name, err)
-				}
-			} else {
-				err = nil
-			}
+		switch {
+		case err == nil:
+		case reported, !n.root && u.FakesC(): // analyzers do not expect expressions without a type
+			err = nil
+		default:
+			err = &AnalyzerError{Package: watched, Dependency: !n.root, Analyzer: n.original(a), Err: err}
 		}
 	}
 	n.mu.Lock()
@@ -646,16 +642,25 @@ func (n *node) release() {
 	}
 }
 
-// PanicError is a panic of an analyzer on a package.
-type PanicError struct {
-	Package      string
-	Analyzer     *analysis.Analyzer
-	Value, Stack string
+// AnalyzerError says that an analyzer failed on a package.
+type AnalyzerError struct {
+	Package *load.Package
+	// Dependency: the package is no root, so the analyzer ran for its facts alone.
+	Dependency bool
+	Analyzer   *analysis.Analyzer
+	Err        error // a *PanicError when it panicked
 }
 
-func (e *PanicError) Error() string {
-	return fmt.Sprintf("%s: %s: panic: %s\n%s", e.Package, e.Analyzer.Name, e.Value, e.Stack)
+func (e *AnalyzerError) Error() string {
+	return fmt.Sprintf("%s: %s: %s", e.Package.ID, e.Analyzer.Name, e.Err)
 }
+
+func (e *AnalyzerError) Unwrap() error { return e.Err }
+
+// PanicError is a panic of an analyzer.
+type PanicError struct{ Value, Stack string }
+
+func (e *PanicError) Error() string { return fmt.Sprintf("panic: %s\n%s", e.Value, e.Stack) }
 
 func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err error) {
 	defer func() {

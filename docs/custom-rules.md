@@ -196,7 +196,9 @@ A module that has a newer version in the second list is raised.
 
 What a rule prints to standard output, such as with a `fmt.Println` left in, goes to standard error, so that the output of golyze stays what a script or an agent expects.
 
-When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `.golyze.yaml`.
+When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. A rule that returns an error ends the run the same way. To go on without the rule, set it to `off` in `.golyze.yaml`.
+
+A rule with facts also runs on the packages that yours import, those of other modules and the standard library included, and one that fails there ends the run too: without its facts, findings in your packages would be missing. The exception are packages of the standard library that use cgo, such as `plugin`. golyze does not run cgo on them, so expressions with `C` have no type there, and golyze ignores a failure.
 
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
 
