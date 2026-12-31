@@ -13,6 +13,10 @@ type Stated struct {
 	Name    string // of the package, by which the importer's files refer to it
 	Refused string // what is wrong with an import that Package.Imports leaves out
 	Unbuilt string // why go cannot build the package, when go has no file of it
+	// Broken is why go cannot build the package although it has files, or one that
+	// the package needs. ReportedIn are the directories of the packages whose
+	// errors tell of it, each followed by a NUL, or "" when none does.
+	Broken, ReportedIn string
 }
 
 // Import returns the package that p imports as path, or nil when go listed none
@@ -35,7 +39,7 @@ func (p *Package) Stated(path string) Stated {
 	if d == nil {
 		return Stated{Refused: p.refused[path]}
 	}
-	s := Stated{Name: d.Name}
+	s := Stated{Name: d.Name, Broken: d.passes.why, ReportedIn: d.passes.in}
 	// Not Built, which would wait for cgo while the keys are computed.
 	if len(d.Sources) == 0 {
 		s.Unbuilt = d.unbuilt()

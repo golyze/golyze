@@ -1283,6 +1283,28 @@ func TestRunChangedSyntaxErrorOutsideTargets(t *testing.T) {
 	wantSinceHead(t, 0, "not compared: a (does not type-check at HEAD)\n0 new since HEAD (1 existing not shown)\n", "./a")
 }
 
+// Like TestRunChangedSyntaxErrorOutsideTargets, for what go refuses to build.
+func TestRunChangedRefusedOutsideTargets(t *testing.T) {
+	changedRepo(t)
+	put(t, map[string]string{
+		"a/a.go": "package a\n\nimport _ \"example.com/m/b\"\n",
+		"b/b.go": "package b\n\nimport _ \"example.com/m/c\"\n",
+		"c/c.go": "package c\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{"c/c.go": "package c\n\nimport _ \"github.com/nope/nope\"\n"})
+	for range 2 { // the second from the cache
+		for _, tc := range []struct{ targets, want string }{
+			{"./a", "a/a.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n"},
+			{"", "c/c.go:3 golyze/typecheck\n1 new since HEAD (1 existing not shown)\n"},
+			{"./a ./c", "c/c.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n"},
+			{"./a ./b", "b/b.go:3 golyze/typecheck\n1 new since HEAD (0 existing not shown)\n"},
+		} {
+			wantSinceHead(t, 1, tc.want, strings.Fields(tc.targets)...)
+		}
+	}
+}
+
 // The error in c is in a function body, which golyze reads of a target alone,
 // and b has a cache entry from before.
 func TestRunChangedSyntaxErrorOutsideTargetsInABody(t *testing.T) {

@@ -19,11 +19,13 @@ type Refusal struct {
 	Text string
 }
 
+const importCycle = "import cycle not allowed"
+
 // reportedApart reports whether golyze finds an error of p without go's help, and
 // reports it at a better place. All others are kept, since go build stops at every
 // error of go list.
 func reportedApart(p *Package, text string) bool {
-	return strings.HasPrefix(text, "import cycle not allowed") || // see refuseCycles
+	return strings.HasPrefix(text, importCycle) || // see refuseCycles
 		strings.HasPrefix(text, "found packages ") || // an error of go/types, or StrayTest
 		strings.HasPrefix(text, "use of cgo in test ") && !p.Untested // an error at the import
 }
@@ -39,9 +41,14 @@ func (g *Graph) placeErrors(o Options) {
 	}
 	for _, l := range g.listed {
 		p := g.ByID[l.ImportPath]
-		// What is wrong with a package without files is said at its imports (see
-		// Stated).
-		if l.Error == nil || len(p.Sources) == 0 || reportedApart(p, l.Error.Err) {
+		if l.Error == nil {
+			continue
+		}
+		if len(p.Sources) == 0 { // reported at its imports (see Stated)
+			p.errorAt, _ = positionOf(l.Error.Pos, cwd)
+			continue
+		}
+		if reportedApart(p, l.Error.Err) {
 			continue
 		}
 		for q, r := range g.place(p, l.Error.Pos, l.Error.Err, cwd) {
@@ -51,6 +58,7 @@ func (g *Graph) placeErrors(o Options) {
 			}
 		}
 	}
+	g.passOn()
 }
 
 // place returns the packages that an error of p is to be reported in: p, or those
@@ -69,30 +77,89 @@ func (g *Graph) place(p *Package, at, text, cwd string) map[*Package]Refusal {
 			return map[*Package]Refusal{p: r}
 		}
 	}
-	rest, column, ok := cutNumber(at)
-	name, line, ok2 := cutNumber(rest)
-	if !ok || !ok2 {
+	pos, ok := positionOf(at, cwd)
+	if !ok {
 		return map[*Package]Refusal{p: {Text: text}}
 	}
-	if !filepath.IsAbs(name) {
-		name = filepath.Join(cwd, name)
-	}
-	if f := p.source(name); f != "" {
-		return map[*Package]Refusal{p: {token.Position{Filename: f, Line: line, Column: column}, text}}
+	name := pos.Filename
+	if pos.Filename = p.source(name); pos.Filename != "" {
+		return map[*Package]Refusal{p: {pos, text}}
 	}
 	in := map[*Package]Refusal{}
 	for _, q := range g.Packages {
 		if !slices.Contains(q.Imports, p) {
 			continue
 		}
-		if f := q.source(name); f != "" {
-			in[q] = Refusal{token.Position{Filename: f, Line: line, Column: column}, text}
+		if pos.Filename = q.source(name); pos.Filename != "" {
+			in[q] = Refusal{pos, text}
 		}
 	}
 	if len(in) == 0 {
-		in[p] = Refusal{Text: fmt.Sprintf("%s:%d:%d: %s", filepath.Base(name), line, column, text)}
+		pos.Filename = name
+		in[p] = Refusal{Text: shortPosition(pos) + text}
 	}
 	return in
+}
+
+// shortPosition is what stands in front of an error in a message about another
+// file. It has no directory: the text is in the cache, which checkouts share.
+func shortPosition(pos token.Position) string {
+	if pos.Line == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d:%d: ", filepath.Base(pos.Filename), pos.Line, pos.Column)
+}
+
+// passed is what a package that go cannot build passes to those that import it, as
+// a package with a syntax error does in the type check (see Stated).
+type passed struct{ why, in string }
+
+// passOn sets Package.passes. go build stops at an error of any package that a
+// target needs, and only the targets report one of their own.
+func (g *Graph) passOn() {
+	for _, p := range g.Packages { // in dependency order
+		p.passes = passed{why: p.brokenBy()}
+		if p.passes.why == "" {
+			for _, d := range p.Imports {
+				// One that nothing reports must not stand behind one that is.
+				if d.passes.why != "" && (p.passes.why == "" || p.passes.in != "" && d.passes.in == "") {
+					p.passes = d.passes
+				}
+			}
+		}
+		if p.passes.why != "" && p.Reported {
+			p.passes.in += p.Dir + "\x00"
+		}
+	}
+}
+
+// ImportsBroken reports whether an import of p has Stated.Broken.
+func (p *Package) ImportsBroken() bool {
+	return slices.ContainsFunc(p.Imports, func(d *Package) bool { return d.passes.why != "" })
+}
+
+// brokenBy says why go cannot build p, for a reason in p itself, or returns "".
+func (p *Package) brokenBy() string {
+	why := ""
+	switch {
+	case len(p.Sources) == 0:
+		return "" // see Stated.Unbuilt
+	case len(p.Refusals) > 0:
+		why = shortPosition(p.Refusals[0].At) + p.Refusals[0].Text
+	case len(p.Errors) > 0 && reportedApart(p, p.Errors[0]) && !strings.HasPrefix(p.Errors[0], importCycle):
+		why = p.Errors[0]
+	default:
+		i := slices.IndexFunc(p.Imports, func(d *Package) bool { return len(d.Sources) == 0 })
+		if i < 0 {
+			return ""
+		}
+		d := p.Imports[i]
+		if at := d.errorAt; at.Line > 0 && p.source(at.Filename) != "" {
+			why = shortPosition(at)
+		}
+		why += d.unbuilt()
+	}
+	return p.PkgPath + " does not build: " + why
 }
 
 // Unlisted reports whether go gave up on p before it looked at its imports, as it
@@ -126,6 +193,19 @@ func (p *Package) source(name string) string {
 		return ""
 	}
 	return p.Sources[i]
+}
+
+// positionOf reads a position of go list, which is relative to cwd.
+func positionOf(at, cwd string) (token.Position, bool) {
+	rest, column, ok := cutNumber(at)
+	name, line, ok2 := cutNumber(rest)
+	if !ok || !ok2 {
+		return token.Position{}, false
+	}
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(cwd, name)
+	}
+	return token.Position{Filename: name, Line: line, Column: column}, true
 }
 
 // cutNumber cuts the number after the last colon off s.
