@@ -125,7 +125,7 @@ func TestRunAboveAModuleNamesTheCommand(t *testing.T) {
 	files := map[string]string{
 		".golyze.yaml": "rules:\n  govet/printf: error\n", "c.yaml": "rules:\n  govet/printf: warning\n", ".gitignore": "/build/\n", "loose.go": "package loose\n",
 		"svc/go.mod": mod("svc"), "svc/a/a.go": "package a\n\nimport \"fmt\"\n\nfunc init() { fmt.Printf(\"%d\", \"x\") }\n", "svc/b/b.go": "package b\n",
-		"web/go.mod": mod("web"), "web/index.js": "",
+		"web/go.mod": mod("web"), "web/index.js": "", "tools/go.mod": mod("tools"), "tools/t.go": "//go:build tools\n\npackage tools\n",
 		"build/go.mod": mod("build"), "build/b.go": "package b\n", "node_modules/x/go.mod": mod("x"), "node_modules/x/x.go": "package x\n",
 	}
 	module(t, files)

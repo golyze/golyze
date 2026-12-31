@@ -101,52 +101,82 @@ func placeOfInit(dir string) (initPlace, error) {
 		return p, fmt.Errorf("there is no go.mod in %s, above it or below it: run golyze init in a Go module, or in a directory that has some", dir)
 	}
 	p.lookup = config.NearestWith(p.config(), []byte(initConfig), engine.Presets)
-	p.modules = slices.DeleteFunc(modules, func(m string) bool { return p.lookup.Path(m) != p.config() })
+	p.modules = slices.DeleteFunc(withPackages(p.top, modules), func(m string) bool { return p.lookup.Path(m) != p.config() })
+	if len(p.modules) == 0 && module != "" {
+		p.modules = []string{module} // the others have a .golyze.yaml of their own
+	}
 	return p, nil
 }
 
-// modulesBelow returns the modules below dir, those in used among them, that have Go
-// code, or all when none has. A go.mod without code can be there to keep the go command
-// out of a directory.
+// modulesBelow returns the modules below dir, those in used among them.
 func modulesBelow(dir string, used []string) []string {
 	modules := engine.OtherModules(dir)
-	hasCode := hasGoFile
-	if repo, err := changed.Open(dir); err == nil {
-		known, err := repo.DirsWith("go.mod")
-		withCode, failed := repo.DirsWith("*.go")
-		if err == nil && failed == nil {
-			// Git tells which belong to the repository: directories such as node_modules
-			// and .cache can hold others.
-			modules = slices.DeleteFunc(modules, func(m string) bool { return !slices.Contains(known, m) })
-			modules = append(modules, engine.ModulesOutsidePatterns(dir, known)...)
-			of := map[string]bool{}
-			for _, d := range withCode {
-				of[load.ModuleRoot(d)] = true
-			}
-			hasCode = func(m string) bool { return of[m] || !slices.Contains(known, m) && hasGoFile(m) }
-		}
-	} else {
+	if repo, err := changed.Open(dir); err != nil {
 		modules = slices.DeleteFunc(modules, func(m string) bool { return inOtherRepository(dir, m) })
+	} else if files, err := repo.Named("go.mod"); err == nil {
+		// Git tells which belong to the repository: directories such as node_modules
+		// and .cache can hold others.
+		var known []string
+		for _, f := range files {
+			known = append(known, filepath.Dir(f))
+		}
+		modules = slices.DeleteFunc(modules, func(m string) bool { return !slices.Contains(known, m) })
+		modules = append(modules, engine.ModulesOutsidePatterns(dir, known)...)
 	}
 	modules = append(modules, used...)
 	slices.Sort(modules)
-	modules = slices.Compact(modules)
-	if slices.ContainsFunc(modules, hasCode) {
-		modules = slices.DeleteFunc(modules, func(m string) bool { return !hasCode(m) })
-	}
-	return modules
+	return slices.Compact(modules)
 }
 
-// hasGoFile reports whether a module has a Go file.
-func hasGoFile(module string) bool {
-	found := false
+// withPackages returns those of the modules in which golyze run finds a package, or all
+// when none has one yet. A go.mod without any can be there to keep the go command out of a
+// directory, or to pin the versions of tools.
+func withPackages(dir string, modules []string) []string {
+	env := load.ReadGoEnv(load.Options{Dir: dir})
+	has, known := map[string]bool{}, map[string]bool{}
+	if repo, err := changed.Open(dir); err == nil {
+		mods, _ := repo.Named("go.mod")
+		files, err := repo.Named("*.go")
+		for _, f := range mods {
+			// Git ignores a node_modules, whose packages can have Go files.
+			known[filepath.Dir(f)] = err == nil
+		}
+		roots, inPackages := map[string]string{}, map[string]func(string) bool{}
+		for _, f := range files {
+			at := filepath.Dir(f)
+			m, ok := roots[at]
+			if !ok {
+				m = load.ModuleRoot(at)
+				roots[at] = m
+			}
+			if has[m] || !slices.Contains(modules, m) {
+				continue
+			}
+			if inPackages[m] == nil {
+				inPackages[m] = load.InPackages(m, env)
+			}
+			has[m] = inPackages[m](f)
+		}
+	}
+	with := slices.DeleteFunc(slices.Clone(modules), func(m string) bool {
+		return !has[m] && (known[m] || !hasPackage(m, env))
+	})
+	if len(with) == 0 {
+		return modules
+	}
+	return with
+}
+
+// hasPackage reports whether golyze run finds a package in a module.
+func hasPackage(module string, env map[string]string) bool {
+	inPackages, found := load.InPackages(module, env), false
 	_ = filepath.WalkDir(module, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return nil // golyze run says why
 		case d.IsDir() && path != module && (load.SkippedDir(d.Name()) || load.IsModuleRoot(path)):
 			return fs.SkipDir
-		case !d.IsDir() && filepath.Ext(path) == ".go":
+		case filepath.Ext(path) == ".go" && inPackages(path):
 			found = true
 			return fs.SkipAll
 		}
