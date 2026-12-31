@@ -255,6 +255,8 @@ copies:
       nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
       buildir/needs.go: Leaves out the bodies of the functions that no check of the run needs.
       needs.go: Tells buildir which functions the checks of golyze:recommended need.
+      needs_test.go: Compares the findings on the IR of all functions with what needs.go leaves out.
+      testdata/needs/needs.go: Test data for it.
       buildir/parallel_test.go: Compares the IR that several goroutines build with that of one.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.
