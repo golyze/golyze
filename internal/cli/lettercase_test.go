@@ -29,6 +29,17 @@ func renameTo(t *testing.T, names ...string) {
 	}
 }
 
+// importRenamedLib has app import lib as Lib: go refuses a module that has a
+// package under one letter case and imports it under another.
+func importRenamedLib(t *testing.T) {
+	t.Helper()
+	src, err := os.ReadFile("app/app.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"app/app.go": strings.Replace(string(src), "example.com/m/lib", "example.com/m/Lib", 1)})
+}
+
 // A path is the same in every letter case that finds it.
 func TestRunInAnotherLetterCase(t *testing.T) {
 	caseless(t)
@@ -49,6 +60,7 @@ func TestBaselineUpdateAfterAnotherLetterCase(t *testing.T) {
 	recordedRepo(t, remove("A", "a"), 1)
 	git(t, "mv", "lib", "tmp")
 	git(t, "mv", "tmp", "Lib")
+	importRenamedLib(t)
 	updates(t, 0, lowered+"1 moved\n"+matches, "Lib:A@lib.go:govet/unusedresult 1\n")
 }
 
@@ -59,9 +71,9 @@ func TestRunNewAfterAnotherLetterCase(t *testing.T) {
 	put(t, map[string]string{"lib/lib.go": libHead + remove("A", "a") + remove("B", "b")})
 	renameTo(t, "lib/lib.go", "lib/LIB.go")
 	renameTo(t, "lib", "tmp", "Lib")
+	importRenamedLib(t)
 	wantSinceHead(t, 1, "Lib/LIB.go:12 govet/unusedresult\n"+
-		uncovered+inOld("1 finding", "govet/unusedresult 1", "golyze baseline update")+
-		"1 recorded finding is gone; run: golyze baseline update\n"+
+		uncovered+inOldElsewhere("1 finding", "govet/unusedresult 1")+
 		"1 new since HEAD (1 existing not shown)\n")
 }
 
