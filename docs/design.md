@@ -542,7 +542,8 @@ nilnesserr's SSA form has only those members of an import that the package refer
 golyze collects garbage only past a limit, since a run keeps most of what it allocates. The limit is 3 GiB at first, and is raised for a run that would spend most of its time collecting ([#683](https://github.com/golyze/golyze/issues/683)):
 
 - **When:** collecting took more than 30% of the CPU time since the collection before, twice in a row, and twice the live heap is above the limit. The new limit is 2.5 times the live heap. The live heap alone does not decide: it raised the limit in ordinary runs too, which were no faster.
-- **How far:** half of the memory of the machine, or 75% of the limit of the cgroup when that is lower than the memory of the machine, and never below 3 GiB. Both numbers are provisional.
+- **How far:** half of the memory of the machine, and never below 3 GiB, or 75% of the limit of the cgroup when that is lower than the memory of the machine. The numbers are provisional.
+- **In a container of less than 4 GiB,** that is below 3 GiB, and the run starts with it. With 3 GiB it was killed in 1 and 2 GiB, although caddy needs less than 1 GiB ([#1383](https://github.com/golyze/golyze/issues/1383)).
 - **Several processes** of a run share the maximum ([#1377](https://github.com/golyze/golyze/issues/1377)). `golyze run --new` was killed in a container of 4 GiB, where the process that waited still held 2.5 GB of garbage.
   - Golyzes that lint at the same time, each with the Go rules of other modules, divide it.
   - One that waits for another, for `--new` and `--fix`, keeps what it has, and the other gets the rest. When that would be less than 3 GiB, it collects its garbage first, which takes time.
@@ -550,7 +551,7 @@ golyze collects garbage only past a limit, since a run keeps most of what it all
 - **When that is not enough,** a line on stderr names the reason and the way out.
 - **Measured** on prometheus with `golyze:recommended` and contextcheck (4 CPUs, 16 GB, one run each): 52 seconds with 3 GiB, and 23 with the raised limit, at a peak of 9.1 GiB instead of 5.5. That was before contextcheck's facts were computed on demand; the same run stays at 3.0 GiB now. The findings are the same. Without contextcheck, the peak stays at 3.0 GiB.
 - Rejected: a higher fixed limit. golyze would be killed in containers in which it finishes today.
-- The checks of the [language server](#editors) keep 3 GiB, since they run while someone works. With `GOGC` or `GOMEMLIMIT` set, golyze changes nothing.
+- The checks of the [language server](#editors) never go past 3 GiB, since they run while someone works. With `GOGC` or `GOMEMLIMIT` set, golyze changes nothing.
 
 ### Custom rules
 

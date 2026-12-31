@@ -17,13 +17,14 @@ func TestLinuxMemory(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		files map[string]string
-		want  int64
+		want  float64 // GiB
 	}{
 		{"a machine", map[string]string{"proc/self/cgroup": "0::/user.slice\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/user.slice/memory.max": "max\n"}, 16},
 		{"the root cgroup", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/cgroup.procs": ""}, 16},
 		{"a container", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "8589934592\n"}, 6},
 		{"a limit further up", map[string]string{"proc/self/cgroup": "0::/a/b\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/a/memory.max": "8589934592\n", "sys/fs/cgroup/a/b/memory.max": "17179869184\n"}, 6},
 		{"a small container", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "4294967296\n"}, 3},
+		{"a tiny container", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "1073741824\n"}, 0.75},
 		{"more than the machine", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "99999999999999\n"}, 16},
 		{"version 1", map[string]string{"proc/self/cgroup": "4:memory:/x\n0::/\n", "proc/self/mountinfo": v1, "sys/fs/cgroup/memory/x/memory.limit_in_bytes": "8589934592\n", "sys/fs/cgroup/memory/memory.limit_in_bytes": "9223372036854771712\n"}, 6},
 		{"version 1, by its path outside", map[string]string{"proc/self/cgroup": "4:memory:/docker/x\n", "proc/self/mountinfo": "45 41 0:33 /docker/x /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n", "sys/fs/cgroup/memory/memory.limit_in_bytes": "8589934592\n"}, 6},
@@ -34,8 +35,8 @@ func TestLinuxMemory(t *testing.T) {
 		for name, data := range tc.files {
 			root[name] = &fstest.MapFile{Data: []byte(data)}
 		}
-		if got := maximumOf(linuxMemory(root)); got != tc.want*gib {
-			t.Errorf("%s: %d bytes, want %d GiB", tc.name, got, tc.want)
+		if got := maximumOf(linuxMemory(root)); float64(got) != tc.want*gib {
+			t.Errorf("%s: %d bytes, want %g GiB", tc.name, got, tc.want)
 		}
 	}
 	if got := maximumOf(linuxMemory(fstest.MapFS{})); got != Limit {
@@ -75,6 +76,9 @@ func TestLimitIsRaised(t *testing.T) {
 	}
 	if (&keeper{limit: Limit, maximum: Limit}).slow(sample{10, 5, 0}, time.Minute) == nil {
 		t.Error("nothing is said of a run that has 3 GiB at most")
+	}
+	if s := (&keeper{limit: gib, maximum: gib}).slow(sample{10, 5, 0}, time.Minute); s == nil || s.String() != "slow: 50% of the CPU time went into freeing memory, because the run needs more than the 1 GiB it may use; a container with a higher memory limit gives it more" {
+		t.Errorf("in a small container: %v", s)
 	}
 }
 

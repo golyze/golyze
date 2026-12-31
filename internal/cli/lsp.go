@@ -106,7 +106,7 @@ func checkForEditor(ctx context.Context, r lsp.Request, fixes bool) (*lspResult,
 	cmd := exec.CommandContext(ctx, exe, lspCheckCommand.name)
 	cmd.Dir = r.Dir
 	// The go command and the C compiler leave their files when they are killed.
-	cmd.Env = append(cmd.Environ(), "TMPDIR="+temp, "GOTMPDIR="+temp, memory.Maximum(memory.Limit)) // someone works meanwhile
+	cmd.Env = append(cmd.Environ(), "TMPDIR="+temp, "GOTMPDIR="+temp, memory.Beside())
 	ownGroup(cmd)
 	defer endGroup(cmd)
 	log := &firstBytes{left: 8 << 10}
