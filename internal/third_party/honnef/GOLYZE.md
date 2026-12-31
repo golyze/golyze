@@ -59,7 +59,9 @@ callee only when a value that the caller returns depends on it, and about a func
 that is not exported only when a check of its package asks. SA4023 asks twice: first
 whether a result is never nil, for which a callee that returns a literal nil needs no
 analysis, and in full only when it would report the comparison. SA5012 looks at
-the length of the argument first. The findings are the same.
+the length of the argument first. The findings are the same, except that `nilness`
+knows about a generic function wherever the source declares it. Upstream does only
+when that is before its caller.
 
 `go/types/typeutil`'s `NewTypeSet` and `CoreType` answer for a type that is
 neither an interface, a type parameter, a union nor invalid without
