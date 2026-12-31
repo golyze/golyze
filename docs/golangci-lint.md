@@ -97,7 +97,7 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
 | `linters.exclusions.presets` | None |
 | `run.build-tags` | [`builds`](configuration.md#files) |
-| `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](cli.md#only-what-a-change-added) |
+| `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](new-findings.md) |
 | `formatters` | None |
 
 ### Settings under another name

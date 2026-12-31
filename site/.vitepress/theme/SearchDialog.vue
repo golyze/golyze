@@ -3,7 +3,7 @@ import type MiniSearch from 'minisearch';
 import { nextTick, ref, shallowRef, useTemplateRef } from 'vue';
 import { useData } from 'vitepress';
 import SiteIcon from './SiteIcon.vue';
-import type { ThemeConfig } from './types.ts';
+import { allPages, type ThemeConfig } from './types.ts';
 
 const { theme } = useData<ThemeConfig>();
 const dialog = useTemplateRef('dialog');
@@ -56,7 +56,7 @@ function find() {
     [];
   results.value = found.slice(0, 30).map(({ id, title, text, terms }) => {
     const [path, anchor] = id.split('#');
-    const page = theme.value.menu.flatMap((g) => g.pages).find((p) => p.link === path);
+    const page = allPages(theme.value.menu).find((p) => p.link === path);
     return {
       id,
       title: plain(title),

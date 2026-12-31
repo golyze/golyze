@@ -56,7 +56,7 @@ If you do all of that with the agent, you can skip to [Lint your module](#lint-y
 
 ## Set it up by hand
 
-[`golyze init`](cli.md#golyze-init) writes a first `.golyze.yaml`, for the Go module that you are in or, at the root of a repository with several, for all of them. Look at what the code breaks, fix what you want to fix now, and record the rest:
+[`golyze init`](cli-init.md) writes a first `.golyze.yaml`, for the Go module that you are in or, at the root of a repository with several, for all of them. Look at what the code breaks, fix what you want to fix now, and record the rest:
 
 ```sh
 golyze init
@@ -80,7 +80,7 @@ golyze run --fix          # apply safe fixes; add --diff to only see them
 
 Each covers the whole module from any directory in it, or [all modules](configuration.md#several-modules) at the root of a workspace without a `go.mod`. Add paths to cover less, such as `./...` for the current directory and below.
 
-It prints a line per issue, and last how the run ended:
+It prints a line per finding, and last how the run ended:
 
 ```console
 $ golyze run
@@ -104,11 +104,11 @@ For agents without skills, add this line to the file with their instructions, su
 - After changing Go code, lint it with golyze and fix what it reports: `golyze skill get golyze` says how.
 ```
 
-The agent sees only the issues it added, and asks you before it adds a suppression or weakens a rule. [Install the skill](cli.md#install-the-skill) says how to update it, and how to install it without `gh`.
+The agent sees only the findings it added, and asks you before it adds a suppression or weakens a rule. [Install the skill](cli-skill.md#install-the-skill) says how to update it, and how to install it without `gh`.
 
 ## Run it in CI
 
-This GitHub Actions workflow fails a pull request that adds new findings, and passes over those that the code already has. Keep `fetch-depth: 0`, since golyze compares the change with the branch that it goes into. [Pull requests in CI](cli.md#pull-requests-in-ci) covers workspaces, other CI systems and pushes to the default branch.
+This GitHub Actions workflow fails a pull request that adds new findings, and passes over those that the code already has. Keep `fetch-depth: 0`, since golyze compares the change with the branch that it goes into. [Pull requests in CI](new-findings.md#pull-requests-in-ci) covers workspaces, other CI systems and pushes to the default branch.
 
 ### Homebrew
 

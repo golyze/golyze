@@ -65,11 +65,19 @@ go test ./internal/doctest -run TestRulesPage -update
 go test ./internal/doctest -run TestThirdPartyLicenses -update
 ```
 
-`internal/skill` has the instructions for agents that `golyze skill get` prints, one Markdown file for each skill. Update them when you change a command or what an agent should do with a finding. A test runs every command they name. `skills/golyze/SKILL.md` is what users [install for their agents](docs/cli.md#install-the-skill). It only says when to use golyze and names the command that prints the instructions, so that no copy of them goes stale.
+`internal/skill` has the instructions for agents that `golyze skill get` prints, one Markdown file for each skill. Update them when you change a command or what an agent should do with a finding. A test runs every command they name. `skills/golyze/SKILL.md` is what users [install for their agents](docs/cli-skill.md#install-the-skill). It only says when to use golyze and names the command that prints the instructions, so that no copy of them goes stale.
 
 A test loads the YAML examples and the complete Go files in the README, `docs` and `internal/skill`, so a rule ID or option that does not exist fails it. An example of something planned starts with a comment that contains `(planned)`, and the test skips it.
 
-Other tests compare what is written by hand with the code: the commands, flags and defaults in `docs/cli.md`, and every rule that a page names. A command that does not work yet has `(planned)` in its row.
+Other tests compare what is written by hand with the code: the commands in `docs/cli.md`, the flags and defaults on the page of each command (`docs/cli-run.md` for `golyze run`), and every rule that a page names. A command that does not work yet has `(planned)` in its row.
+
+### Write a page
+
+- **One page has one purpose.** A guide leads to a goal in steps, a reference says what there is, and [What golyze reports](docs/what-golyze-reports.md) explains how the parts work together. A reference page links to the explanation instead of repeating it.
+- **What most readers need comes first.** The page of a command starts with what it is for, an example and its flags. Rare conditions come at the end, under a heading that names the condition.
+- **A finding is a finding** in every page for users, not an issue or a violation. An old finding is one that the code already has, and the baseline is the record of them.
+- **A new command** gets a page `docs/cli-<command>.md`, with a hyphen for each space, and a row in `docs/cli.md`. The menu of the site takes it from that row.
+- **When a heading or page moves,** add the old anchor to `site/moved.ts`, so that links from outside still lead to it.
 
 ### The documentation site
 

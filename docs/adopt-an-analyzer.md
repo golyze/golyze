@@ -4,7 +4,7 @@ An analyzer can start working while old code still breaks it. This page takes [e
 
 ## Add it
 
-[`golyze rule add`](cli.md#golyze-rule-add) puts the analyzer into `.golyze/rules/`, a Go module of its own:
+[`golyze rule add`](cli-rule-add.md) puts the analyzer into `.golyze/rules/`, a Go module of its own:
 
 ```console
 $ golyze rule add github.com/kisielk/errcheck/errcheck
@@ -14,7 +14,7 @@ next: add local/errcheck: shadow under rules in .golyze.yaml
 
 ## Look at what it finds
 
-At `shadow`, a rule fails nothing. [`golyze rule sample`](cli.md#golyze-rule-sample) prints its findings with their code, to judge whether they are worth fixing:
+At `shadow`, a rule fails nothing. [`golyze rule sample`](cli-rule-sample.md) prints its findings with their code, to judge whether they are worth fixing:
 
 ```console
 $ golyze rule sample local/errcheck
@@ -27,7 +27,7 @@ api/api.go:13:9: local/errcheck: unchecked error
 
 ## Turn it on
 
-[Set the rule to `error`](configuration.md#turn-on-a-rule-that-old-code-breaks) in `.golyze.yaml`, and record the old findings in the [baseline](configuration.md#old-violations), one file for each rule:
+[Set the rule to `error`](configuration.md#turn-on-a-rule-that-old-code-breaks) in `.golyze.yaml`, and record the old findings in the [baseline](configuration.md#old-findings), one file for each rule:
 
 ```console
 $ golyze baseline update
@@ -39,7 +39,7 @@ golyze: pass: 0 findings in 2 packages; 4 in the baseline not shown
 
 ## Go on with your work
 
-From now on, new code has to follow the rule. A change that fixes an old finding lowers the record with [`golyze baseline update`](cli.md#golyze-baseline-update), which refuses to record what the change wrote:
+From now on, new code has to follow the rule. A change that fixes an old finding lowers the record with [`golyze baseline update`](cli-baseline-update.md), which refuses to record what the change wrote:
 
 ```console
 $ golyze baseline update
@@ -52,7 +52,7 @@ golyze: fail: 1 finding was not recorded
 
 ## Finish it
 
-[`golyze baseline`](cli.md#golyze-baseline) lists what is left of each rule, and with `--findings` where. When the analyzer offers fixes, [`--recorded`](cli.md#fix-old-findings) applies them to old findings too:
+[`golyze baseline`](cli-baseline.md) lists what is left of each rule, and with `--findings` where. When the analyzer offers fixes, [`--recorded`](fixes.md#fix-old-findings) applies them to old findings too:
 
 ```sh
 golyze baseline --rules local/errcheck                 # how many in which directory
@@ -65,7 +65,7 @@ When the file of a rule is gone, all of the code follows it, except where `golyz
 
 ## Move it to `go test`, or keep it
 
-A rule with nothing left can stay in golyze or move to a `go.vet` file. [`golyze rule held local/errcheck`](cli.md#golyze-rule-held) lists what golyze holds back of it because of comments and `.golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
+A rule with nothing left can stay in golyze or move to a `go.vet` file. [`golyze rule held local/errcheck`](cli-rule-held.md) lists what golyze holds back of it because of comments and `.golyze.yaml`, which the file does not know. The Go code of the rule stays the same:
 
 ```text
 // go.vet

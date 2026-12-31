@@ -1,11 +1,15 @@
 # golyze documentation
 
-golyze is a Go linter for AI coding agents. A repository adopts analyzers while old violations remain, then moves them into `go test` through a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). [Adopt an analyzer](adopt-an-analyzer.md) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
+golyze is a Go linter for AI coding agents. A repository adopts analyzers while old findings remain, then moves them into `go test` through a [`go.vet` file](custom-rules.md#move-a-rule-to-a-govet-file). [Adopt an analyzer](adopt-an-analyzer.md) shows that path once from start to end. Anything marked *(planned)* does not work yet; everything else works in a build from `main`.
 
 ## Using golyze
 
 - [Getting started](getting-started.md): from the installation to pull requests in CI
-- [Command line](cli.md): commands, flags, exit codes and output formats
+- [What golyze reports](what-golyze-reports.md): how levels, comments, the baseline and `--new` decide what you see
+- [Command line](cli.md): every command, with a page for each, exit codes and output formats
+- [New findings](new-findings.md): `golyze run --new`, for what a change added, also in pull requests
+- [Fixes](fixes.md): what `golyze run --fix` changes and what it leaves alone
+- [Messages of a run](run-messages.md): what the lines before the outcome mean
 - [Rules](rules.md): every built-in rule, what it reports, and which preset has it
 - [Configuration](configuration.md): `.golyze.yaml` and suppression comments
 - [golyze for golangci-lint users](golangci-lint.md): what golyze checks and what it lacks, how to run both, and how to move a linter

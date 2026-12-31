@@ -1,6 +1,6 @@
 # Editors
 
-`golyze lsp` is a language server that shows the findings of `golyze run` in an editor and offers their fixes, next to a language server for Go, such as gopls. [`golyze lsp`](cli.md#golyze-lsp) says what it checks, when, and what it leaves out.
+`golyze lsp` is a language server that shows the findings of `golyze run` in an editor and offers their fixes, next to a language server for Go, such as gopls. [`golyze lsp`](cli-lsp.md) says what it checks, when, and what it leaves out.
 
 ## Neovim
 
@@ -35,9 +35,9 @@ In a module that is not trusted, golyze starts no process. When a `.golyze.yaml`
 
 ### Apply fixes
 
-A finding with a [fix](cli.md#fixes) has a code action: put the cursor on the underlined text and press `gra`, or call `vim.lsp.buf.code_action()`. golyze applies the fix together with the imports that it needs. "(suggestion)" at the end means that the fix may change what the code does, so look at the result. If the package would not compile with a fix, golyze leaves the text as it is and says why. No single fix is offered between an edit and the next check, so save the file first.
+A finding with a [fix](fixes.md) has a code action: put the cursor on the underlined text and press `gra`, or call `vim.lsp.buf.code_action()`. golyze applies the fix together with the imports that it needs. "(suggestion)" at the end means that the fix may change what the code does, so look at the result. If the package would not compile with a fix, golyze leaves the text as it is and says why. No single fix is offered between an edit and the next check, so save the file first.
 
-To keep a finding instead, choose `Add //golyze:ignore <rule>` in the same menu, and write the reason behind the [comment](cli.md#golyze-lsp) that it adds. Because of this action, `vim.lsp.buf.code_action({ apply = true })` also asks when there is only one fix. To apply that without a question, leave the comment out with `filter = function(action) return not vim.startswith(action.title, "Add //golyze:ignore") end`.
+To keep a finding instead, choose `Add //golyze:ignore <rule>` in the same menu, and write the reason behind the [comment](cli-lsp.md) that it adds. Because of this action, `vim.lsp.buf.code_action({ apply = true })` also asks when there is only one fix. To apply that without a question, leave the comment out with `filter = function(action) return not vim.startswith(action.title, "Add //golyze:ignore") end`.
 
 golyze changes nothing on its own. To apply the safe fixes of a file each time you save it, add this to your `init.lua`:
 
@@ -134,9 +134,9 @@ The extension starts golyze only in a [trusted workspace](https://code.visualstu
 
 ### Save with the fixes
 
-A finding with a [fix](cli.md#fixes) has it in the Quick Fix menu. "(suggestion)" at the end means that the fix may change what the code does, so look at the result. No single fix is offered between an edit and the next check, so save the file first.
+A finding with a [fix](fixes.md) has it in the Quick Fix menu. "(suggestion)" at the end means that the fix may change what the code does, so look at the result. No single fix is offered between an edit and the next check, so save the file first.
 
-To keep a finding instead, choose `Add //golyze:ignore <rule>` in the same menu. It adds a [comment](cli.md#golyze-lsp) and puts the cursor behind it, where you type the reason.
+To keep a finding instead, choose `Add //golyze:ignore <rule>` in the same menu. It adds a [comment](cli-lsp.md) and puts the cursor behind it, where you type the reason.
 
 golyze changes nothing on its own. To apply the safe fixes of a file each time you save it, put this in your `settings.json`:
 

@@ -7,7 +7,7 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
-// TestSlowWarningOfTypeCheck pins the line for a type check, which docs/cli.md
+// TestSlowWarningOfTypeCheck pins the line for a type check, which docs/cli-run.md
 // shows.
 func TestSlowWarningOfTypeCheck(t *testing.T) {
 	var w strings.Builder

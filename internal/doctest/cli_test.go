@@ -1,8 +1,10 @@
 package doctest
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -23,7 +25,7 @@ var (
 	defaultOf = regexp.MustCompile("[Tt]he default is `?([^`, ]+?)`?[., ]")
 )
 
-// developerFlags are for work on golyze itself, so docs/cli.md leaves them out.
+// developerFlags are for work on golyze itself, so the pages leave them out.
 var developerFlags = []string{"cpuprofile", "memprofile", "trace"}
 
 func TestCommandLinePage(t *testing.T) {
@@ -31,37 +33,53 @@ func TestCommandLinePage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range commandLineProblems(string(data), cli.Commands()) {
-		t.Errorf("docs/cli.md: %s", p)
+	pages := map[string]string{}
+	for _, c := range cli.Commands() {
+		page, err := os.ReadFile(filepath.Join(root, "docs", pageOf(c.Name)))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		pages[c.Name] = string(page)
+	}
+	for _, p := range commandLineProblems(string(data), pages, cli.Commands()) {
+		t.Error(p)
 	}
 }
 
-// commandLineProblems compares the tables of commands and flags of the page
-// with the commands golyze has. The page is written by hand, because its rows
-// have links and explanations that the help of a flag has no place for.
-func commandLineProblems(page string, commands []cli.Command) []string {
+// pageOf is the file in docs about a command. One without flags may have none.
+func pageOf(command string) string {
+	return "cli-" + strings.ReplaceAll(command, " ", "-") + ".md"
+}
+
+// commandLineProblems compares the table of commands in docs/cli.md, and the
+// flags on the page of each command, with the commands golyze has. The pages are
+// written by hand, because their rows have links and explanations that the help
+// of a flag has no place for.
+func commandLineProblems(index string, pages map[string]string, commands []cli.Command) []string {
 	var problems []string
 	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	listed := map[string]bool{}
-	for _, row := range commandRow.FindAllStringSubmatch(page, -1) {
+	for _, row := range commandRow.FindAllStringSubmatch(index, -1) {
 		name := commandOf(row[1], commands)
 		planned := strings.Contains(row[0], "(planned)")
 		switch {
 		case name == "" && !planned:
-			report("golyze does not have the command of the row `golyze %s`. Remove the row, or mark it as *(planned)*", row[1])
+			report("docs/cli.md: golyze does not have the command of the row `golyze %s`. Remove the row, or mark it as *(planned)*", row[1])
 		case name != "" && planned:
-			report("`golyze %s` works, so remove *(planned)* from its row", name)
+			report("docs/cli.md: `golyze %s` works, so remove *(planned)* from its row", name)
 		}
 		listed[name] = true
 	}
 	for _, c := range commands {
 		if !listed[c.Name] {
-			report("the table of commands has no row for `golyze %s`", c.Name)
+			report("docs/cli.md: the table of commands has no row for `golyze %s`", c.Name)
 		}
-		_, section, _ := strings.Cut(page, "\n## `golyze "+c.Name+"`\n")
-		section, _, _ = strings.Cut(section, "\n## ")
-		for _, p := range flagProblems(section, c.Flags) {
-			report("`golyze %s`: %s", c.Name, p)
+		page := pages[c.Name]
+		if page != "" && !strings.Contains(index, "`]("+pageOf(c.Name)+")") {
+			report("docs/cli.md: the row of `golyze %s` does not link to %s", c.Name, pageOf(c.Name))
+		}
+		for _, p := range flagProblems(page, c.Flags) {
+			report("docs/%s: %s", pageOf(c.Name), p)
 		}
 	}
 	return problems
@@ -79,22 +97,22 @@ func commandOf(row string, commands []cli.Command) string {
 	return name
 }
 
-// flagProblems compares the flags of a command with its section. A flag that
+// flagProblems compares the flags of a command with its page. A flag that
 // has no row must at least be mentioned there.
-func flagProblems(section string, flags *flag.FlagSet) []string {
+func flagProblems(page string, flags *flag.FlagSet) []string {
 	var problems []string
 	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 	rows := map[string][]string{}
-	for _, row := range flagRow.FindAllStringSubmatch(section, -1) {
+	for _, row := range flagRow.FindAllStringSubmatch(page, -1) {
 		rows[row[1]] = row
 	}
 	flags.VisitAll(func(f *flag.Flag) {
 		row, ok := rows[f.Name]
 		delete(rows, f.Name)
 		if !ok {
-			mentioned := regexp.MustCompile(`(^|[^\w-])--?` + regexp.QuoteMeta(f.Name) + `($|[^\w-])`).MatchString(section)
+			mentioned := regexp.MustCompile(`(^|[^\w-])--?` + regexp.QuoteMeta(f.Name) + `($|[^\w-])`).MatchString(page)
 			if !mentioned && !slices.Contains(developerFlags, f.Name) {
-				report("its section does not mention --%s (%s)", f.Name, f.Usage)
+				report("it does not mention --%s (%s)", f.Name, f.Usage)
 			}
 			return
 		}
@@ -116,11 +134,12 @@ func flagProblems(section string, flags *flag.FlagSet) []string {
 }
 
 func TestCommandLineProblems(t *testing.T) {
-	page := func(commands, flags string) string {
-		return "| Command | What it does |\n|---|---|\n" + commands + "\n## `golyze run`\n\n| Flag | Meaning |\n|---|---|\n" + flags + "\n## Exit codes\n"
+	type pages struct{ index, run string }
+	page := func(commands, flags string) pages {
+		return pages{"| Command | What it does |\n|---|---|\n" + commands, "| Flag | Meaning |\n|---|---|\n" + flags}
 	}
 	const (
-		run  = "| `golyze run [files]` | Lint |\n"
+		run  = "| [`golyze run [files]`](cli-run.md) | Lint |\n"
 		sub  = "| [`golyze run all`](#x) | Lint all |\n"
 		max  = "| `--max N` | Cap. The default is 20, and `0` removes it |\n"
 		fast = "| `--fast` | Skip the slow rules |\n"
@@ -138,7 +157,10 @@ func TestCommandLineProblems(t *testing.T) {
 		})},
 		{Name: "run all", Flags: flags(func(*flag.FlagSet) {})},
 	}
-	for name, c := range map[string]struct{ page, want string }{
+	for name, c := range map[string]struct {
+		page pages
+		want string
+	}{
 		"equal":                {page(run+sub, max+fast), ""},
 		"a planned command":    {page(run+sub+"| `golyze lsp` | Serve an editor *(planned)* |\n", max+fast), ""},
 		"a flag in the text":   {page(run+sub, max+"\nWith `--fast`, it skips the slow rules.\n"), ""},
@@ -146,13 +168,14 @@ func TestCommandLineProblems(t *testing.T) {
 		"no such command":      {page(run+sub+"| `golyze lsp` | Serve an editor |\n", max+fast), "does not have the command"},
 		"planned but works":    {page(run+"| `golyze run all` | Lint all *(planned)* |\n", max+fast), "remove *(planned)*"},
 		"a command is missing": {page(run, max+fast), "no row for `golyze run all`"},
+		"no link to the page":  {page("| `golyze run [files]` | Lint |\n"+sub, max+fast), "does not link to cli-run.md"},
 		"no such flag":         {page(run+sub, max+fast+"| `--slow` | Wait |\n"), "no flag --slow"},
 		"another default":      {page(run+sub, strings.Replace(max, "20", "50", 1)+fast), "The default is 20"},
 		"a value is missing":   {page(run+sub, strings.Replace(max, " N", "", 1)+fast), "whether a value follows"},
 		"a value too many":     {page(run+sub, max+strings.Replace(fast, "fast", "fast N", 1)), "whether a value follows"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := commandLineProblems(c.page, commands)
+			got := commandLineProblems(c.page.index, map[string]string{"run": c.page.run}, commands)
 			if c.want == "" && len(got) > 0 || c.want != "" && (len(got) != 1 || !strings.Contains(got[0], c.want)) {
 				t.Errorf("got %q, want one with %q", got, c.want)
 			}
