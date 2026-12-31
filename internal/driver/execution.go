@@ -780,7 +780,11 @@ func (e *execution) scheduleTaken(n *node, h int) {
 		}
 		return m
 	}
-	n.bodies.act = func(m *node, a *analysis.Analyzer) { _, _ = runAction(e.o, m, a, &e.byTypes, e.enabled, e.slow) }
+	n.bodies.act = func(m *node, a *analysis.Analyzer) {
+		if _, err := runAction(e.o, m, a, &e.byTypes, e.enabled, e.slow); err != nil {
+			e.fail(err)
+		}
+	}
 	if e.o.Finished != nil {
 		t := &task{priority: 3 * h, run: func() { e.finish(n) }}
 		t.after(n.check, n.source.check)

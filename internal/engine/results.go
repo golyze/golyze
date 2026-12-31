@@ -58,7 +58,8 @@ func (r *results) gather() error {
 	if r.o.Listed {
 		r.res.Listed, r.res.TypeErrors = packagesOf(r.g, r.c.roots, r.d)
 	}
-	r.res.Errors = foldPanics(r.res.Errors, r.configs.checks)
+	r.addLacking()
+	r.res.Errors = foldFailures(r.res.Errors, r.configs.checks, r.c.lacking)
 	r.untyped = r.ed.originals(untypedFiles(r.linted, r.d))
 	r.cgoFailed = r.g.CgoFailed()
 	if r.o.Part {
