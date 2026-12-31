@@ -1,0 +1,18 @@
+The upper limit is not one of the results, so `Intn(1)` always returns 0. Pass 2 for 0
+or 1.
+-- bad/p.go --
+package p
+
+import "math/rand"
+
+func coin() bool {
+	return rand.Intn(1) == 1
+}
+-- good/p.go --
+package p
+
+import "math/rand"
+
+func coin() bool {
+	return rand.Intn(2) == 1
+}

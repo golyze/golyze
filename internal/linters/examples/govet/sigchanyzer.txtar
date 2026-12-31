@@ -1,0 +1,28 @@
+`signal.Notify` does not wait for a receiver. A signal that arrives while nobody
+receives from an unbuffered channel is lost. Give the channel room for one.
+-- bad/p.go --
+package p
+
+import (
+	"os"
+	"os/signal"
+)
+
+func wait() {
+	c := make(chan os.Signal)
+	signal.Notify(c, os.Interrupt)
+	<-c
+}
+-- good/p.go --
+package p
+
+import (
+	"os"
+	"os/signal"
+)
+
+func wait() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt)
+	<-c
+}

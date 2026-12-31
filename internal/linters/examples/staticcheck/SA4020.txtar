@@ -1,0 +1,34 @@
+The cases are tried in order, and an earlier one already matches every value of this
+one. Put the more specific type first.
+-- bad/p.go --
+package p
+
+type notFound struct{}
+
+func (notFound) Error() string { return "not found" }
+
+func status(v any) int {
+	switch v.(type) {
+	case error:
+		return 500
+	case notFound:
+		return 404
+	}
+	return 200
+}
+-- good/p.go --
+package p
+
+type notFound struct{}
+
+func (notFound) Error() string { return "not found" }
+
+func status(v any) int {
+	switch v.(type) {
+	case notFound:
+		return 404
+	case error:
+		return 500
+	}
+	return 200
+}

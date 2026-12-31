@@ -1,0 +1,32 @@
+The finalizer holds a reference to the object, so the garbage collector never frees it
+and the finalizer never runs. Use the argument that the finalizer gets.
+-- bad/p.go --
+package p
+
+import "runtime"
+
+type handle struct{ fd int }
+
+func (h *handle) close() {}
+
+func open(fd int) *handle {
+	h := &handle{fd: fd}
+	release := func(*handle) { h.close() }
+	runtime.SetFinalizer(h, release)
+	return h
+}
+-- good/p.go --
+package p
+
+import "runtime"
+
+type handle struct{ fd int }
+
+func (h *handle) close() {}
+
+func open(fd int) *handle {
+	h := &handle{fd: fd}
+	release := func(h *handle) { h.close() }
+	runtime.SetFinalizer(h, release)
+	return h
+}

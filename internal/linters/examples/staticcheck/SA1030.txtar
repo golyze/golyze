@@ -1,0 +1,18 @@
+The function does not take this base or size, so it returns an error on every call. In
+`ParseInt`, the base comes before the number of bits.
+-- bad/p.go --
+package p
+
+import "strconv"
+
+func id(s string) (int64, error) {
+	return strconv.ParseInt(s, 64, 10)
+}
+-- good/p.go --
+package p
+
+import "strconv"
+
+func id(s string) (int64, error) {
+	return strconv.ParseInt(s, 10, 64)
+}

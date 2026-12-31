@@ -1,0 +1,19 @@
+The function changes nothing and only returns a result, which the code throws away.
+Strings cannot be changed in place: use what the call returns.
+-- bad/p.go --
+package p
+
+import "strings"
+
+func clean(s string) string {
+	strings.TrimSpace(s)
+	return s
+}
+-- good/p.go --
+package p
+
+import "strings"
+
+func clean(s string) string {
+	return strings.TrimSpace(s)
+}

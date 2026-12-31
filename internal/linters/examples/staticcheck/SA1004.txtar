@@ -1,0 +1,18 @@
+A number without a unit counts nanoseconds, so this waits for 5 ns and not for 5
+seconds. Multiply by the unit.
+-- bad/p.go --
+package p
+
+import "time"
+
+func retry() {
+	time.Sleep(5)
+}
+-- good/p.go --
+package p
+
+import "time"
+
+func retry() {
+	time.Sleep(5 * time.Second)
+}

@@ -1,0 +1,23 @@
+The arguments of a deferred call are evaluated at the `defer` statement. `time.Since`
+therefore runs at the start of the function, and the duration is always close to zero.
+Put the call into a function.
+-- bad/p.go --
+package p
+
+import "time"
+
+func handle(record func(time.Duration)) {
+	start := time.Now()
+	defer record(time.Since(start))
+	time.Sleep(time.Second)
+}
+-- good/p.go --
+package p
+
+import "time"
+
+func handle(record func(time.Duration)) {
+	start := time.Now()
+	defer func() { record(time.Since(start)) }()
+	time.Sleep(time.Second)
+}

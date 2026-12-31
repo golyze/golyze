@@ -1,0 +1,34 @@
+The function does its work at once and returns another one, which is to run at the end
+and is never called. Add the second pair of parentheses.
+-- bad/p.go --
+package p
+
+import (
+	"log"
+	"time"
+)
+
+func trace(name string) func() {
+	start := time.Now()
+	return func() { log.Print(name, " took ", time.Since(start)) }
+}
+
+func handle() {
+	defer trace("handle")
+}
+-- good/p.go --
+package p
+
+import (
+	"log"
+	"time"
+)
+
+func trace(name string) func() {
+	start := time.Now()
+	return func() { log.Print(name, " took ", time.Since(start)) }
+}
+
+func handle() {
+	defer trace("handle")()
+}

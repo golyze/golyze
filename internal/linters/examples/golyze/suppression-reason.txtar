@@ -1,0 +1,18 @@
+Without a reason, nobody can tell later whether the comment still holds, or whether it
+was only there to get past the finding. Write the reason after the rule.
+-- bad/p.go --
+package p
+
+import "time"
+
+func yield() {
+	time.Sleep(1) //golyze:ignore staticcheck/SA1004
+}
+-- good/p.go --
+package p
+
+import "time"
+
+func yield() {
+	time.Sleep(1) //golyze:ignore staticcheck/SA1004 any sleep will do to let other goroutines run
+}

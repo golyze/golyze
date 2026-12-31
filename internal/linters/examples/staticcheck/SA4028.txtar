@@ -1,0 +1,13 @@
+Every integer can be divided by 1, so the remainder is always 0.
+-- bad/p.go --
+package p
+
+func odd(n int) bool {
+	return n%1 != 0
+}
+-- good/p.go --
+package p
+
+func odd(n int) bool {
+	return n%2 != 0
+}

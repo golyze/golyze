@@ -53,7 +53,7 @@ Read the relevant section of the [design doc](docs/design.md) before you change 
 
 The README and the pages in `docs` describe the golyze we are building toward, and mark what does not work yet as *(planned)*. A pull request that implements a feature also removes its *(planned)* marks and its row in the roadmap of the README, which lists only what is not done.
 
-`docs/rules.md` is generated from the rules in the code, and a test fails when the two differ. After you add or change a built-in rule, or update a linter, write it again:
+`docs/rules.md` and `docs/recommended-rules.md` are generated from the rules in the code, and a test fails when they differ. Each rule of `golyze:recommended` has a file in `internal/linters/examples`, which says why the code goes wrong, with a program that the rule reports and one that it does not. `golyze explain` prints it, and a test lints both programs. After you add or change a built-in rule, or update a linter, write it again:
 
 ```sh
 go test ./internal/doctest -run TestRulesPage -update

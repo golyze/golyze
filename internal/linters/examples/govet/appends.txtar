@@ -1,0 +1,16 @@
+`append` without values returns the slice as it was. Mostly the value to add was
+forgotten.
+-- bad/p.go --
+package p
+
+func add(names []string, name string) []string {
+	names = append(names)
+	return names
+}
+-- good/p.go --
+package p
+
+func add(names []string, name string) []string {
+	names = append(names, name)
+	return names
+}

@@ -1,0 +1,20 @@
+The encoder writes more bytes than it has read, so with one slice for both it overwrites
+input that it still needs. Encode into another slice.
+-- bad/p.go --
+package p
+
+import "encoding/hex"
+
+func encode(buf []byte) {
+	hex.Encode(buf, buf)
+}
+-- good/p.go --
+package p
+
+import "encoding/hex"
+
+func encode(buf []byte) []byte {
+	out := make([]byte, hex.EncodedLen(len(buf)))
+	hex.Encode(out, buf)
+	return out
+}

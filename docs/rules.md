@@ -22,37 +22,37 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 | Rule | What it reports | Preset | Fix |
 |---|---|---|:-:|
 | `golyze/invalid-suppression` | Report a mistake in a //golyze:ignore comment. Always an error; .golyze.yaml cannot set it. |  |  |
-| `golyze/suppression-reason` | Report a //golyze:ignore comment without a reason. | recommended |  |
+| `golyze/suppression-reason` | Report a //golyze:ignore comment without a reason. | [recommended](recommended-rules.md#golyzesuppression-reason) |  |
 | `golyze/unused-suppression` | Report a rule ID in a //golyze:ignore comment that suppressed nothing. |  | ✓ |
-| `golyze/foreign-suppression` | Report a suppression comment of another tool, such as //nolint or #nosec. | recommended |  |
+| `golyze/foreign-suppression` | Report a suppression comment of another tool, such as //nolint or #nosec. | [recommended](recommended-rules.md#golyzeforeign-suppression) |  |
 | `golyze/lost-write` | Report a change to a copy of a struct that nothing reads. |  |  |
-| `golyze/scanner-err-in-loop` | Report Scanner.Err checked only inside the Scan loop. | recommended |  |
-| `golyze/json-trailing-input` | Report Decoder.More used to find input after a JSON value. | recommended |  |
+| `golyze/scanner-err-in-loop` | Report Scanner.Err checked only inside the Scan loop. | [recommended](recommended-rules.md#golyzescanner-err-in-loop) |  |
+| `golyze/json-trailing-input` | Report Decoder.More used to find input after a JSON value. | [recommended](recommended-rules.md#golyzejson-trailing-input) |  |
 
 ## govet
 
 | Rule | What it reports | Preset | Fix |
 |---|---|---|:-:|
-| [`govet/appends`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/appends) | check for missing values after append | recommended |  |
-| [`govet/asmdecl`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/asmdecl) | report mismatches between assembly files and Go declarations | recommended |  |
-| [`govet/assign`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign) | check for useless assignments | recommended | ✓ |
+| [`govet/appends`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/appends) | check for missing values after append | [recommended](recommended-rules.md#govetappends) |  |
+| [`govet/asmdecl`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/asmdecl) | report mismatches between assembly files and Go declarations | [recommended](recommended-rules.md#govetasmdecl) |  |
+| [`govet/assign`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign) | check for useless assignments | [recommended](recommended-rules.md#govetassign) | ✓ |
 | [`govet/atomic`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/atomic) | check for common mistakes using the sync/atomic package |  |  |
 | [`govet/atomicalign`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/atomicalign) | check for non-64-bits-aligned arguments to sync/atomic functions |  |  |
 | [`govet/bools`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/bools) | check for common mistakes involving boolean operators |  |  |
 | [`govet/buildtag`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/buildtag) | check //go:build and // +build directives |  |  |
-| [`govet/cgocall`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/cgocall) | detect some violations of the cgo pointer passing rules | recommended |  |
+| [`govet/cgocall`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/cgocall) | detect some violations of the cgo pointer passing rules | [recommended](recommended-rules.md#govetcgocall) |  |
 | [`govet/composites`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/composite) | check for unkeyed composite literals |  | ✓ |
 | [`govet/copylocks`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/copylock) | check for locks erroneously passed by value |  |  |
 | [`govet/deepequalerrors`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/deepequalerrors) | check for calls of reflect.DeepEqual on error values |  |  |
-| [`govet/defers`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/defers) | report common mistakes in defer statements | recommended |  |
+| [`govet/defers`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/defers) | report common mistakes in defer statements | [recommended](recommended-rules.md#govetdefers) |  |
 | [`govet/directive`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/directive) | check Go toolchain directives such as //go:debug |  |  |
 | [`govet/errorsas`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/errorsas) | report passing non-pointer or non-error values to errors.As |  |  |
 | [`govet/fieldalignment`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/fieldalignment) | find structs that would use less memory if their fields were sorted |  | ✓ |
 | [`govet/findcall`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/findcall) | find calls to a particular function |  | ✓ |
-| [`govet/framepointer`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/framepointer) | report assembly that clobbers the frame pointer before saving it | recommended |  |
+| [`govet/framepointer`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/framepointer) | report assembly that clobbers the frame pointer before saving it | [recommended](recommended-rules.md#govetframepointer) |  |
 | [`govet/hostport`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/hostport) | check format of addresses passed to net.Dial | modern | ✓ |
 | [`govet/httpmux`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/httpmux) | report using Go 1.22 enhanced ServeMux patterns in older Go versions |  |  |
-| [`govet/httpresponse`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/httpresponse) | check for mistakes using HTTP responses | recommended |  |
+| [`govet/httpresponse`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/httpresponse) | check for mistakes using HTTP responses | [recommended](recommended-rules.md#govethttpresponse) |  |
 | [`govet/ifaceassert`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/ifaceassert) | detect impossible interface-to-interface type assertions |  |  |
 | [`govet/inline`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/inline) | apply fixes based on 'go:fix inline' comment directives | modern | ✓ |
 | [`govet/loopclosure`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/loopclosure) | check references to loop variables from within nested functions |  |  |
@@ -63,9 +63,9 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 | [`govet/reflectvaluecompare`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/reflectvaluecompare) | check for comparing reflect.Value values with == or reflect.DeepEqual |  |  |
 | [`govet/shadow`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/shadow) | check for possible unintended shadowing of variables |  |  |
 | [`govet/shift`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/shift) | check for shifts that equal or exceed the width of the integer |  |  |
-| [`govet/sigchanyzer`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sigchanyzer) | check for unbuffered channel of os.Signal | recommended | ✓ |
+| [`govet/sigchanyzer`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sigchanyzer) | check for unbuffered channel of os.Signal | [recommended](recommended-rules.md#govetsigchanyzer) | ✓ |
 | [`govet/slog`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/slog) | check for invalid structured logging calls |  |  |
-| [`govet/sortslice`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sortslice) | check the argument type of sort.Slice | recommended | ✓ |
+| [`govet/sortslice`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sortslice) | check the argument type of sort.Slice | [recommended](recommended-rules.md#govetsortslice) | ✓ |
 | [`govet/sqlrowserr`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/sqlrowserr) | report failure to check sql.Rows.Err |  |  |
 | [`govet/stdmethods`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/stdmethods) | check signature of methods of well-known interfaces |  |  |
 | [`govet/stdversion`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/stdversion) | report uses of too-new standard library symbols |  |  |
@@ -74,7 +74,7 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 | [`govet/testinggoroutine`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/testinggoroutine) | report calls to (\*testing.T).Fatal from goroutines started by a test |  |  |
 | [`govet/tests`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/tests) | check for common mistaken usages of tests and examples |  |  |
 | [`govet/timeformat`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/timeformat) | check for calls of (time.Time).Format or time.Parse with 2006-02-01 |  | ✓ |
-| [`govet/unmarshal`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/unmarshal) | report passing non-pointer or non-interface values to unmarshal | recommended |  |
+| [`govet/unmarshal`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/unmarshal) | report passing non-pointer or non-interface values to unmarshal | [recommended](recommended-rules.md#govetunmarshal) |  |
 | [`govet/unreachable`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/unreachable) | check for unreachable code |  | ✓ |
 | [`govet/unsafeptr`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/unsafeptr) | check for invalid conversions of uintptr to unsafe.Pointer |  |  |
 | [`govet/unusedresult`](https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/unusedresult) | check for unused results of calls to some functions |  |  |
@@ -115,81 +115,81 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 
 | Rule | What it reports | Preset | Fix |
 |---|---|---|:-:|
-| [`staticcheck/SA1000`](https://staticcheck.dev/docs/checks/#SA1000) | Invalid regular expression | recommended, not in tests |  |
-| [`staticcheck/SA1001`](https://staticcheck.dev/docs/checks/#SA1001) | Invalid template | recommended |  |
-| [`staticcheck/SA1002`](https://staticcheck.dev/docs/checks/#SA1002) | Invalid format in time.Parse | recommended |  |
+| [`staticcheck/SA1000`](https://staticcheck.dev/docs/checks/#SA1000) | Invalid regular expression | [recommended](recommended-rules.md#staticchecksa1000), not in tests |  |
+| [`staticcheck/SA1001`](https://staticcheck.dev/docs/checks/#SA1001) | Invalid template | [recommended](recommended-rules.md#staticchecksa1001) |  |
+| [`staticcheck/SA1002`](https://staticcheck.dev/docs/checks/#SA1002) | Invalid format in time.Parse | [recommended](recommended-rules.md#staticchecksa1002) |  |
 | [`staticcheck/SA1003`](https://staticcheck.dev/docs/checks/#SA1003) | Unsupported argument to functions in encoding/binary |  |  |
-| [`staticcheck/SA1004`](https://staticcheck.dev/docs/checks/#SA1004) | Suspiciously small untyped constant in time.Sleep | recommended | ✓ |
-| [`staticcheck/SA1005`](https://staticcheck.dev/docs/checks/#SA1005) | Invalid first argument to exec.Command | recommended |  |
+| [`staticcheck/SA1004`](https://staticcheck.dev/docs/checks/#SA1004) | Suspiciously small untyped constant in time.Sleep | [recommended](recommended-rules.md#staticchecksa1004) | ✓ |
+| [`staticcheck/SA1005`](https://staticcheck.dev/docs/checks/#SA1005) | Invalid first argument to exec.Command | [recommended](recommended-rules.md#staticchecksa1005) |  |
 | [`staticcheck/SA1006`](https://staticcheck.dev/docs/checks/#SA1006) | Printf with dynamic first argument and no further arguments |  | ✓ |
-| [`staticcheck/SA1007`](https://staticcheck.dev/docs/checks/#SA1007) | Invalid URL in net/url.Parse | recommended |  |
+| [`staticcheck/SA1007`](https://staticcheck.dev/docs/checks/#SA1007) | Invalid URL in net/url.Parse | [recommended](recommended-rules.md#staticchecksa1007) |  |
 | [`staticcheck/SA1008`](https://staticcheck.dev/docs/checks/#SA1008) | Non-canonical key in http.Header map |  | ✓ |
-| [`staticcheck/SA1010`](https://staticcheck.dev/docs/checks/#SA1010) | (\*regexp.Regexp).FindAll called with n == 0, which will always return zero results | recommended |  |
-| [`staticcheck/SA1011`](https://staticcheck.dev/docs/checks/#SA1011) | Various methods in the 'strings' package expect valid UTF-8, but invalid input is provided | recommended, not in tests |  |
+| [`staticcheck/SA1010`](https://staticcheck.dev/docs/checks/#SA1010) | (\*regexp.Regexp).FindAll called with n == 0, which will always return zero results | [recommended](recommended-rules.md#staticchecksa1010) |  |
+| [`staticcheck/SA1011`](https://staticcheck.dev/docs/checks/#SA1011) | Various methods in the 'strings' package expect valid UTF-8, but invalid input is provided | [recommended](recommended-rules.md#staticchecksa1011), not in tests |  |
 | [`staticcheck/SA1012`](https://staticcheck.dev/docs/checks/#SA1012) | A nil context.Context is being passed to a function, consider using context.TODO instead |  | ✓ |
-| [`staticcheck/SA1013`](https://staticcheck.dev/docs/checks/#SA1013) | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | recommended | ✓ |
+| [`staticcheck/SA1013`](https://staticcheck.dev/docs/checks/#SA1013) | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | [recommended](recommended-rules.md#staticchecksa1013) | ✓ |
 | [`staticcheck/SA1014`](https://staticcheck.dev/docs/checks/#SA1014) | Non-pointer value passed to Unmarshal or Decode |  |  |
 | [`staticcheck/SA1015`](https://staticcheck.dev/docs/checks/#SA1015) | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  |  |
-| [`staticcheck/SA1016`](https://staticcheck.dev/docs/checks/#SA1016) | Trapping a signal that cannot be trapped | recommended | ✓ |
+| [`staticcheck/SA1016`](https://staticcheck.dev/docs/checks/#SA1016) | Trapping a signal that cannot be trapped | [recommended](recommended-rules.md#staticchecksa1016) | ✓ |
 | [`staticcheck/SA1017`](https://staticcheck.dev/docs/checks/#SA1017) | Channels used with os/signal.Notify should be buffered |  |  |
-| [`staticcheck/SA1018`](https://staticcheck.dev/docs/checks/#SA1018) | strings.Replace called with n == 0, which does nothing | recommended |  |
+| [`staticcheck/SA1018`](https://staticcheck.dev/docs/checks/#SA1018) | strings.Replace called with n == 0, which does nothing | [recommended](recommended-rules.md#staticchecksa1018) |  |
 | [`staticcheck/SA1019`](https://staticcheck.dev/docs/checks/#SA1019) | Using a deprecated function, variable, constant or field |  |  |
-| [`staticcheck/SA1020`](https://staticcheck.dev/docs/checks/#SA1020) | Using an invalid host:port pair with a net.Listen-related function | recommended |  |
+| [`staticcheck/SA1020`](https://staticcheck.dev/docs/checks/#SA1020) | Using an invalid host:port pair with a net.Listen-related function | [recommended](recommended-rules.md#staticchecksa1020) |  |
 | [`staticcheck/SA1021`](https://staticcheck.dev/docs/checks/#SA1021) | Using bytes.Equal to compare two net.IP |  |  |
-| [`staticcheck/SA1023`](https://staticcheck.dev/docs/checks/#SA1023) | Modifying the buffer in an io.Writer implementation | recommended |  |
+| [`staticcheck/SA1023`](https://staticcheck.dev/docs/checks/#SA1023) | Modifying the buffer in an io.Writer implementation | [recommended](recommended-rules.md#staticchecksa1023) |  |
 | [`staticcheck/SA1024`](https://staticcheck.dev/docs/checks/#SA1024) | A string cutset contains duplicate characters |  |  |
-| [`staticcheck/SA1025`](https://staticcheck.dev/docs/checks/#SA1025) | It is not possible to use (\*time.Timer).Reset's return value correctly | recommended |  |
+| [`staticcheck/SA1025`](https://staticcheck.dev/docs/checks/#SA1025) | It is not possible to use (\*time.Timer).Reset's return value correctly | [recommended](recommended-rules.md#staticchecksa1025) |  |
 | [`staticcheck/SA1026`](https://staticcheck.dev/docs/checks/#SA1026) | Cannot marshal channels or functions |  |  |
 | [`staticcheck/SA1027`](https://staticcheck.dev/docs/checks/#SA1027) | Atomic access to 64-bit variable must be 64-bit aligned |  |  |
 | [`staticcheck/SA1028`](https://staticcheck.dev/docs/checks/#SA1028) | sort.Slice can only be used on slices |  |  |
 | [`staticcheck/SA1029`](https://staticcheck.dev/docs/checks/#SA1029) | Inappropriate key in call to context.WithValue |  |  |
-| [`staticcheck/SA1030`](https://staticcheck.dev/docs/checks/#SA1030) | Invalid argument in call to a strconv function | recommended, not in tests |  |
-| [`staticcheck/SA1031`](https://staticcheck.dev/docs/checks/#SA1031) | Overlapping byte slices passed to an encoder | recommended |  |
+| [`staticcheck/SA1030`](https://staticcheck.dev/docs/checks/#SA1030) | Invalid argument in call to a strconv function | [recommended](recommended-rules.md#staticchecksa1030), not in tests |  |
+| [`staticcheck/SA1031`](https://staticcheck.dev/docs/checks/#SA1031) | Overlapping byte slices passed to an encoder | [recommended](recommended-rules.md#staticchecksa1031) |  |
 | [`staticcheck/SA1032`](https://staticcheck.dev/docs/checks/#SA1032) | Wrong order of arguments to errors.Is |  |  |
 | [`staticcheck/SA2000`](https://staticcheck.dev/docs/checks/#SA2000) | (\*sync.WaitGroup).Add called inside the goroutine, leading to a race condition |  |  |
 | [`staticcheck/SA2001`](https://staticcheck.dev/docs/checks/#SA2001) | Empty critical section, did you mean to defer the unlock? |  |  |
 | [`staticcheck/SA2002`](https://staticcheck.dev/docs/checks/#SA2002) | Called testing.T.FailNow or SkipNow in a goroutine, which isn't allowed |  |  |
-| [`staticcheck/SA2003`](https://staticcheck.dev/docs/checks/#SA2003) | Deferred Lock right after locking, likely meant to defer Unlock instead | recommended |  |
+| [`staticcheck/SA2003`](https://staticcheck.dev/docs/checks/#SA2003) | Deferred Lock right after locking, likely meant to defer Unlock instead | [recommended](recommended-rules.md#staticchecksa2003) |  |
 | [`staticcheck/SA3000`](https://staticcheck.dev/docs/checks/#SA3000) | TestMain doesn't call os.Exit, hiding test failures |  |  |
-| [`staticcheck/SA3001`](https://staticcheck.dev/docs/checks/#SA3001) | Assigning to b.N in benchmarks distorts the results | recommended |  |
+| [`staticcheck/SA3001`](https://staticcheck.dev/docs/checks/#SA3001) | Assigning to b.N in benchmarks distorts the results | [recommended](recommended-rules.md#staticchecksa3001) |  |
 | [`staticcheck/SA4000`](https://staticcheck.dev/docs/checks/#SA4000) | Binary operator has identical expressions on both sides |  |  |
 | [`staticcheck/SA4001`](https://staticcheck.dev/docs/checks/#SA4001) | &\*x gets simplified to x, it does not copy x |  |  |
 | [`staticcheck/SA4003`](https://staticcheck.dev/docs/checks/#SA4003) | Comparing unsigned values against negative values is pointless |  |  |
 | [`staticcheck/SA4004`](https://staticcheck.dev/docs/checks/#SA4004) | The loop exits unconditionally after one iteration |  |  |
-| [`staticcheck/SA4005`](https://staticcheck.dev/docs/checks/#SA4005) | Field assignment that will never be observed. Did you mean to use a pointer receiver? | recommended |  |
+| [`staticcheck/SA4005`](https://staticcheck.dev/docs/checks/#SA4005) | Field assignment that will never be observed. Did you mean to use a pointer receiver? | [recommended](recommended-rules.md#staticchecksa4005) |  |
 | [`staticcheck/SA4006`](https://staticcheck.dev/docs/checks/#SA4006) | A value assigned to a variable is never read before being overwritten. Forgotten error check or dead code? |  |  |
-| [`staticcheck/SA4008`](https://staticcheck.dev/docs/checks/#SA4008) | The variable in the loop condition never changes, are you incrementing the wrong variable? | recommended |  |
+| [`staticcheck/SA4008`](https://staticcheck.dev/docs/checks/#SA4008) | The variable in the loop condition never changes, are you incrementing the wrong variable? | [recommended](recommended-rules.md#staticchecksa4008) |  |
 | [`staticcheck/SA4009`](https://staticcheck.dev/docs/checks/#SA4009) | A function argument is overwritten before its first use |  |  |
 | [`staticcheck/SA4010`](https://staticcheck.dev/docs/checks/#SA4010) | The result of append will never be observed anywhere |  |  |
 | [`staticcheck/SA4011`](https://staticcheck.dev/docs/checks/#SA4011) | Break statement with no effect. Did you mean to break out of an outer loop? |  |  |
-| [`staticcheck/SA4012`](https://staticcheck.dev/docs/checks/#SA4012) | Comparing a value against NaN even though no value is equal to NaN | recommended, not in tests |  |
-| [`staticcheck/SA4013`](https://staticcheck.dev/docs/checks/#SA4013) | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | recommended | ✓ |
-| [`staticcheck/SA4014`](https://staticcheck.dev/docs/checks/#SA4014) | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | recommended |  |
-| [`staticcheck/SA4015`](https://staticcheck.dev/docs/checks/#SA4015) | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | recommended |  |
+| [`staticcheck/SA4012`](https://staticcheck.dev/docs/checks/#SA4012) | Comparing a value against NaN even though no value is equal to NaN | [recommended](recommended-rules.md#staticchecksa4012), not in tests |  |
+| [`staticcheck/SA4013`](https://staticcheck.dev/docs/checks/#SA4013) | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | [recommended](recommended-rules.md#staticchecksa4013) | ✓ |
+| [`staticcheck/SA4014`](https://staticcheck.dev/docs/checks/#SA4014) | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | [recommended](recommended-rules.md#staticchecksa4014) |  |
+| [`staticcheck/SA4015`](https://staticcheck.dev/docs/checks/#SA4015) | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | [recommended](recommended-rules.md#staticchecksa4015) |  |
 | [`staticcheck/SA4016`](https://staticcheck.dev/docs/checks/#SA4016) | Certain bitwise operations, such as x ^ 0, do not do anything useful |  |  |
-| [`staticcheck/SA4017`](https://staticcheck.dev/docs/checks/#SA4017) | Discarding the return values of a function without side effects, making the call pointless | recommended, not in tests |  |
+| [`staticcheck/SA4017`](https://staticcheck.dev/docs/checks/#SA4017) | Discarding the return values of a function without side effects, making the call pointless | [recommended](recommended-rules.md#staticchecksa4017), not in tests |  |
 | [`staticcheck/SA4018`](https://staticcheck.dev/docs/checks/#SA4018) | Self-assignment of variables |  |  |
 | [`staticcheck/SA4019`](https://staticcheck.dev/docs/checks/#SA4019) | Multiple, identical build constraints in the same file |  |  |
-| [`staticcheck/SA4020`](https://staticcheck.dev/docs/checks/#SA4020) | Unreachable case clause in a type switch | recommended |  |
+| [`staticcheck/SA4020`](https://staticcheck.dev/docs/checks/#SA4020) | Unreachable case clause in a type switch | [recommended](recommended-rules.md#staticchecksa4020) |  |
 | [`staticcheck/SA4021`](https://staticcheck.dev/docs/checks/#SA4021) | 'x = append(y)' is equivalent to 'x = y' |  |  |
-| [`staticcheck/SA4022`](https://staticcheck.dev/docs/checks/#SA4022) | Comparing the address of a variable against nil | recommended |  |
+| [`staticcheck/SA4022`](https://staticcheck.dev/docs/checks/#SA4022) | Comparing the address of a variable against nil | [recommended](recommended-rules.md#staticchecksa4022) |  |
 | [`staticcheck/SA4023`](https://staticcheck.dev/docs/checks/#SA4023) | Impossible comparison of interface value with untyped nil |  |  |
-| [`staticcheck/SA4024`](https://staticcheck.dev/docs/checks/#SA4024) | Checking for impossible return value from a builtin function | recommended |  |
+| [`staticcheck/SA4024`](https://staticcheck.dev/docs/checks/#SA4024) | Checking for impossible return value from a builtin function | [recommended](recommended-rules.md#staticchecksa4024) |  |
 | [`staticcheck/SA4025`](https://staticcheck.dev/docs/checks/#SA4025) | Integer division of literals that results in zero |  |  |
 | [`staticcheck/SA4026`](https://staticcheck.dev/docs/checks/#SA4026) | Go constants cannot express negative zero |  | ✓ |
-| [`staticcheck/SA4027`](https://staticcheck.dev/docs/checks/#SA4027) | (\*net/url.URL).Query returns a copy, modifying it doesn't change the URL | recommended |  |
-| [`staticcheck/SA4028`](https://staticcheck.dev/docs/checks/#SA4028) | x % 1 is always zero | recommended, not in tests |  |
-| [`staticcheck/SA4029`](https://staticcheck.dev/docs/checks/#SA4029) | Ineffective attempt at sorting slice | recommended | ✓ |
-| [`staticcheck/SA4030`](https://staticcheck.dev/docs/checks/#SA4030) | Ineffective attempt at generating random number | recommended |  |
+| [`staticcheck/SA4027`](https://staticcheck.dev/docs/checks/#SA4027) | (\*net/url.URL).Query returns a copy, modifying it doesn't change the URL | [recommended](recommended-rules.md#staticchecksa4027) |  |
+| [`staticcheck/SA4028`](https://staticcheck.dev/docs/checks/#SA4028) | x % 1 is always zero | [recommended](recommended-rules.md#staticchecksa4028), not in tests |  |
+| [`staticcheck/SA4029`](https://staticcheck.dev/docs/checks/#SA4029) | Ineffective attempt at sorting slice | [recommended](recommended-rules.md#staticchecksa4029) | ✓ |
+| [`staticcheck/SA4030`](https://staticcheck.dev/docs/checks/#SA4030) | Ineffective attempt at generating random number | [recommended](recommended-rules.md#staticchecksa4030) |  |
 | [`staticcheck/SA4031`](https://staticcheck.dev/docs/checks/#SA4031) | Checking never-nil value against nil |  |  |
 | [`staticcheck/SA4032`](https://staticcheck.dev/docs/checks/#SA4032) | Comparing runtime.GOOS or runtime.GOARCH against impossible value |  |  |
-| [`staticcheck/SA5000`](https://staticcheck.dev/docs/checks/#SA5000) | Assignment to nil map | recommended |  |
+| [`staticcheck/SA5000`](https://staticcheck.dev/docs/checks/#SA5000) | Assignment to nil map | [recommended](recommended-rules.md#staticchecksa5000) |  |
 | [`staticcheck/SA5001`](https://staticcheck.dev/docs/checks/#SA5001) | Deferring Close before checking for a possible error |  |  |
 | [`staticcheck/SA5002`](https://staticcheck.dev/docs/checks/#SA5002) | The empty for loop ('for {}') spins and can block the scheduler |  |  |
-| [`staticcheck/SA5003`](https://staticcheck.dev/docs/checks/#SA5003) | Defers in infinite loops will never execute | recommended |  |
+| [`staticcheck/SA5003`](https://staticcheck.dev/docs/checks/#SA5003) | Defers in infinite loops will never execute | [recommended](recommended-rules.md#staticchecksa5003) |  |
 | [`staticcheck/SA5004`](https://staticcheck.dev/docs/checks/#SA5004) | 'for { select { ...' with an empty default branch spins |  | ✓ |
-| [`staticcheck/SA5005`](https://staticcheck.dev/docs/checks/#SA5005) | The finalizer references the finalized object, preventing garbage collection | recommended |  |
-| [`staticcheck/SA5007`](https://staticcheck.dev/docs/checks/#SA5007) | Infinite recursive call | recommended |  |
+| [`staticcheck/SA5005`](https://staticcheck.dev/docs/checks/#SA5005) | The finalizer references the finalized object, preventing garbage collection | [recommended](recommended-rules.md#staticchecksa5005) |  |
+| [`staticcheck/SA5007`](https://staticcheck.dev/docs/checks/#SA5007) | Infinite recursive call | [recommended](recommended-rules.md#staticchecksa5007) |  |
 | [`staticcheck/SA5008`](https://staticcheck.dev/docs/checks/#SA5008) | Invalid struct tag |  |  |
 | [`staticcheck/SA5009`](https://staticcheck.dev/docs/checks/#SA5009) | Invalid Printf call |  |  |
 | [`staticcheck/SA5010`](https://staticcheck.dev/docs/checks/#SA5010) | Impossible type assertion |  |  |
@@ -207,9 +207,9 @@ Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#mod
 | [`staticcheck/SA9005`](https://staticcheck.dev/docs/checks/#SA9005) | Trying to marshal a struct with no public fields nor custom marshaling |  |  |
 | [`staticcheck/SA9006`](https://staticcheck.dev/docs/checks/#SA9006) | Dubious bit shifting of a fixed size integer value |  |  |
 | [`staticcheck/SA9007`](https://staticcheck.dev/docs/checks/#SA9007) | Deleting a directory that shouldn't be deleted |  |  |
-| [`staticcheck/SA9008`](https://staticcheck.dev/docs/checks/#SA9008) | else branch of a type assertion is probably not reading the right value | recommended |  |
+| [`staticcheck/SA9008`](https://staticcheck.dev/docs/checks/#SA9008) | else branch of a type assertion is probably not reading the right value | [recommended](recommended-rules.md#staticchecksa9008) |  |
 | [`staticcheck/SA9009`](https://staticcheck.dev/docs/checks/#SA9009) | Ineffectual Go compiler directive |  |  |
-| [`staticcheck/SA9010`](https://staticcheck.dev/docs/checks/#SA9010) | Returned function should be called in defer | recommended |  |
+| [`staticcheck/SA9010`](https://staticcheck.dev/docs/checks/#SA9010) | Returned function should be called in defer | [recommended](recommended-rules.md#staticchecksa9010) |  |
 | [`staticcheck/ST1000`](https://staticcheck.dev/docs/checks/#ST1000) | Incorrect or missing package comment |  |  |
 | [`staticcheck/ST1001`](https://staticcheck.dev/docs/checks/#ST1001) | Dot imports are discouraged |  |  |
 | [`staticcheck/ST1003`](https://staticcheck.dev/docs/checks/#ST1003) | Poorly chosen identifier |  |  |

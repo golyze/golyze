@@ -1,0 +1,19 @@
+`strings.Trim` and its relatives take a set of characters. A byte like `\xff` alone is
+no character in UTF-8, so the set does not have the byte that was meant. Use a function
+that works on whole strings.
+-- bad/p.go --
+package p
+
+import "strings"
+
+func trim(s string) string {
+	return strings.TrimLeft(s, "\xff")
+}
+-- good/p.go --
+package p
+
+import "strings"
+
+func trim(s string) string {
+	return strings.TrimPrefix(s, "\xff")
+}

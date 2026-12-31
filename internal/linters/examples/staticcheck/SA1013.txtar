@@ -1,0 +1,18 @@
+The offset comes first and `whence` second. With the two swapped, `io.SeekEnd` counts as
+an offset of 2, so this goes to byte 2 of the file and not to its end.
+-- bad/p.go --
+package p
+
+import "io"
+
+func end(f io.Seeker) (int64, error) {
+	return f.Seek(io.SeekEnd, 0)
+}
+-- good/p.go --
+package p
+
+import "io"
+
+func end(f io.Seeker) (int64, error) {
+	return f.Seek(0, io.SeekEnd)
+}

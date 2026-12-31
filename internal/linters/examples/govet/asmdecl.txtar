@@ -1,0 +1,27 @@
+The assembly reads or writes its arguments at offsets that do not fit the Go
+declaration, so it works on the wrong bytes. The compiler does not check that. Correct
+the offset or the size.
+-- bad/add.go --
+package p
+
+func add(a, b int64) int64
+-- bad/add_amd64.s --
+#include "textflag.h"
+
+TEXT ·add(SB), NOSPLIT, $0-24
+	MOVQ a+0(FP), AX
+	ADDQ b+4(FP), AX
+	MOVQ AX, ret+16(FP)
+	RET
+-- good/add.go --
+package p
+
+func add(a, b int64) int64
+-- good/add_amd64.s --
+#include "textflag.h"
+
+TEXT ·add(SB), NOSPLIT, $0-24
+	MOVQ a+0(FP), AX
+	ADDQ b+8(FP), AX
+	MOVQ AX, ret+16(FP)
+	RET

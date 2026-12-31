@@ -1,0 +1,20 @@
+The address of a variable is never nil, so the condition is always false. Compare the
+pointer itself.
+-- bad/p.go --
+package p
+
+func name(p *string) string {
+	if &p == nil {
+		return ""
+	}
+	return *p
+}
+-- good/p.go --
+package p
+
+func name(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}

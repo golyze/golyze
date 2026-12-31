@@ -1,0 +1,30 @@
+A deferred call runs when the function returns and not at the end of an iteration. This
+loop never returns, so the connections stay open until the process runs out of them.
+Move the body into a function.
+-- bad/p.go --
+package p
+
+import "net"
+
+func serve(conns chan net.Conn, handle func(net.Conn)) {
+	for {
+		conn := <-conns
+		defer conn.Close()
+		handle(conn)
+	}
+}
+-- good/p.go --
+package p
+
+import "net"
+
+func serve(conns chan net.Conn, handle func(net.Conn)) {
+	for {
+		serveOne(<-conns, handle)
+	}
+}
+
+func serveOne(conn net.Conn, handle func(net.Conn)) {
+	defer conn.Close()
+	handle(conn)
+}

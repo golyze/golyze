@@ -10,6 +10,7 @@ golyze explain staticcheck          # the rules of a linter, as golyze rule list
 It takes any rule ID that can appear in a finding: built-in rules, the repository's own rules, and those of golyze itself, such as `golyze/typecheck`. It prints, leaving out what a rule does not have:
 
 - the description, and the URL of the rule's documentation;
+- for the rules of `golyze:recommended`, why the code goes wrong, with an example that is reported and one that is not;
 - the options with their types and defaults;
 - the level in `golyze:recommended`, whether that leaves the rule out of test files, whether the rule is in `golyze:modern`, and the level in the current directory with the line that sets it, and the `overrides` that change it for some files;
 - the [premise](custom-rules.md#premises) of a rule that has one, with what the `go.mod` of the current directory's module has when it does not hold, as `config show` prints it;

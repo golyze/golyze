@@ -1,0 +1,24 @@
+The second branch has the condition of the first and never runs. Mostly the condition
+was copied and not changed.
+-- bad/p.go --
+package p
+
+func sign(n int) string {
+	if n > 0 {
+		return "+"
+	} else if n > 0 {
+		return "-"
+	}
+	return ""
+}
+-- good/p.go --
+package p
+
+func sign(n int) string {
+	if n > 0 {
+		return "+"
+	} else if n < 0 {
+		return "-"
+	}
+	return ""
+}

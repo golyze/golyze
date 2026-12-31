@@ -1,0 +1,18 @@
+The address needs a colon before the port, also without a host. Without it, listening
+fails every time.
+-- bad/p.go --
+package p
+
+import "net/http"
+
+func serve() error {
+	return http.ListenAndServe("8080", nil)
+}
+-- good/p.go --
+package p
+
+import "net/http"
+
+func serve() error {
+	return http.ListenAndServe(":8080", nil)
+}

@@ -1,0 +1,18 @@
+`sort.Slice` takes any value, and panics when it is not a slice. Pass the slice itself,
+not a pointer to it.
+-- bad/p.go --
+package p
+
+import "sort"
+
+func sorted(ids []int) {
+	sort.Slice(&ids, func(i, j int) bool { return ids[i] < ids[j] })
+}
+-- good/p.go --
+package p
+
+import "sort"
+
+func sorted(ids []int) {
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+}

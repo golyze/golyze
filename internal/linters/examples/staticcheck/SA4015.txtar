@@ -1,0 +1,18 @@
+The division of two integers has already dropped the fraction, so there is nothing left
+to round up. Convert before the division.
+-- bad/p.go --
+package p
+
+import "math"
+
+func pages(items, size int) int {
+	return int(math.Ceil(float64(items / size)))
+}
+-- good/p.go --
+package p
+
+import "math"
+
+func pages(items, size int) int {
+	return int(math.Ceil(float64(items) / float64(size)))
+}

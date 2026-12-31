@@ -1,0 +1,18 @@
+`exec.Command` starts a program and no shell, so it looks for a program whose name has
+the spaces in it, and fails. Pass each argument on its own.
+-- bad/p.go --
+package p
+
+import "os/exec"
+
+func list() error {
+	return exec.Command("ls -l").Run()
+}
+-- good/p.go --
+package p
+
+import "os/exec"
+
+func list() error {
+	return exec.Command("ls", "-l").Run()
+}

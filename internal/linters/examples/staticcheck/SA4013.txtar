@@ -1,0 +1,14 @@
+Two negations cancel each other out. Mostly one of them is a typo, and the condition is
+the opposite of what was meant.
+-- bad/p.go --
+package p
+
+func skip(ready bool) bool {
+	return !!ready
+}
+-- good/p.go --
+package p
+
+func skip(ready bool) bool {
+	return !ready
+}

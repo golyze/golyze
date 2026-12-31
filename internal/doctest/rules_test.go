@@ -19,23 +19,63 @@ var update = flag.Bool("update", false, "write the generated pages in docs")
 const updateRules = "go test ./internal/doctest -run TestRulesPage -update"
 
 func TestRulesPage(t *testing.T) {
-	path := filepath.Join(root, "docs", "rules.md")
 	// The examples register the rules of the repository they are from.
 	builtIn := slices.DeleteFunc(linters.All(), func(l *linters.Linter) bool { return l.Name == "local" })
-	want := rulesPage(builtIn)
-	if *update {
-		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
+	for name, want := range map[string]string{
+		"rules.md":             rulesPage(builtIn),
+		"recommended-rules.md": recommendedPage(builtIn),
+	} {
+		path := filepath.Join(root, "docs", name)
+		if *update {
+			if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return
+		if string(got) != want {
+			t.Errorf("docs/%s does not have the rules of golyze. Write it again and commit it:\n\t%s", name, updateRules)
+		}
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+}
+
+const recommendedIntro = `# Recommended rules
+
+These rules are in ` + "`golyze:recommended`" + `, which applies without a ` + "`.golyze.yaml`" + `. Each is about a mistake, and this page shows code with it and without. [` + "`golyze explain <rule>`" + `](cli-explain.md) prints the same. [Presets](configuration.md#presets) says how the rules were chosen, and [Rules](rules.md) lists every rule of golyze.
+`
+
+// recommendedPage is the text of docs/recommended-rules.md.
+func recommendedPage(all []*linters.Linter) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "<!-- Generated, do not edit: %s -->\n\n%s", updateRules, recommendedIntro)
+	for _, l := range all {
+		for _, c := range l.Checks {
+			e := c.Example()
+			if !c.Recommended() || e == nil {
+				continue
+			}
+			lang := "go"
+			if e.Assembly {
+				lang = "text"
+			}
+			fmt.Fprintf(&out, "\n## `%s`\n\n%s.\n\n%s\n", c.ID(), strings.TrimSuffix(cell(upperFirst(c.Doc)), "."), e.Why)
+			if !c.RecommendedInTests() {
+				out.WriteString("\nThe preset leaves the rule out of test files.\n")
+			}
+			fmt.Fprintf(&out, "\nReported:\n\n```%s\n%s```\n\nNot reported:\n\n```%s\n%s```\n", lang, e.Bad, lang, e.Good)
+		}
 	}
-	if string(got) != want {
-		t.Errorf("docs/rules.md does not list the rules golyze has. Write it again and commit it:\n\t%s", updateRules)
-	}
+	return out.String()
+}
+
+func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
+// recommendedLink leads to the rule in docs/recommended-rules.md.
+func recommendedLink(c *linters.Check) string {
+	return "[recommended](recommended-rules.md#" + strings.ToLower(strings.ReplaceAll(c.ID(), "/", "")) + ")"
 }
 
 const rulesIntro = `# Rules
@@ -88,9 +128,9 @@ func ruleRow(c *linters.Check) string {
 	preset := ""
 	switch {
 	case c.Recommended() && !c.RecommendedInTests():
-		preset = "recommended, not in tests"
+		preset = recommendedLink(c) + ", not in tests"
 	case c.Recommended():
-		preset = "recommended"
+		preset = recommendedLink(c)
 	case c.Modern():
 		preset = "modern"
 	}

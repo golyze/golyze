@@ -1,0 +1,22 @@
+The last argument is the largest number of matches, so 0 finds nothing, whatever the
+text. Pass -1 for all.
+-- bad/p.go --
+package p
+
+import "regexp"
+
+var digits = regexp.MustCompile(`\d+`)
+
+func numbers(s string) []string {
+	return digits.FindAllString(s, 0)
+}
+-- good/p.go --
+package p
+
+import "regexp"
+
+var digits = regexp.MustCompile(`\d+`)
+
+func numbers(s string) []string {
+	return digits.FindAllString(s, -1)
+}

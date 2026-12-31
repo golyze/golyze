@@ -1,0 +1,17 @@
+The constant is no valid URL, so `url.Parse` returns an error on every call.
+-- bad/p.go --
+package p
+
+import "net/url"
+
+func endpoint() (*url.URL, error) {
+	return url.Parse("://example.com/api")
+}
+-- good/p.go --
+package p
+
+import "net/url"
+
+func endpoint() (*url.URL, error) {
+	return url.Parse("https://example.com/api")
+}
