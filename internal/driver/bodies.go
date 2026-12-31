@@ -93,6 +93,9 @@ func newBodySyntax(p *load.Package, files []*ast.File) *bodySyntax {
 		types:   map[string]ast.Expr{},
 		methods: map[string]map[string]bool{},
 		byName:  neverByName[p.PkgPath],
+		// The types of a variable or field are often imported in another file than calls
+		// its methods, and files can be one of the package alone.
+		seesOthers: slices.ContainsFunc(p.Imports, func(dep *load.Package) bool { return !dep.Standard }),
 	}
 	for _, f := range files {
 		names := map[string]*load.Package{}
@@ -106,7 +109,6 @@ func newBodySyntax(p *load.Package, files []*ast.File) *bodySyntax {
 			if dep == nil {
 				continue
 			}
-			s.seesOthers = s.seesOthers || !dep.Standard
 			switch {
 			case spec.Name == nil:
 				names[p.Stated(path).Name] = dep
