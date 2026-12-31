@@ -338,7 +338,7 @@ func importsC(ctxt *gobuild.Context, dir string, entries []fs.DirEntry) bool {
 			continue
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), name, b, parser.ImportsOnly)
-		if err != nil || !slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"C"` }) {
+		if err != nil || !usesC(f) {
 			continue
 		}
 		c := *ctxt
@@ -348,4 +348,8 @@ func importsC(ctxt *gobuild.Context, dir string, entries []fs.DirEntry) bool {
 		}
 	}
 	return false
+}
+
+func usesC(f *ast.File) bool {
+	return slices.ContainsFunc(f.Imports, func(s *ast.ImportSpec) bool { return s.Path.Value == `"C"` })
 }

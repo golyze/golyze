@@ -315,12 +315,8 @@ func (o options) copyOf(t tree, tmp string) (*treeCopy, error) {
 	return c, nil
 }
 
-// duration matches the lines about a slow run, which depend on the machine.
-var duration = regexp.MustCompile(`^golyze: (\d+ of \d+ packages done after|this run took) `)
-
 func (c *treeCopy) run(cache string) ([]string, string) {
-	lines, log := c.cmd.Run(cache)
-	return slices.DeleteFunc(lines, duration.MatchString), log
+	return c.cmd.Run(cache)
 }
 
 type worker struct {

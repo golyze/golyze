@@ -1162,6 +1162,57 @@ func TestRunChangedFromAModuleWithoutPackages(t *testing.T) {
 	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "./b/...")
 }
 
+// In a module without packages, targets such as work still reach the others.
+func TestWorkspaceTargetsFromAModuleWithoutPackages(t *testing.T) {
+	initGit(t, map[string]string{
+		".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "go.mod": goMod, "go.work": workspaceOf(".", "./b", "./tools"),
+		"b/go.mod": "module example.com/b\n\ngo 1.27\n", "b/b.go": "package b" + badF,
+		"tools/go.mod": "module example.com/tools\n\ngo 1.27\n", "tools/t.go": "//go:build tools\n\npackage tools\n",
+	})
+	commitAll(t)
+	for _, dir := range []string{".", "tools"} {
+		t.Run(dir, func(t *testing.T) {
+			t.Chdir(dir)
+			for _, target := range []string{"work", "example.com/b/..."} {
+				wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", target)
+				if code, stdout, stderr := run("baseline", target); code != 0 || stdout != "no recorded violations\n" {
+					t.Errorf("golyze baseline %s: exit %d\n%s%s", target, code, stdout, stderr)
+				}
+			}
+			for _, args := range [][]string{{"run", "--new=HEAD"}, {"run", "--new=HEAD", "./..."}, {"baseline"}, {"baseline", "update"}, {"baseline", "update", "./..."}} {
+				if code, _, stderr := run(args...); code != 2 || !strings.Contains(stderr, "./... matches no packages") {
+					t.Errorf("golyze %s: exit %d\n%s", strings.Join(args, " "), code, stderr)
+				}
+			}
+		})
+	}
+	if code, stdout, stderr := run("baseline", "update", "work"); code != 0 || !strings.Contains(stdout, "govet/unusedresult: 1 more\n") {
+		t.Errorf("golyze baseline update work: exit %d\n%s%s", code, stdout, stderr)
+	}
+	wantRun(t, "after the update", 0, "0 findings (1 in the baseline not shown)\n", "work")
+	if code, stdout, _ := run("baseline", "work"); code != 0 || !strings.Contains(stdout, "govet/unusedresult") {
+		t.Errorf("golyze baseline work: exit %d\n%s", code, stdout)
+	}
+
+	put(t, map[string]string{"b/new.go": "package b\n\nimport \"errors\"\n\nfunc New() { errors.New(\"y\") }\n"})
+	if code, stdout, stderr := run("run", "--new=HEAD", "work"); code != 1 || !strings.Contains(stdout, "b/new.go:5") || strings.Contains(stdout, "b/b.go") {
+		t.Errorf("a new finding: exit %d\n%s%s", code, stdout, stderr)
+	}
+}
+
+// The state before the change has the packages that the module lost with it.
+func TestWorkspaceTargetsFromAModuleThatLostItsPackages(t *testing.T) {
+	initGit(t, map[string]string{
+		".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "go.mod": goMod, "go.work": workspaceOf(".", "./b"), "p/p.go": "package p" + badF,
+		"b/go.mod": "module example.com/b\n\ngo 1.27\n", "b/b.go": "package b\n",
+	})
+	commitAll(t)
+	if err := os.Rename("p", "b/p"); err != nil {
+		t.Fatal(err)
+	}
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n", "work")
+}
+
 func TestRunChangedNamesAnotherModuleAfterAMove(t *testing.T) {
 	changedRepo(t)
 	git(t, "rm", "-qr", "go.mod", "app", "lib")

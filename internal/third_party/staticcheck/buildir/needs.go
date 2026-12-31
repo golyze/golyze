@@ -16,8 +16,10 @@ import (
 type Func struct {
 	Info *types.Info
 	CFGs *ctrlflow.CFGs
-	Decl *ast.FuncDecl
-	Obj  *types.Func
+	// NoReturn reports whether a call of a function ends the block in the IR.
+	NoReturn func(*types.Func) bool
+	Decl     *ast.FuncDecl
+	Obj      *types.Func
 }
 
 // Need says whether an analyzer may use the IR of a function's body. When the function
@@ -124,7 +126,7 @@ func (s *selection) built(f *Func, fullName func(*types.Func) string) bool {
 
 // skipUnread leaves the functions that no reader of the IR needs with their parameters
 // only, as skipGenerated does.
-func skipUnread(pass *analysis.Pass, irpkg *ir.Package) {
+func skipUnread(pass *analysis.Pass, irpkg *ir.Package, noReturn func(*types.Func) bool) {
 	l, known := readers.Of(pass)
 	if !known {
 		return
@@ -149,7 +151,7 @@ func skipUnread(pass *analysis.Pass, irpkg *ir.Package) {
 			continue
 		}
 		obj, ok := fn.Object().(*types.Func)
-		if !ok || s.built(&Func{Info: pass.TypesInfo, CFGs: cfgs, Decl: fd, Obj: obj}, fullName) {
+		if !ok || s.built(&Func{Info: pass.TypesInfo, CFGs: cfgs, NoReturn: noReturn, Decl: fd, Obj: obj}, fullName) {
 			continue
 		}
 		dropBody(fn, fd)

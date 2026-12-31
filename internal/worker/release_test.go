@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/golyze/golyze/internal/cachetest"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/zip"
@@ -104,11 +104,7 @@ var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "o
 		if err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
 		}
-		// A build that takes long says so.
-		notes := slices.DeleteFunc(strings.SplitAfter(stderr.String(), "\n"), func(line string) bool {
-			return strings.HasPrefix(line, "golyze: building ")
-		})
-		return string(out) + strings.Join(notes, ""), cmd.ProcessState.ExitCode()
+		return string(out) + cachetest.Untimed(stderr.String()), cmd.ProcessState.ExitCode()
 	}
 
 	if out, code := golyze("off"); code != 2 || !strings.Contains(out, "could not download") || !strings.Contains(out, "GOPROXY") {
