@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"debug/elf"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +86,34 @@ var Analyzers = []*analysis.Analyzer{{
 	out, _ := cmd.CombinedOutput()
 	if !strings.Contains(string(out), "do not use println (local/noprint)") {
 		t.Fatalf("output:\n%s", out)
+	}
+	if runtime.GOOS == "darwin" {
+		return
+	}
+	// A system with another C library can share the cache.
+	f, err := elf.Open(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if libs, err := f.ImportedLibraries(); err != nil || len(libs) > 0 {
+		t.Errorf("the binary needs %q: %v", libs, err)
+	}
+}
+
+// Only cgo tells whether a rule can load a plugin, and no file of the rules shows it.
+func TestListWithCgo(t *testing.T) {
+	for imported, want := range map[string]bool{"net": false, "plugin": true} {
+		dir := t.TempDir()
+		for name, content := range map[string]string{"go.mod": "module example.com/rules\n\ngo 1.27\n", "rules.go": "package rules\n\nimport _ \"" + imported + "\"\n"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, cgo, err := listWithCgo(dir, []string{"."}, append(os.Environ(), "CGO_ENABLED=1", "GOWORK=off", "GOFLAGS="))
+		if err != nil || cgo != want {
+			t.Errorf("%s: cgo is needed: %t, %v", imported, cgo, err)
+		}
 	}
 }
 

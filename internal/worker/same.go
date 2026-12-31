@@ -182,7 +182,7 @@ func takeSame(root, same, dir string) (Info, bool) {
 	for _, e := range entries {
 		from := filepath.Join(root, e.Name(), binFile)
 		info := InfoOf(from)
-		if info.Same != same {
+		if info.Same != same || lacksLoader(from) {
 			continue
 		}
 		// Another run can remove the entry now, and some file systems have no links.
