@@ -58,7 +58,7 @@ End with the question which of these to do. Then stop, and wait for the answer.
 
 1. Add the option `allow` first, so that the comments do not get into the record.
 2. Fix what was agreed on.
-3. Install golyze for the team, when that was agreed on. From here on, run the golyze that the team gets: after `mise use`, that is `mise exec -- golyze` in place of `golyze`.
+3. Install golyze for the team, when that was agreed on. From here on, use the version that the team gets: after `mise use`, run `mise exec -- golyze` in place of `golyze`.
 4. Record the rest with `golyze baseline update`, as `golyze init` printed it. It compares with a commit, and refuses findings in code that is not on the default branch yet: tell the user about those, and do not run `golyze baseline update --base <commit>` to get around it. In a repository without a commit, ask the user to commit the code first.
 5. Do the other points. When a command fails, say so and go on with the next point. Do not write by hand what the command would have installed.
 6. Run `golyze run` for the modules that you recorded. It has to pass.
