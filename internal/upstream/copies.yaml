@@ -105,7 +105,9 @@ copies:
       staticcheck/sa4018/sa4018.go:
         change: Uses purity.Lazy.
       staticcheck/sa5012/sa5012.go:
-        change: Reads the fact about a parameter only when the argument has an odd length.
+        change: >-
+          Reads the fact about a parameter only when the argument has an odd length, and takes
+          calls in defer and go statements and f(g()), where upstream panics.
       staticcheck/sa4032/sa4032.go:
         change: Tries the patterns on binary expressions only.
       staticcheck/sa6003/sa6003.go:
@@ -252,6 +254,7 @@ copies:
       testdata/redundanttype/go1.21/GenericInstance/generic.go.golden: Its fixes.
       testdata/redundanttype/go1.27/GenericMethod/generic.go: Test data of the same for generic methods.
       testdata/redundanttype/go1.27/GenericMethod/generic.go.golden: Its fixes.
+      testdata/sa5012/go1.0/Statements/statements.go: Test data for SA5012 on which upstream panics.
       nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
       buildir/needs.go: Leaves out the bodies of the functions that no check of the run needs.
       needs.go: Tells buildir which functions the checks of golyze:recommended need.

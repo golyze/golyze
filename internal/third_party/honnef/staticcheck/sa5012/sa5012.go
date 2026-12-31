@@ -115,7 +115,7 @@ func flagSliceLens(pass *analysis.Pass) {
 					param := callee.Signature.Params().At(argi)
 					if n := findSliceLength(arg); n > -1 && n%2 != 0 && pass.ImportObjectFact(param, &tag) {
 						// we know the argument has to have even length.
-						src := call.Source().(*ast.CallExpr).Args[argi]
+						src := argument(call.Source(), argi)
 						sig := call.Common().Signature()
 						var label string
 						if argi == sig.Params().Len()-1 && sig.Variadic() {
@@ -132,6 +132,21 @@ func flagSliceLens(pass *analysis.Pass) {
 			}
 		}
 	}
+}
+
+// argument returns what an IR call passes as argument i. The source of a call in a defer or
+// go statement is the statement, and f(g()) has one argument for all results of g (golyze).
+func argument(source ast.Node, i int) ast.Node {
+	switch s := source.(type) {
+	case *ast.DeferStmt:
+		source = s.Call
+	case *ast.GoStmt:
+		source = s.Call
+	}
+	if call, ok := source.(*ast.CallExpr); ok && len(call.Args) > 0 {
+		return call.Args[min(i, len(call.Args)-1)]
+	}
+	return source
 }
 
 func findSliceLenChecks(pass *analysis.Pass) {
