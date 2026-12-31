@@ -23,7 +23,7 @@ It writes a `.golyze.yaml` with `golyze:recommended`, and nothing else. It does 
 | In a Go module | The root of the module |
 | In a `go.work` workspace, in none of its modules | The directory of the `go.work` |
 | Elsewhere, with Go modules below | The current directory |
-| Elsewhere, without any | Nothing, and it exits with 2 |
+| Elsewhere, without any, or with only some that Git ignores | Nothing, and it exits with 2 |
 
 Its output has:
 
