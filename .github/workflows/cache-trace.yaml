@@ -88,6 +88,7 @@ jobs:
       # The report is described in internal/scheduled.
       - name: Make the changes
         run: |
+          set -o pipefail
           report='{"Check": "cache-inputs", "Subject": "kinds of changes", "Advice": "look at the log of the run.", "Issues": [], "Failed": []}'
           trace() {
             local key=$1 log="$RUNNER_TEMP/$1.txt"
