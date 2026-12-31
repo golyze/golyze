@@ -13,6 +13,7 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/pathname"
 )
 
@@ -121,7 +122,10 @@ func (r treeRun) lint(set func(cmd *exec.Cmd), in treeInput) (*findings, error) 
 	for len(patterns) > 0 {
 		cmd := r.tree.Command(exe, slices.Concat([]string{findingsCommand.name, "--"}, patterns)...)
 		set(cmd)
+		share, ended := memory.Lend()
+		cmd.Env = append(cmd.Env, share...)
 		res, err := lintIn(r.tree, input, r.o.Log, r.warn, cmd)
+		ended()
 		if err != nil || len(res.Unmatched) == 0 {
 			return res, err
 		}
