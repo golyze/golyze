@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/golyze/golyze/internal/engine"
@@ -88,6 +89,12 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		fmt.Fprintf(w, "\n%s%s\n", indent, printableLines(d, indent))
 	}
 
+	if e := x.Example; e != nil {
+		section(w, e.Why+"\n")
+		section(w, "Reported:\n"+indented(e.Bad))
+		section(w, "Not reported:\n"+indented(e.Good))
+	}
+
 	var about strings.Builder
 	field := func(label, text string) {
 		text = strings.TrimRight(text, "\n")
@@ -151,6 +158,11 @@ func printExplanation(w io.Writer, x *engine.Explanation, rel func(string) strin
 		fmt.Fprintf(&level, "In a go.vet file: go test fails a package when the rule opens a file or reads the environment by itself, as it can here: %s\n", at)
 	}
 	section(w, level.String())
+}
+
+// indented is code of an example of golyze's own.
+func indented(code string) string {
+	return regexp.MustCompile(`(?m)^(.)`).ReplaceAllString(code, "    $1")
 }
 
 // opensAt names the first of the places where a rule opens files, or "".

@@ -1,6 +1,7 @@
 package linters
 
 import (
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,29 @@ func TestPresetRulesExist(t *testing.T) {
 		} else if c.Recommended() && c.Modern() {
 			t.Errorf("%s is in both presets, and the later one in extends would decide about tests", id)
 		}
+	}
+}
+
+// internal/cli checks what golyze reports in the examples.
+func TestRecommendedRulesHaveExamples(t *testing.T) {
+	n := 0
+	for id := range recommended {
+		c, err := Lookup(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e := c.Example(); e == nil || e.Why == "" || e.Bad == "" || e.Good == "" {
+			t.Errorf("internal/linters/examples/%s.txtar has to say why the code goes wrong, with files in bad/ and good/", id)
+		}
+	}
+	err := fs.WalkDir(examples, ".", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			n++
+		}
+		return err
+	})
+	if err != nil || n != len(recommended) {
+		t.Errorf("%d examples for %d rules: %v. Remove those of rules that are not in golyze:recommended", n, len(recommended), err)
 	}
 }
 

@@ -1,0 +1,18 @@
+The function calls itself on every path, so it never returns, and the program ends when
+the stack is full. Mostly a method was meant to call the one of a field.
+-- bad/p.go --
+package p
+
+type cache struct{ store map[string]string }
+
+func (c *cache) get(key string) string {
+	return c.get(key)
+}
+-- good/p.go --
+package p
+
+type cache struct{ store map[string]string }
+
+func (c *cache) get(key string) string {
+	return c.store[key]
+}

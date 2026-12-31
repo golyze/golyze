@@ -1,0 +1,26 @@
+`json.Unmarshal` gets a copy and cannot fill the variable. It returns an error on every
+call. Pass a pointer.
+-- bad/p.go --
+package p
+
+import "encoding/json"
+
+type config struct{ Addr string }
+
+func parse(data []byte) (config, error) {
+	var c config
+	err := json.Unmarshal(data, c)
+	return c, err
+}
+-- good/p.go --
+package p
+
+import "encoding/json"
+
+type config struct{ Addr string }
+
+func parse(data []byte) (config, error) {
+	var c config
+	err := json.Unmarshal(data, &c)
+	return c, err
+}

@@ -1,0 +1,26 @@
+The system does not deliver `SIGKILL` and `SIGSTOP` to the process, so this never
+receives anything, and the cleanup never runs. Use a signal that a process can handle,
+such as `SIGTERM`.
+-- bad/p.go --
+package p
+
+import (
+	"os"
+	"os/signal"
+)
+
+func onStop(c chan os.Signal) {
+	signal.Notify(c, os.Interrupt, os.Kill)
+}
+-- good/p.go --
+package p
+
+import (
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+func onStop(c chan os.Signal) {
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
+}

@@ -1,0 +1,14 @@
+The pattern does not compile, so `MustCompile` panics as soon as the program starts, and
+`Compile` returns an error every time. Go has no lookahead and no backreferences.
+-- bad/p.go --
+package p
+
+import "regexp"
+
+var word = regexp.MustCompile(`foo(?!bar)`)
+-- good/p.go --
+package p
+
+import "regexp"
+
+var word = regexp.MustCompile(`foo\b`)

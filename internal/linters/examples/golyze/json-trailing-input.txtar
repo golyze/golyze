@@ -1,0 +1,41 @@
+Outside an array or object, `More` returns false when the next character is `]` or `}`.
+The function therefore accepts `{"a":1}}` as if nothing came after the value. Read the
+next token and expect `io.EOF`.
+-- bad/p.go --
+package p
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+)
+
+func decode(r io.Reader, v any) error {
+	dec := json.NewDecoder(r)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("more than one value")
+	}
+	return nil
+}
+-- good/p.go --
+package p
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+)
+
+func decode(r io.Reader, v any) error {
+	dec := json.NewDecoder(r)
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("more than one value")
+	}
+	return nil
+}

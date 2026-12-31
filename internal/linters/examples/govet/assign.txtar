@@ -1,0 +1,18 @@
+Assigning a variable to itself does nothing. Mostly a field and a parameter have the
+same name, and the field was meant.
+-- bad/p.go --
+package p
+
+type server struct{ addr string }
+
+func (s *server) setAddr(addr string) {
+	addr = addr
+}
+-- good/p.go --
+package p
+
+type server struct{ addr string }
+
+func (s *server) setAddr(addr string) {
+	s.addr = addr
+}

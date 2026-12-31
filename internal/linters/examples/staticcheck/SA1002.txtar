@@ -1,0 +1,18 @@
+A layout shows how the reference time, Mon Jan 2 15:04:05 2006, is written. Another date
+is no layout, and parsing fails whatever the input.
+-- bad/p.go --
+package p
+
+import "time"
+
+func day(s string) (time.Time, error) {
+	return time.Parse("12/31/2006", s)
+}
+-- good/p.go --
+package p
+
+import "time"
+
+func day(s string) (time.Time, error) {
+	return time.Parse("01/02/2006", s)
+}

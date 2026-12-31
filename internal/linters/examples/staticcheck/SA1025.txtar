@@ -1,0 +1,21 @@
+When `Reset` returns, the timer is running again. A receive that is meant to drain the
+old value then takes the new one, or waits for it. Call `Stop` before `Reset`.
+-- bad/p.go --
+package p
+
+import "time"
+
+func restart(t *time.Timer) {
+	if !t.Reset(time.Second) {
+		<-t.C
+	}
+}
+-- good/p.go --
+package p
+
+import "time"
+
+func restart(t *time.Timer) {
+	t.Stop()
+	t.Reset(time.Second)
+}

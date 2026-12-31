@@ -1,0 +1,29 @@
+The testing package chooses `b.N` and divides the time by it. A benchmark that sets it
+reports a wrong time for each operation. Run the loop as often as the package says.
+-- bad/p_test.go --
+package p
+
+import (
+	"strings"
+	"testing"
+)
+
+func BenchmarkRepeat(b *testing.B) {
+	b.N = 1000
+	for i := 0; i < b.N; i++ {
+		strings.Repeat("a", 100)
+	}
+}
+-- good/p_test.go --
+package p
+
+import (
+	"strings"
+	"testing"
+)
+
+func BenchmarkRepeat(b *testing.B) {
+	for b.Loop() {
+		strings.Repeat("a", 100)
+	}
+}

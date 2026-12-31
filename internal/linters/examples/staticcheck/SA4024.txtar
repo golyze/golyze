@@ -1,0 +1,20 @@
+A length is never negative, so the condition is always false and the empty case is not
+handled.
+-- bad/p.go --
+package p
+
+func first(names []string) string {
+	if len(names) < 0 {
+		return ""
+	}
+	return names[0]
+}
+-- good/p.go --
+package p
+
+func first(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}

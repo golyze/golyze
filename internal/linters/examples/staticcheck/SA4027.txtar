@@ -1,0 +1,20 @@
+`Query` parses the URL again and returns a new map, so the URL does not get the
+parameter. Change the map and assign it to `RawQuery`.
+-- bad/p.go --
+package p
+
+import "net/url"
+
+func withPage(u *url.URL, page string) {
+	u.Query().Set("page", page)
+}
+-- good/p.go --
+package p
+
+import "net/url"
+
+func withPage(u *url.URL, page string) {
+	q := u.Query()
+	q.Set("page", page)
+	u.RawQuery = q.Encode()
+}

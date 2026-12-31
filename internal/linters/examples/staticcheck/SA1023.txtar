@@ -1,0 +1,29 @@
+The slice belongs to the caller of `Write`, who can go on using it, and would find other
+data there. Work on a copy.
+-- bad/p.go --
+package p
+
+import "io"
+
+type upper struct{ w io.Writer }
+
+func (u upper) Write(p []byte) (int, error) {
+	for i := range p {
+		p[i] = p[i] &^ 0x20
+	}
+	return u.w.Write(p)
+}
+-- good/p.go --
+package p
+
+import "io"
+
+type upper struct{ w io.Writer }
+
+func (u upper) Write(p []byte) (int, error) {
+	q := make([]byte, len(p))
+	for i := range p {
+		q[i] = p[i] &^ 0x20
+	}
+	return u.w.Write(q)
+}

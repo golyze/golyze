@@ -29,6 +29,8 @@ type Explanation struct {
 
 	ID, Summary, Description, URL string
 	Options                       []linters.Option
+	// Example is nil for a rule without one.
+	Example *linters.Example
 	// Settable: .golyze.yaml can set the rule's level.
 	Settable bool
 	// Recommended is the level in golyze:recommended, which holds no rule of
@@ -128,6 +130,7 @@ func Explain(dir string, c *config.Config, name string) (*Explanation, error) {
 				out.Description = full
 			}
 		}
+		out.Example = chk.Example()
 		if !chk.AlwaysOn {
 			level := presets[name].Level
 			out.Recommended, out.NotInTests = &level, presets[name].NotInTests

@@ -1,0 +1,26 @@
+In the `else` branch, the new variable hides the outer one and has the zero value of the
+type, so the message says `int` whatever was passed. Give the new variable another name.
+-- bad/p.go --
+package p
+
+import "fmt"
+
+func number(v any) (int, error) {
+	if v, ok := v.(int); ok {
+		return v, nil
+	} else {
+		return 0, fmt.Errorf("unexpected type %T", v)
+	}
+}
+-- good/p.go --
+package p
+
+import "fmt"
+
+func number(v any) (int, error) {
+	n, ok := v.(int)
+	if !ok {
+		return 0, fmt.Errorf("unexpected type %T", v)
+	}
+	return n, nil
+}

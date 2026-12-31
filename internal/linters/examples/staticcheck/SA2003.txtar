@@ -1,0 +1,32 @@
+The deferred call locks a second time and the lock is never released. The function hangs
+when it returns. `Unlock` was meant.
+-- bad/p.go --
+package p
+
+import "sync"
+
+var (
+	mu sync.Mutex
+	n  int
+)
+
+func add() {
+	mu.Lock()
+	defer mu.Lock()
+	n++
+}
+-- good/p.go --
+package p
+
+import "sync"
+
+var (
+	mu sync.Mutex
+	n  int
+)
+
+func add() {
+	mu.Lock()
+	defer mu.Unlock()
+	n++
+}

@@ -1,0 +1,38 @@
+A read error or a line over 64 KiB ends the loop, so a check inside it does not see the
+error. The function then returns part of the lines as if they were all. Check `Err`
+after the loop.
+-- bad/p.go --
+package p
+
+import (
+	"bufio"
+	"io"
+)
+
+func lines(r io.Reader) ([]string, error) {
+	var out []string
+	s := bufio.NewScanner(r)
+	for s.Scan() {
+		if err := s.Err(); err != nil {
+			return nil, err
+		}
+		out = append(out, s.Text())
+	}
+	return out, nil
+}
+-- good/p.go --
+package p
+
+import (
+	"bufio"
+	"io"
+)
+
+func lines(r io.Reader) ([]string, error) {
+	var out []string
+	s := bufio.NewScanner(r)
+	for s.Scan() {
+		out = append(out, s.Text())
+	}
+	return out, s.Err()
+}

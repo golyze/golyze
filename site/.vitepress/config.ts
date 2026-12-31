@@ -52,6 +52,7 @@ const menu: MenuGroup[] = [
     title: 'Reference',
     pages: [
       page('rules', 'Rules'),
+      page('recommended-rules', 'Recommended rules'),
       page('cli', 'Command line', commands),
       page('run-messages', 'Messages of a run'),
       page('configuration', 'Configuration'),

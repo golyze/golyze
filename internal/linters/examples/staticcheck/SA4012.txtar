@@ -1,0 +1,21 @@
+NaN is not equal to anything, itself included, so the condition is always false. Use
+`math.IsNaN`.
+-- bad/p.go --
+package p
+
+import "math"
+
+func valid(x float64) bool {
+	if x == math.NaN() {
+		return false
+	}
+	return true
+}
+-- good/p.go --
+package p
+
+import "math"
+
+func valid(x float64) bool {
+	return !math.IsNaN(x)
+}

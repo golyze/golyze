@@ -65,9 +65,10 @@ func TestSaved(t *testing.T) {
 
 	// Where SA4005 is the only rule, the run is for it alone.
 	table = timesOf(t, map[string]string{".golyze.yaml": two, "a.go": "package m" + src, "sub/.golyze.yaml": one, "sub/a.go": "package sub" + src})
-	both, rule, linter = table.Shared[shared], table.Rules["staticcheck/SA4005"], table.Linters["staticcheck"]
-	if alone := rule.Saved - rule.CPU; alone <= 0 || alone >= both.CPU {
-		t.Errorf("rule: %+v, want a part of the shared %v saved too", rule, both.CPU)
+	rule, linter = table.Rules["staticcheck/SA4005"], table.Linters["staticcheck"]
+	// SA4005 needs more than what it has in common with the other rule.
+	if alone, all := rule.Saved-rule.CPU, sharedByRules(table); alone <= 0 || alone >= all {
+		t.Errorf("rule: %+v, want a part of the shared %v saved too", rule, all)
 	}
 	if linter.Saved != linter.CPU+sharedByRules(table) {
 		t.Errorf("linter: %+v, want what the rules share, %v, saved too", linter, sharedByRules(table))

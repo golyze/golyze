@@ -1,0 +1,18 @@
+The last argument is how many to replace, so 0 returns the string as it was. Use
+`ReplaceAll`.
+-- bad/p.go --
+package p
+
+import "strings"
+
+func slug(s string) string {
+	return strings.Replace(s, " ", "-", 0)
+}
+-- good/p.go --
+package p
+
+import "strings"
+
+func slug(s string) string {
+	return strings.ReplaceAll(s, " ", "-")
+}

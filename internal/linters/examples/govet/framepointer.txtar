@@ -1,0 +1,23 @@
+BP holds the frame pointer of the caller. Profilers and tracers follow it to unwind the
+stack, so assembly that overwrites it gives them wrong stacks, or makes them read memory
+that is not there. Use another register, or save BP first.
+-- bad/zero.go --
+package p
+
+func zero()
+-- bad/zero_amd64.s --
+#include "textflag.h"
+
+TEXT ·zero(SB), NOSPLIT, $0-0
+	MOVQ $0, BP
+	RET
+-- good/zero.go --
+package p
+
+func zero()
+-- good/zero_amd64.s --
+#include "textflag.h"
+
+TEXT ·zero(SB), NOSPLIT, $0-0
+	MOVQ $0, AX
+	RET

@@ -1,0 +1,20 @@
+`sort.StringSlice` is a type and not a function. The conversion sorts nothing. Call
+`sort.Strings` or `slices.Sort`.
+-- bad/p.go --
+package p
+
+import "sort"
+
+func sorted(names []string) []string {
+	names = sort.StringSlice(names)
+	return names
+}
+-- good/p.go --
+package p
+
+import "sort"
+
+func sorted(names []string) []string {
+	sort.Strings(names)
+	return names
+}

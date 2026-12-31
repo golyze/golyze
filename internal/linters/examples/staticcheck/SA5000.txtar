@@ -1,0 +1,22 @@
+A map that was only declared is nil, and writing to it panics. Create it with `make`
+first.
+-- bad/p.go --
+package p
+
+func index(names []string) map[string]int {
+	var m map[string]int
+	for i, name := range names {
+		m[name] = i
+	}
+	return m
+}
+-- good/p.go --
+package p
+
+func index(names []string) map[string]int {
+	m := make(map[string]int)
+	for i, name := range names {
+		m[name] = i
+	}
+	return m
+}

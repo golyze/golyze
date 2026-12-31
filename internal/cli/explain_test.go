@@ -80,6 +80,7 @@ func TestExplainBuiltIn(t *testing.T) {
 		"staticcheck/SA1000": {"In golyze:recommended: error, but not in test files\nLevel here: error (golyze:recommended)\n  off in **/*_test.go (golyze:recommended)\n"},
 		"staticcheck":        {"staticcheck/SA1000"},
 		"govet":              {"govet/assign (recommended)\t", "govet/inline (modern)\t", "govet/copylocks\t"},
+		"staticcheck/SA5000": {"\nA map that was only declared is nil, and", "\nReported:\n    func index(", "\nNot reported:\n    func index("},
 		"govet/assign":       {"In golyze:recommended: error\nLevel here: error (golyze:recommended)\n"},
 		"modernize/any":      {"In golyze:recommended: off\nIn golyze:modern: error\nLevel here: off\n"},
 		"staticcheck/S1003":  {"staticcheck/S1003: Replace call to strings.Index with strings.Contains\n\nBefore:"},

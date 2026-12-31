@@ -1,0 +1,14 @@
+The template does not parse, so `template.Must` panics as soon as the program starts,
+and `Parse` returns an error every time.
+-- bad/p.go --
+package p
+
+import "text/template"
+
+var page = template.Must(template.New("page").Parse("Hello {{.Name}"))
+-- good/p.go --
+package p
+
+import "text/template"
+
+var page = template.Must(template.New("page").Parse("Hello {{.Name}}"))

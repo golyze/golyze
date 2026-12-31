@@ -1,0 +1,25 @@
+C code must not get a Go map, channel, function or slice, since it cannot work with
+their Go representation. The address of a slice variable is the address of its header,
+not of the data. Pass the address of the first element.
+-- bad/p.go --
+package p
+
+// static void fill(void *p, int n) {}
+import "C"
+
+import "unsafe"
+
+func fill(buf []byte) {
+	C.fill(unsafe.Pointer(&buf), C.int(len(buf)))
+}
+-- good/p.go --
+package p
+
+// static void fill(void *p, int n) {}
+import "C"
+
+import "unsafe"
+
+func fill(buf []byte) {
+	C.fill(unsafe.Pointer(unsafe.SliceData(buf)), C.int(len(buf)))
+}
