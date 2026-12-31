@@ -46,6 +46,18 @@ func TestGoRefusal(t *testing.T) {
 			files: map[string]string{"a/a.go": private},
 			want:  []string{"a/a.go:3:8 golyze/typecheck " + refused},
 		},
+		"an internal package of the standard library": {
+			files: map[string]string{
+				"a/a.go": "package a\n\nimport \"internal/race\"\n\nvar X = race.Enabled\n",
+				"b/b.go": "package b\n", "b/b_test.go": "package b\n\nimport _ \"internal/race\"\n",
+				"c/c.go": "package c\n", "c/c_test.go": "package c_test\n\nimport _ \"net/http/internal\"\n",
+			},
+			want: []string{
+				"a/a.go:3:8 golyze/typecheck use of internal package internal/race not allowed",
+				"b/b_test.go:3:8 golyze/typecheck use of internal package internal/race not allowed",
+				"c/c_test.go:3:8 golyze/typecheck use of internal package net/http/internal not allowed",
+			},
+		},
 		"a program": {
 			files: map[string]string{"a/a.go": program},
 			want:  []string{"a/a.go:3:8 golyze/typecheck " + isMain},
