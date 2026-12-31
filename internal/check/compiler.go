@@ -6,8 +6,10 @@ import (
 	"go/token"
 	"go/types"
 	"go/version"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -164,6 +166,8 @@ func importsPath(f *ast.File, path string) bool {
 // checkEmbeds looks for wrong //go:embed directives. The go command reports a
 // pattern without a file, and reads none in a file that does not import embed.
 func (u *Unit) checkEmbeds(fset *token.FileSet, f *ast.File, add func(token.Pos, string, ...any)) {
+	// The files of a variable that holds one, which can have several directives.
+	files := map[*ast.ValueSpec]map[string]bool{}
 	for _, g := range f.Comments {
 		for _, c := range g.List {
 			if c.Text != "//go:embed" && !strings.HasPrefix(c.Text, "//go:embed ") {
@@ -171,9 +175,12 @@ func (u *Unit) checkEmbeds(fset *token.FileSet, f *ast.File, add func(token.Pos,
 			}
 			spec, local, behind := embedVars(fset, f, c)
 			at := c.Pos() + 2
+			patterns, err := embedPatterns(strings.TrimPrefix(c.Text, "//go:embed"))
 			switch {
 			case behind:
 				add(at, "misplaced compiler directive")
+			case err != nil:
+				add(at, "%v", err)
 			case strings.TrimSpace(c.Text) == "//go:embed":
 				add(at, "usage: //go:embed pattern...")
 			case spec == nil:
@@ -187,12 +194,76 @@ func (u *Unit) checkEmbeds(fset *token.FileSet, f *ast.File, add func(token.Pos,
 			case local:
 				add(at, "go:embed cannot apply to var inside func")
 			default:
-				if t := u.Info.TypeOf(spec.Type); t != nil && !embeds(t) {
-					add(spec.Names[0].Pos(), "go:embed cannot apply to var of type %s", types.TypeString(t, types.RelativeTo(u.Types)))
+				t := u.Info.TypeOf(spec.Type)
+				if t == nil || isEmbedFS(t) {
+					continue
+				}
+				name := types.TypeString(t, types.RelativeTo(u.Types))
+				if !embedsFile(t) {
+					add(spec.Names[0].Pos(), "go:embed cannot apply to var of type %s", name)
+					continue
+				}
+				if files[spec] == nil {
+					files[spec] = map[string]bool{}
+				}
+				had := len(files[spec])
+				for _, p := range patterns {
+					u.addEmbedded(p, files[spec])
+				}
+				if had < 2 && len(files[spec]) > 1 {
+					add(spec.Names[0].Pos(), "invalid go:embed: multiple files for type %s", name)
 				}
 			}
 		}
 	}
+}
+
+// addEmbedded adds the files of the package that a pattern of //go:embed names to
+// files. It takes them from the listing, which is in the cache key of the package.
+func (u *Unit) addEmbedded(pattern string, files map[string]bool) {
+	glob, all := strings.CutPrefix(pattern, "all:")
+	depth := strings.Count(glob, "/") + 1
+	hidden := func(elem string) bool { return elem[0] == '.' || elem[0] == '_' }
+	for _, file := range u.Pkg.Embed {
+		rel, err := filepath.Rel(u.Pkg.Dir, file)
+		if err != nil {
+			continue
+		}
+		elems := strings.Split(filepath.ToSlash(rel), "/")
+		if len(elems) < depth || !all && slices.ContainsFunc(elems[depth:], hidden) {
+			continue
+		}
+		// The pattern can name a directory that the file is in.
+		if ok, _ := path.Match(glob, strings.Join(elems[:depth], "/")); ok {
+			files[file] = true
+		}
+	}
+}
+
+// embedPatterns reads the arguments of //go:embed as the compiler does.
+func embedPatterns(args string) ([]string, error) {
+	var patterns []string
+	for args = strings.TrimSpace(args); args != ""; args = strings.TrimSpace(args) {
+		end := strings.IndexFunc(args, unicode.IsSpace)
+		if end < 0 {
+			end = len(args)
+		}
+		pattern := args[:end]
+		if args[0] == '"' || args[0] == '`' {
+			quoted, err := strconv.QuotedPrefix(args)
+			if err != nil {
+				return nil, fmt.Errorf("invalid quoted string in //go:embed: %s", args)
+			}
+			end = len(quoted)
+			pattern, _ = strconv.Unquote(quoted)
+			if next, _ := utf8.DecodeRuneInString(args[end:]); end < len(args) && !unicode.IsSpace(next) {
+				return nil, fmt.Errorf("invalid quoted string in //go:embed: %s", args[end:])
+			}
+		}
+		patterns = append(patterns, pattern)
+		args = args[end:]
+	}
+	return patterns, nil
 }
 
 // embedVars returns the variables that a directive is about, which the compiler
@@ -260,13 +331,15 @@ func embedVars(fset *token.FileSet, f *ast.File, c *ast.Comment) (spec *ast.Valu
 	return specs[i].(*ast.ValueSpec), !slices.Contains(f.Decls, ast.Decl(d)), false
 }
 
-// embeds reports whether //go:embed can fill a variable of type t.
-func embeds(t types.Type) bool {
-	if named, ok := types.Unalias(t).(*types.Named); ok {
-		if obj := named.Obj(); obj.Name() == "FS" && obj.Pkg() != nil && obj.Pkg().Path() == "embed" {
-			return true
-		}
-	}
+// isEmbedFS reports whether t is the type that //go:embed fills with any number of
+// files.
+func isEmbedFS(t types.Type) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	return ok && named.Obj().Name() == "FS" && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "embed"
+}
+
+// embedsFile reports whether //go:embed can fill a variable of type t with a file.
+func embedsFile(t types.Type) bool {
 	basic := func(t types.Type, kind types.BasicKind) bool {
 		b, ok := t.Underlying().(*types.Basic)
 		return ok && (b.Kind() == kind || b.Kind() == types.Invalid)

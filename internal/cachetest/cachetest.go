@@ -100,6 +100,14 @@ var (
 	crash      = regexp.MustCompile(`(?m)^(?:fatal error|panic): .*`)
 )
 
+// timed matches the lines that golyze prints on standard error only when something
+// takes long, also about the state that a run compares with.
+var timed = regexp.MustCompile(`(?m)^golyze: (?:at [^:\n]+: )?(?:building golyze with your Go rules; |still loading the packages after |\d+ of \d+ packages done after |finishing after |this run took \d).*\n`)
+
+// Untimed is what golyze printed without the lines that depend on how fast the
+// machine is, for a test that compares all of it.
+func Untimed(out string) string { return timed.ReplaceAllString(out, "") }
+
 // Run is a Runner without a log.
 func (c Command) Run(cacheDir string) ([]string, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.Limit)
@@ -127,7 +135,7 @@ func (c Command) Run(cacheDir string) ([]string, string) {
 
 func linesOf(stdout, stderr string) []string {
 	var lines []string
-	for _, out := range []string{stdout, stackTrace.ReplaceAllString(stderr, "")} {
+	for _, out := range []string{stdout, stackTrace.ReplaceAllString(Untimed(stderr), "")} {
 		if out != "" {
 			lines = append(lines, strings.Split(strings.TrimSuffix(out, "\n"), "\n")...)
 		}

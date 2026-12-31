@@ -121,6 +121,13 @@ func TestListingReuse(t *testing.T) {
 		{"embed pattern edited", map[string]string{"e/e.go": "package e\n\nimport _ \"embed\"\n\n//go:embed other.txt\nvar D string\n"}, false, false},
 		{"embed line added", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n//go:embed data.txt\nvar G string\n\nfunc F() int { return 2 }\n"}, false, false},
 		{"embed line dropped", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\nvar G string\n\nfunc F() int { return 2 }\n"}, false, false},
+		{"embed line in a comment", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n/*\n//go:embed gone.txt\n*/\nvar G string\n"}, true, false},
+		{"embed line out of the comment", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar G string\n"}, false, false},
+		{"embed line back in the comment", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n/*\n//go:embed gone.txt\n*/\nvar G string\n"}, false, false},
+		{"embed line in a string", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\nvar G = `\n//go:embed gone.txt\n`\n"}, true, false},
+		{"embed line out of the string", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar G string\n"}, false, false},
+		{"embed line without the import, which another file has", map[string]string{"e/f.go": "package e\n\n//go:embed gone.txt\nvar G string\n"}, false, false},
+		{"import added to it", map[string]string{"e/f.go": "package e\n\nimport _ \"embed\"\n\n//go:embed gone.txt\nvar G string\n"}, false, false},
 	} {
 		if tc.rename {
 			for name, content := range tc.files {

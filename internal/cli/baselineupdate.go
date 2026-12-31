@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -268,16 +267,11 @@ func (u *recordUpdate) lint(o engine.Options, since newFlag, modules []string) e
 		u.noBase = err
 		o.Compare = true
 		// The numbers are those of whole packages.
-		o.Patterns = nil
+		var whole []string
 		for _, m := range modules {
-			o.Patterns = append(o.Patterns, below(o.Dir, m))
+			whole = append(whole, below(o.Dir, m))
 		}
-		for _, p := range u.targets.Patterns() {
-			if !slices.Contains(o.Patterns, p) {
-				o.Patterns = append(o.Patterns, p)
-			}
-		}
-		u.now, err = engine.Run(o)
+		u.now, _, err = lintWhole(o, whole, u.targets.Patterns())
 		return err
 	}
 	if err != nil {
@@ -361,7 +355,7 @@ func (u *moduleUpdate) covers(e baseline.Entry) (bool, error) {
 	if !u.has(e.Rule) {
 		return false, nil
 	}
-	return u.named.CoversFile(filepath.Join(u.dir, filepath.FromSlash(e.Dir), cmp.Or(e.FileName(), "_.go")))
+	return u.named.CoversFile(e.PathIn(u.dir))
 }
 
 // has reports whether the command is about a rule.
@@ -866,7 +860,7 @@ func (u *recordUpdate) toCheck(others []load.OtherBuild) (first, rest []load.Oth
 	loweredIn, inAssembly := map[string]bool{}, map[string]bool{} // by directory
 	lower := func(m *moduleUpdate, e baseline.Entry) {
 		dir := pathname.Real(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))
-		from = append(from, filepath.Join(dir, cmp.Or(e.FileName(), "_.go")))
+		from = append(from, filepath.Join(dir, filepath.Base(e.PathIn(m.dir))))
 		loweredIn[dir] = true
 		inAssembly[dir] = inAssembly[dir] || report.IsAssembly(e.FileName())
 	}
@@ -924,7 +918,7 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	var files []string
 	for _, m := range u.modules {
 		for _, path := range m.record.Conflicts {
-			files = append(files, baseline.ShellQuote(rel(path)))
+			files = append(files, baseline.ShellQuote(escape.Operand(rel(path))))
 		}
 	}
 	if len(files) == 0 {
@@ -1058,7 +1052,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 					continue
 				}
 				n += recorded - left
-				files = append(files, filepath.Join(module, filepath.FromSlash(e.Dir), e.FileName()))
+				files = append(files, e.PathIn(module))
 				if b, ok := of.Beside[module][entry]; ok {
 					elsewhere += recorded - left
 					if other.Env == nil && other.Tags == nil {
