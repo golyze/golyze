@@ -287,8 +287,20 @@ func TestInitPlaces(t *testing.T) {
 		{
 			name:  "no workspace",
 			files: modules(nil, "a", "b", "c", "d", "e"),
-			wrote: ".golyze.yaml, which applies to 5 modules: a, b, c and 2 others.",
+			wrote: ".golyze.yaml, which applies to 5 modules: a, b, c, d and e.",
 			runs:  "  (cd 'a' && golyze run)\n  (cd 'b' && golyze run)\n  (cd 'c' && golyze run)\nand the same for the other 2 modules\n",
+		},
+		{
+			name:  "a workspace of many",
+			files: modules(map[string]string{"go.work": workspaceOf("./a", "./b", "./c", "./d", "./e")}, "a", "b", "c", "d", "e"),
+			wrote: ".golyze.yaml, which applies to 5 modules: a, b, c, d and e.",
+			runs:  "  golyze run\n",
+		},
+		{
+			name:  "many modules that go.work does not use",
+			files: modules(map[string]string{"go.work": workspaceOf("./b", "./f")}, "a", "b", "c", "d", "e", "f"),
+			wrote: ".golyze.yaml, which applies to 6 modules: a, b, c, d, e and f.",
+			runs:  "  golyze run\n  (cd 'a' && GOWORK=off golyze run)\n  (cd 'c' && GOWORK=off golyze run)\nand the same for the other 2 modules: d and e\n",
 		},
 		{
 			name:  "a module with another below",

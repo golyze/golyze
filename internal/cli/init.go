@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
@@ -253,27 +252,35 @@ func (p initPlace) write() error {
 	return fix.WriteAll(fix.Batch{Top: p.top, Files: []fix.File{{Name: cfg, After: []byte(initConfig)}}})
 }
 
-// mostNamed is how many modules golyze init names.
-const mostNamed = 3
+// mostCommands is how many commands golyze init prints for the modules, of which a
+// repository can have more than a hundred.
+const mostCommands = 3
 
 // report says what the new file applies to, and what is left to do.
 func (p initPlace) report(w io.Writer) {
 	fmt.Fprintf(w, "Wrote %s, which applies to %s.\n", shownFrom(p.dir)(p.config()), p.describe())
 	p.writeIgnored(w)
 	commands := p.commands()
+	shown := commands[:min(len(commands), mostCommands)]
+	same := ""
+	if left := commands[len(shown):]; len(left) > 0 {
+		same = "and the same for the other " + count(len(left), "module")
+		// The first line does not tell them from those that one command covers together.
+		if commands[0].together {
+			var names []string
+			for _, c := range left {
+				names = append(names, shownFrom(p.dir)(c.at))
+			}
+			same += ": " + list(names, "and")
+		}
+		same += "\n"
+	}
 	write := func(title, command string) {
 		fmt.Fprintf(w, "%s:\n", title)
-		left := 0
-		for i, c := range commands {
-			if i < mostNamed {
-				fmt.Fprintf(w, "  %s\n", c.with(p.dir, command))
-			} else {
-				left += c.modules
-			}
+		for _, c := range shown {
+			fmt.Fprintf(w, "  %s\n", c.with(p.dir, command))
 		}
-		if left > 0 {
-			fmt.Fprintf(w, "and the same for the other %s\n", count(left, "module"))
-		}
+		fmt.Fprint(w, same)
 	}
 	write("To see what the code breaks, run", "golyze run")
 	when := ""
@@ -285,7 +292,8 @@ func (p initPlace) report(w io.Writer) {
 	fmt.Fprint(w, initSkills)
 }
 
-// describe names the modules that the file applies to.
+// describe names all modules that the file applies to: the commands are only for the
+// first ones, and golyze run names fewer.
 func (p initPlace) describe() string {
 	here := load.ModuleRoot(p.dir)
 	if len(p.modules) == 1 && p.modules[0] == here {
@@ -299,11 +307,7 @@ func (p initPlace) describe() string {
 			names = append(names, shownFrom(p.dir)(m))
 		}
 	}
-	all := count(len(names), "module") + ": "
-	if left := len(names) - mostNamed; left > 0 {
-		return all + strings.Join(names[:mostNamed], ", ") + " and " + count(left, "other")
-	}
-	return all + list(names, "and")
+	return count(len(names), "module") + ": " + list(names, "and")
 }
 
 // initCommandFor is how to run a golyze command for some modules.
@@ -311,7 +315,8 @@ type initCommandFor struct {
 	at      string // the directory to run it in, "" for the one of golyze init
 	env     string // goes before it
 	targets string // go after it
-	modules int
+	// together says that it is for all modules of the workspace, and not for the one in at.
+	together bool
 }
 
 func (c initCommandFor) with(dir, command string) string {
@@ -335,7 +340,7 @@ func (p initPlace) commands() []initCommandFor {
 	var together []string
 	var out []initCommandFor
 	for _, m := range p.modules {
-		c := initCommandFor{at: m, modules: 1}
+		c := initCommandFor{at: m}
 		if m == here {
 			c.at = ""
 		}
@@ -353,7 +358,7 @@ func (p initPlace) commands() []initCommandFor {
 	if len(together) == 0 {
 		return out
 	}
-	c := initCommandFor{modules: len(together)}
+	c := initCommandFor{together: true}
 	// One command would also be about a module that nobody set up.
 	others := slices.ContainsFunc(used, func(m string) bool { return load.IsModuleRoot(m) && p.lookup.Path(m) == "" })
 	switch {

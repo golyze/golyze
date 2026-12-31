@@ -27,8 +27,8 @@ It writes a `.golyze.yaml` with `golyze:recommended`, and nothing else. It does 
 
 Its output has:
 
-- **The modules that the file applies to,** the first three and the number of all. Modules with a `.golyze.yaml` of their own are not among them, nor are those in which `golyze run` finds no package, as long as it finds one in another: without Go code, or with files that the build leaves out, such as the `tools.go` of a module for tools. In a Git repository, only the modules count that Git tracks or would add, not those in a `node_modules` that Git ignores.
-- **The next commands,** in the form that [the layout needs](configuration.md#several-modules): with the target `work` for the modules of a workspace, or a `cd` for one that no workspace has.
+- **The modules that the file applies to,** all of them by name. Modules with a `.golyze.yaml` of their own are not among them, nor are those in which `golyze run` finds no package, as long as it finds one in another: without Go code, or with files that the build leaves out, such as the `tools.go` of a module for tools. In a Git repository, only the modules count that Git tracks or would add, not those in a `node_modules` that Git ignores.
+- **The next commands,** in the form that [the layout needs](configuration.md#several-modules): with the target `work` for the modules of a workspace, or a `cd` for one that no workspace has. After three, a line says for how many modules the same is left to run.
 - **The pattern, when Git ignores the file.** Other machines, such as CI, run without it then.
 - **What to tell an agent** that is to propose [the rest of the setup](cli-skill.md), and the commands that [install the skill](cli-skill.md#install-the-skill) by hand.
 
