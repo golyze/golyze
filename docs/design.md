@@ -466,6 +466,7 @@ These decide which packages and files a run covers, beside the listed files and 
 - **Where an import would be** in another module that can change, when no module has it or one with a longer path does.
 - **The directories that a `//go:embed` pattern leads through or embeds:** a `go.mod` in one takes its files out of the package ([#1171](https://github.com/golyze/golyze/issues/1171)).
 - **Go files that a pattern matches in a directory without a listed package.** An edit of a build constraint can bring the package back.
+- **The directories of the modules in the module cache, and GOROOT:** golyze reads no file there again, and without them it type-checked and analyzed as if they were empty ([#1361](https://github.com/golyze/golyze/issues/1361)). Only a run after an edit looks for them, one by one as the go command does: with no change, the version in `go.mod` still stands for what the module had. A run that could not download a module keeps no result, since the go command tries again in the next one.
 - **Files that go names but cannot use:** a malformed `//go:build` line, or a symbolic link that leads nowhere, whose directory does not change when its target appears.
 
 A stamp also holds permissions, which change no modification time. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read.
