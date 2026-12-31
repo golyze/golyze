@@ -3,7 +3,6 @@ package baseline
 import (
 	"go/ast"
 	"go/token"
-	"path/filepath"
 	"strings"
 )
 
@@ -29,7 +28,7 @@ func (d *Decls) Spans() []Span { return d.spans }
 // DeclsOf reads the declarations of a file parsed with its comments. name is
 // the file's.
 func DeclsOf(fset *token.FileSet, f *ast.File, name string) *Decls {
-	d := &Decls{file: filepath.Base(name)}
+	d := &Decls{file: FileName(name)}
 	d.Test = strings.HasSuffix(d.file, "_test.go") && strings.HasSuffix(f.Name.Name, "_test")
 	add := func(name string, n ast.Node, doc *ast.CommentGroup, group bool) {
 		if repeats(name) {

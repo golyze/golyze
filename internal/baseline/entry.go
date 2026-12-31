@@ -21,7 +21,7 @@ type Entry struct {
 	Test bool
 	// Decl is a declaration as Decls.At names it.
 	Decl string
-	// File is the base name of the file that declares it, unless Decl has it. Without it,
+	// File is the FileName of the file that declares it, unless Decl has it. Without it,
 	// files of builds that never have both would share a number. A judgment leaves it
 	// out, and so do the records of older golyzes, whose entries are those of no file.
 	File string
@@ -63,7 +63,7 @@ func (e Entry) String() string {
 // In returns the entry of a declaration in a file.
 func (e Entry) In(file string) Entry {
 	if !strings.Contains(e.Decl, FileMark) {
-		e.File = filepath.Base(file)
+		e.File = FileName(file)
 	}
 	return e
 }

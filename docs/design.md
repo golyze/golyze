@@ -466,6 +466,7 @@ These decide which packages and files a run covers, beside the listed files and 
 - **Where an import would be** in another module that can change, when no module has it or one with a longer path does.
 - **The directories that a `//go:embed` pattern leads through or embeds:** a `go.mod` in one takes its files out of the package ([#1171](https://github.com/golyze/golyze/issues/1171)).
 - **Go files that a pattern matches in a directory without a listed package.** An edit of a build constraint can bring the package back.
+- **The directories of the modules in the module cache, and GOROOT:** golyze reads no file there again, and without them it type-checked and analyzed as if they were empty ([#1361](https://github.com/golyze/golyze/issues/1361)). Only a run after an edit looks for them, one by one as the go command does: with no change, the version in `go.mod` still stands for what the module had. A run that could not download a module keeps no result, since the go command tries again in the next one.
 - **Files that go names but cannot use:** a malformed `//go:build` line, or a symbolic link that leads nowhere, whose directory does not change when its target appears.
 
 A stamp also holds permissions, which change no modification time. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read.
@@ -1118,6 +1119,7 @@ Built in [#678](https://github.com/golyze/golyze/issues/678) (the list of `--new
     - Files that never build together can declare the same name, and shared a number until [#1096](https://github.com/golyze/golyze/issues/1096), so a new violation in the file with fewer passed.
     - The price is that an entry goes stale when its function or file moves. `golyze baseline update` takes the number along, and a run that fails because of it names the command.
     - Rejected: the file only for names that several files declare, since adding a file for another system would change the entries of the first one; an entry for each build, which records most violations once per build; and the build constraint in place of the file, which changes with every edit of it.
+    - The name has composed letters (Unicode NFC), whatever form the disk lists. macOS can list a name decomposed that git has composed, and a record from there did not apply on Linux ([#1376](https://github.com/golyze/golyze/issues/1376)). Two files that differ only in this share an entry. Rejected: the name that git has, which every run would have to ask git for.
     - An entry without a file, from an older golyze, allows nothing, and `golyze run` names the command. Rejected: reading it for every file, which keeps the shared number.
   - Neither line numbers nor message text are recorded: edits elsewhere would invalidate the first, and golyze rewrites messages when it ports rules.
 - **A number** is from 1 to 1,000,000. What golyze cannot read is an error (exit code 2), and so is a record of an older golyze: the message says which directories to delete.

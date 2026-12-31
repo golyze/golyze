@@ -242,3 +242,23 @@ func TestRunSaysThatAnotherBuildCanHaveWhatIsGone(t *testing.T) {
 	commitAll(t)
 	wantRun(t, "without another build", 0, strings.Replace(gone, "1 recorded finding is", "2 recorded findings are", 1))
 }
+
+// A file with cgo has no constraint that says why the build leaves it out.
+func TestOtherBuildsOfAFileWithCgo(t *testing.T) {
+	const usingC = "package lib\n\nimport \"C\"\nimport \"errors\"\n\nfunc limit() (int, error) { return 0, errors.New(\"a\") }\n"
+	const file = "lib/c.go"
+	repository(t, map[string]string{
+		"go.mod": goMod, ".golyze.yaml": "rules:\n  staticcheck/SA4017: error\n", "lib/lib.go": "package lib\n\nfunc F() {\n\tlimit()\n}\n",
+		file:           "package lib\n\nimport \"errors\"\n\nfunc limit() (int, error) { return 0, errors.New(\"a\") }\n",
+		"lib/nocgo.go": "//go:build !cgo\n\npackage lib\n\nimport \"os\"\n\nfunc init() { os.Exit(1) }\n",
+	})
+	t.Setenv("CGO_ENABLED", "0")
+	if code, stdout, stderr := run("baseline", "update"); code != 0 || !strings.HasPrefix(stdout, "staticcheck/SA4017: 1 more\n") {
+		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	put(t, map[string]string{file: usingC, "lib/nocgo.go": "//go:build !cgo\n\npackage lib\n\nimport \"os\"\n\nfunc limit() (int, error) {\n\tos.Exit(1)\n\treturn 0, nil\n}\n"})
+	wantRun(t, "of the build with cgo", 0, "1 recorded finding is gone in this build, but another one can still have it, such as with CGO_ENABLED=1; if your change is why it is gone, or golyze checks only this build, run: golyze baseline update\n")
+	if code, stdout, stderr := run("baseline", "update"); code != 0 || !strings.Contains(stdout, "not checked: "+file+" (excluded by its build constraints)\n"+strings.TrimSuffix(onOther, "GOOS=")+"CGO_ENABLED=1"+again) {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+}
