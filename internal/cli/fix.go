@@ -175,6 +175,10 @@ func reportFixed(inv invocation, fixed []report.Issue) (int, error) {
 		return 0, err
 	}
 	cmd := exec.Command(exe, append([]string{fixedName, "-in", "3"}, inv.line...)...)
+	slow := memory.Report()
+	share, ended := memory.Lend()
+	defer ended()
+	cmd.Env = append(cmd.Environ(), share...)
 	cmd.Stdin = os.Stdin
 	cmd.Stderr = inv.stderr
 	// The process ends when this one does. Its standard input would not do for
@@ -191,7 +195,7 @@ func reportFixed(inv invocation, fixed []report.Issue) (int, error) {
 		return 0, err
 	}
 	_ = in.Close()
-	_ = json.NewEncoder(alive).Encode(afterFixes{fixed, memory.Report()})
+	_ = json.NewEncoder(alive).Encode(afterFixes{fixed, slow})
 	err = cmd.Wait()
 	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		if ee.Exited() {

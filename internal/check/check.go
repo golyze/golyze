@@ -118,6 +118,10 @@ func (u *Unit) Untyped() bool {
 	return u.Types == nil || u.DepErrors || len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0
 }
 
+// FakesC reports whether the check took everything from C as valid, since cgo did not run
+// on the package. Expressions with it have no type, and no error says so.
+func (u *Unit) FakesC() bool { return u.Pkg.Cgo && !u.Pkg.Built().Compiled }
+
 // ForNewerGo reports whether an error only says that a file or package is for a later
 // Go than the one that golyze was built with. go/types says it and checks on, so what
 // it cannot read has an error of its own.

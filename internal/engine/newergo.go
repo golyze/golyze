@@ -40,8 +40,9 @@ func newerThanGolyze(v string) bool {
 // as what else helps. toolchain is the Go of the run.
 func newerGo(cannot, needs, toolchain, otherwise string) error {
 	// The rules are built outside the module, whose go and toolchain lines do not
-	// count there, and the earlier build stays in the cache when go changes. Only
-	// the go line of the rules has them built again, with that Go.
+	// count there, and the earlier build stays in the cache when another Go takes the
+	// place of the one in its directory. Only the go line of the rules has them built
+	// again, with that Go.
 	if IsWorker && len(GoRuleModules) > 0 {
 		return fmt.Errorf("golyze was built with the Go rules of this repository by %s and cannot %s: set the go line of %s to %s, and golyze builds the rules with that Go%s", builtWith, cannot, filepath.Join(GoRuleModules[0], "go.mod"), lineFor(needs, toolchain), otherwise)
 	}

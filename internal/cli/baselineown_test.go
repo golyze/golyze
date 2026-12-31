@@ -178,7 +178,7 @@ func TestBaselineUpdateAfterAConflictOfACherryPick(t *testing.T) {
 func TestBaselineOfADirectoryThatBecameAModule(t *testing.T) {
 	recordedRepo(t, remove("Old", "a"), 1)
 	put(t, map[string]string{"app/app.go": "package app\n", "lib/go.mod": "module example.com/lib\n\ngo 1.27\n"})
-	if code, stdout, stderr := run("baseline"); code != 0 || stdout != "no recorded violations\n" {
+	if code, stdout, stderr := run("baseline"); code != 0 || stdout != "1 recorded finding is gone; run: golyze baseline update\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	updates(t, 0, lowered+"no recorded violations left\n"+matches, "")

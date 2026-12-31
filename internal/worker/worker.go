@@ -217,11 +217,15 @@ func (b *builder) identify() error {
 	if err := hashInputs(h, rules, replaced, b.env); err != nil {
 		return err
 	}
+	fmt.Fprintf(h, "go\x00%q\x00", userGo(b.env))
 	b.root = cache.Worker.In(b.o.CacheDir)
 	b.fullKey = hex.EncodeToString(h.Sum(nil))[:32]
 	// Both binaries stay in the cache, to compare them.
 	fmt.Fprintf(h, "prebuilt\x00%q\x00", b.o.Release)
 	b.preKey = hex.EncodeToString(h.Sum(nil))[:32]
+	for _, key := range []*string{&b.fullKey, &b.preKey} {
+		*key = keyHere(b.root, *key)
+	}
 	b.keys = []string{b.fullKey}
 	switch b.o.RuleBuild {
 	case BuildPrebuilt:
@@ -309,6 +313,28 @@ func (b *builder) flags() []string {
 	return []string{"-buildvcs=false", "-pgo=" + filepath.Join(b.src.dir, "cmd", "golyze", "default.pgo")}
 }
 
+// withoutCgo is env for a build that needs no C library. That of macOS is part of the
+// system, and used without cgo too.
+func withoutCgo(env []string) []string {
+	if runtime.GOOS == "darwin" {
+		return env
+	}
+	return append(slices.Clip(env), "CGO_ENABLED=0")
+}
+
+// fullEnv is the environment of a build from source. With cgo, the binary would run only
+// on systems with the C library of this one, while others can use the same cache.
+func (b *builder) fullEnv() []string {
+	if runtime.GOOS == "darwin" {
+		return b.env
+	}
+	// After an error, the build says what is wrong with the rules.
+	if _, cgo, err := listWithCgo(b.real, b.mods, b.env); err != nil || cgo {
+		return b.env
+	}
+	return withoutCgo(b.env)
+}
+
 // goBuild runs go build, and returns what it said.
 func (b *builder) goBuild(env []string, flags ...string) (string, error) {
 	args := slices.Concat([]string{"build"}, b.flags(), flags, []string{"-o", binFile, "."})
@@ -327,7 +353,7 @@ func (b *builder) prebuilt() (*prebuilt, error) {
 		return nil, err
 	}
 	if b.o.RuleBuild == BuildAuto {
-		if err := pre.worth(b.o, b.real, b.golyze, b.env, b.flags()); err != nil {
+		if err := pre.worth(b.o, b.real, b.golyze, withoutCgo(b.env), b.flags()); err != nil {
 			return nil, err
 		}
 	}
@@ -371,7 +397,7 @@ func (b *builder) compile() (key string, err error) {
 	key = b.preKey
 	if !broken && (pre == nil || inFull != nil) {
 		// When it is the rules that do not build, this says so.
-		said, err = b.goBuild(b.env)
+		said, err = b.goBuild(b.fullEnv())
 		b.info.Compiled = nil
 		if inFull != nil {
 			b.info.InFull = inFull.Error()

@@ -177,7 +177,7 @@ func TestRecordOfAnOlderGolyze(t *testing.T) {
 	const added, command = "lib/new.go:6 govet/unusedresult\n", "GOOS=windows golyze baseline update"
 	wantRun(t, "before the update", 1, added+"lib/s_windows.go:6 govet/unusedresult\n\tthe record has Old without its file, as an older golyze wrote it. Run: "+command+"\n"+
 		"2 findings are recorded without a file, as an older golyze did; run: "+command+"\n")
-	if code, stdout, stderr := run("baseline"); code != 0 || stdout != "no recorded violations\n" || stderr != "2 findings are recorded without a file, as an older golyze did; run: golyze baseline update\n" {
+	if code, stdout, stderr := run("baseline"); code != 0 || stdout != "2 findings are recorded without a file, as an older golyze did; run: "+command+"\n" || stderr != "" {
 		t.Errorf("golyze baseline: exit %d\n%s%s", code, stdout, stderr)
 	}
 	// The number was that of all builds, so the others have to record theirs.

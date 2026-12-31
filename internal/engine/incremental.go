@@ -662,7 +662,9 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 	case p.Standard:
 		h.String("std").String(g.Toolchain).Int(boolInt(p.RunsCgo))
 	case g.ModCache().Immutable(p):
-		h.String("mod").String(p.Module.Path).String(p.Module.Version)
+		// The path and version are those that go.mod requires, also when another version or
+		// module replaces them. The directory names the one that the files are of.
+		h.String("mod").String(p.Module.Path).String(p.Module.Version).String(strings.TrimPrefix(p.Dir, string(g.ModCache())))
 	default:
 		keys, ok := f.hashAll(slices.Concat(lists...))
 		if !ok {

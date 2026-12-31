@@ -405,7 +405,7 @@ func (r *running) write() (code int, err error) {
 		fmt.Fprintf(r.stdout, "to take what was fixed out of the record, run: %s\n", escape.Text(updates.ofRun(*r.fixed)))
 	}
 	if len(r.res.OfBaseline.Fewer) > 0 && !fixing && !out.Incomplete {
-		writeFewer(r.stdout, r.res.OfBaseline, updates, renamed)
+		writeFewer(r.stdout, r.res.OfBaseline, updates, renamed, false)
 	}
 	memory.Say(r.stderr)
 	extra.Outcome = out

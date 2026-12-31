@@ -196,7 +196,9 @@ A module that has a newer version in the second list is raised.
 
 What a rule prints to standard output, such as with a `fmt.Println` left in, goes to standard error, so that the output of golyze stays what a script or an agent expects.
 
-When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. To go on without the rule, set it to `off` in `.golyze.yaml`.
+When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. A rule that returns an error ends the run the same way. To go on without the rule, set it to `off` in `.golyze.yaml`.
+
+A rule with facts also runs on the packages that yours import, those of other modules and the standard library included, and one that fails there ends the run too: without its facts, findings in your packages would be missing. The exception are packages of the standard library that use cgo, such as `plugin`. golyze does not run cgo on them, so expressions with `C` have no type there, and golyze ignores a failure.
 
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
 
@@ -210,7 +212,7 @@ The findings of a rule in a package may depend only on the package, what its imp
 
 A rule that looks past what the package refers to, for example by listing what an import declares, makes golyze check more packages again after an edit. When golyze cannot tell what a rule looks up, `golyze run -v` names the line that causes it.
 
-The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. Compiling all of golyze takes from half a minute to two minutes on a GitHub runner, so a release [starts from packages that are compiled already](#build-from-compiled-packages) where that is faster. Later runs use the binary in golyze's cache and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
+The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. Compiling all of golyze takes from half a minute to two minutes on a GitHub runner, so a release [starts from packages that are compiled already](#build-from-compiled-packages) where that is faster. Later runs use the binary in golyze's cache, as long as your Go is in the same directory, and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 Another checkout of the repository on the same machine, such as one `git worktree` for each task, takes the binary that golyze built for the first one, so its first run skips the build and needs no more disk space. `golyze run -v` says so with `taken from …, which has the same rules`. A checkout gets a build of its own when:
 

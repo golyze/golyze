@@ -17,7 +17,8 @@ import (
 // the rules the go command documents for embed: patterns are relative
 // slash paths, a directory embeds its tree but for names starting with .
 // or _ (unless the pattern has the all: prefix), and files may not be in
-// another module, in version control directories, or be irregular.
+// another module, in version control directories, behind a symbolic link to a
+// directory, or be irregular.
 func ResolveEmbed(dir string, patterns []string) ([]string, error) {
 	if len(patterns) == 0 {
 		return nil, nil
@@ -59,7 +60,10 @@ func ResolveEmbed(dir string, patterns []string) ([]string, error) {
 							if d.IsDir() {
 								return filepath.SkipDir
 							}
-							return nil
+							if name[0] == '.' || name[0] == '_' {
+								return nil
+							}
+							return fmt.Errorf("pattern %s: %w", pattern, err)
 						}
 						if !all && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
 							if d.IsDir() {
@@ -160,7 +164,8 @@ func validEmbedPattern(p string) bool {
 }
 
 // checkEmbedPath rejects a file go would not embed: in another module, in
-// a version control directory, or with a name module zips cannot hold.
+// a version control directory, behind a symbolic link, or with a name module zips
+// cannot hold.
 func checkEmbedPath(dir, rel string) error {
 	elems := strings.Split(rel, "/")
 	for i, e := range elems {
@@ -169,7 +174,11 @@ func checkEmbedPath(dir, rel string) error {
 			return fmt.Errorf("cannot embed %s: in version control directory", rel)
 		}
 		if i < len(elems)-1 {
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(strings.Join(elems[:i+1], "/")), "go.mod")); err == nil { //golyze:ignore local/moduleroot -- go refuses any go.mod on the way to an embedded file
+			parent := filepath.Join(dir, filepath.FromSlash(strings.Join(elems[:i+1], "/")))
+			if info, err := os.Lstat(parent); err == nil && !info.IsDir() {
+				return fmt.Errorf("cannot embed %s: in non-directory %s", rel, strings.Join(elems[:i+1], "/"))
+			}
+			if _, err := os.Stat(filepath.Join(parent, "go.mod")); err == nil { //golyze:ignore local/moduleroot -- go refuses any go.mod on the way to an embedded file
 				return fmt.Errorf("cannot embed %s: in different module", rel)
 			}
 		}

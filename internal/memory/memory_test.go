@@ -76,11 +76,49 @@ func TestLimitIsRaised(t *testing.T) {
 	if (&keeper{limit: Limit, maximum: Limit}).slow(sample{10, 5, 0}, time.Minute) == nil {
 		t.Error("nothing is said of a run that has 3 GiB at most")
 	}
-	if got := k.divide(2); got != 4*gib {
-		t.Errorf("a half of 8 GiB is %d", got)
+}
+
+func TestSharedMaximum(t *testing.T) {
+	const tenth = gib / 10
+	for _, tc := range []struct {
+		name                string
+		least, limit, whole int64
+		half, third         int64 // of divide
+		// garbage: lend gives it back, which leaves 0.8 GiB.
+		garbage          bool
+		keeps, lends     int64
+		limitOfTwoThirds int64
+	}{
+		{"a machine", Limit, 3 * gib, 8 * gib, 4 * gib, 3 * gib, false, 3 * gib, 5 * gib, 3 * gib},
+		{"a small machine", Limit, 3 * gib, 4 * gib, 3 * gib, 3 * gib, true, gib, 3 * gib, 3 * gib},
+		{"a machine, with a raised limit", Limit, 8 * gib, 8 * gib, 4 * gib, 3 * gib, true, gib, 7 * gib, 3 * gib},
+		{"a container", 0, 3 * gib, 6 * gib, 3 * gib, 2 * gib, false, 3 * gib, 3 * gib, 2 * gib},
+		{"a small container", 0, 3 * gib, 3 * gib, 3 * gib / 2, gib, true, gib, 2 * gib, gib},
+		{"a container with less than is left", 0, gib, gib, gib / 2, gib / 3, true, gib, gib / 2, gib / 3},
+	} {
+		newKeeper := func() *keeper {
+			return &keeper{least: tc.least, limit: tc.limit, maximum: tc.whole, whole: tc.whole}
+		}
+		k, freed := newKeeper(), false
+		lent, ended := k.lend(func() int64 { freed = true; return 8 * tenth })
+		// 0.8 GiB and a quarter of it.
+		if near := func(a, b int64) bool { return max(a, b)-min(a, b) < 16 }; freed != tc.garbage || !near(k.limit, tc.keeps) || k.maximum != k.limit || !near(lent, tc.lends) {
+			t.Errorf("%s: garbage given back %t, keeps %d, lends %d", tc.name, freed, k.limit, lent)
+		}
+		ended()
+		if k.limit != tc.limit || k.maximum != tc.whole {
+			t.Errorf("%s: %d and %d after it", tc.name, k.limit, k.maximum)
+		}
+		if got := k.divide(2); got != tc.half {
+			t.Errorf("%s: a half is %d", tc.name, got)
+		}
+		if got := k.divide(3); got != tc.third || k.limit != tc.limitOfTwoThirds {
+			t.Errorf("%s: a third is %d, with the limit %d", tc.name, got, k.limit)
+		}
 	}
-	if got := k.divide(3); got != Limit {
-		t.Errorf("less than 3 GiB: %d", got)
+	k := &keeper{limit: 3 * gib, maximum: 3 * gib, whole: 3 * gib}
+	if k.lend(func() int64 { return 1 << 20 }); k.limit != 1<<20+spare {
+		t.Errorf("a process that holds little keeps %d", k.limit)
 	}
 }
 

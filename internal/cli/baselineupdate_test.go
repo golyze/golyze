@@ -560,7 +560,7 @@ func TestBaselineUpdateDropsOffRules(t *testing.T) {
 	}
 	updated(t, "", "./on")
 	updated(t, file+": 1 dropped where the rule is off\n", "--drop-off-rules", "./off/...")
-	want(file + "  5 (off)\n" + file + "  2\n" + file + "  1 (ignored)\n")
+	want(file + "  5 (off)\n" + file + "  2\n" + file + "  1 (ignored)\n1 recorded finding is gone; run: golyze baseline update\n")
 	// The one that is gone goes without the flag too.
 	updated(t, file+": 1 fewer, 4 dropped where the rule is off\n", "--drop-off-rules")
 	want(file + "  2\n" + file + "  1 (ignored)\n")
@@ -603,7 +603,7 @@ func TestBaselineOfADeletedPackage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const want = "govet/unusedresult  2\ngovet/unusedresult  2 (off)\n"
+	const want = "govet/unusedresult  2\ngovet/unusedresult  2 (off)\n4 recorded findings are gone; run: golyze baseline update\n"
 	if code, stdout, stderr := run("baseline"); code != 0 || stdout != want {
 		t.Errorf("golyze baseline: exit %d\n%swant\n%sstderr: %s", code, stdout, want, stderr)
 	}
