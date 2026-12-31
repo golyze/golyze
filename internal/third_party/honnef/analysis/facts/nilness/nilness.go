@@ -339,6 +339,11 @@ bailout:
 	return defaultNilnessForSignature(pass, fn.Signature)
 
 start:
+	if generic := fn.Origin(); generic != nil {
+		// An instance belongs to no package, so that it would be given up below when the
+		// generic function has no fact yet (golyze).
+		fn = generic
+	}
 	if fn.Signature.Results().Len() == 0 {
 		return nil
 	}
