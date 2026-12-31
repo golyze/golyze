@@ -117,6 +117,6 @@ func tuneGC() {
 	if memory.Start() {
 		// The whole limit: 2GiB left prometheus's and tailscale's larger heaps
 		// 4 to 5% slower.
-		engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(memory.Limit) })
+		engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(int(memory.Now())) })
 	}
 }

@@ -19,8 +19,8 @@ import (
 	"time"
 )
 
-// Limit is what a run starts with, and may always use, unless it is a process of a run in
-// a container (see keeper.least).
+// Limit is what a run starts with. It may always use that, except in a container, where it
+// gets less when the container, or the part of the process in it, is smaller.
 const Limit = 3 << 30
 
 const (
@@ -42,7 +42,12 @@ type Slow struct {
 }
 
 func (s Slow) String() string {
-	return fmt.Sprintf("slow: %d%% of the CPU time went into freeing memory, because the run needs more than the %s it may use; GOGC=off with GOMEMLIMIT=<n>GiB gives it more", s.Percent, inGiB(s.Limit))
+	more := "GOGC=off with GOMEMLIMIT=<n>GiB gives it more"
+	if s.Limit < Limit {
+		// The container would kill a run that takes much more.
+		more = "a container with a higher memory limit gives it more"
+	}
+	return fmt.Sprintf("slow: %d%% of the CPU time went into freeing memory, because the run needs more than the %s it may use; %s", s.Percent, inGiB(s.Limit), more)
 }
 
 func inGiB(n int64) string {
@@ -214,7 +219,7 @@ func maximumOf(total, cgroup int64, known bool) int64 {
 	case !known || total <= 0:
 		return Limit
 	case cgroup > 0 && cgroup < total:
-		return max(Limit, cgroup/4*3)
+		return cgroup / 4 * 3
 	}
 	return max(Limit, total/2)
 }
@@ -226,6 +231,16 @@ func leastOf(total, cgroup int64, known bool) int64 {
 	}
 	return Limit
 }
+
+// Now is the limit of this process, which golyze set.
+func Now() int64 {
+	process.mu.Lock()
+	defer process.mu.Unlock()
+	return process.limit
+}
+
+// Beside is the environment for a process that lints while someone works.
+func Beside() string { return Maximum(min(Limit, maximumOf(machine()))) }
 
 // Lend is for a process that lints while this one only waits for it. It returns the
 // environment that has it use what this one leaves of the memory, and what to call when it
