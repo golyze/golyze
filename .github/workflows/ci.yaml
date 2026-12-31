@@ -8,6 +8,10 @@ on:
         description: Run only the checks that read the documentation.
         type: boolean
         default: false
+      leave-out:
+        description: Leave out the tests of the packages whose paths match this extended regular expression.
+        type: string
+        default: ""
   # Always runs everything: a release is tagged on a commit that passed this,
   # and the run of the commit before it may have been cancelled.
   push:
@@ -127,6 +131,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           SHARD: ${{ matrix.shard }}
+          LEAVE_OUT: ${{ inputs.leave-out }}
       # Not from pull requests: each that updates a dependency would add hundreds
       # of megabytes, and push out what the others use.
       - if: github.event_name == 'push' && (!matrix.shard || startsWith(matrix.shard, '1/')) && steps.cache.outputs.cache-hit != 'true'

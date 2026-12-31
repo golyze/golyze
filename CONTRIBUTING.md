@@ -145,7 +145,7 @@ Fix what it finds. A failure that cannot be fixed yet goes in [`internal/crashch
 
 ## Data races
 
-`just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain.
+`just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain. The job `test (others)` then leaves these packages out. It also leaves out the tests of the copied code when a pull request does not change it. On `main` it runs all.
 
 ## Linters and copied code
 

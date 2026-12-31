@@ -88,15 +88,21 @@ test *args: (test-others args) (test-release args) (test-cli args)
 # Everything that test-release and test-cli leave out. internal/engine takes as
 # long as all the others, and its tests run one after the other on two cores at
 # most, so three processes share them while the other packages use what is left.
+# LEAVE_OUT is an extended regular expression for packages to leave out, with which
+# CI skips those that a pull request cannot fail or that another job tests.
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    packages=$(go list ./... | grep -vE '/internal/(cli|engine)$')
-    PROCESSES=3 just spread ./internal/engine {{ args }} &
-    engine=$!
-    failed=0
+    packages=$(go list ./... | grep -vE '/internal/cli$')
+    if [ -n "${LEAVE_OUT:-}" ]; then packages=$(grep -vE "$LEAVE_OUT" <<< "$packages"); fi
+    engine= failed=0
+    if grep -q '/internal/engine$' <<< "$packages"; then
+        packages=$(grep -v '/internal/engine$' <<< "$packages")
+        PROCESSES=3 just spread ./internal/engine {{ args }} &
+        engine=$!
+    fi
     go test {{ args }} -skip '^TestReleasedGolyze$' $packages || failed=1
-    wait "$engine" || failed=1
+    if [ -n "$engine" ]; then wait "$engine" || failed=1; fi
     (cd .golyze/rules && go test {{ args }} ./...) || failed=1
     exit "$failed"
 

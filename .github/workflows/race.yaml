@@ -5,16 +5,8 @@ name: Race detector
 # tests take three times as long, so they run with it only when a pull request
 # changes one of these packages or what they are built with.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/race.yaml
-      - go.mod
-      - internal/check/**
-      - internal/driver/**
-      - internal/engine/**
-      - internal/linters/**
-      - internal/load/**
-      - justfile
+  # pull-request.yaml runs this on pull requests, and lists what it is for.
+  workflow_call:
   # Fills the cache for the pull requests.
   push:
     branches: [main]
@@ -27,7 +19,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # In a call, github.workflow is the calling workflow, which others share.
+  group: race-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
