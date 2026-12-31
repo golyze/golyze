@@ -13,11 +13,11 @@ The user decides what golyze does in the repository. Write `.golyze.yaml`, look 
 golyze init
 ```
 
-Run it at the root of the repository. It says which modules the file applies to, and prints the commands for them. Use those commands below, since some modules need a `cd`, the target `work` or `GOWORK=off`. When it exits with 2 because a `.golyze.yaml` applies already, keep that one and go on.
+Run it at the root of the repository. Its first line names every module that the file applies to. Below it are the commands to use in the next steps, since some modules need a `cd`, the target `work` or `GOWORK=off`. It prints them for the first modules only: `and the same for the other 2 modules` means that you run them for the rest of the first line too. When it exits with 2 because a `.golyze.yaml` applies already, keep that one and go on.
 
 ## 2. Look at the repository
 
-- **Findings.** Run `golyze run` as `golyze init` printed it, for each module. With more than about ten modules, take those with the most code. Read the code of the findings, not only the messages.
+- **Findings.** Run `golyze run` as `golyze init` printed it, for each module that it named. With more than about ten modules, take those with the most code. Read the code of the findings, not only the messages.
 - **Other linters.** Look for the configuration of golangci-lint, gosec, revive and the like, and for their runs in CI. golyze reports the comments that they read, such as `//nolint`, as `golyze/foreign-suppression`.
 - **How tools are installed**, for people and in CI: `mise.toml`, `flake.nix`, a `Brewfile`, the workflows in `.github/workflows`.
 - **Agents.** Which of `.claude`, `.agents` and `.codex` there are, and whether one skill directory is a link to another. A `skills-lock.json` means that `npx skills` installs the skills. Read `AGENTS.md`, `CLAUDE.md` and the other instructions, and see whether one is a link to another or includes it.
