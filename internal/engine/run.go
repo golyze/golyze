@@ -331,6 +331,10 @@ func run(o Options) (*Result, error) {
 			logf("not kept for the next run: %s changed during this one", name)
 			return res, nil
 		}
+		if m := g.NotDownloaded(inputs().ModuleInputs); m != "" {
+			logf("not kept for the next run: %s is not in the module cache", m)
+			return res, nil
+		}
 		r.records.stamp(m)
 		if o.Absent != nil {
 			m.stampRecordFiles(o.Absent.Read())
