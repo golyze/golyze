@@ -391,7 +391,7 @@ The module version is used only as a shortcut to avoid computing source hashes. 
 - A no-change rerun returns the previous result without calling `go list`, after checking that these inputs are unchanged:
   - the modification time and size of every listed source file, `replace` and `go.work` targets and `vendor/` included, and the content hash of recently modified ones, for an edit within one timestamp tick;
   - the other inputs of the package listing (see [Inputs of the listing](#inputs-of-the-listing));
-  - the environment variables that go reads, the `go env -w` settings file, the GOPATH under the home directory when none is set, the GOROOT path, and the Go toolchain version;
+  - the environment variables that go reads, the `go env -w` settings file, and the GOPATH under the home directory when none is set;
   - what `pkg-config --cflags` answers for the packages that ask it;
   - golyze's configuration and rule files, and the files that a linter reads by itself.
 - A run keeps no result for that when one of these inputs changed while it ran, since the stored stamp would go with a result of the text before.
@@ -466,6 +466,8 @@ These decide which packages and files a run covers, beside the listed files and 
 - **Where an import would be** in another module that can change, when no module has it or one with a longer path does.
 - **The directories that a `//go:embed` pattern leads through or embeds:** a `go.mod` in one takes its files out of the package ([#1171](https://github.com/golyze/golyze/issues/1171)).
 - **Go files that a pattern matches in a directory without a listed package.** An edit of a build constraint can bring the package back.
+- **What the names of programs lead to in PATH,** which changes without a change of PATH: the path and the build ID of the `go` command, also after an upgrade in place ([#1378](https://github.com/golyze/golyze/issues/1378)), and whether there is a C compiler, without which go turns cgo off ([#1379](https://github.com/golyze/golyze/issues/1379)). Another compiler of that name is not noticed.
+  - A `go` that is no part of a Go installation, such as a shim of a version manager, picks one by files that golyze does not know. So each run asks it for GOROOT and the version, which takes one process: 30ms for a shim of mise. Rejected: asking every `go`, which takes 13ms where a run without changes takes 30ms.
 - **The directories of the modules in the module cache, and GOROOT:** golyze reads no file there again, and without them it type-checked and analyzed as if they were empty ([#1361](https://github.com/golyze/golyze/issues/1361)). Only a run after an edit looks for them, one by one as the go command does: with no change, the version in `go.mod` still stands for what the module had. A run that could not download a module keeps no result, since the go command tries again in the next one.
 - **Files that go names but cannot use:** a malformed `//go:build` line, or a symbolic link that leads nowhere, whose directory does not change when its target appears.
 
