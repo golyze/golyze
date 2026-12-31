@@ -60,6 +60,9 @@ type Package struct {
 	Errors        []string
 	// Refusals are the errors of go that a run has to report in this package.
 	Refusals []Refusal
+	// errorAt is where go puts Errors[0] of a package without Sources.
+	errorAt token.Position
+	passes  passed
 	// StrayTest is set when Errors[0] is about a test file that a run without the
 	// tests does not read.
 	StrayTest *StrayTest
@@ -864,6 +867,7 @@ func (g *Graph) Unreport(ignored func(p *Package, file string) bool) {
 	for _, p := range g.Packages {
 		p.Reported = p.Reported && shown[key(p)]
 	}
+	g.passOn()
 }
 
 // IsExternalTest reports whether p is the package of the _test files that

@@ -271,10 +271,12 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - an import that it cannot build, such as of a module that `go.mod` does not require;
   - the import of a program;
   - the import of an internal package;
-  - a `//go:embed` pattern that matches no file;
+  - a `//go:embed` pattern that matches no file, or a file that go does not embed, such as one behind a symbolic link;
   - a package that is imported in two spellings, such as `example.com/m/util` and `example.com/m/Util`;
   - a `#cgo` line that is not valid;
   - what is wrong with the package as a whole, at a package clause: C, C++, Objective-C or Fortran files without a file that imports `"C"`, two file names that differ only in letter case, or the name of a file or directory that starts with a character such as `+`.
+
+  When the package that go refuses is not in the targets, for example in a module that `replace` takes from a directory, the finding is at each import in a target that leads to it, and names the package. A target that golyze reports says it itself, as with a syntax error.
 - **Only the compiler or `go test` refuses it,** in a target. golyze then still analyzes the package:
   - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill, such as a `string` when the patterns name several files;
   - a wrong `//go:linkname` directive;

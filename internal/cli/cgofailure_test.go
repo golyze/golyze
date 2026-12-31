@@ -77,6 +77,9 @@ func TestRunReportsCgoFailure(t *testing.T) {
 		// want has, for each line about p, how it starts and a part of the
 		// rest. Without any, p is linted, as its own finding shows.
 		want [][2]string
+		// withoutQ has the lines about p that say what those about q do, in a run
+		// whose targets do not have q.
+		withoutQ [][2]string
 	}{
 		{name: "missing header", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", "func F() int { return int(C.n) }")},
 			want: [][2]string{{"p/p.go:4:", "nosuch.h"}}},
@@ -103,7 +106,8 @@ func TestRunReportsCgoFailure(t *testing.T) {
 		{name: "missing header and a missing module", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", call), "p/z.go": "package p\n\nimport \"example.com/none/x\"\n\nvar _ = x.X\n"},
 			want: [][2]string{{"p/p.go:4:", "nosuch.h"}, {"p/z.go:3:8:", "no required module provides package example.com/none/x"}}},
 		{name: "missing header and an import that misses a module", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", call), "p/z.go": "package p\n\nimport \"example.com/m/q\"\n\nvar _ = q.X\n", "q/q.go": "package q\n\nimport \"example.com/none/x\"\n\nvar X = x.X\n"},
-			want: [][2]string{{"p/p.go:4:", "nosuch.h"}, {"q/q.go:3:8:", "no required module provides package example.com/none/x"}}},
+			want:     [][2]string{{"p/p.go:4:", "nosuch.h"}, {"q/q.go:3:8:", "no required module provides package example.com/none/x"}},
+			withoutQ: [][2]string{{"p/z.go:3:8:", "example.com/m/q does not build: q.go:3:8: no required module provides package example.com/none/x"}}},
 		{name: "size of a C type in another package", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", "type T struct{ X, Y C.int }"), "q/q.go": "package q\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/p\"\n)\n\nvar A [8 - unsafe.Sizeof(p.T{})]byte\n"},
 			want: [][2]string{{"p/p.go:4:", "nosuch.h"}, {"q/q.go:9:12:", "T needs example.com/m/p, on which cgo failed"}}},
 		{name: "constants from the size of a C type", files: cachetest.Files{
@@ -185,9 +189,11 @@ func TestRunReportsCgoFailure(t *testing.T) {
 			}
 			want = slices.Concat([][2]string{{"other/o.go:5:12:", "(govet/unusedresult)"}}, want, [][2]string{{"exit code 1", ""}})
 			for _, args := range [][]string{{"./..."}, {"./..."}, {"--no-cache", "./..."}, {"p/more.go", "other/o.go"}} {
-				want := slices.DeleteFunc(slices.Clone(want), func(w [2]string) bool {
-					return strings.HasPrefix(w[0], "q/") && slices.Contains(args, "other/o.go")
-				})
+				want := slices.Clone(want)
+				if slices.Contains(args, "other/o.go") {
+					want = slices.DeleteFunc(want, func(w [2]string) bool { return strings.HasPrefix(w[0], "q/") })
+					want = slices.Insert(want, len(want)-1, tc.withoutQ...)
+				}
 				if lines := golyze(args...); !hasLines(lines, want) {
 					t.Errorf("%q: want %q, got\n%s", args, want, strings.Join(lines, "\n"))
 				}

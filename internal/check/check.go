@@ -86,7 +86,7 @@ type Unit struct {
 	Refers     []types.Object
 	DotImports []string
 	// BrokenImports are the issues at imports that lead to a package with
-	// syntax errors.
+	// syntax errors, or to one that go cannot build.
 	BrokenImports []ImportError
 	// broken has what the imported packages pass on, by their ID.
 	broken map[string]unreported

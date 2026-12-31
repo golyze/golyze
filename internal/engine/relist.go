@@ -286,6 +286,10 @@ func sameListing(g *load.Graph, edited []string, headers map[string]listingText,
 			if p.Cgo || p.Name != name || len(p.Refusals) > 0 {
 				return false
 			}
+			// What the package passes to its importers then has the line of the import.
+			if slices.ContainsFunc(p.Imports, func(d *load.Package) bool { return len(d.Sources) == 0 }) {
+				return false
+			}
 			// Where go found several package names, an edit can change which
 			// one go picks, also when the name here was corrected.
 			if under := g.ByID[p.ForTest]; len(p.Invalid) > 0 || under != nil && len(under.Invalid) > 0 {

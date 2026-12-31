@@ -268,6 +268,60 @@ func TestGoRefusalWithCache(t *testing.T) {
 	}
 }
 
+// What go refuses in a package outside the targets is at the imports that lead to
+// it, and follows an edit there.
+func TestGoRefusalOfDependency(t *testing.T) {
+	const (
+		module = "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ./lib\n"
+		nope   = "package x\n\nimport _ \"github.com/nope/nope\"\n"
+		noMod  = "no required module provides package github.com/nope/nope"
+		atLib  = "a/a.go:3:10 golyze/typecheck example.com/lib/x does not build: "
+	)
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod": module, ".golyze.yaml": "rules:\n  govet/assign: error\n",
+		"a/a.go":     "package a\n\nimport _ \"example.com/lib\"\n",
+		"b/b.go":     "package b\n\nimport _ \"example.com/m/a\"\n",
+		"lib/go.mod": "module example.com/lib\n\ngo 1.27\n",
+		"lib/lib.go": "package lib\n\nimport _ \"example.com/lib/x\"\n",
+	})
+	at := func(from, what string) string { return strings.Replace(from, "a/a.go", what, 1) }
+	for _, step := range []struct {
+		name  string
+		files map[string]string
+		want  []string // of a run of ./a and ./b
+	}{
+		{"at first", map[string]string{"lib/x/x.go": "package x\n"}, nil},
+		{"an import", map[string]string{"lib/x/x.go": nope}, []string{atLib + "x.go:3:8: " + noMod}},
+		{"it moves", map[string]string{"lib/x/x.go": "\n" + nope}, []string{atLib + "x.go:4:8: " + noMod}},
+		{"only in a test", map[string]string{"lib/x/x.go": "package x\n", "lib/x/x_test.go": nope}, nil},
+		{"a pattern", map[string]string{"lib/x/x.go": "package x\n\nimport _ \"embed\"\n\n//go:embed no.txt\nvar s string\n"}, []string{atLib + "x.go:5:12: pattern no.txt: no matching files found"}},
+		{"another line", map[string]string{"lib/x/x.go": "package x\n\nimport _ \"embed\"\n\n// s is.\n//go:embed no.txt\nvar s string\n"}, []string{atLib + "x.go:6:12: pattern no.txt: no matching files found"}},
+		{"a C file", map[string]string{"lib/x/x.go": "package x\n", "lib/x/x.c": ""}, []string{atLib + "C source files not allowed"}},
+		{"two names", map[string]string{"lib/x/x.go": "package x\n\nimport \"C\"\n", "lib/x/y.go": "package y\n"}, []string{atLib + "found packages x (x.go) and y (y.go) in "}},
+	} {
+		writeTree(t, dir, step.files)
+		for _, run := range []string{"after the edit", "without a change"} {
+			for _, target := range []string{"./a", "./b", "./..."} {
+				want := step.want
+				if target == "./b" && len(want) > 0 {
+					want = []string{at(want[0], "b/b.go")}
+				}
+				fresh, _ := cachetest.Check(t, run, cacheDir, func(cacheDir string) ([]string, string) {
+					out, log, err := tryTree(t, dir, cacheDir, target)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return out, log
+				})
+				if !slices.EqualFunc(fresh, want, strings.HasPrefix) {
+					t.Fatalf("%s, %s, %s: got %q, want %q", step.name, run, target, fresh, want)
+				}
+			}
+		}
+	}
+}
+
 // The second TestMain is in a package whose cache entry does not know of the
 // first.
 func TestSecondTestMainWithCache(t *testing.T) {
