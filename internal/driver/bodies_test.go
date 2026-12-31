@@ -134,6 +134,8 @@ func Renamed() { stdlog.Fatal() }
 func Loops() { for { } }
 func Blocks() { select {} }
 func Below() { below.Stop() }
+func BelowUnexported() { below.Quits() }
+func BelowMethod(t *below.T) { t.Ends() }
 func Dot() { DotStop() }
 func Method(l *stdlog.Logger) { l.Fatalln() }
 func Test(t testing.TB) { t.FailNow() }
@@ -279,7 +281,7 @@ var shapeFiles = map[string]string{
 	// It imports nothing, and calls what the types in s.go have from below.
 	"shapes/other.go": "package shapes\n\nfunc OtherFile() { hold.t.Halt() }\nfunc OtherFileCall() { fromBelow().Halt() }\nfunc (w Wrapped) OtherFile() { w.Halt() }\nfunc OtherFileNil(x bool) error { if x { return newErr() }; hold.t.Halt(); return nil }\n",
 	"printer/p.go":    "package printer\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(f string, a ...any) }\n\ntype std struct{}\n\nfunc (std) Logf(f string, a ...any) { fmt.Printf(f, a...) }\n\nvar Std Logger = std{}\n\nfunc Use() { var l Logger = std{}; l.Logf(\"\") }\n",
-	"below/b.go":      "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\n\ntype E struct{}\n\nfunc (*E) Error() string { return \"\" }\n\nfunc NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\n",
+	"below/b.go":      "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\n\ntype E struct{}\n\nfunc (*E) Error() string { return \"\" }\n\nfunc NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\nfunc Quits() { quits() }\nfunc quits() { panic(1) }\nfunc (*T) Ends() { ends() }\nfunc ends() { quits() }\n",
 	"dot/d.go":        "package dot\n\nfunc DotStop() { panic(1) }\n",
 	"cmd/main.go":     "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
 }

@@ -92,6 +92,10 @@ func (l *listing) reuse(prev *manifest) {
 			break
 		}
 		l.listed = append(l.listed, rg)
+		if dir := rg.Gone(); dir != "" {
+			l.logf("listing: %s is gone", dir)
+			break
+		}
 		if sameListing(rg, edited, l.prevHeaders, l.ed.files, l.opts.Tags) {
 			l.graph, l.key = rg, prev.Listing
 			l.logf("reused the package listing (%d edited files)", len(edited))
