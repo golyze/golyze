@@ -130,15 +130,17 @@ func OtherModules(dir string) []string {
 	return unlintedDirs(dir, env, nil, []string{dir}, func(string) bool { return false }).OtherModules
 }
 
-// NearestModules returns up to most modules with Go code below dir, which is in no
+// NearestModules returns up to most modules with a package below dir, which is in no
 // module, the nearest ones first. It gives up after a number of directories, since dir
 // can be one such as a home directory, and leaves out what a pattern of a module does.
 func NearestModules(dir string, most int) []string {
 	const limit = 2000
-	here, left := pathname.Real(dir), caches(load.ReadGoEnv(load.Options{Dir: dir})["GOMODCACHE"])
+	env := load.ReadGoEnv(load.Options{Dir: dir})
+	here, left := pathname.Real(dir), caches(env["GOMODCACHE"])
 	type level struct {
 		dir, module string
 		ignored     func(dir string) bool // by the go.mod of the module
+		inPackages  func(file string) bool
 	}
 	var found []string
 	next := []level{{dir: here}}
@@ -146,7 +148,7 @@ func NearestModules(dir string, most int) []string {
 		at := next[0]
 		next = next[1:]
 		if load.IsModuleRoot(at.dir) {
-			at.module, at.ignored = at.dir, load.Ignores(at.dir)
+			at.module, at.ignored, at.inPackages = at.dir, load.Ignores(at.dir), load.InPackages(at.dir, env)
 		}
 		entries, _ := os.ReadDir(at.dir) // a run in the module says why it cannot be read
 		for _, e := range entries {
@@ -155,9 +157,9 @@ func NearestModules(dir string, most int) []string {
 			case load.SkippedDir(name) || name == "node_modules" || left[p]:
 			case e.IsDir():
 				if at.module == "" || !at.ignored(p) {
-					next = append(next, level{p, at.module, at.ignored})
+					next = append(next, level{p, at.module, at.ignored, at.inPackages})
 				}
-			case at.module != "" && filepath.Ext(name) == ".go" && !slices.Contains(found, at.module):
+			case at.module != "" && filepath.Ext(name) == ".go" && !slices.Contains(found, at.module) && at.inPackages(p):
 				found = append(found, at.module)
 			}
 		}

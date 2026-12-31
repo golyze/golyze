@@ -243,6 +243,8 @@ func TestInitPlaces(t *testing.T) {
 		in    string // where golyze init runs
 		wrote string // the first line, without "Wrote "
 		runs  string // the commands, with golyze run
+		// noCode: they fail until there is some.
+		noCode bool
 	}{
 		{
 			name:  "the root of a workspace",
@@ -316,10 +318,35 @@ func TestInitPlaces(t *testing.T) {
 			runs:  "  (cd 'a' && golyze run)\n",
 		},
 		{
-			name:  "no code yet",
-			files: map[string]string{"a/go.mod": goMod},
+			name:   "no code yet",
+			files:  map[string]string{"a/go.mod": goMod},
+			wrote:  ".golyze.yaml, which applies to 1 module: a.",
+			runs:   "  (cd 'a' && golyze run)\n",
+			noCode: true,
+		},
+		{
+			// golyze run finds no package in any of the others.
+			name: "a module beside some without packages",
+			files: modules(map[string]string{
+				"site/go.mod":  "module example.com/site\n\ngo 1.27\n",
+				"tools/go.mod": "module example.com/tools\n\ngo 1.27\n", "tools/tools.go": "//go:build tools\n\npackage tools\n",
+				"data/go.mod": "module example.com/data\n\ngo 1.27\n\nignore ./gen\n", "data/testdata/d.go": code, "data/gen/g.go": code,
+			}, "."),
+			wrote: ".golyze.yaml, which applies to this module.",
+			runs:  "  golyze run\n",
+		},
+		{
+			name:  "a module without packages above another",
+			files: modules(map[string]string{"go.mod": goMod}, "a"),
 			wrote: ".golyze.yaml, which applies to 1 module: a.",
 			runs:  "  (cd 'a' && golyze run)\n",
+		},
+		{
+			name:   "a module without code above one with a .golyze.yaml of its own",
+			files:  modules(map[string]string{"go.mod": goMod, "a/.golyze.yaml": own}, "a"),
+			wrote:  ".golyze.yaml, which applies to this module.",
+			runs:   "  golyze run\n",
+			noCode: true,
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -328,8 +355,14 @@ func TestInitPlaces(t *testing.T) {
 			if c.in != "" {
 				t.Chdir(c.in)
 			}
+			updates := strings.ReplaceAll(c.runs, "golyze run", "golyze baseline update")
 			wantInit(t, 0, "Wrote "+c.wrote+"\nTo see what the code breaks, run:\n"+c.runs+
-				"To record what you do not fix now, run:\n"+strings.ReplaceAll(c.runs, "golyze run", "golyze baseline update")+initSkills)
+				"To record what you do not fix now, run:\n"+updates+initSkills)
+			if !c.noCode {
+				for _, command := range namedUpdates(updates) {
+					follow(t, command)
+				}
+			}
 		})
 	}
 }
@@ -340,6 +373,7 @@ func TestInitOutsideGit(t *testing.T) {
 	module(t, map[string]string{
 		"a/go.mod": goMod, "a/a.go": code, "web/go.mod": "module web\n", "web/a.ts": "",
 		"other/.git/HEAD": "", "other/go.mod": goMod, "other/a.go": code,
+		"tools/go.mod": goMod, "tools/t.go": "//go:build tools\n\npackage tools\n",
 	})
 	wantInit(t, 0, "Wrote .golyze.yaml, which applies to 1 module: a.")
 }

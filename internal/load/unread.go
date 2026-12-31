@@ -70,6 +70,24 @@ func LeavesOut(env map[string]string, tags []string, file string) bool {
 	return leavesOut(fileContext(env, tags), file)
 }
 
+// InPackages returns a function that reports whether a Go file of the module in root is in
+// a package that ./... matches there: the build of env has it, and go skips no directory on
+// the way to it. It asks no go list, which would take a process for each module.
+func InPackages(root string, env map[string]string) func(file string) bool {
+	ctxt, ignored := fileContext(env, nil), Ignores(root)
+	return func(file string) bool {
+		if fi, err := os.Stat(file); err != nil || fi.IsDir() || Endless(fi) {
+			return false
+		}
+		for dir := filepath.Dir(file); dir != root; dir = filepath.Dir(dir) {
+			if dir == filepath.Dir(dir) || SkippedDir(filepath.Base(dir)) || IsModuleRoot(dir) || ignored(dir) {
+				return false
+			}
+		}
+		return !leavesOut(ctxt, file)
+	}
+}
+
 func leavesOut(ctxt gobuild.Context, file string) bool {
 	fi, err := os.Stat(file)
 	if err != nil {

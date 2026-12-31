@@ -51,21 +51,20 @@ func (r *Repo) Ignored(paths []string) ([]Ignored, error) {
 	return found, nil
 }
 
-// DirsWith returns the directories of the files that git tracks or would add and whose
-// names match a glob, such as go.mod.
-func (r *Repo) DirsWith(name string) ([]string, error) {
+// Named returns the files that git tracks or would add and whose names match a glob, such
+// as *.go.
+func (r *Repo) Named(name string) ([]string, error) {
 	out, err := r.git(call{}, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/"+name)
 	if err != nil {
 		return nil, err
 	}
-	var dirs []string
+	var files []string
 	for name := range strings.SplitSeq(string(out), "\x00") {
 		if name != "" {
-			dirs = append(dirs, filepath.Dir(r.path(name)))
+			files = append(files, r.path(name))
 		}
 	}
-	slices.Sort(dirs)
-	return slices.Compact(dirs), nil
+	return files, nil
 }
 
 // Ignored returns those of the files of the working tree that git ignores and that
