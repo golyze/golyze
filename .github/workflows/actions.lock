@@ -70,6 +70,7 @@ workflows:
     '.github/workflows/pull-request.yaml':
         - 'pkgdeps/automerge-gate@v5.1.0'
     '.github/workflows/race.yaml':
+        - 'actions/cache@v6.1.0'
         - 'actions/checkout@v6.0.2'
         - 'actions/setup-go@v7.1.0'
     '.github/workflows/release.yaml':

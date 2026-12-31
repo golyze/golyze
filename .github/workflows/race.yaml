@@ -15,6 +15,12 @@ on:
       - internal/linters/**
       - internal/load/**
       - justfile
+  # Fills the cache for the pull requests.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/race.yaml
+      - go.mod
   workflow_dispatch:
 
 permissions:
@@ -38,6 +44,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      # The race detector needs all packages compiled another way, which takes a
+      # minute of a run without the cache.
+      - id: cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: race-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: race-${{ runner.os }}-${{ runner.arch }}-
       - run: just test-race -count=1 -vet=off
         env:
           SHARD: ${{ matrix.shard }}
+      # Only on main, for the reason that ci.yaml gives.
+      - if: github.event_name == 'push' && matrix.shard == '1/2' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: ${{ steps.cache.outputs.cache-primary-key }}

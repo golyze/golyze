@@ -97,8 +97,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: cli, shard: 1/2 }
-          - { part: cli, shard: 2/2 }
+          - { part: cli, shard: 1/3 }
+          - { part: cli, shard: 2/3 }
+          - { part: cli, shard: 3/3 }
           - { part: others }
           - { part: release }
     runs-on: ubuntu-24.04
@@ -109,7 +110,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
       # These tests build golyze and Go rules in ways that no other job does, so
-      # they have a cache of their own. A shard that lacks what the other one
+      # they have a cache of their own. A shard that lacks what the first one
       # compiled loses a few seconds.
       - id: cache
         uses: actions/cache/restore@v6.1.0
@@ -128,7 +129,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
       # Not from pull requests: each that updates a dependency would add hundreds
       # of megabytes, and push out what the others use.
-      - if: github.event_name == 'push' && matrix.shard != '2/2' && steps.cache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && (!matrix.shard || startsWith(matrix.shard, '1/')) && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         with:
           path: |
