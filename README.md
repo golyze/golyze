@@ -32,10 +32,10 @@ The Go team is working on [`go.vet` files](https://github.com/golang/go/issues/8
 
 ## Highlights
 
-- **Reports what your change added.** Old violations stay out of the way, so a rule can start working before the code is clean.
+- **Reports what your change added.** Old findings stay out of the way, so a rule can start working before the code is clean.
 - **Any analyzer, next to a few built-in rules.** golyze has the rules of vet and staticcheck, with [every rule on one page](https://golyze.dev/rules). One command adds a published [`go/analysis`](https://pkg.go.dev/golang.org/x/tools/go/analysis) analyzer, and your own need no golyze-specific API.
 - **Fast enough to run on every edit.** Less than 0.4 seconds after a small edit to one file, in each of 19 open source repositories ([benchmarks](https://golyze.dev/benchmarks)).
-- **Says what to do next.** One line per issue, and last how the run ended. `golyze explain <rule>` says more about a rule.
+- **Says what to do next.** One line per finding, and last how the run ended. `golyze explain <rule>` says more about a rule.
 
 ## Why golyze?
 
@@ -45,7 +45,7 @@ This works for an analyzer whose findings are all fixed. Until then, one old fin
 
 | | `go.vet` file | golyze |
 |---|---|---|
-| Old violations | Fail the package before its tests run. `disable` turns the analyzer off for a whole package, new code included | Stay in a [baseline](https://golyze.dev/configuration#old-violations), and only new ones fail |
+| Old findings | Fail the package before its tests run. `disable` turns the analyzer off for a whole package, new code included | Stay in a [baseline](https://golyze.dev/configuration#old-findings), and only new ones fail |
 | Only what a change added | No | `golyze run --new` |
 | Accepting a single finding | No | A [comment](https://golyze.dev/configuration#suppressions) with the reason |
 | Options of an analyzer | Only in its Go code | In `.golyze.yaml` |

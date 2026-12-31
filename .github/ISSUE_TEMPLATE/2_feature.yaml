@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please look at the [roadmap](https://github.com/golyze/golyze#roadmap) and [search the open and closed issues](https://github.com/golyze/golyze/issues?q=is%3Aissue) first. For an analyzer that golyze does not have, [`golyze rule add`](https://github.com/golyze/golyze/blob/main/docs/cli.md#golyze-rule-add) needs no change here.
+        Please look at the [roadmap](https://github.com/golyze/golyze#roadmap) and [search the open and closed issues](https://github.com/golyze/golyze/issues?q=is%3Aissue) first. For an analyzer that golyze does not have, [`golyze rule add`](https://github.com/golyze/golyze/blob/main/docs/cli-rule-add.md) needs no change here.
   - type: textarea
     id: problem
     attributes:

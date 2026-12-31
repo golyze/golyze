@@ -1,9 +1,11 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { posix } from 'node:path';
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type DefaultTheme, defineConfigWithTheme, type MarkdownEnv } from 'vitepress';
+import { type DefaultTheme, defineConfigWithTheme, type HeadConfig, type MarkdownEnv } from 'vitepress';
 import { consoleCommands } from '../console.ts';
 import { installExamples, installWays } from '../install.ts';
+import { moved } from '../moved.ts';
+import { describe } from '../pages.ts';
 import { checkSource, frontmatter, type PageState, plainMarkdown, plainPages } from '../plain.ts';
 import { highlight, readme, startPage } from '../readme.ts';
 import { restoreInstall } from './theme/install.ts';
@@ -22,36 +24,46 @@ const slugify = (s: string) =>
     .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '')
     .replace(/ /g, '-');
 
-// The commands that a new user needs first. The others follow in the order of the page.
-const first = ['golyze init', 'golyze run', 'golyze baseline', 'golyze baseline update', 'golyze explain'];
-const rank = (name: string) => (first.includes(name) ? first.indexOf(name) : first.length);
-const commands = [...readFileSync(`${docs}cli.md`, 'utf8').matchAll(/^## `(golyze .+)`$/gm)]
-  .map(([, name]) => name)
-  .sort((a, b) => rank(a) - rank(b))
-  .map((name) => ({ text: name.replace('golyze ', ''), id: slugify(name) }));
-
 // The published pages. A link to any other file goes to GitHub.
-const page = (name: string, text: string, more?: Pick<MenuPage, 'children'>): MenuPage => ({
+const page = (name: string, text: string, children: MenuPage[] = []): MenuPage => ({
   text,
   file: `${name}.md`,
   link: `/${name}.html`,
-  ...more,
+  children,
 });
+
+// The commands that a new user needs first. The others follow in the order of
+// the table in cli.md, whose rows link to their pages.
+const first = ['cli-init', 'cli-run', 'cli-baseline', 'cli-baseline-update', 'cli-explain'];
+const rank = (name: string) => (first.includes(name) ? first.indexOf(name) : first.length);
+const rows = readFileSync(`${docs}cli.md`, 'utf8').matchAll(/^\| \[`golyze .*?`\]\((cli-[a-z-]+)\.md\)/gm);
+const commands = [...new Set([...rows].map(([, name]) => name))]
+  .sort((a, b) => rank(a) - rank(b))
+  .map((name) => page(name, name.replace('cli-', '').replaceAll('-', ' ')));
 const menu: MenuGroup[] = [
-  { pages: [{ text: 'Overview', file: 'index.md', link: '/' }, page('getting-started', 'Getting started')] },
+  {
+    pages: [
+      { text: 'Overview', file: 'index.md', link: '/', children: [] },
+      page('getting-started', 'Getting started'),
+      page('what-golyze-reports', 'What golyze reports'),
+    ],
+  },
   {
     title: 'Reference',
     pages: [
       page('rules', 'Rules'),
-      page('cli', 'Command line', { children: commands }),
+      page('cli', 'Command line', commands),
+      page('run-messages', 'Messages of a run'),
       page('configuration', 'Configuration'),
     ],
   },
   {
     title: 'Guides',
     pages: [
-      page('golangci-lint', 'For golangci-lint users'),
+      page('new-findings', 'New findings'),
+      page('fixes', 'Fixes'),
       page('adopt-an-analyzer', 'Adopt an analyzer'),
+      page('golangci-lint', 'For golangci-lint users'),
       page('custom-rules', 'Custom rules'),
       page('editors', 'Editors'),
     ],
@@ -60,13 +72,24 @@ const menu: MenuGroup[] = [
 ];
 const published = new Set(
   menu
-    .flatMap((group) => group.pages)
+    .flatMap((group) => group.pages.flatMap((p) => [p, ...p.children]))
     .map((p) => p.file)
     .filter((file) => file !== 'index.md'),
 );
 // The index of the search reads the pages without the plugin below.
 for (const file of published) checkSource(file, readFileSync(docs + file, 'utf8'));
 checkSource('index.md', startPage());
+
+// The new places of headings, as links. Each has to be there.
+const forward = Object.fromEntries(
+  Object.entries(moved).map(([from, to]) => {
+    const [file, id] = to.split('#');
+    const headings = [...readFileSync(docs + file, 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, title]) => slugify(title));
+    if (!published.has(file) || (id && !headings.includes(id)))
+      throw new Error(`site/moved.ts leads ${from} to ${to}, which is not there`);
+    return [from, `/${to.replace('.md', '.html')}`];
+  }),
+);
 
 // VitePress needs a file for every page. The one of the start page is
 // docs/README.md, whose text the sections of the README replace.
@@ -117,15 +140,33 @@ export default defineConfigWithTheme<ThemeConfig & Pick<DefaultTheme.Config, 'se
   },
   transformPageData(data) {
     if (data.relativePath === 'index.md') return { title: 'golyze: Go linter for AI agents', titleTemplate: false };
+    if (published.has(data.relativePath))
+      return { description: describe(readFileSync(docs + data.relativePath, 'utf8')) };
+  },
+  buildEnd({ outDir }) {
+    copyFileSync(`${docs}brand/golyze-social-preview.png`, join(outDir, 'social-preview.png'));
   },
   // Text in the fonts of the site from the first paint on.
-  transformHead: ({ assets }) =>
-    assets
+  transformHead: ({ assets, pageData, title, description }) => [
+    ...assets
       .filter((file) => /figtree.*\.woff2$/.test(file))
-      .map((href) => ['link', { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href }]),
+      .map((href): HeadConfig => ['link', { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href }]),
+    ...Object.entries({
+      'og:type': 'website',
+      'og:site_name': 'golyze',
+      'og:title': title,
+      'og:description': description,
+      'og:url': home + pageData.relativePath.replace(/(?:index)?\.md$/, ''),
+      'og:image': `${home}social-preview.png`,
+    }).map(([property, content]): HeadConfig => ['meta', { property, content }]),
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+  ],
   themeConfig: {
     repo,
     menu,
+    moved: forward,
+    edit: `${repo}/edit/main/docs/`,
+    generated: [...published].filter((file) => readFileSync(docs + file, 'utf8').startsWith('<!-- Generated')),
     ruleCount: readFileSync(`${docs}rules.md`, 'utf8').match(/^\| \[?`/gm)!.length,
     added: highlight('Reports what your change added'),
     install: installWays(docs),

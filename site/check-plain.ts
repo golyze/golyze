@@ -17,7 +17,7 @@ const active = `:title="''.constructor.constructor(\`${write.replaceAll("'", '&q
 const text = {
   expression: '{{ 191+1146 }} and `{{ 191+1146 }}`\n\n| {{ 191+1146 }} |\n|---|\n\n::: tip {{ 191+1146 }}\nx\n:::',
   html: `<b ${active}>x</b>\n\n<Component :value="191+1146" />`,
-  attributes: `[link](cli.md){${active}}`,
+  attributes: `[link](editors.md){${active}}`,
   script: `<script setup>\nif (import.meta.env.SSR) ${write}\n</script>`,
   snippet: '<<< ../secret.txt',
   comment: '<!-- {{ 191+1146 }} -->',
@@ -38,7 +38,7 @@ const refused = {
   'escaped mark of VitePress': '&#95;\\_VP\\_STATIC\\_END\\_\\_',
   'line separator': 'a &#x2028; b',
   'image that is a script': '![x](../site/check-plain.ts)',
-  'image with a query': `![x](./cli.md?x)\n\n<script>\n${write}\nexport default {}\n</script>`,
+  'image with a query': `![x](./editors.md?x)\n\n<script>\n${write}\nexport default {}\n</script>`,
 };
 
 // The sections of the README that the start page shows.
@@ -57,7 +57,7 @@ ${page}
 x
 `;
 
-async function render(name: string, page: string, file = 'docs/cli.md') {
+async function render(name: string, page: string, file = 'docs/editors.md') {
   const root = join(temp, name.replaceAll(' ', '-'));
   const site = join(root, 'site');
   await cp(join(import.meta.dirname, '../docs'), join(root, 'docs'), { recursive: true });
@@ -70,7 +70,7 @@ async function render(name: string, page: string, file = 'docs/cli.md') {
   await writeFile(join(root, 'secret.txt'), 'content of another file');
   await writeFile(join(root, file), page);
   await build(site);
-  return readFile(join(site, '.vitepress/dist', file === 'README.md' ? 'index.html' : 'cli.html'), 'utf8');
+  return readFile(join(site, '.vitepress/dist', file === 'README.md' ? 'index.html' : 'editors.html'), 'utf8');
 }
 
 try {
@@ -81,7 +81,9 @@ try {
   for (const [name, page, file] of pages) {
     const html = await render(name, page, file);
     assert(!html.includes('1337'), `${name}: an expression was evaluated`);
-    assert(!/<[^>]*\sonclick=/.test(html), `${name}: a page set an attribute`);
+    // The description of a page has its text as the value of an attribute.
+    const tags = html.replace(/="[^"]*"/g, '=""');
+    assert(!/<[^>]*\sonclick=/.test(tags), `${name}: a page set an attribute`);
     assert(!html.includes('content of another file'), `${name}: a page included another file`);
     assert(!existsSync(marker), `${name}: a page ran code during the build`);
   }

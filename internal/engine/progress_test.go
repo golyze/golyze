@@ -16,7 +16,7 @@ func setLongAfter(t *testing.T, d time.Duration) {
 	LongAfter = d
 }
 
-// TestProgressLines pins the lines that docs/cli.md shows.
+// TestProgressLines pins the lines that docs/cli-run.md shows.
 func TestProgressLines(t *testing.T) {
 	var w strings.Builder
 	p := startProgress(Options{Progress: true, Warn: &w}, time.Now().Add(-20*time.Second))
@@ -51,7 +51,7 @@ func TestProgressPauses(t *testing.T) {
 	}
 }
 
-// TestWriteLong pins the line that docs/cli.md shows.
+// TestWriteLong pins the line that docs/cli-run.md shows.
 func TestWriteLong(t *testing.T) {
 	saved := func(s ...time.Duration) *Times {
 		rules := map[string]Cost{}

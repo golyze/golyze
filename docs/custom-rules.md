@@ -1,12 +1,12 @@
 # Custom rules
 
-Rules of your own live in `.golyze/rules/`, next to `.golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `.golyze.yaml` lists it. [`golyze run --new`](cli.md#only-what-a-change-added) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`, but not one that comes with a new version of a module that the rules require: review that as you do for other dependencies.
+Rules of your own live in `.golyze/rules/`, next to `.golyze.yaml`. Their IDs start with `local/`, and a rule runs only when `.golyze.yaml` lists it. [`golyze run --new`](new-findings.md) lists a change that lowers its level or removes it, as for a built-in rule. It also lists a change to what the rule detects while it is at `warning` or `error`, but not one that comes with a new version of a module that the rules require: review that as you do for other dependencies.
 
 A rule is an analyzer in Go, one that you [write](#write-one) or a [published one](#use-a-published-one). golyze [builds them](#how-they-run) by itself and keeps the result.
 
 golyze reads no YAML files in `.golyze/rules/`. One that is there, such as a rule for a version of golyze that had them, is an error with exit code 2.
 
-A coding agent can find conventions in `AGENTS.md` that a rule could check, and write the rules you agree to: tell it to run [`golyze skill get golyze-rule`](cli.md#golyze-skill) and to follow it.
+A coding agent can find conventions in `AGENTS.md` that a rule could check, and write the rules you agree to: tell it to run [`golyze skill get golyze-rule`](cli-skill.md) and to follow it.
 
 ## Analyzers
 
@@ -23,7 +23,7 @@ next: edit the rule and the examples, run `go test ./...` in .golyze/rules, then
 ```
 
 - The rule reports calls of `time.Now` and passes its test as it is, so a later failure comes from your edit.
-- The files go to `.golyze/rules/` next to the `.golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `.golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli.md#golyze-init) first, which turns on the rules of `golyze:recommended` for the module and is therefore the user's decision.
+- The files go to `.golyze/rules/` next to the `.golyze.yaml` in effect, or in the current directory without one. golyze prints what to add to `.golyze.yaml` and does not change it. At the root of a module without one, it names [`golyze init`](cli-init.md) first, which turns on the rules of `golyze:recommended` for the module and is therefore the user's decision.
 - A name has lower-case letters, digits and `_`. One that is taken is an error, and nothing is written.
 - At `shadow`, the rule's findings fail no run, and `golyze run --new` does not list a change to it while you refine it.
 
@@ -83,7 +83,7 @@ token/token.go:13:9: error: use Clock instead of time.Now (local/clock)
 golyze: fail: 1 error in 4 packages
 ```
 
-- **Positions:** report every finding at a position in a `.go` file, an assembly file (`.s`) or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated Go files (not in generated assembly). golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli.md#golyze-rule-sample) and `golyze rule stats` name it. A position in a `.go` file of the standard library or of another module is shown, but [`golyze baseline update`](cli.md#golyze-baseline-update) cannot record it.
+- **Positions:** report every finding at a position in a `.go` file, an assembly file (`.s`) or `go.mod`; for one about a whole package, use the `package` clause of a file that is not generated, since golyze drops findings in generated Go files (not in generated assembly). golyze cannot show a finding without a position or in another file, so at `warning` or `error` the run fails with exit code 2 and names the rule; at `shadow` it leaves the finding out without a message, and [`golyze rule sample`](cli-rule-sample.md) and `golyze rule stats` name it. A position in a `.go` file of the standard library or of another module is shown, but [`golyze baseline update`](cli-baseline-update.md) cannot record it.
 - **The module:** `pass.Module.GoMod` is the path of the module's `go.mod`, and `pass.Module.GoVersion` has the `go` prefix that `go/version` takes, such as `go1.25`, as under `go test`. From Go 1.27, `go vet -vettool` leaves the prefix out. An analyzer that adds `go` itself reads an invalid version under golyze, as it does under `go test`.
 - **Declarations in other packages:** do not decide by the line on which another package declares something. A change that only moves the declaration to another line does not make golyze check the importer again, so its cached findings stay; `golyze run --no-cache` shows the current ones. A line number in a message does follow the declaration, when the source of the checked package names what is declared. It does not if `golyze run -v` says that the `Go rules may look up what the source does not refer to`: then a move to another column or file can leave old findings too.
 - **Tests:** use [`analysistest`](https://pkg.go.dev/golang.org/x/tools/go/analysis/analysistest), as for any analyzer. In a repository with a `go.work` file, run them with `GOWORK=off go test ./...`.
@@ -101,11 +101,11 @@ Say in the message what is wrong and what to do instead. It is all that golyze a
 pass.Reportf(call.Pos(), "do not call time.Now; use clock.Now so tests can control time")
 ```
 
-The reason and the exceptions go to the analyzer's `Doc`, which [`golyze explain local/<name>`](cli.md#golyze-explain) prints. Leave nothing there that the fix needs, since a coding agent rarely runs that command by itself.
+The reason and the exceptions go to the analyzer's `Doc`, which [`golyze explain local/<name>`](cli-explain.md) prints. Leave nothing there that the fix needs, since a coding agent rarely runs that command by itself.
 
 ### Offer a fix
 
-The fix is the first one in the diagnostic's `SuggestedFixes` that has edits. It is a suggestion: [`golyze run --fix-suggestions`](cli.md#fixes) applies it, and `--fix` does not. When it never changes what the code does, say so in `.golyze.yaml`:
+The fix is the first one in the diagnostic's `SuggestedFixes` that has edits. It is a suggestion: [`golyze run --fix-suggestions`](fixes.md) applies it, and `--fix` does not. When it never changes what the code does, say so in `.golyze.yaml`:
 
 ```yaml
 rules:
@@ -304,7 +304,7 @@ The line names every entry to remove: the one under `rules` and the overrides th
 local/pooled is not needed in this module: it applies to golang.org/x/sync >=v0.5.0 <v1.0.0, and api/go.mod does not require it (set in .golyze.yaml:3)
 ```
 
-The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli.md#golyze-config-show) and [`golyze explain`](cli.md#golyze-explain) print the premise of a rule.
+The line does not change the exit code. The `json` format has the same in `NotNeeded`, and [`golyze config show`](cli-config-show.md) and [`golyze explain`](cli-explain.md) print the premise of a rule.
 
 A premise is for the repository's own rules. It is an error on a built-in rule and under `overrides`, which do not change it. Like [options](configuration.md#order), it is part of the value: a later entry for the rule, in a file that extends this one, replaces it.
 
@@ -318,7 +318,7 @@ golyze feedback local/no_time_now internal/db/db.go:42 --useful
 golyze feedback local/no_time_now internal/db/db.go:97 --not-useful --reason "a test fixes the clock here"
 ```
 
-[`golyze rule sample`](cli.md#golyze-rule-sample) picks 30 findings from the existing code, the same ones each time, and [`golyze feedback`](cli.md#golyze-feedback) writes each judgment to a file of its own under `.golyze/feedback/`, to commit. The reasons of the wrong ones say how to narrow the rule. A change to what the rule detects ends the judgments from before it.
+[`golyze rule sample`](cli-rule-sample.md) picks 30 findings from the existing code, the same ones each time, and [`golyze feedback`](cli-feedback.md) writes each judgment to a file of its own under `.golyze/feedback/`, to commit. The reasons of the wrong ones say how to narrow the rule. A change to what the rule detects ends the judgments from before it.
 
 Before you raise the rule to `error`, see what the judgments say:
 
@@ -326,7 +326,7 @@ Before you raise the rule to `error`, see what the judgments say:
 golyze rule stats local/no_time_now
 ```
 
-Raise it when [`golyze rule stats`](cli.md#golyze-rule-stats) says that the rule meets the 10% bar. When it names the rule, narrow it by the reasons that it prints, and judge the sample again. `too few` asks for more judgments.
+Raise it when [`golyze rule stats`](cli-rule-stats.md) says that the rule meets the 10% bar. When it names the rule, narrow it by the reasons that it prints, and judge the sample again. `too few` asks for more judgments.
 
 Judgments need no review. A team that lists `.golyze/` in `CODEOWNERS` can leave them out, with a line that names no owner after it:
 
@@ -337,7 +337,7 @@ Judgments need no review. A team that lists `.golyze/` in `CODEOWNERS` can leave
 
 ## Style rules
 
-A rule about style can turn out to be not worth failing runs. When you mark it with `style: true`, [`golyze rule demote`](cli.md#golyze-rule-demote) lowers it from `error` to `warning` once more than 10% of at least 30 judged findings are not useful. The mark is in `.golyze.yaml`, next to the level:
+A rule about style can turn out to be not worth failing runs. When you mark it with `style: true`, [`golyze rule demote`](cli-rule-demote.md) lowers it from `error` to `warning` once more than 10% of at least 30 judged findings are not useful. The mark is in `.golyze.yaml`, next to the level:
 
 ```yaml
 rules:
@@ -353,7 +353,7 @@ rules:
 
 ## Renaming a rule
 
-The ID of a rule is in its analyzer, in `.golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli.md#golyze-rule-rename) changes all but the analyzer and [`go.vet` files](#move-a-rule-to-a-govet-file):
+The ID of a rule is in its analyzer, in `.golyze.yaml`, in suppression comments, in the baseline and in the [judgments](#judging-what-a-rule-finds). [`golyze rule rename`](cli-rule-rename.md) changes all but the analyzer and [`go.vet` files](#move-a-rule-to-a-govet-file):
 
 ```sh
 golyze rule rename local/no_time_now local/use_clock
@@ -365,7 +365,7 @@ Change the `Name` of the analyzer first, and nothing else in the rules: any othe
 
 ## Move a rule to a go.vet file
 
-With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it, or lists it only in rows marked `(off)`, `(premise)` or `(ignored)`: those are not violations that are left. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1. [Adopt an analyzer](adopt-an-analyzer.md) shows the steps before this one.
+With a [`go.vet` file](https://github.com/golang/go/issues/82464), `go test` runs analyzers that the repository chooses, and a finding fails the package before its tests run. A rule can move there when `golyze baseline` no longer lists it, or lists it only in rows marked `(off)`, `(premise)` or `(ignored)`: those are not findings that are left. The files are an experiment in Go 1.28, so set `GOEXPERIMENT=vetfiles` for every `go` command below. This was checked with Go 1.28 RC 1. [Adopt an analyzer](adopt-an-analyzer.md) shows the steps before this one.
 
 First look at what would come back. Comments, `overrides`, `ignores` and options do not count in a `go.vet` file, and a rule with nothing left in golyze often has findings there:
 

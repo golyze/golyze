@@ -3,11 +3,9 @@ import { onContentUpdated, useData } from 'vitepress';
 import { useInstall } from './install.ts';
 import type { ThemeConfig } from './types.ts';
 
-// The last heading that has reached the place where a link to it stops, and
-// its section.
+// The last heading that has reached the place where a link to it stops.
 export function useHeadings() {
   const heading = ref('');
-  const section = ref('');
   const { install } = useInstall(useData<ThemeConfig>().theme.value.install);
   let all: HTMLElement[] = [];
   let line = 0;
@@ -16,7 +14,6 @@ export function useHeadings() {
   const update = () => {
     const passed = all.filter((h) => h.checkVisibility() && h.getBoundingClientRect().top < line);
     heading.value = passed.at(-1)?.id ?? '';
-    section.value = passed.findLast((h) => h.tagName === 'H2')?.id ?? '';
   };
   const schedule = () => {
     cancelAnimationFrame(frame);
@@ -40,5 +37,5 @@ export function useHeadings() {
     removeEventListener('scroll', schedule);
     removeEventListener('resize', collect);
   });
-  return { heading, section };
+  return { heading };
 }

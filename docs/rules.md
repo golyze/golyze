@@ -2,10 +2,10 @@
 
 # Rules
 
-These are the rules built into golyze on `main`. For the version you have installed, `golyze rule list` lists the rules, and [`golyze explain <rule>`](cli.md#golyze-explain) prints the options of one and its level.
+These are the rules built into golyze on `main`. For the version you have installed, `golyze rule list` lists the rules, and [`golyze explain <rule>`](cli-explain.md) prints the options of one and its level.
 
 - **Preset:** `recommended` is `golyze:recommended`, whose rules also apply without a `.golyze.yaml`, and `modern` is `golyze:modern`. See [Presets](configuration.md#presets). A rule without one is off until its ID is in `rules`.
-- **Fix:** the rule can offer a [fix](cli.md#fixes).
+- **Fix:** the rule can offer a [fix](fixes.md).
 
 Linters with several rules: [golyze](#golyze), [govet](#govet), [modernize](#modernize), [staticcheck](#staticcheck). The others are under [Linters with one rule](#linters-with-one-rule).
 

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Content, useData } from 'vitepress';
+import { Content, onContentUpdated, useData } from 'vitepress';
 import InstallExamples from './InstallExamples.vue';
+import PageEnd from './PageEnd.vue';
 import PageOutline from './PageOutline.vue';
 import RuleFilter from './RuleFilter.vue';
 import SiteHeader from './SiteHeader.vue';
 import SiteMenu from './SiteMenu.vue';
 import StartPage from './StartPage.vue';
-import type { ThemeConfig } from './types.ts';
+import { useHashTarget } from './target.ts';
+import { allPages, type ThemeConfig } from './types.ts';
 
 const { page, theme } = useData<ThemeConfig>();
 const start = computed(() => page.value.relativePath === 'index.md');
@@ -16,7 +18,16 @@ const ways = computed(() => page.value.relativePath === 'getting-started.md');
 // The first pages of the menu have no group.
 const group = computed(
   () =>
-    theme.value.menu.find((g) => g.pages.some((p) => p.file === page.value.relativePath))?.title ?? page.value.title,
+    theme.value.menu.find((g) => allPages([g]).some((p) => p.file === page.value.relativePath))?.title ??
+    page.value.title,
+);
+
+// A link from outside can name a heading that is on another page now.
+onContentUpdated(
+  useHashTarget((target) => {
+    const to = target ? undefined : theme.value.moved[page.value.relativePath + location.hash];
+    if (to) location.replace(to);
+  }),
 );
 </script>
 
@@ -39,6 +50,7 @@ const group = computed(
         <Content class="doc" />
         <RuleFilter v-if="rules" />
         <InstallExamples v-if="ways" />
+        <PageEnd />
       </main>
       <PageOutline />
     </div>
