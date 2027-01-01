@@ -132,7 +132,8 @@ test-cli *args:
 
 # Runs the tests of one package in PROCESSES processes at once. Each takes the
 # next few tests when it is done, so that all end at about the same time. Of a
-# process that passes, only the last line is shown, unless there is a -v.
+# process that passes, nothing is shown, unless there is a -v. The slowest tests are
+# listed at the end: the times are of a busy machine, so compare them with each other.
 # SHARD=1/2 runs half of the tests.
 [private]
 spread package *args:
@@ -163,12 +164,20 @@ spread package *args:
     binary=$1 count=$2 flags=("${@:3:$2}")
     shift $((2 + count))
     names=$(IFS='|'; echo "$*")
-    if ! out=$("$binary" "${flags[@]}" -test.timeout 10m -test.run "^($names)\$" 2>&1); then
-        printf '%s\nFAIL: a process with these tests: %s\n' "$out" "$*"
+    out=$("$binary" -test.v "${flags[@]}" -test.timeout 10m -test.run "^($names)\$" 2>&1)
+    code=$?
+    sed -nE 's/^--- [A-Z]+: (.*) \(([0-9.]+)s\)$/\2s \1/p' <<< "$out" >> "$binary.times"
+    if [[ " ${flags[*]}" == *" -test.v"* ]]; then
+        printf '%s\n' "$out"
+    elif [ "$code" != 0 ]; then
+        grep -vE '^(=== (RUN|PAUSE|CONT|NAME) | *--- (PASS|SKIP): )' <<< "$out"
+    fi
+    if [ "$code" != 0 ]; then
+        echo "FAIL: a process with these tests: $*"
         exit 1
     fi
-    if [[ " ${flags[*]}" == *" -test.v"* ]]; then printf '%s\n' "$out"; fi
     EOF
+    trap 'echo "slowest:"; sort -rn "$dir/test.times" | awk "NR <= 10"; rm -r "$dir"' EXIT
     # xargs goes on after a process that fails, and fails at the end.
     xargs -P "${PROCESSES:-4}" -n 4 bash "$dir/some" "$dir/test" "${#flags[@]}" "${flags[@]}" < "$dir/names"
     echo "ok  {{ package }}: $(wc -l < "$dir/names") tests in ${SECONDS}s"
