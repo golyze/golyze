@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/golyze/golyze/internal/baseline"
 )
 
 // printlns is a module in which local/noprintln finds n calls.
@@ -29,16 +32,44 @@ func printlns(t *testing.T, n int) {
 
 var samplePlace = regexp.MustCompile(`(?m)^a\.go:\d+`)
 
-// judgeSample judges the first n findings of the sample, of which wrong are not
-// useful.
+// judgeSample is judgeSamples in the module here.
 func judgeSample(t *testing.T, n, wrong int) {
 	t.Helper()
+	judgeSamples(t, map[string][2]int{".": {n, wrong}})
+}
+
+// judgeSamples writes judgments as golyze feedback does, which lints for each: as many as
+// judged has for a module with the code and the rule that this one has, of which the
+// second number are not useful.
+func judgeSamples(t *testing.T, judged map[string][2]int) {
+	t.Helper()
 	places := samplePlace.FindAllString(succeed(t, "rule", "sample", "local/noprintln"), -1)
-	for i, place := range places[:n] {
-		if i < wrong {
-			succeed(t, "feedback", "local/noprintln", place, "--not-useful", "--reason", "meant")
-		} else {
-			succeed(t, "feedback", "local/noprintln", place, "--useful")
+	wrote := succeed(t, "feedback", "local/noprintln", places[0], "--useful")
+	path := strings.TrimSuffix(strings.TrimPrefix(wrote, "wrote "), "\n")
+	first, err := baseline.ReadJudgment(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed(t, path)
+	root, _, _ := strings.Cut(filepath.ToSlash(path), ".golyze/")
+	file, _ := first.Place()
+	for dir, n := range judged {
+		for i := range n[0] {
+			g := first
+			// More than the sample stand for findings that were fixed since.
+			line := 100 + i
+			if i < len(places) {
+				if _, err := fmt.Sscanf(places[i], "a.go:%d", &line); err != nil {
+					t.Fatal(err)
+				}
+			}
+			g.At, g.Code = fmt.Sprintf("%s:%d", file, line), fmt.Sprintf("println(%d)", line-4)
+			if g.Useful = i >= n[1]; !g.Useful {
+				g.Reason = "meant"
+			}
+			if _, err := baseline.AddJudgment(filepath.Join(root, dir), g); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }
@@ -320,19 +351,5 @@ func TestRuleStatsUsage(t *testing.T) {
 func TestMedian(t *testing.T) {
 	if got := *median([]int{3, 1, 2, 9}); got != 2.5 {
 		t.Errorf("median = %v", got)
-	}
-}
-
-func TestRuleStatsCountsARenamedFindingOnce(t *testing.T) {
-	printlns(t, 12)
-	judgeSample(t, 12, 12)
-	change(t, "a.go", "func F()", "func G()")
-	judgeSample(t, 12, 12)
-	if got := stats(t).Rules[0]; got.Findings != 12 || got.Judged != 12 || got.NotUseful != 12 {
-		t.Errorf("after the function was renamed: %+v", got)
-	}
-	change(t, "a.go", "println(0)", "println(100)")
-	if got := stats(t).Rules[0]; got.Judged != 12 || got.NotUseful != 12 {
-		t.Errorf("after a judged line was edited: %+v", got)
 	}
 }

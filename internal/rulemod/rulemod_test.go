@@ -53,23 +53,43 @@ var rootless = map[string]string{
 	"other/x.go":  "package other\n\nvar Analyzer = newThing()\n\nfunc newThing() int { return 0 }\n",
 }
 
+// shared has the module proxy and the module cache of all tests. What go compiles
+// depends on the directory of the module cache, so with one for each test, each
+// would compile golang.org/x/tools again.
+var shared string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "golyze-rulemod-")
+	if err != nil {
+		panic(err)
+	}
+	shared = dir
+	code := m.Run()
+	if err := os.RemoveAll(dir); err != nil {
+		panic(err)
+	}
+	os.Exit(code)
+}
+
 // proxy serves published and rootless in the versions v1.0.0 and v1.1.0 beside
 // what the go command has.
 func proxy(t *testing.T) string {
 	t.Helper()
-	out := t.TempDir()
-	for name, files := range map[string]map[string]string{"lints": published, "rootless": rootless} {
-		publish(t, out, name, map[string]map[string]string{"v1.0.0": files, "v1.1.0": files})
+	out := filepath.Join(shared, "proxy")
+	if _, err := os.Stat(out); err != nil {
+		for name, files := range map[string]map[string]string{"lints": published, "rootless": rootless} {
+			publish(t, out, name, map[string]map[string]string{"v1.0.0": files, "v1.1.0": files})
+		}
 	}
 	before, err := exec.Command("go", "env", "GOPROXY", "GOMODCACHE").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
 	others, mods, _ := strings.Cut(strings.TrimSpace(string(before)), "\n")
-	// A module cache of its own, filled from the one of the machine, so that the
+	// A module cache apart from the one of the machine, and filled from it, so that the
 	// modules of the test do not stay in that.
 	t.Setenv("GOPROXY", "file://"+filepath.ToSlash(out)+",file://"+filepath.ToSlash(filepath.Join(mods, "cache", "download"))+","+others)
-	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Setenv("GOMODCACHE", filepath.Join(shared, "mod"))
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Setenv("GOSUMDB", "off")
 	return out

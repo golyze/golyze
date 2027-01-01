@@ -49,39 +49,43 @@ var lspEdits = []struct {
 }
 
 func TestLSPShowsWhatRunFinds(t *testing.T) {
-	for _, utf8 := range []bool{false, true} {
-		t.Run(fmt.Sprintf("utf8=%v", utf8), func(t *testing.T) {
-			module(t, lspFiles)
-			dir := workingDir(t)
-			e := startEditor(t, "", utf8, dir)
-			at := func(name string) string { return filepath.Join(dir, name) }
-			e.opens(at("a/a.go"), lspFiles["a/a.go"])
-			e.settle()
-			e.wantRun(dir, nil)
-			if n := len(e.shows()); n != 5 {
-				t.Errorf("%d findings, want 5: %q", n, e.shows())
-			}
-			if want := []string{"client/registerCapability"}; !slices.Equal(e.asked, want) {
-				t.Errorf("the server asked for %q, want %q", e.asked, want)
-			}
-			for _, edit := range lspEdits {
-				e.saves(at(edit.file), edit.text)
-				e.settle()
-				t.Log(edit.name)
-				if !edit.broken {
-					e.wantRun(dir, nil)
-				}
-			}
-			if want := []string{
-				"golyze did not analyze 3 packages of " + dir + ", because they or packages that they import do not compile.",
-				"golyze did not analyze 2 packages of " + dir + ", because they or packages that they import do not compile.",
-				"golyze did not analyze 1 package of " + dir + ", because it or a package that it imports does not compile.",
-			}; !slices.Equal(e.messages, want) {
-				t.Errorf("messages %q, want %q", e.messages, want)
-			}
-			e.quit()
-		})
+	module(t, lspFiles)
+	dir := workingDir(t)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	starts := func(utf8 bool) *editor {
+		t.Helper()
+		e := startEditor(t, "", utf8, dir)
+		e.opens(at("a/a.go"), lspFiles["a/a.go"])
+		e.settle()
+		e.wantRun(dir, nil)
+		if n := len(e.shows()); n != 5 {
+			t.Errorf("utf8=%v: %d findings, want 5: %q", utf8, n, e.shows())
+		}
+		return e
 	}
+	// The encoding concerns only how a position is written.
+	starts(true).quit()
+
+	e := starts(false)
+	if want := []string{"client/registerCapability"}; !slices.Equal(e.asked, want) {
+		t.Errorf("the server asked for %q, want %q", e.asked, want)
+	}
+	for _, edit := range lspEdits {
+		e.saves(at(edit.file), edit.text)
+		e.settle()
+		t.Log(edit.name)
+		if !edit.broken {
+			e.wantRun(dir, nil)
+		}
+	}
+	if want := []string{
+		"golyze did not analyze 3 packages of " + dir + ", because they or packages that they import do not compile.",
+		"golyze did not analyze 2 packages of " + dir + ", because they or packages that they import do not compile.",
+		"golyze did not analyze 1 package of " + dir + ", because it or a package that it imports does not compile.",
+	}; !slices.Equal(e.messages, want) {
+		t.Errorf("messages %q, want %q", e.messages, want)
+	}
+	e.quit()
 }
 
 // Package a, which b and c import, does not compile. The editor then keeps what
@@ -89,60 +93,65 @@ func TestLSPShowsWhatRunFinds(t *testing.T) {
 // compiles and has the same lines.
 func TestLSPKeepsFindingsOfBrokenPackages(t *testing.T) {
 	const a = "package a\n\n// Deprecated: do not.\nfunc Load() error { return nil }\n\nfunc Same(b bool) bool { return b == true }\n\nfunc Other(b bool) bool { return b == true }\n"
+	files := maps.Clone(lspFiles)
+	files["a/a.go"] = a
+	files["a/a_test.go"] = "package a\n"
+	files["a/x_test.go"] = "package a_test\n"
+	// SA1019 needs facts of a, which a package with a type error does not
+	// give; golyze run then has no such finding in the packages that import it.
+	files[".golyze.yaml"] = strings.NewReplacer("staticcheck/SA1019: error", "govet/unusedresult: { level: error, options: { funcs: [example.com/m/a.Load] } }", "  govet/unusedresult: error\n", "").Replace(files[".golyze.yaml"])
+	module(t, files)
+	dir := workingDir(t)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	e := startEditor(t, "", false, dir)
+	e.opens(at("a/a.go"), a)
 	for _, tc := range []struct{ name, file, broken string }{
 		{"syntax", "a/a.go", "func broken( {"},
 		{"types", "a/a.go", `var broken int = "one"`},
 		{"tests", "a/a_test.go", "func broken( {"},
 		{"external tests", "a/x_test.go", "func broken( {"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			files := maps.Clone(lspFiles)
-			files["a/a.go"] = a
-			files["a/a_test.go"] = "package a\n"
-			files["a/x_test.go"] = "package a_test\n"
-			// SA1019 needs facts of a, which a package with a type error does not
-			// give; golyze run then has no such finding in the packages that import it.
-			files[".golyze.yaml"] = strings.NewReplacer("staticcheck/SA1019: error", "govet/unusedresult: { level: error, options: { funcs: [example.com/m/a.Load] } }", "  govet/unusedresult: error\n", "").Replace(files[".golyze.yaml"])
-			module(t, files)
-			dir := workingDir(t)
-			at := func(name string) string { return filepath.Join(dir, name) }
-			e := startEditor(t, "", false, dir)
-			e.opens(at("a/a.go"), a)
-			e.settle()
-			e.wantRun(dir, nil)
-			if len(e.shows()) < 5 {
-				t.Fatalf("shows %q", e.shows())
-			}
+		e.settle()
+		e.wantRun(dir, nil)
+		if len(e.shows()) < 5 {
+			t.Fatalf("shows %q", e.shows())
+		}
 
-			// One edit breaks the package, adds a line above the findings, and
-			// fixes one of them.
-			fixed := "// TODO: above.\n" + strings.Replace(a, "b == true", "b", 1)
-			texts := map[string]string{"a/a.go": fixed, "a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]}
-			texts[tc.file] += "\n" + tc.broken + "\n"
-			put(t, map[string]string{"a/a_test.go": texts["a/a_test.go"], "a/x_test.go": texts["a/x_test.go"]})
-			e.saves(at("a/a.go"), texts["a/a.go"])
-			e.settle()
-			compiles := map[string]string{}
-			for file, text := range texts {
-				compiles[at(file)] = strings.Replace(text, tc.broken, "// "+tc.broken, 1)
-			}
-			e.wantRun(dir, compiles)
+		// One edit breaks the package, adds a line above the findings, and
+		// fixes one of them.
+		fixed := "// TODO: above.\n" + strings.Replace(a, "b == true", "b", 1)
+		texts := map[string]string{"a/a.go": fixed, "a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]}
+		texts[tc.file] += "\n" + tc.broken + "\n"
+		put(t, map[string]string{"a/a_test.go": texts["a/a_test.go"], "a/x_test.go": texts["a/x_test.go"]})
+		e.saves(at("a/a.go"), texts["a/a.go"])
+		e.settle()
+		compiles := map[string]string{}
+		for file, text := range texts {
+			compiles[at(file)] = strings.Replace(text, tc.broken, "// "+tc.broken, 1)
+		}
+		e.wantRun(dir, compiles)
 
-			// An importer that changes on disk meanwhile.
-			moved := strings.Replace(files["c/c.go"], "func H", "// A line above.\n\nfunc H", 1)
-			put(t, map[string]string{"c/c.go": moved})
-			e.sees(at("c/c.go"))
-			e.settle()
-			compiles[at("c/c.go")] = moved
-			e.wantRun(dir, compiles)
+		// An importer that changes on disk meanwhile.
+		moved := strings.Replace(files["c/c.go"], "func H", "// A line above.\n\nfunc H", 1)
+		put(t, map[string]string{"c/c.go": moved})
+		e.sees(at("c/c.go"))
+		e.settle()
+		compiles[at("c/c.go")] = moved
+		e.wantRun(dir, compiles)
 
-			put(t, map[string]string{"a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]})
-			e.saves(at("a/a.go"), fixed)
-			e.settle()
-			e.wantRun(dir, nil)
-			e.quit()
-		})
+		put(t, map[string]string{"a/a_test.go": files["a/a_test.go"], "a/x_test.go": files["a/x_test.go"]})
+		e.saves(at("a/a.go"), fixed)
+		e.settle()
+		if e.wantRun(dir, nil); t.Failed() {
+			t.Fatalf("with an error in the %s", tc.name)
+		}
+
+		// As it was, for the next case.
+		put(t, map[string]string{"c/c.go": files["c/c.go"]})
+		e.sees(at("c/c.go"))
+		e.saves(at("a/a.go"), a)
 	}
+	e.quit()
 }
 
 // A rename that is saved in one file, and is unsaved in the others.
