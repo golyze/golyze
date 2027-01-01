@@ -51,9 +51,15 @@ func run(args ...string) (code int, stdout, stderr string) {
 		code, stdout, stderr = runAsGolyze(args)
 		return code, summarized(stdout), summarized(stderr)
 	}
+	code, stdout, stderr = runUnfiltered(args...)
+	return code, summarized(stdout), summarized(stderr)
+}
+
+// runUnfiltered is for a test of what run leaves out, as the lines of a slow run.
+func runUnfiltered(args ...string) (code int, stdout, stderr string) {
 	var out, errs bytes.Buffer
 	code = Main(args, &out, &errs)
-	return code, summarized(out.String()), summarized(errs.String())
+	return code, out.String(), errs.String()
 }
 
 func TestUnknownFlagAfterAnArgument(t *testing.T) {
