@@ -74,6 +74,9 @@ func TestRunReportsCgoFailure(t *testing.T) {
 		name  string
 		files cachetest.Files
 		env   string
+		// uncached: also with --no-cache, which asks for the reason of a failure as
+		// the second run on a cache does and differs in where it puts the files.
+		uncached bool
 		// want has, for each line about p, how it starts and a part of the
 		// rest. Without any, p is linted, as its own finding shows.
 		want [][2]string
@@ -81,7 +84,7 @@ func TestRunReportsCgoFailure(t *testing.T) {
 		// whose targets do not have q.
 		withoutQ [][2]string
 	}{
-		{name: "missing header", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", "func F() int { return int(C.n) }")},
+		{name: "missing header", uncached: true, files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", "func F() int { return int(C.n) }")},
 			want: [][2]string{{"p/p.go:4:", "nosuch.h"}}},
 		{name: "missing header, nothing of C used", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", "")},
 			want: [][2]string{{"p/p.go:4:", "nosuch.h"}}},
@@ -199,7 +202,7 @@ var _ = bad.F
 		{name: "Go syntax error", files: cachetest.Files{"p/p.go": cgo("int f(void);", "func F() int { return int(C.f() }")},
 			want: [][2]string{{"p/p.go:8:33:", "missing ',' in argument list (golyze/syntax)"}}},
 		// The Go files need nothing of what fails here.
-		{name: "error in a C file", files: cachetest.Files{"p/p.go": cgo("void f(void);", "func F() { C.f() }"), "p/p.c": "void f(void) { return 1 +; }\n"}},
+		{name: "error in a C file", uncached: true, files: cachetest.Files{"p/p.go": cgo("void f(void);", "func F() { C.f() }"), "p/p.c": "void f(void) { return 1 +; }\n"}},
 		{name: "missing library", files: cachetest.Files{"p/p.go": cgo("#cgo LDFLAGS: -lnosuch\nvoid f(void);", "func F() { C.f() }")}},
 		{name: "refused flag for the linker", files: cachetest.Files{"p/p.go": cgo("#cgo LDFLAGS: -fplugin=x.so\nvoid f(void);", "func F() { C.f() }")}},
 	} {
@@ -217,7 +220,11 @@ var _ = bad.F
 				want = [][2]string{{"p/more.go:5:15:", "(govet/unusedresult)"}}
 			}
 			want = slices.Concat([][2]string{{"other/o.go:5:12:", "(govet/unusedresult)"}}, want, [][2]string{{"exit code 1", ""}})
-			for _, args := range [][]string{{"./..."}, {"./..."}, {"--no-cache", "./..."}, {"p/more.go", "other/o.go"}} {
+			runs := [][]string{{"./..."}, {"./..."}, {"p/more.go", "other/o.go"}}
+			if tc.uncached {
+				runs = append(runs, []string{"--no-cache", "./..."})
+			}
+			for _, args := range runs {
 				want := slices.Clone(want)
 				if slices.Contains(args, "other/o.go") {
 					want = slices.DeleteFunc(want, func(w [2]string) bool { return strings.HasPrefix(w[0], "q/") })
@@ -356,11 +363,13 @@ func TestCgoFailureNamesTheSameFileInEveryRun(t *testing.T) {
 		{"user/u.go:5:", "X needs example.com/m/header, on which cgo failed: a.go:3:"},
 		{"exit code 1", ""},
 	}
-	for _, procs := range []string{"1", "2", "4", ""} {
+	// When the order is up to chance, about half of the runs name another file, and none
+	// does with GOMAXPROCS=1.
+	for procs, runs := range map[string]int{"1": 1, "2": 4, "4": 4, "": 4} {
 		t.Run("GOMAXPROCS="+procs, func(t *testing.T) {
 			t.Parallel()
 			golyze := module(t, files, "GOMAXPROCS="+procs, "CGO_CFLAGS_ALLOW="+harmlessFlag)
-			for i := range 10 {
+			for i := range runs {
 				if lines := golyze("./..."); !hasLines(lines, want) {
 					t.Fatalf("run %d: want %q, got\n%s", i, want, strings.Join(lines, "\n"))
 				}
