@@ -2,15 +2,18 @@ package cli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
+	"go/ast"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/cachetest"
+	"github.com/golyze/golyze/internal/load"
 )
 
 // wantFiles compares files with their expected text, and checks that nothing
@@ -114,15 +117,7 @@ func TestRunFixImportsOnce(t *testing.T) {
 }
 
 // errorfRules replace fmt.Errorf by errors.New and leave the imports to golyze.
-const errorfRules = `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-var Analyzers = []*analysis.Analyzer{{Name: "errorf", Doc: "errorf", Run: func(pass *analysis.Pass) (any, error) {
+var errorfRules = compiledRules(&analysis.Analyzer{Name: "errorf", Doc: "errorf", Run: func(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if s, ok := n.(*ast.SelectorExpr); ok && s.Sel.Name == "Errorf" {
@@ -134,8 +129,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "errorf", Doc: "errorf", Run: func(p
 		})
 	}
 	return nil, nil
-}}}
-`
+}})
 
 const anyFixed = "package m\n\nfunc F(x any) {}\n"
 
@@ -309,20 +303,13 @@ func TestRunFixPasses(t *testing.T) {
 	}
 }
 
+var undoingRules = compiledRules(replaces("r", "Println", "Print"), replaces("api", "Old", "New"), replaces("back", "New", "Old"))
+
 // A rule that renames Old to New and one that renames it back want the
 // opposite of each other.
 func TestRunFixesThatUndoEachOther(t *testing.T) {
 	textFormat(t)
-	bin := goRuleModule(t, strings.Replace(fixRules, "rename(\"api\", \"Old\", \"New\"),", "rename(\"api\", \"Old\", \"New\"),\n\trename(\"back\", \"New\", \"Old\"),", 1))
-	golyze := func(args ...string) (string, string) {
-		var stdout, stderr strings.Builder
-		cmd := exec.Command(bin, append([]string{"run"}, args...)...)
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); cmd.ProcessState.ExitCode() != 1 {
-			t.Errorf("%q: %v", args, err)
-		}
-		return summarized(stdout.String()), summarized(stderr.String())
-	}
+	goRuleModule(t, undoingRules)
 	const src = "package main\n\nfunc Old() {}\n\nfunc main() {}\n"
 	const left = "main.go:3:6: use New (local/api)\n"
 	const stderr = "golyze: the fixes of local/api and local/back in main.go undo each other: change the code by hand at line 3\n"
@@ -330,14 +317,8 @@ func TestRunFixesThatUndoEachOther(t *testing.T) {
 		".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n  local/back: { level: error, fix: safe }\n",
 		"main.go":      src,
 	})
-	for _, args := range [][]string{{"--fix"}, {"--fix", "--diff"}} {
-		want := left
-		if len(args) > 1 {
-			want = ""
-		}
-		if out, errs := golyze(args...); out != want || errs != stderr {
-			t.Errorf("%q:\n%swant\n%sstderr: %s", args, out, want, errs)
-		}
+	for args, want := range map[string]string{"--fix": left, "--fix --diff": ""} {
+		wantFixRun(t, args, 1, want, stderr)
 		wantFiles(t, map[string]string{"main.go": src})
 	}
 
@@ -347,9 +328,7 @@ func TestRunFixesThatUndoEachOther(t *testing.T) {
 	line5 := strings.NewReplacer("line 3", "line 5").Replace(stderr)
 	left5 := strings.Replace(left, ":3:6:", ":5:6:", 1)
 	for _, want := range []string{"main.go:7:19: fixed: use Print (local/r)\n" + left5, left5} {
-		if out, errs := golyze("--fix"); out != want || errs != line5 {
-			t.Errorf("\n%swant\n%sstderr: %s", out, want, errs)
-		}
+		wantFixRun(t, "--fix", 1, want, line5)
 		wantFiles(t, map[string]string{"main.go": fixed})
 	}
 }
@@ -399,11 +378,13 @@ func TestRunFixSuppressions(t *testing.T) {
 	wantFiles(t, map[string]string{"end/a.go": unsafe})
 }
 
+var suppressingRules = compiledRules(replaces("r", "Println", "Print"), replaces("api", "Old", "New //golyze:ignore local/r"))
+
 // A fix of a Go rule can write a suppression, which then needs a reason like any
 // other.
 func TestRunFixThatAddsASuppression(t *testing.T) {
 	textFormat(t)
-	bin := goRuleModule(t, strings.Replace(fixRules, `"Old", "New"`, `"Old", "New //golyze:ignore local/r"`, 1))
+	bin := goRuleModule(t, suppressingRules)
 	const src = "package main\n\nconst (\n\tZero = iota\n\tOld\n)\n\nvar x = Old\n\nfunc main() { _ = x }\n"
 	put(t, map[string]string{
 		".golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",
@@ -417,19 +398,7 @@ func TestRunFixThatAddsASuppression(t *testing.T) {
 	wantFiles(t, map[string]string{"main.go": strings.Replace(want, "\tNew ", "\tNew  ", 1)}) // as gofmt does
 }
 
-// The fix makes one group of the declarations, and the comment would hide what
-// is wrong with the others.
-func TestRunFixThatWidensASuppression(t *testing.T) {
-	textFormat(t)
-	bin := goRuleModule(t, `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-var Analyzers = []*analysis.Analyzer{{Name: "group", Doc: "group", Run: func(pass *analysis.Pass) (any, error) {
+var groupRules = compiledRules(&analysis.Analyzer{Name: "group", Doc: "group", Run: func(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
@@ -446,8 +415,13 @@ var Analyzers = []*analysis.Analyzer{{Name: "group", Doc: "group", Run: func(pas
 		}
 	}
 	return nil, nil
-}}}
-`)
+}})
+
+// The fix makes one group of the declarations, and the comment would hide what
+// is wrong with the others.
+func TestRunFixThatWidensASuppression(t *testing.T) {
+	textFormat(t)
+	bin := goRuleModule(t, groupRules)
 	const src = "package main\n\nfunc main() {\n\t//golyze:ignore modernize/any it is old\n\tvar a interface{}\n\tvar b int\n\tvar c interface{}\n\n\tprintln(a, b, c)\n}\n"
 	put(t, map[string]string{
 		".golyze.yaml": "rules:\n  modernize/any: { level: error, fix: suggestion }\n  local/group: { level: error, fix: safe }\n",
@@ -491,19 +465,8 @@ func TestRunFixKeepsSuppressionsWithoutADependency(t *testing.T) {
 	wantFiles(t, map[string]string{"use/u.go": use, "far/f.go": strings.Replace(far, " //golyze:ignore govet/unusedresult", "", 1)})
 }
 
-// golyze would not report the suppression that such a fix adds to a file that
-// was not named.
-func TestRunFixOfAFileThatWasNotNamed(t *testing.T) {
-	textFormat(t)
-	bin := goRuleModule(t, `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-func rename(pass *analysis.Pass) (any, error) {
+// renameAll has one finding for a package, whose fix edits all of its files.
+func renameAll(pass *analysis.Pass) (any, error) {
 	var edits []analysis.TextEdit
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -519,11 +482,13 @@ func rename(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-var Analyzers = []*analysis.Analyzer{
-	{Name: "r", Doc: "r", Run: func(*analysis.Pass) (any, error) { return nil, nil }},
-	{Name: "api", Doc: "api", Run: rename},
-}
-`)
+var wholeRules = compiledRules(replaces("r", "Println", "Print"), &analysis.Analyzer{Name: "api", Doc: "api", Run: renameAll})
+
+// golyze would not report the suppression that such a fix adds to a file that
+// was not named.
+func TestRunFixOfAFileThatWasNotNamed(t *testing.T) {
+	textFormat(t)
+	bin := goRuleModule(t, wholeRules)
 	ownGit(t)
 	git(t, "init", "-q")
 	put(t, map[string]string{
@@ -548,24 +513,9 @@ var Analyzers = []*analysis.Analyzer{
 	}
 }
 
-// While other fixes are tried, the file is in a directory where local/here finds
-// nothing.
-func TestRunFixKeepsSuppressions(t *testing.T) {
-	textFormat(t)
-	bin := goRuleModule(t, `package rules
-
-import (
-	"go/ast"
-	"os"
-	"path/filepath"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-var Analyzers = []*analysis.Analyzer{{Name: "here", Doc: "here", Run: func(pass *analysis.Pass) (any, error) {
+var hereRules = compiledRules(&analysis.Analyzer{Name: "here", Doc: "here", Run: func(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
-		dir := filepath.Dir(pass.Fset.File(f.Pos()).Name())
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+		if !load.IsModuleRoot(filepath.Dir(pass.Fset.File(f.Pos()).Name())) {
 			continue
 		}
 		for _, d := range f.Decls {
@@ -575,8 +525,13 @@ var Analyzers = []*analysis.Analyzer{{Name: "here", Doc: "here", Run: func(pass 
 		}
 	}
 	return nil, nil
-}}}
-`)
+}})
+
+// While other fixes are tried, the file is in a directory where local/here finds
+// nothing.
+func TestRunFixKeepsSuppressions(t *testing.T) {
+	textFormat(t)
+	bin := goRuleModule(t, hereRules)
 	const src = "package main\n\n//golyze:ignore local/here it is documented\n// F does it.\nfunc F(x interface{}) {} //golyze:ignore modernize/minmax\n\nfunc main() {}\n"
 	put(t, map[string]string{
 		".golyze.yaml": "rules:\n  local/here: error\n  modernize/any: error\n  modernize/minmax: warning\n  golyze/unused-suppression: error\n",
@@ -830,16 +785,8 @@ func TestRunFixChangedWithABaseline(t *testing.T) {
 	}
 }
 
-// fixRules are Go rules whose fixes replace an identifier by another.
-const fixRules = `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-func rename(name, from, to string) *analysis.Analyzer {
+// replaces is a rule whose fixes replace an identifier by another.
+func replaces(name, from, to string) *analysis.Analyzer {
 	return &analysis.Analyzer{Name: name, Doc: name, Run: func(pass *analysis.Pass) (any, error) {
 		for _, f := range pass.Files {
 			ast.Inspect(f, func(n ast.Node) bool {
@@ -886,14 +833,14 @@ func advise(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-var Analyzers = []*analysis.Analyzer{
-	rename("r", "Println", "Print"),
-	rename("broken", "Fatal", "Nope"),
-	rename("api", "Old", "New"),
-	{Name: "advised", Doc: "advised", Run: advise},
-	{Name: "unwrap", Doc: "unwrap", Run: unwrap},
-}
-`
+// fixRules are Go rules whose fixes replace code by other code.
+var fixRules = compiledRules(
+	replaces("r", "Println", "Print"),
+	replaces("broken", "Fatal", "Nope"),
+	replaces("api", "Old", "New"),
+	&analysis.Analyzer{Name: "advised", Doc: "advised", Run: advise},
+	&analysis.Analyzer{Name: "unwrap", Doc: "unwrap", Run: unwrap},
+)
 
 func TestRunFixWithGoRules(t *testing.T) {
 	textFormat(t)
@@ -988,13 +935,6 @@ func TestRunFixWithGoRules(t *testing.T) {
 func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	textFormat(t)
 	bin := goRuleModule(t, fixRules)
-	read := func(name string) string {
-		text, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(text)
-	}
 	const lib = "package lib\n\nfunc Old() {}\n"
 	const use = "package b\n\nimport \"example.com/m/lib\"\n\nfunc G() { lib.Old() }\n"
 	const twice = "package b\n\nimport \"log\"\n\nfunc F() {\n\twrap(func() {\n\t\tlog.Println(\"x\")\n\t})()\n}\n\nfunc wrap(f func()) func() { return f }\n"
@@ -1003,10 +943,8 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		"lib/lib.go":   lib,
 		"b/.golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n" +
 			"  golyze/unused-suppression: error\n",
-		"b/.golyze/rules/go.mod":   strings.Replace(read(".golyze/rules/go.mod"), "example.com/m/rules", "example.com/m/b/rules", 1),
-		"b/.golyze/rules/go.sum":   read(".golyze/rules/go.sum"),
-		"b/.golyze/rules/rules.go": fixRules,
-		"b/b.go":                   twice,
+		"b/" + rulesFile: fixRules,
+		"b/b.go":         twice,
 	})
 	fixed := strings.NewReplacer("Println", "Print", "wrap(func() {", "func() {", "})()", "}()").Replace(twice)
 	for _, tc := range []struct {
@@ -1034,15 +972,13 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	}
 
 	// The golyze that lints top does not type-check two, which one uses only
-	// in the body of a function. The rules of the other print, and read to the
-	// end of the input, before its command starts.
+	// in the body of a function.
 	const anyRule = "  modernize/any: error\n"
 	put(t, map[string]string{
 		".golyze.yaml":   "rules:\n" + anyRule,
 		"b/.golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  staticcheck/S1025: { level: error, fix: safe }\n" + anyRule,
-		"b/.golyze/rules/rules.go": strings.NewReplacer("\"go/ast\"\n", "\"go/ast\"\n\t\"io\"\n\t\"os\"\n",
-			"var Analyzers = ", "var (\n\t_, _ = os.Stdout.WriteString(\"printed\\n\")\n\t_, _ = io.ReadAll(os.Stdin)\n)\n\nvar Analyzers = ").Replace(fixRules),
-		"b/b.go": "package b\n", "b/a.go": "package b\n",
+		"b/" + rulesFile: fixRules + readsInput,
+		"b/b.go":         "package b\n", "b/a.go": "package b\n",
 	})
 	const top = "package top\n\nimport \"example.com/m/b/one\"\n\nfunc G(x interface{}) string { return one.G(x) }\n"
 	const one = "package one\n\nimport \"example.com/m/b/two\"\n\nfunc G(x interface{}) string { return two.G(\"a\") }\n"
@@ -1064,7 +1000,8 @@ func TestRunFixWithGoRulesOfSeveralConfigurations(t *testing.T) {
 }
 
 // One of the fixes of a rule does not type-check, and the code of another one is
-// the same but for its types.
+// the same but for its types. This test has golyze built with its rule, so that one
+// does for --fix.
 func TestRunFixLeavesOutOneFix(t *testing.T) {
 	textFormat(t)
 	bin := goRuleModule(t, `package rules
@@ -1111,35 +1048,13 @@ var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
 // also when an earlier run left that package in the cache.
 func TestRunFixNamesTheErrorOfAnotherPackage(t *testing.T) {
 	textFormat(t)
-	bin := goRuleModule(t, `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-func rename(pass *analysis.Pass) (any, error) {
-	for _, f := range pass.Files {
-		for _, d := range f.Decls {
-			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "Old" {
-				pass.Report(analysis.Diagnostic{Pos: fn.Name.Pos(), Message: "rename", SuggestedFixes: []analysis.SuggestedFix{{TextEdits: []analysis.TextEdit{
-					{Pos: fn.Name.Pos(), End: fn.Name.End(), NewText: []byte("New")},
-				}}}})
-			}
-		}
-	}
-	return nil, nil
-}
-
-var Analyzers = []*analysis.Analyzer{{Name: "rename", Doc: "rename", Run: rename}}
-`)
+	bin := goRuleModule(t, fixRules)
 	put(t, map[string]string{
-		"main.go":      "package main\n\nimport \"example.com/m/p\"\n\nfunc main() { p.Old() }\n",
+		"main.go":      "// Code generated by hand. DO NOT EDIT.\n\npackage main\n\nimport \"example.com/m/p\"\n\nfunc main() { p.Old() }\n",
 		"p/p.go":       "package p\n\nfunc Old() {}\n",
-		".golyze.yaml": "rules:\n  local/rename: { level: error, fix: safe }\n",
+		".golyze.yaml": "rules:\n  local/api: { level: error, fix: safe }\n",
 	})
-	const want = "golyze: the fixes of local/rename in example.com/m/p are left out: the code does not type-check with them (main.go:5 with the fixes: undefined: p.Old)\n"
+	const want = "golyze: the fixes of local/api in example.com/m/p are left out: the code does not type-check with them (main.go:7 with the fixes: undefined: p.Old)\n"
 	for range 2 {
 		out, _ := exec.Command(bin, "run", "--fix").CombinedOutput()
 		if !strings.HasPrefix(cachetest.Untimed(string(out)), want) {
@@ -1241,18 +1156,7 @@ func TestRunFixRecorded(t *testing.T) {
 // is recorded for it something to fix, while others in the file still are.
 func TestRunFixRenamesInABaseline(t *testing.T) {
 	textFormat(t)
-	// The rules read to the end of the input before the command starts.
-	bin := goRuleModule(t, strings.NewReplacer("\"go/ast\"\n", "\"go/ast\"\n\t\"io\"\n\t\"os\"\n",
-		"var Analyzers = ", "var _, _ = io.ReadAll(os.Stdin)\n\nvar Analyzers = ").Replace(fixRules))
-	golyze := func(args ...string) (int, string) {
-		out, err := exec.Command(bin, args...).CombinedOutput()
-		if ee := (*exec.ExitError)(nil); err != nil && !errors.As(err, &ee) {
-			t.Fatal(err)
-		} else if ee != nil {
-			return ee.ExitCode(), summarized(string(out))
-		}
-		return 0, summarized(string(out))
-	}
+	bin := goRuleModule(t, fixRules+readsInput)
 	const old = "package main\n\nimport \"log\"\n\nfunc Old() { log.Println(\"x\") }\n\nfunc wrap(f func()) func() { return f }\n"
 	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n", "main.go": old + "\nfunc main() {}\n"})
 	updateWith(t, bin, "local/r: 1 more\n"+matches)
@@ -1261,7 +1165,7 @@ func TestRunFixRenamesInABaseline(t *testing.T) {
 		".golyze.yaml": "rules:\n  local/r: { level: error, fix: safe }\n  local/unwrap: { level: error, fix: safe }\n  local/api: { level: error, fix: safe }\n",
 		"main.go":      old + "\nfunc main() { wrap(func() { log.Println(\"x\") })() }\n",
 	})
-	if code, out := golyze("run", "--fix"); code != 1 || strings.Count(out, ": fixed: ") != 3 || !strings.Contains(out, "\nmain.go:5:18: use Print (local/r)\n") {
+	if code, out, _ := run("run", "--fix"); code != 1 || strings.Count(out, ": fixed: ") != 3 || !strings.Contains(out, "\nmain.go:5:18: use Print (local/r)\n") {
 		t.Errorf("exit %d\n%s", code, out)
 	}
 	wantFiles(t, map[string]string{"main.go": strings.Replace(old, "Old", "New", 1) + "\nfunc main() { func() { log.Print(\"x\") }() }\n"})

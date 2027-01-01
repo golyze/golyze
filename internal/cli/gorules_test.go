@@ -16,14 +16,24 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // goRuleModule makes a module with the Go rule local/r the working directory
-// and returns a golyze to run there. Delegation replaces the process, so it
-// cannot be tested through Main.
+// and returns a golyze to run there, or the stand-in for it. Delegation replaces
+// the process, so it cannot be tested through Main.
 func goRuleModule(t *testing.T, rules string) string {
 	t.Helper()
+	if standsIn(rules) {
+		module(t, goRuleFiles(t, rules))
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return exe
+	}
 	if testing.Short() {
 		t.Skip("builds golyze")
 	}
@@ -478,22 +488,12 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 
 // A finding of a Go rule at warning fails the run that denies warnings.
 func TestDenyWarningsWithGoRules(t *testing.T) {
-	bin := goRuleModule(t, `package rules
-
-import "golang.org/x/tools/go/analysis"
-
-var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
-	pass.Reportf(pass.Files[0].Name.Pos(), "found")
-	return nil, nil
-}}}
-`)
-	if err := os.WriteFile(".golyze.yaml", []byte("rules:\n  local/r: warning\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	bin := goRuleModule(t, noCalls("r", "println"))
+	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: warning\n", "main.go": "package main\n\nfunc main() { println() }\n"})
 	for code, args := range [][]string{{"run"}, {"run", "--deny-warnings"}} {
 		cmd := exec.Command(bin, append(args, "--format", "text")...)
 		out, err := cmd.CombinedOutput()
-		if cmd.ProcessState.ExitCode() != code || !strings.Contains(string(out), "found (local/r)") {
+		if cmd.ProcessState.ExitCode() != code || !strings.Contains(string(out), "no println (local/r)") {
 			t.Errorf("%v: %v, exit %d, want %d:\n%s", args, err, cmd.ProcessState.ExitCode(), code, out)
 		}
 	}
@@ -517,26 +517,23 @@ var Analyzers = []*analysis.Analyzer{nil}
 	}
 }
 
-// A finding that golyze cannot show fails the run, unless the configuration
-// drops the rule's findings there anyway.
-func TestGoRuleFindingThatCannotBeShown(t *testing.T) {
-	bin := goRuleModule(t, `package rules
-
-import "golang.org/x/tools/go/analysis"
-
-var Analyzers = []*analysis.Analyzer{
-	{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+var unshownRules = compiledRules(
+	&analysis.Analyzer{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
 		pass.Report(analysis.Diagnostic{Message: "about the package"})
 		return nil, nil
 	}},
-	{Name: "txt", Doc: "txt", Run: func(pass *analysis.Pass) (any, error) {
+	&analysis.Analyzer{Name: "txt", Doc: "txt", Run: func(pass *analysis.Pass) (any, error) {
 		f := pass.Fset.AddFile("notes.txt", -1, 1)
 		pass.Reportf(f.Pos(0), "in a text file")
 		pass.Reportf(pass.Files[0].Name.Pos(), "in a Go file")
 		return nil, nil
 	}},
-}
-`)
+)
+
+// A finding that golyze cannot show fails the run, unless the configuration
+// drops the rule's findings there anyway.
+func TestGoRuleFindingThatCannotBeShown(t *testing.T) {
+	bin := goRuleModule(t, unshownRules)
 	const rules = "rules:\n  local/r: error\n  local/txt: error\n"
 	lint := func(config string, code int, wants ...string) {
 		t.Helper()
@@ -578,27 +575,24 @@ var Analyzers = []*analysis.Analyzer{
 	lint(rules+"overrides:\n  - files: [main.go, \"*.txt\"]\n    rules:\n      local/r: off\n      local/txt: off\n", 0)
 }
 
-// golyze run says nothing of such a finding at shadow, so the commands that
-// judge a rule do, and go on with the others.
-func TestJudgingAGoRuleWithFindingsThatCannotBeShown(t *testing.T) {
-	bin := goRuleModule(t, `package rules
-
-import "golang.org/x/tools/go/analysis"
-
-var Analyzers = []*analysis.Analyzer{
-	{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+var partlyShownRules = compiledRules(
+	&analysis.Analyzer{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
 		pass.Report(analysis.Diagnostic{Message: "about the package"})
 		if pass.Pkg.Name() == "main" {
 			pass.Reportf(pass.Files[0].Name.Pos(), "in a Go file")
 		}
 		return nil, nil
 	}},
-	{Name: "ok", Doc: "ok", Run: func(pass *analysis.Pass) (any, error) {
+	&analysis.Analyzer{Name: "ok", Doc: "ok", Run: func(pass *analysis.Pass) (any, error) {
 		pass.Reportf(pass.Files[0].Name.Pos(), "fine")
 		return nil, nil
 	}},
-}
-`)
+)
+
+// golyze run says nothing of such a finding at shadow, so the commands that
+// judge a rule do, and go on with the others.
+func TestJudgingAGoRuleWithFindingsThatCannotBeShown(t *testing.T) {
+	bin := goRuleModule(t, partlyShownRules)
 	put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: shadow\n  local/ok: shadow\n", "a/a.go": "package a\n"})
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	run := func(args ...string) (stdout, stderr string) {
@@ -633,25 +627,22 @@ var Analyzers = []*analysis.Analyzer{
 	}
 }
 
-// cgo's copies in the build cache have no .go suffix. A finding there is in
-// generated code, and does not fail the run.
-func TestGoRuleFindingInCgoOutput(t *testing.T) {
-	if out, err := exec.Command("go", "env", "CGO_ENABLED").Output(); err != nil || strings.TrimSpace(string(out)) != "1" {
-		t.Skip("needs cgo")
-	}
-	bin := goRuleModule(t, `package rules
-
-import "golang.org/x/tools/go/analysis"
-
-var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+var declarationRules = compiledRules(&analysis.Analyzer{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
 	for _, f := range pass.Files {
 		for _, d := range f.Decls {
 			pass.Reportf(d.Pos(), "a declaration")
 		}
 	}
 	return nil, nil
-}}}
-`)
+}})
+
+// cgo's copies in the build cache have no .go suffix. A finding there is in
+// generated code, and does not fail the run.
+func TestGoRuleFindingInCgoOutput(t *testing.T) {
+	if out, err := exec.Command("go", "env", "CGO_ENABLED").Output(); err != nil || strings.TrimSpace(string(out)) != "1" {
+		t.Skip("needs cgo")
+	}
+	bin := goRuleModule(t, declarationRules)
 	// A flag that golyze does not pass to cgo itself, so that the go command
 	// does.
 	put(t, map[string]string{"main.go": "package main\n\n// #cgo CFLAGS: -ftrapping-math\nimport \"C\"\n\nfunc main() {}\n"})

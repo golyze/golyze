@@ -133,29 +133,7 @@ func TestRunFixDiffChanged(t *testing.T) {
 
 // The rule of issue #81: safe only once .golyze.yaml says so.
 func TestFixDiffWithGoRules(t *testing.T) {
-	bin := goRuleModule(t, `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
-	for _, f := range pass.Files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && id.Name == "Println" {
-				pass.Report(analysis.Diagnostic{Pos: id.Pos(), Message: "use log.Print", SuggestedFixes: []analysis.SuggestedFix{{
-					Message:   "use log.Print",
-					TextEdits: []analysis.TextEdit{{Pos: id.Pos(), End: id.End(), NewText: []byte("Print")}},
-				}}})
-			}
-			return true
-		})
-	}
-	return nil, nil
-}}}
-`)
+	bin := goRuleModule(t, fixRules)
 	put(t, map[string]string{"main.go": "package main\n\nimport \"log\"\n\nfunc main() { log.Println(\"x\") }\n"})
 	for _, tc := range []struct {
 		rule, flag string
