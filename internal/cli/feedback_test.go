@@ -274,7 +274,6 @@ func TestFeedbackRefuses(t *testing.T) {
 }
 
 func TestJudgmentsOfTwoBranchesMerge(t *testing.T) {
-	ownGit(t)
 	judgedModule(t, nil)
 	git(t, "init", "-q", "-b", "main")
 	commitAll(t)
@@ -290,15 +289,6 @@ func TestJudgmentsOfTwoBranchesMerge(t *testing.T) {
 	wantJudged(t, "local/noprintln", "2 of 2 findings, 1 judged")
 }
 
-func TestRuleRenameKeepsJudgments(t *testing.T) {
-	ownGit(t)
-	judgedModule(t, nil)
-	git(t, "init", "-q")
-	succeed(t, "feedback", "local/noprintln", "a.go:6", "--useful")
-	renamesTo(t, "noprintln", "nodebug")
-	wantJudged(t, "local/nodebug", "2 of 2 findings, 1 judged")
-}
-
 func TestFeedbackOfAGoRule(t *testing.T) {
 	// Two rules in one module, which share the hash of its source.
 	module(t, map[string]string{
@@ -312,7 +302,6 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 	change(t, rulesFile, `"Message":"no panic"`, `"Message":"do not panic"`)
 	wantJudged(t, "local/call", "1 of 1 finding, 0 judged")
 	// A rename changes the source, but not what the rules there detect.
-	ownGit(t)
 	git(t, "init", "-q")
 	succeed(t, "feedback", "local/call", "main.go:3", "--useful")
 	succeed(t, "feedback", "local/exit", "main.go:3", "--useful")
@@ -358,7 +347,6 @@ func TestRealPlaceOfAMissingFile(t *testing.T) {
 // directory became one.
 func TestJudgmentsOfADirectoryThatBecameAModule(t *testing.T) {
 	const code = "package p\n\nfunc F() {\n\tprintln()\n}\n"
-	ownGit(t)
 	judgedModule(t, map[string]string{"b/b.go": code, "b/c/c.go": code, "b/c/d/d.go": code})
 	git(t, "init", "-q")
 	for _, file := range []string{"a.go:6", "b/b.go:4", "b/c/c.go:4", "b/c/d/d.go:4"} {

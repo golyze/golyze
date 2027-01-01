@@ -181,10 +181,8 @@ func TestCacheRemoval(t *testing.T) {
 	}
 
 	// The binaries used last stay, and are not built again.
-	for _, text := range []string{"text 1", "text 2"} {
-		put(t, map[string]string{".golyze/rules/rules.go": goRule(text)})
-		lint(text)
-	}
+	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 1")})
+	lint("text 1")
 	bins := binaries(t, cacheDir)
 	if len(bins) != 2 {
 		t.Errorf("%d binaries are left, want 2", len(bins))
@@ -200,8 +198,8 @@ func TestCacheRemoval(t *testing.T) {
 		return at
 	}
 	before := built()
-	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 1")})
-	lint("text 1")
+	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 0")})
+	lint("text 0")
 	if !slices.Equal(binaries(t, cacheDir), bins) || !slices.Equal(built(), before) {
 		t.Error("going back to the text before built again")
 	}
@@ -213,8 +211,8 @@ func TestCacheRemoval(t *testing.T) {
 	if err != nil || len(results) == 0 {
 		t.Fatalf("no results: %v", err)
 	}
-	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 4")})
-	lint("text 4", "--no-cache")
+	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 2")})
+	lint("text 2", "--no-cache")
 	if got, _ := filepath.Glob(filepath.Join(cacheDir, "pkg", "*", "*")); !slices.Equal(got, results) {
 		t.Errorf("--no-cache left %d results of %d", len(got), len(results))
 	}
@@ -223,14 +221,14 @@ func TestCacheRemoval(t *testing.T) {
 	}
 
 	// Runs with it remove them, each for a moment, and cgo's output is made again.
-	lint("text 4")
+	lint("text 2")
 	for range 100 {
 		if fi, err := os.Stat("cache/golyze-trim.txt"); err != nil {
 			t.Fatal(err)
 		} else if fi.Size() == 0 {
 			break
 		}
-		lint("text 4")
+		lint("text 2")
 	}
 	if n := len(binaries(t, cacheDir)); n != 1 {
 		t.Errorf("%d binaries are left, want the one in use", n)
@@ -244,7 +242,7 @@ func TestCacheRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"main.go": "package main\n\nimport \"example.com/m/c\"\n\nfunc main() { println(c.M[1]) }\n"})
-	lint("text 4")
+	lint("text 2")
 }
 
 // Runs that remove each other's binaries report what they do without a cache.
@@ -339,8 +337,7 @@ func TestRemovalDuringRuns(t *testing.T) {
 	maps.Copy(files, rulesIn(t, "a", waits(callRule("print", "in a"))))
 	put(t, files)
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	put(t, map[string]string{"new.go": "package main\n\nfunc G() { println(2) }\n", "a/new.go": "package a\n\nfunc G() { print(2) }\n"})
 	waiting := t.TempDir()
 	t.Setenv("TEST_WAIT", waiting)

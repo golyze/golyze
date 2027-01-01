@@ -50,7 +50,7 @@ func F() {
 }
 `,
 	}
-	for _, c := range []struct {
+	for i, c := range []struct {
 		args  []string
 		setup func(t *testing.T)
 	}{
@@ -82,7 +82,11 @@ func F() {
 		if maps.Equal(before, want) {
 			t.Fatalf("golyze %q wrote nothing", c.args)
 		}
-		for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+		signals := []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP}
+		if i > 0 {
+			signals = signals[:1] // holdSignals holds the same ones for every command
+		}
+		for _, sig := range signals {
 			// golyze leaves it ignored as well, so nothing would be tested.
 			if ignoredAtStart[sig] {
 				t.Logf("%v: ignored, not sent", sig)

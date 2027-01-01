@@ -73,7 +73,7 @@ func asCommitted(t *testing.T, f func()) {
 	}
 	git(t, "init", "-q")
 	git(t, "add", "-A", "-f")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "all")
+	git(t, "commit", "-q", "--allow-empty", "-m", "all")
 	f()
 }
 
@@ -239,6 +239,8 @@ func TestBaselineChangesUnderACachedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRun(t, "no file", 1, a+p)
+	put(t, map[string]string{file: "\".:A@a.go\": 2\n"})
+	wantRun(t, "a file in a directory that was there", 1, p+"2 findings (2 in the baseline not shown)\n")
 	if err := os.RemoveAll(".golyze"); err != nil {
 		t.Fatal(err)
 	}

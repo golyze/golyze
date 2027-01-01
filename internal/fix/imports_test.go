@@ -10,6 +10,10 @@ import (
 	"testing"
 )
 
+// std checks each package of the standard library once for all tests, which takes most
+// of their time.
+var std = importer.ForCompiler(token.NewFileSet(), "source", nil)
+
 // typeErrors returns what go/types says about a file.
 func typeErrors(t *testing.T, src string) []TypeError {
 	t.Helper()
@@ -19,7 +23,7 @@ func typeErrors(t *testing.T, src string) []TypeError {
 		t.Fatal(err)
 	}
 	var out []TypeError
-	conf := types.Config{Importer: importer.ForCompiler(fset, "source", nil), Error: func(err error) {
+	conf := types.Config{Importer: std, Error: func(err error) {
 		e := err.(types.Error)
 		out = append(out, TypeError{fset.Position(e.Pos).Offset, e.Msg})
 	}}
@@ -70,7 +74,7 @@ func TestImports(t *testing.T) {
 			"package a\n\nimport \"errors\"\n\nvar _ = errors.New\n",
 		},
 		"every import of a group": {
-			"package a\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nvar a int\n",
+			"package a\n\nimport (\n\t\"fmt\" // for a\n\t\"os\"\n)\n\nvar a int\n",
 			"package a\n\nvar a int\n",
 		},
 		"a missing one without imports": {

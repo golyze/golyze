@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-var lspSequences = flag.Int("lsp-sequences", 2, "how many random sequences TestLSPSequences makes")
+var lspSequences = flag.Int("lsp-sequences", 3, "how many random sequences TestLSPSequences makes")
 
 // lspTexts are what each file can hold, or "" for no file. The module compiles with any
 // choice of them: for code that does not, golyze run shows less than an editor.
@@ -56,55 +56,81 @@ func TestLSPSequences(t *testing.T) {
 			}
 			module(t, files)
 			dir := workingDir(t)
+			at := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
+			// saved is the text on disk, or "" without the file.
+			saved := func(name string) string {
+				b, _ := os.ReadFile(at(name))
+				return string(b)
+			}
 			e := startEditor(t, "", false, dir)
 			open := map[string]string{} // the text in the editor, by path
 			var steps []string
-			for range 12 {
+			do := func(step, name, text string) {
+				path := at(name)
+				switch step {
+				case "close":
+					e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
+					delete(open, path)
+					delete(e.open, path)
+				case "edit":
+					e.edits(path, text)
+					open[path] = text
+				case "save":
+					e.saves(path, text)
+					open[path] = text
+				case "delete":
+					_ = os.Remove(path)
+					e.sees(path)
+				case "write":
+					put(t, map[string]string{name: text})
+					e.sees(path)
+				}
+				steps = append(steps, fmt.Sprintf("%s %s %d", step, name, slices.Index(lspTexts[name], text)))
+			}
+			compare := func() {
+				t.Helper()
+				e.settle()
+				if e.wantRun(dir, open); t.Failed() || len(e.messages) > 0 {
+					t.Fatalf("messages %q after %s", e.messages, strings.Join(steps, ", "))
+				}
+				steps = append(steps, "settle")
+			}
+			pick := func(names ...string) (name, text string) {
+				name = names[r.IntN(len(names))]
+				return name, lspTexts[name][r.IntN(len(lspTexts[name]))]
+			}
+			for round := range 6 {
 				for range 1 + r.IntN(3) {
-					name := names[r.IntN(len(names))]
-					path := filepath.Join(dir, filepath.FromSlash(name))
-					choice := r.IntN(len(lspTexts[name]))
-					text := lspTexts[name][choice]
-					_, isOpen := open[path]
-					step := ""
+					name, text := pick(names...)
+					_, isOpen := open[at(name)]
 					switch what := r.IntN(5); {
 					case what == 0 && isOpen:
-						step = "close"
-						e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
-						delete(open, path)
-						delete(e.open, path)
+						do("close", name, "")
 					case what <= 1 && text != "" && strings.HasSuffix(name, ".go"):
-						step = "edit"
-						e.edits(path, text)
-						open[path] = text
+						do("edit", name, text)
 					case what == 2 && text != "" && strings.HasSuffix(name, ".go"):
-						step = "save"
-						e.saves(path, text)
-						open[path] = text
-					case text == "" && !isOpen:
-						step = "delete"
-						_ = os.Remove(path)
-						e.sees(path)
+						do("save", name, text)
 					case text != "":
-						step = "write"
-						put(t, map[string]string{name: text})
-						e.sees(path)
-					default:
-						continue
+						do("write", name, text)
+					case !isOpen:
+						do("delete", name, text)
 					}
-					steps = append(steps, fmt.Sprintf("%s %s %d", step, name, choice))
 				}
+				unsaved, text := pick("a/a.go", "b/b.go", "c/c.go")
+				do("edit", unsaved, text)
 				// A change that is not saved waits for the next save.
-				name := []string{"a/a.go", "a/helper.go", "b/b.go", "c/c.go"}[r.IntN(4)]
-				choice := r.IntN(len(lspTexts[name]))
-				path := filepath.Join(dir, filepath.FromSlash(name))
-				open[path] = lspTexts[name][choice]
-				e.saves(path, open[path])
-				steps = append(steps, fmt.Sprintf("save %s %d, settle", name, choice))
-				e.settle()
-				if e.wantRun(dir, open); t.Failed() {
-					t.Fatalf("after %s", strings.Join(steps, ", "))
+				name, text := pick("a/a.go", "a/helper.go", "b/b.go", "c/c.go")
+				do("save", name, text)
+				compare()
+				// One that goes away does not.
+				undone := round%2 == 0
+				if undone || r.IntN(2) == 0 {
+					do("edit", unsaved, saved(unsaved))
 				}
+				if !undone {
+					do("close", unsaved, "")
+				}
+				compare()
 			}
 			e.quit()
 		})

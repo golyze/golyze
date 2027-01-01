@@ -454,8 +454,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	t.Setenv("TEST_PID", filepath.Join(dir, "pid"))
 	put(t, map[string]string{"before": "", ".gitignore": "pid*\n"})
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	if err := os.Remove("before"); err != nil {
 		t.Fatal(err)
 	}

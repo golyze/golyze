@@ -3,6 +3,8 @@ package uncached
 
 import (
 	"flag"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -18,6 +20,15 @@ func Run(m *testing.M) int {
 	// The alternative, -count=1, has to be on every command line.
 	if err := flag.Set("test.testlogfile", ""); err != nil {
 		panic(err) // this release of Go names the flag differently
+	}
+	// On macOS the temporary directory is behind a link, and the go command names
+	// files by the path that the link leads to, which no test expects.
+	dir, err := filepath.EvalSymlinks(os.TempDir())
+	if err == nil {
+		err = os.Setenv("TMPDIR", dir)
+	}
+	if err != nil {
+		panic(err)
 	}
 	return m.Run()
 }

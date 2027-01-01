@@ -35,7 +35,7 @@ func TestLinesWithoutStackTrace(t *testing.T) {
 
 func TestUntimed(t *testing.T) {
 	const kept = "golyze: at main: r: panic: x\nthis run took out findings\na.go:1:1: finishing after 10s\n"
-	const slow = "golyze: at main: 3 of 4 packages done after 10s, dependencies included\ngolyze: finishing after 10s\n"
+	const slow = "golyze: at main: 3 of 4 packages done after 10s, dependencies included\ngolyze: finishing after 10s\ngolyze: local/r has been running on example.com/m [example.com/m.test] for 10s\n"
 	if got := Untimed(slow + kept + slow); got != kept {
 		t.Errorf("got %q, want %q", got, kept)
 	}

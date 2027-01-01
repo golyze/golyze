@@ -80,7 +80,6 @@ func TestRunNewAfterAnotherLetterCase(t *testing.T) {
 // A configuration is compared with its own from before, however it is named.
 func TestWeakerInAnotherLetterCase(t *testing.T) {
 	caseless(t)
-	ownGit(t)
 	const on, off = "rules:\n  govet/assign: error\n", "rules:\n  govet/assign: off\n"
 	weaker := func(want string, args ...string) {
 		t.Helper()
@@ -111,7 +110,6 @@ func TestWeakerInAnotherLetterCase(t *testing.T) {
 
 // A Go file that is a link changes with the file that it leads to.
 func TestRunNewThroughALinkedFile(t *testing.T) {
-	ownGit(t)
 	const old = "package m\n\nimport \"errors\"\n\nfunc Old() { errors.New(\"a\") }\n"
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "shared/impl.txt": old})
 	if err := os.Symlink("shared/impl.txt", "a.go"); err != nil {

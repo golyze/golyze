@@ -11,7 +11,6 @@ import (
 func TestRelatedInformationOfABuiltInRule(t *testing.T) {
 	const code = "package m\n\nimport (\n\t\"strings\"\n\tstr \"strings\"\n)\n\nfunc F(s string) string { return str.ToUpper(strings.ToUpper(s)) }\n"
 	textFormat(t)
-	ownGit(t)
 	t.Setenv("GOLYZE_CACHE", t.TempDir())
 	t.Chdir(t.TempDir())
 	put(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  staticcheck/ST1019: error\n", "m.go": code})

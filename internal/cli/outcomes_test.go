@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,7 +45,6 @@ func Fetch() {
 // with files that no commit has, and gives it a state directory.
 func shopRepo(t *testing.T, files map[string]string) (state string) {
 	t.Helper()
-	ownGit(t)
 	module(t, map[string]string{
 		"go.mod":       "module example.com/shop\n\ngo 1.25\n",
 		".golyze.yaml": "rules:\n  govet/unusedresult: error\n  unused/unused-object: error\n",
@@ -62,22 +62,31 @@ func shopRepo(t *testing.T, files map[string]string) (state string) {
 // numbers returns those of the rule that is the only one with any, without zeros.
 func numbers(t *testing.T, state string) string {
 	t.Helper()
+	all := numbersOfRules(t, state)
+	if len(all) != 1 {
+		t.Fatalf("%q", all)
+	}
+	for n := range maps.Values(all) {
+		return n
+	}
+	return ""
+}
+
+func numbersOfRules(t *testing.T, state string) map[string]string {
+	t.Helper()
 	files, err := filepath.Glob(filepath.Join(state, "example.com", "*", "outcomes.json"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("%q: %v", files, err)
 	}
-	data, err := os.ReadFile(files[0])
-	if err != nil {
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(read(t, files[0])), &all); err != nil {
 		t.Fatal(err)
 	}
-	var all map[string]json.RawMessage
-	if err := json.Unmarshal(data, &all); err != nil || len(all) != 1 {
-		t.Fatalf("%v: %s", err, data)
+	out := map[string]string{}
+	for rule, n := range all {
+		out[rule] = strings.Trim(regexp.MustCompile(`"[a-z-]+":(0|\[\]),?`).ReplaceAllString(string(n), ""), "{},")
 	}
-	for n := range maps.Values(all) {
-		return strings.Trim(regexp.MustCompile(`"[a-z-]+":(0|\[\]),?`).ReplaceAllString(string(n), ""), "{},")
-	}
-	return ""
+	return out
 }
 
 func runNew(t *testing.T, code int, args ...string) {
@@ -96,54 +105,73 @@ func edit(t *testing.T, file, old, now string) {
 	put(t, map[string]string{file: strings.Replace(string(src), old, now, 1)})
 }
 
+// Each case has a directory and a rule of its own, since the numbers are by rule.
 func TestOutcomes(t *testing.T) {
 	const opened = `"new":1`
 	ended := func(how string) string { return `"new":1,"` + how + `":1,"runs-until-gone":[1]` }
-	change := func(old, now string) func(*testing.T) {
-		return func(t *testing.T) { edit(t, "list.go", old, now) }
+	change := func(old, now string) func(*testing.T, string) {
+		return func(t *testing.T, file string) { edit(t, file, old, now) }
 	}
-	for name, tc := range map[string]struct {
-		change func(t *testing.T)
-		code   int
+	config := func(old, now string) func(*testing.T, string) {
+		return func(t *testing.T, _ string) { edit(t, ".golyze.yaml", old, now) }
+	}
+	cases := map[string]struct {
+		change func(t *testing.T, file string)
 		want   string
 	}{
-		"fixed":                               {change("\tfmt.Sprint(f)", "\tif s := fmt.Sprint(f); s == \"\" {\n\t\treturn nil\n\t}"), 0, ended("fixed")},
-		"function deleted":                    {func(t *testing.T) { put(t, map[string]string{"list.go": "package shop\n"}) }, 0, ended("removed")},
-		"file deleted":                        {func(t *testing.T) { _ = os.Remove("list.go") }, 0, ended("removed")},
-		"line deleted, which leaves f unused": {change("\tfmt.Sprint(f)\n\treturn nil", "\treturn nil\n}\n\nfunc use(f *os.File) {"), 1, opened},
-		"ignored on its line":                 {change("fmt.Sprint(f)", "fmt.Sprint(f) //golyze:ignore govet/unusedresult // x"), 0, ended("suppressed")},
-		"ignored above":                       {change("\tfmt.Sprint(f)", "\t//golyze:ignore govet/unusedresult // x\n\tfmt.Sprint(f)"), 0, ended("suppressed")},
-		"ignored in the file":                 {change("package shop", "//golyze:ignore-file govet/unusedresult // x\n\npackage shop"), 0, ended("suppressed")},
-		"rule off":                            {func(t *testing.T) { edit(t, ".golyze.yaml", "result: error", "result: off") }, 0, ended("rule-changed")},
-		"rule at shadow":                      {func(t *testing.T) { edit(t, ".golyze.yaml", "result: error", "result: shadow") }, 0, ended("rule-changed")},
-		"options changed": {func(t *testing.T) {
-			edit(t, ".golyze.yaml", "result: error", "result:\n    level: error\n    options: {funcs: [fmt.Errorf]}")
-		}, 0, ended("rule-changed")},
-		"file ignored":        {func(t *testing.T) { edit(t, ".golyze.yaml", "rules:", "ignores: [list.go]\nrules:") }, 0, ended("rule-changed")},
-		"line edited only":    {change("fmt.Sprint(f)", "(fmt.Sprint)(f)"), 1, opened},
-		"moved below":         {change("// List lists.", "// List lists\n// all."), 1, opened},
-		"function renamed":    {change("func List", "func Lists"), 1, opened},
-		"file renamed":        {func(t *testing.T) { _ = os.Rename("list.go", "lists.go") }, 1, opened},
-		"does not type-check": {change("fmt.Sprint(f)", "fmt.Sprin(f)"), 1, opened},
-		"does not parse":      {change("fmt.Sprint(f)", "fmt.Sprint(f"), 1, opened},
-		"committed":           {func(t *testing.T) { commitAll(t) }, 1, opened},
-		"no longer new": {func(t *testing.T) {
-			commitAll(t)
-			git(t, "branch", "-f", "main", "HEAD")
-		}, 0, opened},
-	} {
-		t.Run(name, func(t *testing.T) {
-			state := shopRepo(t, map[string]string{"list.go": listed})
-			runNew(t, 1)
-			if got := numbers(t, state); got != opened {
-				t.Fatalf("after the first run: %s", got)
+		"fixed":            {change("\tfixed(f)", "\tif s := f.Name(); s == \"\" {\n\t\treturn nil\n\t}"), ended("fixed")},
+		"function_deleted": {func(t *testing.T, file string) { put(t, map[string]string{file: "package p\n"}) }, ended("removed")},
+		"file_deleted":     {func(t *testing.T, file string) { removed(t, file) }, ended("removed")},
+		"one_of_two":       {change("\tone_of_two(f)\n\tprintln()\n", "\tprintln()\n"), `"new":2,"removed":1,"runs-until-gone":[1]`},
+		"leaves_f_unused":  {change("\tleaves_f_unused(f)\n\treturn nil", "\treturn nil\n}\n\nfunc use(f *os.File) {"), opened},
+		"ignored_on_line":  {change("ignored_on_line(f)", "ignored_on_line(f) //golyze:ignore local/ignored_on_line // x"), ended("suppressed")},
+		"ignored_above":    {change("\tignored_above(f)", "\t//golyze:ignore local/ignored_above // x\n\tignored_above(f)"), ended("suppressed")},
+		"ignored_in_file":  {change("package p", "//golyze:ignore-file local/ignored_in_file // x\n\npackage p"), ended("suppressed")},
+		"off":              {config("local/off: error", "local/off: off"), ended("rule-changed")},
+		"at_shadow":        {config("local/at_shadow: error", "local/at_shadow: shadow"), ended("rule-changed")},
+		"file_ignored":     {config("rules:", "ignores: [file_ignored/list.go]\nrules:"), ended("rule-changed")},
+		"line_edited":      {change("line_edited(f)", "line_edited((f))"), opened},
+		"moved_below":      {change("// List lists.", "// List lists\n// all."), opened},
+		"function_renamed": {change("func List", "func Lists"), opened},
+		"in_another_function": {func(t *testing.T, file string) {
+			put(t, map[string]string{file: "package p\n\nfunc G(f int) {\n\tprintln(1)\n\tin_another_function(f)\n\tprintln(2)\n}\n"})
+		}, opened},
+		"file_renamed": {func(t *testing.T, file string) {
+			if err := os.Rename(file, filepath.Join(filepath.Dir(file), "lists.go")); err != nil {
+				t.Fatal(err)
 			}
-			tc.change(t)
-			runNew(t, tc.code)
-			if got := numbers(t, state); got != tc.want {
-				t.Errorf("%s, want %s", got, tc.want)
-			}
-		})
+		}, opened},
+		"does_not_type_check": {change("does_not_type_check(f)", "does_not_type_chec(f)"), opened},
+		"does_not_parse":      {change("does_not_parse(f)", "does_not_parse(f"), opened},
+	}
+	levels, files := "rules:\n  govet/unusedresult: error\n", map[string]string{"options/list.go": listed}
+	var rules []callsRule
+	for _, name := range slices.Sorted(maps.Keys(cases)) {
+		rules = append(rules, callsRule{Name: name, Func: name, Message: "no " + name})
+		levels += "  local/" + name + ": error\n"
+		call := "\t" + name + "(f)\n"
+		if name == "one_of_two" {
+			call += "\tprintln()\n" + call
+		}
+		files[name+"/list.go"] = strings.NewReplacer("package shop", "package p", "\t\"fmt\"\n", "", "\tfmt.Sprint(f)\n", call).Replace(listed)
+		files[name+"/func.go"] = "package p\n\nfunc " + name + "(any) {}\n"
+	}
+	files[rulesFile], files[".golyze.yaml"] = rulesOf(rules...), levels
+	state := shopRepo(t, files)
+	runNew(t, 1)
+	for name, tc := range cases {
+		tc.change(t, name+"/list.go")
+	}
+	edit(t, ".golyze.yaml", "result: error", "result:\n    level: error\n    options: {funcs: [fmt.Errorf]}")
+	runNew(t, 1)
+	all := numbersOfRules(t, state)
+	if got, want := all["govet/unusedresult"], ended("rule-changed"); got != want {
+		t.Errorf("options changed: %s, want %s", got, want)
+	}
+	for name, tc := range cases {
+		if got := all["local/"+name]; got != tc.want {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
 	}
 }
 
@@ -179,32 +207,27 @@ func TestOutcomeOfAFixOnAnotherLine(t *testing.T) {
 	}
 }
 
-// One finding of a function goes while another with the same text stays.
-func TestOutcomeBesideTheSameLine(t *testing.T) {
-	state := shopRepo(t, map[string]string{"list.go": strings.Replace(listed, "\tfmt.Sprint(f)\n", "\tfmt.Sprint(f)\n\tprintln()\n\tfmt.Sprint(f)\n", 1)})
-	runNew(t, 1)
-	edit(t, "list.go", "\tfmt.Sprint(f)\n\tprintln()\n", "\tprintln()\n")
-	runNew(t, 1)
-	if got, want := numbers(t, state), `"new":2,"removed":1,"runs-until-gone":[1]`; got != want {
-		t.Errorf("%s, want %s", got, want)
-	}
-}
-
 // What a run did not look for has not ended, and stays open for the next.
 func TestOutcomesOfRunsThatDoNotLook(t *testing.T) {
 	const opened = `"new":1`
 	const ended = `"new":1,"fixed":1,"runs-until-gone":[1]`
+	const oneOfThree = `"new":3,"fixed":1,"runs-until-gone":[2]`
 	fix := func(t *testing.T) { edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)") }
+	// Beside what is fixed, one finding stays, and the function of another is renamed.
+	several := func(t *testing.T) {
+		put(t, map[string]string{"stays.go": strings.ReplaceAll(listed, "List", "Stays"), "was.go": strings.ReplaceAll(listed, "List", "Was")})
+		runNew(t, 1)
+		fix(t)
+		edit(t, "was.go", "func Was", "func Is")
+	}
 	for name, tc := range map[string]struct {
 		change     func(t *testing.T)
 		args       []string
 		want, then string
 	}{
-		"another rule, with the finding there": {func(*testing.T) {}, []string{"--rules", "unused/unused-object"}, opened, opened},
-		"another path, with the finding there": {func(*testing.T) {}, []string{"./sub"}, opened, opened},
 		// Such runs look for every finding of the module, and only show less.
-		"another rule": {fix, []string{"--rules", "unused/unused-object"}, ended, ended},
-		"another path": {fix, []string{"./sub"}, ended, ended},
+		"another rule": {several, []string{"--rules", "unused/unused-object"}, oneOfThree, oneOfThree},
+		"another path": {several, []string{"./sub"}, oneOfThree, oneOfThree},
 		"another configuration": {func(t *testing.T) {
 			put(t, map[string]string{"other.yaml": "rules:\n  unused/unused-object: error\n"})
 		}, []string{"--config", "other.yaml"}, opened, opened},
@@ -212,9 +235,7 @@ func TestOutcomesOfRunsThatDoNotLook(t *testing.T) {
 			t.Setenv("GOFLAGS", "-tags=other")
 			edit(t, "list.go", "package shop", "//go:build !other\n\npackage shop")
 		}, nil, opened, opened},
-		"another rule, renamed": {func(t *testing.T) { edit(t, "list.go", "func List", "func Lists") }, []string{"--rules", "unused/unused-object"}, opened, opened},
-		"another path, renamed": {func(t *testing.T) { edit(t, "list.go", "func List", "func Lists") }, []string{"./sub"}, opened, opened},
-		"a diff":                {fix, []string{"--fix", "--diff"}, opened, ended},
+		"a diff": {fix, []string{"--fix", "--diff"}, opened, ended},
 		"another branch": {func(t *testing.T) {
 			commitAll(t)
 			git(t, "switch", "-q", "main")
@@ -315,19 +336,22 @@ func TestOutcomeOfABuildOfTheGoCommand(t *testing.T) {
 
 func TestOutcomeOfARenameAfterAMerge(t *testing.T) {
 	state := shopRepo(t, map[string]string{"list.go": listed})
+	want := func(what string, code int, want string) {
+		t.Helper()
+		runNew(t, code)
+		if got := numbers(t, state); got != want {
+			t.Errorf("%s: %s, want %s", what, got, want)
+		}
+	}
 	runNew(t, 1)
 	commitAll(t)
+	want("committed", 1, `"new":1`)
 	git(t, "branch", "-f", "main", "HEAD")
+	want("merged", 0, `"new":1`)
 	edit(t, "list.go", "func List", "func Lists")
-	runNew(t, 0)
-	if got, want := numbers(t, state), `"new":1`; got != want {
-		t.Errorf("%s, want %s", got, want)
-	}
+	want("renamed", 0, `"new":1`)
 	edit(t, "list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
-	runNew(t, 0)
-	if got, want := numbers(t, state), `"new":1,"fixed":1,"runs-until-gone":[1]`; got != want {
-		t.Errorf("%s, want %s", got, want)
-	}
+	want("fixed", 0, `"new":1,"fixed":1,"runs-until-gone":[2]`)
 }
 
 // It can also be the function under another name.

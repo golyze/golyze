@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -158,7 +159,6 @@ func TestInitAfterRuns(t *testing.T) {
 // initGit is initRepo with a repository that git can read.
 func initGit(t *testing.T, files map[string]string) {
 	t.Helper()
-	ownGit(t)
 	module(t, files)
 	textFormat(t)
 	git(t, "init", "-q")
@@ -237,6 +237,8 @@ func TestInitPlaces(t *testing.T) {
 		return out
 	}
 	own := "extends: [golyze:recommended]\n"
+	// Every command is compared in full, so one of each form is enough to follow.
+	followed, into := map[string]bool{}, regexp.MustCompile("cd '[^']+'")
 	for _, c := range []struct {
 		name  string
 		files map[string]string
@@ -370,8 +372,9 @@ func TestInitPlaces(t *testing.T) {
 			updates := strings.ReplaceAll(c.runs, "golyze run", "golyze baseline update")
 			wantInit(t, 0, "Wrote "+c.wrote+"\nTo see what the code breaks, run:\n"+c.runs+
 				"To record what you do not fix now, run:\n"+updates+initSkills)
-			if !c.noCode {
-				for _, command := range namedUpdates(updates) {
+			for _, command := range namedUpdates(updates) {
+				if form := c.in + into.ReplaceAllString(command, "cd"); !c.noCode && !followed[form] {
+					followed[form] = true
 					follow(t, command)
 				}
 			}

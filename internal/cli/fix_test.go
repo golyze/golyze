@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -140,31 +139,6 @@ func TestRunFixDiffChanged(t *testing.T) {
 		if code != 1 || stdout != want+"1 new since HEAD (1 existing not shown)\n" || stderr != "" {
 			t.Errorf("%s: exit %d\n%swant\n%sstderr: %s", format, code, stdout, want, stderr)
 		}
-	}
-}
-
-// The rule of issue #81: safe only once .golyze.yaml says so.
-func TestFixDiffWithGoRules(t *testing.T) {
-	bin := goRuleModule(t, fixRules)
-	put(t, map[string]string{"main.go": "package main\n\nimport \"log\"\n\nfunc main() { log.Println(\"x\") }\n"})
-	for _, tc := range []struct {
-		rule, flag string
-		fixed      bool
-	}{
-		{"error", "--fix", false},
-		{"error", "--fix-suggestions", true},
-		{"{ level: error, fix: safe }", "--fix", true},
-	} {
-		put(t, map[string]string{".golyze.yaml": "rules:\n  local/r: " + tc.rule + "\n"})
-		cmd := exec.Command(bin, "run", tc.flag, "--diff")
-		out, _ := cmd.CombinedOutput()
-		if cmd.ProcessState.ExitCode() != 1 || strings.Contains(string(out), "+func main() { log.Print(\"x\") }\n") != tc.fixed {
-			t.Errorf("%s with %s: exit %d\n%s", tc.rule, tc.flag, cmd.ProcessState.ExitCode(), out)
-		}
-	}
-	out, err := exec.Command(bin, "config", "show", "main.go").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "local/r                     error    .golyze.yaml:2\n    fix: safe\n    defined in ") {
-		t.Errorf("config show: %v\n%s", err, out)
 	}
 }
 

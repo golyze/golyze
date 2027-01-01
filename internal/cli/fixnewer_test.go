@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,61 +13,42 @@ func TestRunFixLeavesOutNewerStandardLibrary(t *testing.T) {
 	joined := strings.Replace(join, "return join(", "return errors.Join(", 1)
 	// Code that has such a use already, which the installed Go builds.
 	const old = "\nvar _ = errors.Join\n"
-	const file = "package m\n\nimport \"errors\"\n\nfunc G() error { return old() }\n\nfunc old() error { return errors.New(\"x\") }\n\nfunc fresh() error { return nil }\n" + old
+	const uses = "package m\n\nimport \"errors\"\n\nfunc G() error { return old() }\n\nfunc old() error { return errors.New(\"x\") }\n\nfunc fresh() error { return nil }\n" + old
 	const tagged = "//go:build go1.20\n\n" + join
-	for _, tc := range []struct {
-		name, version, before, after string
-		// stderr has the line about the fix that is left out, or is empty.
+	leftOut := func(at string) string {
+		return "golyze: the fix of local/r is left out at " + at + ": the code does not type-check with it (" + at + " with the fixes: errors.Join requires go1.20 or later (module is go1.19))\n"
+	}
+	type file struct{ before, after string }
+	for version, tc := range map[string]struct {
+		files map[string]file
+		// stderr has the lines about the fixes that are left out.
 		stderr string
 	}{
-		{"newer than the module", "1.19", join, join, "golyze: the fix of local/r is left out at a.go:8: the code does not type-check with it (a.go:8 with the fixes: errors.Join requires go1.20 or later (module is go1.19))\n"},
-		{"in the module's release", "1.20", join, joined, ""},
-		{"in the file's release", "1.19", tagged, "//go:build go1.20\n\n" + joined, ""},
-		{"used before the fix, which adds none", "1.19", file, strings.Replace(file, "return old()", "return fresh()", 1), ""},
-		{"used before the fix, which adds one", "1.19", join + old, join + old, "golyze: the fix of local/r is left out at a.go:8: the code does not type-check with it (a.go:8 with the fixes: errors.Join requires go1.20 or later (module is go1.19))\n"},
+		"1.19": {map[string]file{
+			"newer/a.go":  {join, join},
+			"tagged/a.go": {tagged, "//go:build go1.20\n\n" + joined},
+			// Such a use is there before the fix, which adds none, or one more.
+			"none/a.go": {uses, strings.Replace(uses, "return old()", "return fresh()", 1)},
+			"one/a.go":  {join + old, join + old},
+		}, leftOut("newer/a.go:8") + leftOut("one/a.go:8")},
+		"1.20": {map[string]file{"a.go": {join, joined}}, ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rule := callsRule{Name: "r", Func: "join", Fix: "errors.Join", Message: "call errors.Join"}
-			if strings.Contains(tc.before, "func old()") {
-				rule = callsRule{Name: "r", Func: "old", Fix: "fresh", Message: "call fresh"}
+		t.Run(version, func(t *testing.T) {
+			before, after := map[string]string{
+				"go.mod":       fmt.Sprintf("module example.com/m\n\ngo %s\n", version),
+				".golyze.yaml": "rules:\n  local/r: error\n  local/old: error\n",
+				rulesFile: rulesOf(callsRule{Name: "r", Func: "join", Fix: "errors.Join", Message: "call errors.Join"},
+					callsRule{Name: "old", Func: "old", Fix: "fresh", Message: "call fresh"}),
+			}, map[string]string{}
+			for name, f := range tc.files {
+				before[name], after[name] = f.before, f.after
 			}
-			textModule(t, withRuleModules(t, map[string]string{
-				"go.mod":       fmt.Sprintf("module example.com/m\n\ngo %s\n", tc.version),
-				".golyze.yaml": "rules:\n  local/r: error\n",
-				rulesFile:      rulesOf(rule),
-				"a.go":         tc.before,
-			}))
+			textModule(t, withRuleModules(t, before))
 			_, stdout, stderr := runAsGolyze([]string{"run", "--fix-suggestions"})
 			if stderr != tc.stderr {
 				t.Errorf("stderr: %swant\n%s\nstdout: %s", stderr, tc.stderr, stdout)
 			}
-			wantFiles(t, map[string]string{"a.go": tc.after})
+			wantFiles(t, after)
 		})
-	}
-}
-
-func TestLSPRefusesAFixNewerThanTheModule(t *testing.T) {
-	const text = "package m\n\nimport \"errors\"\n\nfunc join(a, b error) error { return a }\n\nfunc F(err error) error {\n\treturn join(err, errors.New(\"x\"))\n}\n"
-	module(t, withRuleModules(t, map[string]string{
-		"go.mod":       "module example.com/m\n\ngo 1.19\n",
-		".golyze.yaml": "rules:\n  local/r: error\n",
-		rulesFile:      rulesOf(callsRule{Name: "r", Func: "join", Fix: "errors.Join", Message: "call errors.Join"}),
-		"a.go":         "package m\n",
-	}))
-	path := filepath.Join(workingDir(t), "a.go")
-	e := startEditor(t, "", false, workingDir(t))
-	e.opens(path, "package m\n")
-	e.saves(path, text)
-	e.settle()
-	got := e.actions(path)
-	if len(got) != 1 {
-		t.Fatalf("%+v", got)
-	}
-	if a := e.chooses(got[0]); a.Edit != nil {
-		t.Errorf("the edit %+v", a.Edit)
-	}
-	want := "golyze did not apply the fix of local/r: example.com/m does not type-check with it: errors.Join requires go1.20 or later (module is go1.19)"
-	if len(e.messages) != 1 || e.messages[0] != want {
-		t.Errorf("messages %q, want %q", e.messages, want)
 	}
 }

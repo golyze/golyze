@@ -155,44 +155,49 @@ var fixFiles = map[string]string{
 }
 
 func TestLSPFixesOneFinding(t *testing.T) {
-	for _, utf8 := range []bool{false, true} {
-		t.Run("utf8="+strconv.FormatBool(utf8), func(t *testing.T) {
+	for _, tc := range []struct {
+		file  string
+		utf8  bool
+		rules []string
+	}{
+		{"a/a.go", false, []string{"modernize/slicescontains", "staticcheck/S1025"}},
+		{"b/b.go", true, []string{"modernize/any", "staticcheck/S1025"}},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
 			module(t, fixFiles)
 			dir := workingDir(t)
-			e := startEditor(t, "", utf8, dir)
-			fixed := map[string]bool{}
-			for _, file := range []string{"a/a.go", "b/b.go"} {
-				path := filepath.Join(dir, file)
-				// Unsaved, and above all findings.
-				text := strings.Replace(fixFiles[file], "import", "// 𝒴.\n\nimport", 1)
-				e.edits(path, text)
-				e.settle()
-				if got := e.actions(path); len(got) > 0 {
-					t.Errorf("%d quick fixes before the check", len(got))
-				}
-				e.sees(path)
-				e.settle()
-				for _, a := range e.actions(path) {
-					rule, _, _ := strings.Cut(strings.TrimPrefix(a.Title, "Fix "), ":")
-					safe := strings.HasPrefix(rule, "modernize/")
-					if a.Kind != "quickfix" || a.IsPreferred != safe || strings.HasSuffix(a.Title, " (suggestion)") == safe || a.Edit != nil {
-						t.Errorf("%s", a.raw)
-					}
-					got := e.with(e.chooses(a), path, text)
-					if want := e.fixedByRun(dir, map[string]string{path: text}, file, "--fix-suggestions", "--rules", rule); got != want || got == text {
-						t.Errorf("%s gives\n%s\nand golyze run\n%s", a.Title, got, want)
-					}
-					saved := savedCopy(t, dir, map[string]string{path: got})
-					build := exec.Command("go", "build", "./...")
-					build.Dir = saved
-					if out, err := build.CombinedOutput(); err != nil {
-						t.Errorf("%s: %v: %s", a.Title, err, out)
-					}
-					fixed[file+" "+rule] = true
-				}
+			e := startEditor(t, "", tc.utf8, dir)
+			path := filepath.Join(dir, tc.file)
+			// Unsaved, and above all findings.
+			text := strings.Replace(fixFiles[tc.file], "import", "// 𝒴.\n\nimport", 1)
+			e.edits(path, text)
+			e.settle()
+			if got := e.actions(path); len(got) > 0 {
+				t.Errorf("%d quick fixes before the check", len(got))
 			}
-			if want := []string{"a/a.go modernize/slicescontains", "a/a.go staticcheck/S1025", "b/b.go modernize/any", "b/b.go staticcheck/S1025"}; !slices.Equal(keysOf(fixed), want) {
-				t.Errorf("fixed %q, want %q", keysOf(fixed), want)
+			e.sees(path)
+			e.settle()
+			fixed := map[string]bool{}
+			for _, a := range e.actions(path) {
+				rule, _, _ := strings.Cut(strings.TrimPrefix(a.Title, "Fix "), ":")
+				safe := strings.HasPrefix(rule, "modernize/")
+				if a.Kind != "quickfix" || a.IsPreferred != safe || strings.HasSuffix(a.Title, " (suggestion)") == safe || a.Edit != nil {
+					t.Errorf("%s", a.raw)
+				}
+				got := e.with(e.chooses(a), path, text)
+				if want := e.fixedByRun(dir, map[string]string{path: text}, tc.file, "--fix-suggestions", "--rules", rule); got != want || got == text {
+					t.Errorf("%s gives\n%s\nand golyze run\n%s", a.Title, got, want)
+				}
+				saved := savedCopy(t, dir, map[string]string{path: got})
+				build := exec.Command("go", "build", "./...")
+				build.Dir = saved
+				if out, err := build.CombinedOutput(); err != nil {
+					t.Errorf("%s: %v: %s", a.Title, err, out)
+				}
+				fixed[rule] = true
+			}
+			if !slices.Equal(keysOf(fixed), tc.rules) {
+				t.Errorf("fixed %q, want %q", keysOf(fixed), tc.rules)
 			}
 			if len(e.messages) > 0 {
 				t.Errorf("messages %q", e.messages)

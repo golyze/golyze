@@ -131,8 +131,7 @@ func TestOutcomeNamesModulesInOtherModules(t *testing.T) {
 	}
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package"+all, "example.com/m/...")
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)"+all, "--new=HEAD")
 
 	// The workspace leaves out the one in between.
@@ -172,8 +171,7 @@ func TestOutcomeNamesChangedModules(t *testing.T) {
 			files["d/go.mod"] += "\nignore ./left\n"
 			module(t, files)
 			git(t, "init", "-q")
-			git(t, "add", "-A")
-			git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+			commitAll(t)
 			put(t, tc.files)
 			for _, name := range tc.gone {
 				if err := os.RemoveAll(name); err != nil {
@@ -190,8 +188,7 @@ func TestOutcomeNamesChangedModules(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "a/go.mod": mod("a"), "b/go.mod": mod("b")})
 		git(t, "init", "-q")
-		git(t, "add", "-A")
-		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+		commitAll(t)
 		put(t, map[string]string{"b/x.go": "package b\n"})
 		_, stdout, _ := printed("run", "--new=HEAD", "--format", "json")
 		dir, err := os.Getwd()
@@ -265,8 +262,7 @@ func TestOutcomeNamesModulesThatAWorkspaceLeavesOut(t *testing.T) {
 	t.Run("new", func(t *testing.T) {
 		workspace(t, nil)
 		git(t, "init", "-q")
-		git(t, "add", "-A")
-		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+		commitAll(t)
 		wantOutcome(t, 0, pass+"; new since HEAD (0 existing not shown)"+tools, "--new=HEAD", "work")
 	})
 	t.Run("above several repositories", func(t *testing.T) {
@@ -295,8 +291,7 @@ func TestOutcomeNamesUnanalyzedPackages(t *testing.T) {
 		because = "; not analyzed because of errors: "
 	)
 	commit := func(t *testing.T) {
-		git(t, "add", "-A")
-		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
+		commitAll(t)
 	}
 	for _, tc := range []struct {
 		name, line string
@@ -374,8 +369,7 @@ func TestOutcomeNamesUnimportableDirectories(t *testing.T) {
 		"p/nothing here/_.go": src,
 	})
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	const (
 		end   = "; not linted: 1 other module (sub), 2 directories that go cannot import (a b, node_modules/@s/x)"
 		since = "; new since HEAD (0 existing not shown)"
@@ -429,8 +423,7 @@ func TestOutcomeOfAFileGoCannotImport(t *testing.T) {
 	for _, new := range [][]string{nil, {"--new=HEAD"}} {
 		module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "a b/x.go": "//go:build never\n\npackage p\n", "a b/p.go": "package p\n"})
 		git(t, "init", "-q")
-		git(t, "add", "-A")
-		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+		commitAll(t)
 		since := ""
 		if new != nil {
 			since = "; new since HEAD (0 existing not shown)"
@@ -504,8 +497,7 @@ func TestOutcomeNamesAnImportedModule(t *testing.T) {
 	// go matches the import paths of the workspace, in every module of it.
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 2 packages", "example.com/...")
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown); not linted: 1 other module (sub)", "--new=HEAD")
 
 	// From a directory below the root, the last line is about the module too.
@@ -520,8 +512,7 @@ func TestOutcomeNamesAnImportedModule(t *testing.T) {
 func TestOutcomeOfFixAndNew(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  modernize/any: warning\n", "a.go": anyParam, "x_plan9.go": "package m\n"})
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	for _, args := range [][]string{{"--new=HEAD"}, {"--new=HEAD", "x_plan9.go"}, {"--fix"}} {
 		_, stdout, stderr := printed(append([]string{"run"}, args...)...)
 		lines := strings.Split(strings.TrimSuffix(stdout, "\n"), "\n")
@@ -563,8 +554,7 @@ func TestOutcomeOfImportPatterns(t *testing.T) {
 func TestOutcomeOfNewWithTags(t *testing.T) {
 	module(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "x.go": "//go:build special\n\npackage m\n"})
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	wantOutcome(t, 0, "golyze: pass: nothing to lint: x.go is excluded by its build constraints; new since HEAD (0 existing not shown)", "--new=HEAD", "x.go")
 	t.Setenv("GOFLAGS", "-tags=special")
 	wantOutcome(t, 0, "golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)", "--new=HEAD", "x.go")
@@ -618,8 +608,7 @@ func TestOutcomeOfAPathTarget(t *testing.T) {
 	const one = "golyze: pass: 0 findings in 1 package; not linted: 1 other module (p/sub)"
 	wantOutcome(t, 0, one, "p/...")
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	_, stdout, _ := printed("run", "--new=HEAD", "p/...")
 	if !strings.HasSuffix(stdout, "; not linted: 1 other module (p/sub)\n") {
 		t.Errorf("%s", stdout)

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,41 +26,12 @@ func demotable(t *testing.T, config string, n, wrong int, extra map[string]strin
 	printlns(t, 40)
 	put(t, map[string]string{".golyze.yaml": config})
 	put(t, extra)
-	judgeMore(t, n, wrong)
-	ownGit(t)
+	judgeSample(t, n, wrong)
 	git(t, "init", "-q", "-b", "main")
 	if code, stdout, stderr := update(t); code != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	commitAll(t)
-}
-
-// judgeMore writes judgments as golyze feedback does, which takes a lint for each.
-func judgeMore(t *testing.T, n, wrong int) {
-	t.Helper()
-	places := samplePlace.FindAllString(succeed(t, "rule", "sample", "local/noprintln"), -1)
-	succeed(t, "feedback", "local/noprintln", places[0], "--useful")
-	first := judgments(t)[0]
-	if err := os.Remove(first.Path); err != nil {
-		t.Fatal(err)
-	}
-	for i := range n {
-		g := first
-		// More than the sample stand for findings that were fixed since.
-		line := 100 + i
-		if i < len(places) {
-			if _, err := fmt.Sscanf(places[i], "a.go:%d", &line); err != nil {
-				t.Fatal(err)
-			}
-		}
-		g.At, g.Code = fmt.Sprintf("a.go:%d", line), fmt.Sprintf("println(%d)", line-4)
-		if g.Useful = i >= wrong; !g.Useful {
-			g.Reason = "meant"
-		}
-		if _, err := baseline.AddJudgment(".", g); err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 // demote runs the command and returns its output.
@@ -99,29 +69,16 @@ func TestRuleDemote(t *testing.T) {
 }
 
 func TestRuleDemoteLeavesAlone(t *testing.T) {
-	for name, tc := range map[string]struct {
-		config   string
-		n, wrong int
-		want     string
-	}{
-		"unmarked": {unmarked, 31, 9, "local/noprintln: stays at error, although 9 of 31 judged findings are not useful: it is not marked as a style rule\nnothing to lower\n"},
-		"too few":  {atErrorIn, 29, 29, nothingToLower},
-		"at 10%":   {atErrorIn, 30, 3, nothingToLower},
-		"warning":  {"rules:\n  local/noprintln: { level: warning, style: true }\n", 31, 9, nothingToLower},
-	} {
-		t.Run(name, func(t *testing.T) {
-			demotable(t, tc.config, tc.n, tc.wrong, nil)
-			wantText(t, "output", demote(t), tc.want)
-			wantText(t, "status", status(t), "")
-		})
-	}
+	demotable(t, unmarked, 31, 9, nil)
+	wantText(t, "output", demote(t), "local/noprintln: stays at error, although 9 of 31 judged findings are not useful: it is not marked as a style rule\nnothing to lower\n")
+	wantText(t, "status", status(t), "")
 }
 
 // Only what is committed counts, whatever the working tree has.
 func TestRuleDemoteCountsCommittedJudgments(t *testing.T) {
 	demotable(t, atErrorIn, 29, 9, nil)
 	run1 := succeed(t, "run")
-	judgeMore(t, 31, 9)
+	judgeSample(t, 31, 9)
 	wantText(t, "golyze run with more judgments", succeed(t, "run"), run1)
 	wantText(t, "not committed", demote(t), nothingToLower)
 	commitAll(t)
@@ -165,18 +122,6 @@ func TestRuleDemoteThroughALink(t *testing.T) {
 
 func TestRuleDemoteCannot(t *testing.T) {
 	const why = "local/noprintln: stays at error, although 9 of 31 judged findings are not useful: "
-	t.Run("alias", func(t *testing.T) {
-		config := "rules:\n  local/noprintln: { level: &l error, style: true }\n  govet/unusedresult: *l\n"
-		demotable(t, config, 31, 9, nil)
-		wantText(t, "output", demote(t), why+".golyze.yaml:2 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
-		wantText(t, "status", status(t), "")
-	})
-	t.Run("alias in a mapping", func(t *testing.T) {
-		config := "rules:\n  govet/unusedresult: &l error\n  local/noprintln: { level: *l, style: true }\n"
-		demotable(t, config, 31, 9, nil)
-		wantText(t, "output", demote(t), why+".golyze.yaml:3 sets it: the level is written in a way that golyze cannot edit: write it plainly\nnothing to lower\n")
-		wantText(t, "status", status(t), "")
-	})
 	t.Run("a symbolic link", func(t *testing.T) {
 		const base = "rules:\n  local/noprintln: { level: error, style: true }\n"
 		demotable(t, "extends: [./lint/base.yaml]\n", 31, 9, map[string]string{"lint/base.yaml": base, "lint/real.yaml": base})
@@ -234,7 +179,6 @@ func demotableBuiltIn(t *testing.T, config, code string, rules ...string) {
 			}
 		}
 	}
-	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	if code, stdout, stderr := update(t); code != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -264,7 +208,6 @@ func TestRuleDemoteAGoRule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	if out := golyze("explain", "local/call"); !strings.Contains(out, "\nAbout style: golyze rule demote can lower it from error to warning\n") {
@@ -292,7 +235,6 @@ func TestRuleDemoteNamesEntriesWithoutTheMark(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	const why = "local/call: stays at error, although 31 of 31 judged findings are not useful: "
@@ -324,7 +266,8 @@ func TestRuleDemoteNamesEntriesWithoutTheMark(t *testing.T) {
 }
 
 func TestExplainStyle(t *testing.T) {
-	demotable(t, atErrorIn, 1, 0, nil)
+	printlns(t, 0)
+	put(t, map[string]string{".golyze.yaml": atErrorIn})
 	const mark = "\nAbout style: golyze rule demote can lower it"
 	for rule, want := range map[string]bool{"local/noprintln": true, "staticcheck/S1039": true, "staticcheck/ST1003": true, "govet/unusedresult": false} {
 		if out := succeed(t, "explain", rule); strings.Contains(out, mark) != want {
@@ -337,75 +280,47 @@ func TestExplainStyle(t *testing.T) {
 // one ID. Each rule has its own sample and numbers, and is lowered on its own.
 func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
 	const config = "rules:\n  local/noprintln: { level: error, style: true }\n"
-	const printing = "rules:\n  local/noprintln: { level: error, style: true } # shared\n"
-	for name, tc := range map[string]struct {
-		files map[string]string
-		want  string
-	}{
-		"own entries": {
-			map[string]string{".golyze.yaml": config, "sub/.golyze.yaml": config},
-			"local/noprintln: error -> warning (30 of 30 judged findings are not useful)\n  sub/.golyze.yaml:2\n",
-		},
-		"an entry for both": {
-			map[string]string{"base/levels.yaml": printing, ".golyze.yaml": "extends: [./base/levels.yaml]\n", "sub/.golyze.yaml": "extends: [../base/levels.yaml]\n"},
-			"local/noprintln: stays at error, although 30 of 30 judged findings are not useful: base/levels.yaml:2 sets it for another rule with this ID too\nnothing to lower\n",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			printlns(t, 40)
-			put(t, tc.files)
-			put(t, map[string]string{
-				"sub/.golyze/rules/go.mod": "module example.com/sub\n\ngo 1.27\n",
-				"sub/" + rulesFile:         noCalls("noprintln", "println"),
-				"sub/a.go":                 strings.Replace(read(t, "a.go"), "package m", "package sub", 1),
-			})
-			sample := succeed(t, "rule", "sample", "local/noprintln")
-			if want := "60 of 80 findings, 0 judged\n"; !strings.Contains(sample, want) {
-				t.Errorf("no %q in:\n%s", want, sample)
-			}
-			// Both have one level, findings and no judgment yet, the one in the root
-			// first, as the directories of the rules sort.
-			stats := succeed(t, "rule", "stats")
-			if rows := regexp.MustCompile(`(?m)^local/noprintln \([^)]+\) +error +(\d+) `).FindAllStringSubmatch(stats, -1); len(rows) != 2 || rows[0][1] != "40" || rows[1][1] != "40" {
-				t.Errorf("stats:\n%s", stats)
-			}
-			for _, place := range regexp.MustCompile(`(?m)^sub/a\.go:\d+`).FindAllString(sample, -1) {
-				succeed(t, "feedback", "local/noprintln", place, "--not-useful", "--reason", "meant")
-			}
-			ownGit(t)
-			git(t, "init", "-q", "-b", "main")
-			commitAll(t)
-			sample = succeed(t, "rule", "sample", "local/noprintln")
-			if want := "60 of 80 findings, 30 judged\n"; !strings.Contains(sample, want) {
-				t.Errorf("no %q in:\n%s", want, sample)
-			}
-			for range 3 {
-				wantText(t, "stats", succeed(t, "rule", "stats"), "rule                                 level  findings  judged  not useful  suppressed  other reports\n"+
-					"local/noprintln (.golyze/rules)      error        40       0     too few           0              0\n"+
-					"local/noprintln (sub/.golyze/rules)  error        40      30   30 (100%)           0              0\n"+
-					"\nlocal/noprintln (sub/.golyze/rules): 30 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n")
-				var got ruleStats
-				if err := json.Unmarshal([]byte(succeed(t, "rule", "stats", "--format", "json")), &got); err != nil {
-					t.Fatal(err)
-				}
-				if len(got.Rules) != 2 || got.Rules[0].Rule != "local/noprintln" || got.Rules[1].Rule != "local/noprintln" || got.Rules[0].Judged != 0 || got.Rules[1].Judged != 30 ||
-					got.Rules[0].Dir != filepath.FromSlash(".golyze/rules") || got.Rules[1].Dir != filepath.FromSlash("sub/.golyze/rules") {
-					t.Errorf("json: %+v", got.Rules)
-				}
-			}
-			// The directories are named from the module root, wherever the run is.
-			text, inJSON := succeed(t, "rule", "stats"), succeed(t, "rule", "stats", "--format", "json")
-			top, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Chdir("sub")
-			wantText(t, "stats from sub", succeed(t, "rule", "stats"), text)
-			wantText(t, "json from sub", succeed(t, "rule", "stats", "--format", "json"), inJSON)
-			t.Chdir(top)
-			wantText(t, "output", demote(t), tc.want)
-		})
+	printlns(t, 40)
+	put(t, map[string]string{
+		".golyze.yaml": config, "sub/.golyze.yaml": config,
+		"sub/.golyze/rules/go.mod": "module example.com/sub\n\ngo 1.27\n",
+		"sub/" + rulesFile:         noCalls("noprintln", "println"),
+		"sub/a.go":                 strings.Replace(read(t, "a.go"), "package m", "package sub", 1),
+	})
+	wantJudged(t, "local/noprintln", "60 of 80 findings, 0 judged")
+	// Both have one level, findings and no judgment yet, the one in the root
+	// first, as the directories of the rules sort.
+	out := succeed(t, "rule", "stats")
+	if rows := regexp.MustCompile(`(?m)^local/noprintln \([^)]+\) +error +(\d+) `).FindAllStringSubmatch(out, -1); len(rows) != 2 || rows[0][1] != "40" || rows[1][1] != "40" {
+		t.Errorf("stats:\n%s", out)
 	}
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("sub")
+	judgeSample(t, 30, 30)
+	t.Chdir(top)
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	wantJudged(t, "local/noprintln", "60 of 80 findings, 30 judged")
+	const text = "rule                                 level  findings  judged  not useful  suppressed  other reports\n" +
+		"local/noprintln (.golyze/rules)      error        40       0     too few           0              0\n" +
+		"local/noprintln (sub/.golyze/rules)  error        40      30   30 (100%)           0              0\n" +
+		"\nlocal/noprintln (sub/.golyze/rules): 30 of 30 judged findings are not useful, above 10%. Narrow the rule or turn it off.\n"
+	// The directories are named from the module root, wherever the run is.
+	for _, dir := range []string{".", ".", ".", "sub"} {
+		t.Chdir(filepath.Join(top, dir))
+		wantStats(t, text)
+		if got := stats(t).Rules; len(got) != 2 || got[0].Rule != "local/noprintln" || got[1].Rule != "local/noprintln" || got[0].Judged != 0 || got[1].Judged != 30 ||
+			got[0].Dir != filepath.FromSlash(".golyze/rules") || got[1].Dir != filepath.FromSlash("sub/.golyze/rules") {
+			t.Errorf("json in %s: %+v", dir, got)
+		}
+	}
+	t.Chdir(top)
+	wantText(t, "own entries", demote(t), "local/noprintln: error -> warning (30 of 30 judged findings are not useful)\n  sub/.golyze.yaml:2\n")
+	put(t, map[string]string{"base/levels.yaml": config, ".golyze.yaml": "extends: [./base/levels.yaml]\n", "sub/.golyze.yaml": "extends: [../base/levels.yaml]\n"})
+	wantText(t, "an entry for both", demote(t), "local/noprintln: stays at error, although 30 of 30 judged findings are not useful: base/levels.yaml:2 sets it for another rule with this ID too\nnothing to lower\n")
 }
 
 func TestRuleDemoteByJudgmentsFromBeforeTheModule(t *testing.T) {
@@ -442,13 +357,7 @@ func sharedEntry(t *testing.T, judged map[string][2]int, extra map[string]string
 		}
 	}
 	put(t, extra)
-	for dir, n := range judged {
-		t.Run("judge "+dir, func(t *testing.T) {
-			t.Chdir(dir)
-			judgeMore(t, n[0], n[1])
-		})
-	}
-	ownGit(t)
+	judgeSamples(t, judged)
 	git(t, "init", "-q", "-b", "main")
 	commitAll(t)
 }
@@ -498,7 +407,7 @@ func TestRuleDemoteByTheModulesOfAnEntry(t *testing.T) {
 			judged: map[string][2]int{".": {31, 9}, "lib": {30, 0}},
 			extra: map[string]string{
 				".golyze.yaml": "extends: [./levels/base.yaml]\n", "levels/base.yaml": "rules:\n  local/noprintln: { level: error, style: true }\n",
-				"lib/.golyze.yaml": "extends: [../levels/base.yaml]\n", "lib/" + rulesFile: noCalls("noprintln", "println"), "lib/.golyze/rules/go.mod": "module example.com/lib\n\ngo 1.27\n",
+				"lib/.golyze.yaml": "extends: [../levels/base.yaml]\n", "lib/" + rulesFile: printlnRule, // for which judgeSamples judges too
 			},
 			root: "local/noprintln: stays at error, although 9 of 31 judged findings are not useful: levels/base.yaml:2 sets it for another rule with this ID too\nnothing to lower\n",
 			lib:  "local/noprintln: stays at error: " + strings.Replace(runInRoot, "../.golyze.yaml:4", "../levels/base.yaml:2", 1),

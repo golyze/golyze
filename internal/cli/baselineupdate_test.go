@@ -3,11 +3,12 @@ package cli
 import (
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/baseline"
 )
@@ -242,7 +243,6 @@ func TestBaselineUpdateThatFails(t *testing.T) {
 
 // Without the code before the change, golyze only lowers.
 func TestBaselineUpdateWithoutHistory(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeAB})
 	refused := func(what, want string) {
 		t.Helper()
@@ -373,7 +373,6 @@ func TestBaselineUpdateOfAPackageNotTypeCheckedBefore(t *testing.T) {
 	// base makes a module of which a does not type-check at HEAD.
 	base := func(t *testing.T, files map[string]string) {
 		t.Helper()
-		ownGit(t)
 		all := map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a/a.go": old, "a/a_test.go": broken}
 		maps.Copy(all, files)
 		module(t, all)
@@ -455,23 +454,18 @@ func TestBaselineUpdateOfADependencyTarget(t *testing.T) {
 	}
 }
 
-// A Go rule can report in a file of another module than the one that it checks.
-func TestBaselineUpdateOfAGoRuleOutsideTheModule(t *testing.T) {
-	const rules = `package rules
-
-import "golang.org/x/tools/go/analysis"
-
-var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
+var usedRules = compiledRules(&analysis.Analyzer{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
 	for _, obj := range pass.TypesInfo.Uses {
 		if obj.Pkg() != nil && obj.Pkg().Path() == "example.com/dep" {
 			pass.Reportf(obj.Pos(), "used")
 		}
 	}
 	return nil, nil
-}}}
-`
-	files := goRuleFiles(t, rules)
-	bin := goRuleModule(t, rules)
+}})
+
+// A Go rule can report in a file of another module than the one that it checks.
+func TestBaselineUpdateOfAGoRuleOutsideTheModule(t *testing.T) {
+	files := goRuleFiles(t, usedRules)
 	files["go.mod"] += "\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n"
 	files["main.go"] = "package main\n\nimport \"example.com/dep\"\n\nfunc main() { dep.F() }\n"
 	files["other/other.go"] = "package other\n"
@@ -484,31 +478,20 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analy
 	}
 	module(t, all)
 	t.Chdir("app")
-	want := "../dep/dep.go:3:6: error: used (local/r)\n" +
+	want := "../dep/dep.go:3:6: used (local/r)\n" +
 		"\tnot recorded, since a record has only the findings in its module, and this file is outside\n" +
 		"\tnext: fix the code that causes it, or ask the user whether to turn local/r off\n" +
 		"golyze: fail: 1 finding was not recorded\n"
 	// The targets cover the package that the rule checks, not the file.
 	for _, args := range [][]string{nil, {"."}} {
-		asCommitted(t, func() {
-			cmd := exec.Command(bin, append([]string{"baseline", "update", "--base=HEAD"}, args...)...)
-			var stderr strings.Builder
-			cmd.Stderr = &stderr
-			out, _ := cmd.Output()
-			if code := cmd.ProcessState.ExitCode(); code != 1 || string(out) != want {
-				t.Errorf("%q: exit %d, stdout:\n%swant:\n%sstderr: %s", args, code, out, want, &stderr)
-			}
-		})
+		if code, stdout, stderr := update(t, args...); code != 1 || stdout != want {
+			t.Errorf("%q: exit %d, stdout:\n%swant:\n%sstderr: %s", args, code, stdout, want, stderr)
+		}
 	}
 	// golyze run of another package passes, and so does the update of it.
-	asCommitted(t, func() {
-		cmd := exec.Command(bin, "baseline", "update", "--base=HEAD", "./other")
-		var stderr strings.Builder
-		cmd.Stderr = &stderr
-		if out, err := cmd.Output(); err != nil || string(out) != matches {
-			t.Errorf("./other: %v, stdout:\n%sstderr: %s", err, out, &stderr)
-		}
-	})
+	if code, stdout, stderr := update(t, "./other"); code != 0 || stdout != matches {
+		t.Errorf("./other: exit %d, stdout:\n%sstderr: %s", code, stdout, stderr)
+	}
 }
 
 // --drop-off-rules drops what golyze baseline counts as off, and nothing else.
