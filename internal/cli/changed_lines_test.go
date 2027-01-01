@@ -231,8 +231,20 @@ func TestRunChangedDoesNotCompareWhatDidNotTypeCheck(t *testing.T) {
 	const violation = "import \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n"
 	put(t, map[string]string{
 		"broken/b.go": "package broken\n\n" + violation + "\nfunc F() {\n",
-		"user/u.go":   "package user\n\nimport (\n\t\"errors\"\n\n\t\"example.com/m/broken\"\n)\n\nfunc G() {\n\tbroken.Old()\n\terrors.New(\"b\")\n}\n",
-		"typed/t.go":  "package typed\n\n" + violation + "\nvar X int = \"s\"\n",
+		"user/u.go": `package user
+
+import (
+	"errors"
+
+	"example.com/m/broken"
+)
+
+func G() {
+	broken.Old()
+	errors.New("b")
+}
+`,
+		"typed/t.go": "package typed\n\n" + violation + "\nvar X int = \"s\"\n",
 	})
 	git(t, "add", "-A")
 	git(t, "commit", "-q", "-m", "broken")

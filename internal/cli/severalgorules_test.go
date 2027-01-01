@@ -130,7 +130,19 @@ main.go:5:2: at the root (local/call)
 	put(t, files)
 
 	put(t, map[string]string{
-		"a/a.go":  "package a\n\nfunc F() {\n\t//golyze:ignore local/call used\n\tprint(1)\n\t//golyze:ignore local/call unused\n\tprintln(1)\n}\n\nfunc G() {\n\tprint(1) //nolint\n}\n",
+		"a/a.go": `package a
+
+func F() {
+	//golyze:ignore local/call used
+	print(1)
+	//golyze:ignore local/call unused
+	println(1)
+}
+
+func G() {
+	print(1) //nolint
+}
+`,
 		"main.go": "package main\n\nfunc main() {}\n", "b/b.go": "package b\n",
 		"a/.golyze.yaml": on + "  golyze/unused-suppression: error\n  golyze/foreign-suppression: error\n",
 	})
@@ -433,7 +445,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.P
 	}
 }}}
 `))
-	files[".golyze.yaml"] = "rules:\n  local/call: error\n"
+	files[".golyze.yaml"] = "rules: {}\n"
 	put(t, files)
 	var stderr bytes.Buffer
 	cmd := exec.Command(bin, "run", "--no-cache")

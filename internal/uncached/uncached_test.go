@@ -18,8 +18,20 @@ func TestRun(t *testing.T) {
 	for name, text := range map[string]string{
 		"go.mod":               "module example.com/m\n\ngo 1.27\n",
 		"uncached/uncached.go": string(source),
-		"with/a_test.go":       "package with\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"example.com/m/uncached\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(uncached.Run(m)) }\n\nfunc TestA(t *testing.T) {}\n",
-		"without/a_test.go":    "package without\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
+		"with/a_test.go": `package with
+
+import (
+	"os"
+	"testing"
+
+	"example.com/m/uncached"
+)
+
+func TestMain(m *testing.M) { os.Exit(uncached.Run(m)) }
+
+func TestA(t *testing.T) {}
+`,
+		"without/a_test.go": "package without\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {}\n",
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

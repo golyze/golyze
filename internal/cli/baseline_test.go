@@ -27,12 +27,7 @@ func textFormat(t *testing.T) {
 // file:line rule, with the cache as it is and again without a change.
 func wantRun(t *testing.T, what string, code int, want string, args ...string) {
 	t.Helper()
-	for range 2 {
-		got, stdout, stderr := run(append([]string{"run"}, args...)...)
-		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
-			t.Errorf("%s: golyze run %s: exit %d, want %d\n%swant\n%sstderr: %s", what, strings.Join(args, " "), got, code, out, want, stderr)
-		}
-	}
+	wantTwice(t, what, places, code, want, args...)
 }
 
 // update runs golyze baseline update as if all of the code had been committed, so
@@ -467,7 +462,25 @@ func TestBaselineLeavesOutErrorsInTheCode(t *testing.T) {
 // without a conflict.
 func TestBaselineMerges(t *testing.T) {
 	changedRepo(t)
-	const lib = "package lib\n\nimport \"errors\"\n\nfunc One() {\n\terrors.New(\"1\")\n\n\tprintln()\n\n\tprintln()\n}\n\nfunc Two(p string) {\n\terrors.New(\"2\")\n\tp = p\n}\n\nfunc Load() {}\n"
+	const lib = `package lib
+
+import "errors"
+
+func One() {
+	errors.New("1")
+
+	println()
+
+	println()
+}
+
+func Two(p string) {
+	errors.New("2")
+	p = p
+}
+
+func Load() {}
+`
 	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/assign: off\n  # ----\n  # ----\n  # ----\n  govet/unusedresult: off\n", "lib/lib.go": lib})
 	commitAll(t)
 	branch := func(name string, files map[string]string) {

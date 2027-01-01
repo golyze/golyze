@@ -29,10 +29,7 @@ func withGo(version string) string { return "module example.com/m\n\ngo " + vers
 // wantRaised runs golyze run --new=HEAD and compares all that it prints.
 func wantRaised(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	got, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
-	if got != code || stdout != want || stderr != "" {
-		t.Errorf("exit %d, want %d; stderr %q; got:\n%swant:\n%s", got, code, stderr, stdout, want)
-	}
+	wantQuiet(t, strings.Clone, code, want, append([]string{"run", "--new=HEAD"}, args...)...)
 }
 
 func TestRunNewWithARaisedGoLine(t *testing.T) {

@@ -47,8 +47,21 @@ func TestReferencesOfTestsAlone(t *testing.T) {
 		"q/q.go":       q,
 		"mid/mid.go":   "package mid\n\nimport \"example.com/m/q\"\n\nfunc F() int { return q.New().N }\n",
 		"p/p.go":       p,
-		"p/p_test.go":  "package p\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/q\"\n)\n\nfunc TestP(t *testing.T) {\n\tif P() != q.New().N {\n\t\tt.Fatal(\"P\")\n\t}\n}\n",
-		"r/r.go":       "package r\n\nimport \"example.com/m/p\"\n\nfunc R() int { return p.P() }\n",
+		"p/p_test.go": `package p
+
+import (
+	"testing"
+
+	"example.com/m/q"
+)
+
+func TestP(t *testing.T) {
+	if P() != q.New().N {
+		t.Fatal("P")
+	}
+}
+`,
+		"r/r.go": "package r\n\nimport \"example.com/m/p\"\n\nfunc R() int { return p.P() }\n",
 	})
 	cache, run := t.TempDir(), loggedRun(t, dir)
 	run(cache)

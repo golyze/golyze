@@ -91,7 +91,7 @@ func TestBaselineUpdateRefusesACopyForAnotherBuild(t *testing.T) {
 	}
 	t.Setenv("GOOS", "linux")
 	code, stdout, stderr := run("baseline", "update", "--base=HEAD")
-	if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || !strings.HasPrefix(out, linux+":6 govet/unusedresult\n"+refusal) {
+	if out := places(stdout); code != 1 || !strings.HasPrefix(out, linux+":6 govet/unusedresult\n"+refusal) {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 	if got := written(loadRecord(t).Violations); got != want {
@@ -135,7 +135,7 @@ func TestBaselineUpdateOfAFunctionInAnotherFile(t *testing.T) {
 			told := "lib/t_windows.go:6 govet/unusedresult\n\tOld is gone from lib/s_windows.go. If you renamed or moved it, run: " + command + "\n"
 			wantRun(t, "before the update", 1, told+tc.refused+"1 recorded finding is gone; run: "+command+"\n")
 			code, stdout, stderr := run("baseline", "update")
-			refused := message.ReplaceAllString(stdout, "$1 $2")
+			refused := places(stdout)
 			if tc.refused == "" && (code != 0 || stdout != lowered+"1 moved\n"+matches) || tc.refused != "" && (code != 1 || !strings.HasPrefix(refused, tc.refused)) {
 				t.Errorf("golyze baseline update: exit %d\n%s%s", code, stdout, stderr)
 			}

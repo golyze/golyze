@@ -137,7 +137,7 @@ func fixtureOptions(work, modcache, dir, cfg string, hdr map[string]string) Opti
 	env := append(os.Environ(),
 		"GOOS="+parts[0], "GOARCH="+parts[1], "CGO_ENABLED="+parts[2],
 		"GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GO111MODULE=on",
-		"GOMODCACHE="+modcache, "GOCACHE="+filepath.Join(dir, "gocache"), "GOENV=off",
+		"GOMODCACHE="+modcache, "GOENV=off",
 		"GOEXPERIMENT=", "GOPATH="+filepath.Join(dir, "gopath"))
 	if hdr["gowork"] == "on" {
 		env = append(env, "GOWORK="+filepath.Join(work, "go.work"))

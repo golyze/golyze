@@ -16,16 +16,15 @@ import (
 // out, and those that the change adds are new.
 func TestRunNewWithAFileThatCameIntoTheBuild(t *testing.T) {
 	const (
-		tag      = "//go:build integration\n\n"
-		other    = "//go:build !integration\n\n"
-		code     = "package m\n\nimport \"fmt\"\n\n"
-		old      = "func G() {\n\tfmt.Println(\"a\")\n\tfmt.Printf(\"%d\", \"x\")\n}\n"
-		more     = "func G() {\n\tfmt.Println(\"a\")\n\tfmt.Printf(\"%d\", \"x\")\n\tfmt.Printf(\"%d\", \"y\")\n}\n"
-		testCode = "package m\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) { t.Logf(\"%d\", \"x\") }\n"
-		shows    = " came into the build, which shows 1 finding in code from before this change (govet/printf 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too\n"
-		none     = "0 new since HEAD (1 existing not shown)\n"
-		one      = "1 new since HEAD (1 existing not shown)\n"
-		wrong    = "printf: fmt.Printf format %d has arg \"y\" of wrong type string (govet/printf)\n"
+		tag   = "//go:build integration\n\n"
+		other = "//go:build !integration\n\n"
+		code  = "package m\n\n"
+		old   = "func G(x, y int) int {\n\tx = x\n\treturn 1\n}\n"
+		more  = "func G(x, y int) int {\n\tx = x\n\ty = y\n\treturn 1\n}\n"
+		shows = " came into the build, which shows 1 finding in code from before this change (govet/assign 1); golyze run fails on it until golyze baseline update records it, and go test can fail on it too\n"
+		none  = "0 new since HEAD (1 existing not shown)\n"
+		one   = "1 new since HEAD (1 existing not shown)\n"
+		wrong = "assign: self-assignment of y (govet/assign)\n"
 	)
 	for _, test := range []struct {
 		name          string
@@ -37,12 +36,12 @@ func TestRunNewWithAFileThatCameIntoTheBuild(t *testing.T) {
 	}{
 		{name: "without its constraint", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + old}, want: "i.go" + shows + none},
 		{name: "with another name", before: map[string]string{"x_plan9.go": code + old}, after: map[string]string{"x.go": code + old}, removed: []string{"x_plan9.go"}, want: "x.go" + shows + none},
-		{name: "with another name and edits", before: map[string]string{"x_plan9.go": code + old}, after: map[string]string{"x.go": code + strings.Replace(old, "\"a\"", "\"b\"", 1)}, removed: []string{"x_plan9.go"}, want: "x.go" + shows + none},
-		{name: "with a new one in the same function", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + more}, code: 1, want: "i.go:8:14: " + wrong + "i.go" + shows + one},
-		{name: "with a new one in another function", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + old + "\nfunc H() { fmt.Printf(\"%d\", \"y\") }\n"}, code: 1, want: "i.go:10:24: " + wrong + "i.go" + shows + one},
-		{name: "a test", before: map[string]string{"i_test.go": tag + testCode}, after: map[string]string{"i_test.go": testCode}, want: "i_test.go" + shows + none},
+		{name: "with another name and edits", before: map[string]string{"x_plan9.go": code + old}, after: map[string]string{"x.go": code + strings.Replace(old, "return 1", "return 2", 1)}, removed: []string{"x_plan9.go"}, want: "x.go" + shows + none},
+		{name: "with a new one in the same function", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + more}, code: 1, want: "i.go:5:2: " + wrong + "i.go" + shows + one},
+		{name: "with a new one in another function", before: map[string]string{"i.go": tag + code + old}, after: map[string]string{"i.go": code + old + "\nfunc H(y int) { y = y }\n"}, code: 1, want: "i.go:8:17: " + wrong + "i.go" + shows + one},
+		{name: "a test", before: map[string]string{"i_test.go": tag + code + old}, after: map[string]string{"i_test.go": code + old}, want: "i_test.go" + shows + none},
 		{name: "in place of a stub", before: map[string]string{"i.go": tag + code + old, "stub.go": other + code + old}, after: map[string]string{"i.go": code + old}, removed: []string{"stub.go"}, want: none},
-		{name: "in place of a stub, with a new one", before: map[string]string{"i.go": tag + code + old, "stub.go": other + code + old}, after: map[string]string{"i.go": code + more}, removed: []string{"stub.go"}, code: 1, want: "i.go:8:14: " + wrong + one},
+		{name: "in place of a stub, with a new one", before: map[string]string{"i.go": tag + code + old, "stub.go": other + code + old}, after: map[string]string{"i.go": code + more}, removed: []string{"stub.go"}, code: 1, want: "i.go:5:2: " + wrong + one},
 		{name: "for a tag of the run", before: map[string]string{"i.go": "//go:build e2e\n\n" + code + old}, after: map[string]string{"i.go": tag + code + old}, tags: "integration", want: "i.go" + strings.Replace(shows, "until golyze", "until GOFLAGS=-tags=integration golyze", 1) + none},
 		{name: "for a tag that the run lacks", before: map[string]string{"i.go": "//go:build e2e\n\n" + code + old}, after: map[string]string{"i.go": tag + code + old}, want: "not checked: i.go (excluded by its build constraints)\n0 new since HEAD (0 existing not shown)\n"},
 		{name: "out of the build", before: map[string]string{"i.go": code + old}, after: map[string]string{"i.go": tag + code + old}, want: "not checked: i.go (excluded by its build constraints)\n0 new since HEAD (0 existing not shown)\n"},
@@ -51,7 +50,7 @@ func TestRunNewWithAFileThatCameIntoTheBuild(t *testing.T) {
 			if test.tags != "" {
 				t.Setenv("GOFLAGS", "-tags="+test.tags)
 			}
-			repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": "rules:\n  govet/printf: error\n", "m.go": "package m\n"})
+			repository(t, map[string]string{"go.mod": withGo("1.27"), ".golyze.yaml": assignRule, "m.go": "package m\n"})
 			put(t, test.before)
 			commitAll(t)
 			put(t, test.after)

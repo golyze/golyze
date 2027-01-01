@@ -179,9 +179,9 @@ func TestRunNewCountsWhatGolyzeRunReportsSinceTheChange(t *testing.T) {
 		},
 		{
 			name:   "with other tags",
-			before: map[string]string{".golyze.yaml": printfRules, "m.go": "package m\n\nfunc G() { logf(\"%d\", \"x\") }\n", "s.go": "//go:build !e2e\n\npackage m\n\nfunc logf(string, ...any) {}\n", "t.go": "//go:build e2e\n\npackage m\n\nimport \"fmt\"\n\nfunc logf(format string, args ...any) { fmt.Printf(format, args...) }\n"},
-			after:  map[string]string{".golyze.yaml": buildsOf("e2e") + printfRules},
-			want:   checksMore + inOld("1 finding", "govet/printf 1", update) + oneExisting,
+			before: map[string]string{".golyze.yaml": callerRules, "m.go": "package m\n\nimport \"example.com/m/p\"\n\nfunc G() { p.F() }\n", "p/s.go": "//go:build !e2e\n\npackage p\n\nfunc F() {}\n", "p/t.go": "//go:build e2e\n\npackage p\n\n// Deprecated: use nothing.\nfunc F() {}\n"},
+			after:  map[string]string{".golyze.yaml": buildsOf("e2e") + callerRules},
+			want:   checksMore + inOld("1 finding", "staticcheck/SA1019 1", update) + oneExisting,
 		},
 		{
 			name:   "without the record",
@@ -264,10 +264,7 @@ func TestRunNewCountsWhatGolyzeRunReportsSinceTheChange(t *testing.T) {
 // what makes golyze check less, and wants it to pass.
 func wantSinceHeadAll(t *testing.T, want string, args ...string) {
 	t.Helper()
-	code, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
-	if out := withoutNote(stdout); code != 0 || out != want || stderr != "" {
-		t.Errorf("exit %d; stderr %q; got:\n%swant:\n%s", code, stderr, out, want)
-	}
+	wantQuiet(t, withoutNote, 0, want, append([]string{"run", "--new=HEAD"}, args...)...)
 }
 
 // A rule of the repository that finds more is checksMore too, and one with a new ID is not.
