@@ -168,7 +168,8 @@ func TestUndoneEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const settled, between = "the text of the rule", "the text in between"
+	// Of one length, for the script below.
+	const settled, between = "the text of the rule", "the text in the edit"
 	text := func(s string) string { return fmt.Sprintf("package rules\n\nvar text = %q\n", s) }
 	a, b, bin := realTemp(t), realTemp(t), t.TempDir()
 	for _, dir := range []string{a, b} {
@@ -184,12 +185,13 @@ func TestUndoneEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFiles(t, bin, map[string]string{"between.go": text(between), "settled.go": text(settled)})
+	// golyze reads the rules while the compiler runs. With >, it could find the file empty.
 	script := `#!/bin/sh
 [ "$1" = build ] && [ -n "$EDITED" ] || exec "$REAL_GO" "$@"
-cat "$TEXTS/between.go" >"$EDITED"
+cat "$TEXTS/between.go" 1<>"$EDITED"
 "$REAL_GO" "$@"
 code=$?
-cat "$TEXTS/settled.go" >"$EDITED"
+cat "$TEXTS/settled.go" 1<>"$EDITED"
 exit $code
 `
 	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
