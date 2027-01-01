@@ -27,12 +27,7 @@ func textFormat(t *testing.T) {
 // file:line rule, with the cache as it is and again without a change.
 func wantRun(t *testing.T, what string, code int, want string, args ...string) {
 	t.Helper()
-	for range 2 {
-		got, stdout, stderr := run(append([]string{"run"}, args...)...)
-		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
-			t.Errorf("%s: golyze run %s: exit %d, want %d\n%swant\n%sstderr: %s", what, strings.Join(args, " "), got, code, out, want, stderr)
-		}
-	}
+	wantTwice(t, what, places, code, want, args...)
 }
 
 // update runs golyze baseline update as if all of the code had been committed, so

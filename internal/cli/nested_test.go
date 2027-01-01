@@ -19,10 +19,7 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 	const inBilling = "services/billing/main.go:5 govet/unusedresult\n"
 	want := func(code int, want string, args ...string) {
 		t.Helper()
-		got, stdout, stderr := run(append([]string{"run", "--format", "text"}, args...)...)
-		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
-			t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
-		}
+		wantOutput(t, places, code, want, append([]string{"run", "--format", "text"}, args...)...)
 	}
 	want(1, "n.go:5 govet/unusedresult\n", "./...")
 	want(1, "n.go:5 govet/unusedresult\n"+inBilling, "--config", ".golyze.yaml", "./...")

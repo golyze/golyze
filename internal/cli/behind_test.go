@@ -31,10 +31,7 @@ func diverge(t *testing.T, onTopic, onMain func(t *testing.T)) {
 
 func wantSinceMain(t *testing.T, code int, want string) {
 	t.Helper()
-	got, stdout, stderr := run("run", "--new=main")
-	if out := shortCommit.ReplaceAllString(message.ReplaceAllString(stdout, "$1 $2"), "COMMIT"); got != code || out != want || stderr != "" {
-		t.Errorf("exit %d, want %d; stderr %q; got:\n%swant:\n%s", got, code, stderr, out, want)
-	}
+	wantQuiet(t, placesAtCommit, code, want, "run", "--new=main")
 }
 
 // The lines about a change are for the reviewer of the branch, so they have all that the
