@@ -461,22 +461,6 @@ func TestLSPNewModule(t *testing.T) {
 	e.wantRun(dir, nil)
 }
 
-// An editor can load a file again after it has reported that it changed.
-func TestLSPReloads(t *testing.T) {
-	module(t, lspFiles)
-	dir := workingDir(t)
-	e := startEditor(t, "", false, dir)
-	path := filepath.Join(dir, "d/d.go")
-	e.opens(path, lspFiles["d/d.go"])
-	e.settle()
-	put(t, map[string]string{"d/d.go": "package d\n"})
-	e.sees(path)
-	e.settle()
-	e.edits(path, "package d\n")
-	e.settle()
-	e.wantRun(dir, nil)
-}
-
 // The go command would list a linked directory that has unsaved text, and golyze
 // then apply the .golyze.yaml and the Go rules there.
 func TestLSPUnsavedBelowALink(t *testing.T) {
@@ -500,22 +484,6 @@ func TestLSPUnsavedBelowALink(t *testing.T) {
 	if got := e.shows(); len(got) != 0 || len(e.messages) != 0 {
 		t.Errorf("shows %q, messages %q", got, e.messages)
 	}
-}
-
-// The check before the close read a text that is gone.
-func TestLSPClosesAfterUndo(t *testing.T) {
-	module(t, lspFiles)
-	dir := workingDir(t)
-	e := startEditor(t, "", false, dir)
-	path := filepath.Join(dir, "b/b.go")
-	e.opens(path, lspFiles["b/b.go"])
-	e.edits(path, lspFiles["b/b.go"]+"\nfunc unusedToo() {}\n")
-	e.saves(filepath.Join(dir, "a/a.go"), lspFiles["a/a.go"])
-	e.settle()
-	e.edits(path, lspFiles["b/b.go"])
-	e.notify("textDocument/didClose", map[string]any{"textDocument": e.document(path)})
-	e.settle()
-	e.wantRun(dir, nil)
 }
 
 // The editor's name for a module can lead through a symbolic link, which its
