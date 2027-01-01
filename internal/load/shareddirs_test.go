@@ -106,3 +106,23 @@ func TestOnlyStandardLibraryIsShared(t *testing.T) {
 		t.Errorf("a dependency: %v, want %v", got["example.com/dep"], want)
 	}
 }
+
+// The next listing of the process can find Go files where there were none.
+func TestSharedDirsHas(t *testing.T) {
+	dir := t.TempDir()
+	var s sharedDirs
+	if s.has(dir) {
+		t.Error("yes for a directory without Go files")
+	}
+	file := filepath.Join(dir, "a.go")
+	writeTestFile(t, file, "package p\n")
+	if !s.has(dir) {
+		t.Error("no after a Go file was added")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if !s.has(dir) {
+		t.Error("the directory was read again")
+	}
+}

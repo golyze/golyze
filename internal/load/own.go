@@ -626,7 +626,22 @@ func (l *ownLister) read(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 var stdDirs sharedDirs
 
 // sharedDirs reads each directory once per build context.
-type sharedDirs struct{ m sync.Map }
+type sharedDirs struct {
+	m     sync.Map
+	found sync.Map // the directories that has said yes to
+}
+
+// has is isGoDir, which asks only once about a directory with Go files.
+func (s *sharedDirs) has(dir string) bool {
+	if _, ok := s.found.Load(dir); ok {
+		return true
+	}
+	if !isGoDir(dir) {
+		return false
+	}
+	s.found.Store(dir, true)
+	return true
+}
 
 type sharedDir struct {
 	dir, goroot, goos, goarch, tags string
@@ -925,12 +940,12 @@ func (l *ownLister) locate(imp string, fromStd bool) found {
 	if fromStd && strings.Contains(first, ".") {
 		// std vendors golang.org/x/... under GOROOT/src/vendor.
 		vd := filepath.Join(l.ctxt.GOROOT, "src", "vendor", filepath.FromSlash(imp))
-		if isGoDir(vd) {
+		if stdDirs.has(vd) {
 			ip, dir, std = "vendor/"+imp, vd, true
 		}
 	}
 	if dir == "" && !strings.Contains(first, ".") && first != "testdata" {
-		if d := filepath.Join(l.ctxt.GOROOT, "src", filepath.FromSlash(imp)); isGoDir(d) {
+		if d := filepath.Join(l.ctxt.GOROOT, "src", filepath.FromSlash(imp)); stdDirs.has(d) {
 			dir, std = d, true
 		}
 	}
