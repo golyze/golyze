@@ -281,18 +281,10 @@ func TestRuleDemoteAGoRule(t *testing.T) {
 }
 
 func TestRuleDemoteNamesEntriesWithoutTheMark(t *testing.T) {
-	bin := goRuleModule(t, callRule("panic", "no panic"))
 	t.Setenv("GOLYZE_STATE", t.TempDir())
 	const marked = "rules:\n  local/call: { level: error, style: true }\n"
-	put(t, map[string]string{".golyze.yaml": marked, "main.go": "package main\n\nfunc main() { panic(1) }\n"})
-	golyze := func(args ...string) string {
-		out, err := exec.Command(bin, args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("golyze %v: %v\n%s", args, err, out)
-		}
-		return string(out)
-	}
-	golyze("feedback", "local/call", "main.go:3", "--not-useful", "--reason", "meant")
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": marked, rulesFile: noCalls("call", "panic"), "main.go": "package main\n\nfunc main() { panic(1) }\n"})
+	succeed(t, "feedback", "local/call", "main.go:3", "--not-useful", "--reason", "meant")
 	g := judgments(t)[0]
 	for i := range 30 {
 		g.Code = fmt.Sprintf("panic(%d)", i+2)
@@ -307,7 +299,7 @@ func TestRuleDemoteNamesEntriesWithoutTheMark(t *testing.T) {
 	check := func(name, want string, files map[string]string) {
 		t.Helper()
 		put(t, files)
-		wantText(t, name, golyze("rule", "demote"), why+want+"\nnothing to lower\n")
+		wantText(t, name, demote(t), why+want+"\nnothing to lower\n")
 	}
 	const again = "extends: [../.golyze.yaml]\nrules:\n  local/call: error\n"
 	check("two entries, one of them shared", "a/.golyze.yaml:3 and base.yaml:2 set it without style: true", map[string]string{

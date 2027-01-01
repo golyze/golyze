@@ -1,9 +1,6 @@
 package cli
 
 import (
-	"maps"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -15,21 +12,14 @@ const (
 
 // Other golyzes lint all packages of the module, and none lints its go.mod.
 func TestRunFindsACommentInGoModWhenOtherGolyzesLintThePackages(t *testing.T) {
-	bin := goRuleModule(t, fixRules)
-	files := map[string]string{
+	module(t, map[string]string{
 		"go.mod": goModWithComment, ".golyze.yaml": "rules:\n  modernize/any: error\n",
-		"a/a.go": "package a\n", "a/.golyze.yaml": "rules:\n  local/r: error\n",
-	}
-	maps.Copy(files, rulesIn(t, "a", fixRules))
-	put(t, files)
-	if err := os.Remove("main.go"); err != nil {
-		t.Fatal(err)
-	}
+		"a/a.go": "package a\n", "a/.golyze.yaml": "rules:\n  local/noexit: error\n", "a/" + rulesFile: noExit,
+	})
 	// The second run takes the result of the first.
 	for range 2 {
-		out, _ := exec.Command(bin, "run", "--format", "text").CombinedOutput()
-		if !strings.Contains(string(out), goModProblem) {
-			t.Errorf("got:\n%s", out)
+		if _, stdout, stderr := run("run", "--format", "text"); !strings.Contains(stdout, goModProblem) {
+			t.Errorf("got:\n%s%s", stdout, stderr)
 		}
 	}
 }

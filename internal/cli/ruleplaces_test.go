@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,9 +12,10 @@ import (
 
 // golyze rule held says where its list says nothing, since no run runs the rule.
 func TestRuleHeldNamesWhereTheRuleDoesNotRun(t *testing.T) {
-	bin := goRuleModule(t, callRule("print", "no print"))
 	const call = "\n\nfunc F() {\n\tprint(1)\n}\n"
-	put(t, map[string]string{
+	module(t, map[string]string{
+		"go.mod":           goMod,
+		rulesFile:          noCalls("call", "print"),
 		".golyze.yaml":     "rules:\n  local/call: error\nignores: [\"ignored/**\"]\n",
 		"main.go":          "package main\n\nfunc main() {}\n",
 		"sub/.golyze.yaml": "extends: [golyze:recommended]\n",
@@ -28,16 +28,16 @@ func TestRuleHeldNamesWhereTheRuleDoesNotRun(t *testing.T) {
 	})
 	held := func(want string) {
 		t.Helper()
-		out, err := exec.Command(bin, "rule", "held", "local/call").CombinedOutput()
-		if want = "golyze holds back no finding of local/call\n" + want; err != nil || cachetest.Untimed(string(out)) != want {
-			t.Errorf("%v:\n%s\nwant:\n%s", err, out, want)
+		code, stdout, stderr := printed("rule", "held", "local/call")
+		if want = "golyze holds back no finding of local/call\n" + want; code != 0 || stdout+cachetest.Untimed(stderr) != want {
+			t.Errorf("exit %d:\n%s%s\nwant:\n%s", code, stdout, stderr, want)
 		}
 	}
 	held("not run in sub: sub/.golyze.yaml does not have it\nnot run in alone/a.go, tagged.go: the build leaves it out; set GOFLAGS=-tags=... or GOOS=... to look there\n")
 	put(t, map[string]string{".golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.20\"}}\n"})
-	out, err := exec.Command(bin, "rule", "held", "local/call").CombinedOutput()
-	if want := "not run in this module: it applies to go <1.20, and go.mod has 1."; err != nil || !strings.Contains(string(out), want) || strings.Contains(string(out), "not run in sub") {
-		t.Errorf("%v:\n%s\nwant %q", err, out, want)
+	code, stdout, stderr := printed("rule", "held", "local/call")
+	if want := "not run in this module: it applies to go <1.20, and go.mod has 1."; code != 0 || !strings.Contains(stdout+stderr, want) || strings.Contains(stdout+stderr, "not run in sub") {
+		t.Errorf("exit %d:\n%s%s\nwant %q", code, stdout, stderr, want)
 	}
 }
 
