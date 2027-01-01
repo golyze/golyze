@@ -103,9 +103,9 @@ func TestLSPAddsAComment(t *testing.T) {
 	module(t, files)
 	dir := workingDir(t)
 
+	var before []string
 	for _, snippets := range []bool{false, true} {
 		e := startEditorWith(t, "", snippets, map[string]any{"snippetEditSupport": snippets}, dir)
-		var before []string
 		saved := map[string]string{}
 		var gone []string
 		for _, name := range slices.Sorted(maps.Keys(places)) {
