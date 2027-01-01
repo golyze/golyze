@@ -105,8 +105,8 @@ func TestWriteAll(t *testing.T) {
 			{Name: at("a"), Before: []byte("a"), After: []byte("A")},
 			{Name: at("gone"), Before: []byte("g"), Remove: true},
 			{Name: at("emptied"), Before: []byte("e")},
-			{Name: at("new"), After: []byte("1")},
-			{Name: at("new"), After: []byte("2")},
+			{Name: at("n/new"), After: []byte("1")},
+			{Name: at("n/new"), After: []byte("2")},
 		}})
 		if _, ok := errors.AsType[*ExistsError](err); !ok {
 			t.Errorf("error %v", err)

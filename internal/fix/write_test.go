@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func names(t *testing.T, dir string) string {
@@ -124,12 +125,16 @@ func TestReplaceAfterAnEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, file, "edited")
+	write(t, file, "b")
+	later := time.Now().Add(time.Minute) // the clock of a file system can be coarse
+	if err := os.Chtimes(file, later, later); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.replace(); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
 		t.Errorf("error %v", err)
 	}
 	r.discard()
-	if got, err := os.ReadFile(file); err != nil || string(got) != "edited" {
+	if got, err := os.ReadFile(file); err != nil || string(got) != "b" {
 		t.Errorf("%q, %v", got, err)
 	}
 	if got := names(t, dir); got != "a.go go.mod" {

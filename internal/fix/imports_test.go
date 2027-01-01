@@ -74,7 +74,7 @@ func TestImports(t *testing.T) {
 			"package a\n\nimport \"errors\"\n\nvar _ = errors.New\n",
 		},
 		"every import of a group": {
-			"package a\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nvar a int\n",
+			"package a\n\nimport (\n\t\"fmt\" // for a\n\t\"os\"\n)\n\nvar a int\n",
 			"package a\n\nvar a int\n",
 		},
 		"a missing one without imports": {
