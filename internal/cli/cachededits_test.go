@@ -62,6 +62,14 @@ func TestCachedEdits(t *testing.T) {
 	insideTagged := maps.Clone(inside)
 	maps.Copy(insideTagged, never("m/testdata/lib/tag/tag.go"))
 	ruleModule := cachetest.Files{"m/.golyze/rules/go.mod": "module example.com/m/rules\n\ngo 1.27\n", "m/.golyze/rules/r.go": "package rules\n", "m/.golyze/rules/added/": ""}
+	// Whether Logf passes its arguments on to fmt.Printf is in the body of a function of
+	// another package.
+	wrapper := cachetest.Files{
+		"lib/log.go":   "package lib\n\nimport \"example.com/lib/out\"\n\nfunc Logf(format string, args ...any) { out.Printf(format, args...) }\n",
+		"lib/out/o.go": "package out\n\nimport \"fmt\"\n\nfunc Printf(format string, args ...any) { fmt.Printf(format, args...) }\n",
+		"m/a/uses.go":  "package a\n\nimport \"example.com/lib\"\n\nfunc Uses() { lib.Logf(\"%d\", \"x\") }\n",
+	}
+	noWrapper := cachetest.Edit{Write: cachetest.Files{"lib/out/o.go": "package out\n\nfunc Printf(format string, args ...any) {}\n"}}
 	embeds := func(pattern, file string) cachetest.Files {
 		return cachetest.Files{file: "x\n", "m/embeds/e.go": "package embeds\n\nimport \"embed\"\n\n//go:embed " + pattern + "\nvar Files embed.FS\n"}
 	}
@@ -73,7 +81,8 @@ func TestCachedEdits(t *testing.T) {
 		files cachetest.Files
 		args  string // default: ./...
 		dir   string // of the run, default: cachetest.Main
-		// earlier is made and taken back before edit.
+		// earlier is made before edit, which comes in its place without a run
+		// in between.
 		earlier, edit cachetest.Edit
 		// same: the edit is one that changes nothing for a fresh run.
 		same bool
@@ -103,11 +112,10 @@ func TestCachedEdits(t *testing.T) {
 		{name: "only file back in a module that is replaced by one in testdata", rules: []string{deprecated}, files: insideTagged, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/tag/tag.go": added}}},
 		{name: "package added in the module of the rules", rules: []string{deprecated}, files: ruleModule, dir: "m/.golyze/rules", edit: cachetest.Edit{Write: cachetest.Files{"m/.golyze/rules/added/added.go": added}}},
 		{name: "file added to a replaced module", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
-		{name: "function body edited in a replaced module", many: true, rules: []string{"govet/printf: error"}, files: cachetest.Files{
-			"lib/log.go":   "package lib\n\nimport \"example.com/lib/out\"\n\nfunc Logf(format string, args ...any) { out.Printf(format, args...) }\n",
-			"lib/out/o.go": "package out\n\nimport \"fmt\"\n\nfunc Printf(format string, args ...any) { fmt.Printf(format, args...) }\n",
-			"m/a/uses.go":  "package a\n\nimport \"example.com/lib\"\n\nfunc Uses() { lib.Logf(\"%d\", \"x\") }\n",
-		}, edit: cachetest.Edit{Write: cachetest.Files{"lib/out/o.go": "package out\n\nfunc Printf(format string, args ...any) {}\n"}}},
+		{name: "function body edited in a replaced module", many: true, rules: []string{"govet/printf: error"}, files: wrapper, edit: noWrapper},
+		// The result from before the earlier edit is for the same API, but for another body.
+		{name: "function body edited after another function had another API", rules: []string{"govet/printf: error"}, files: wrapper,
+			earlier: cachetest.Edit{Write: cachetest.Files{"lib/log.go": strings.Replace(wrapper["lib/log.go"], "{ out.Printf(format, args...) }", "int { out.Printf(format, args...); return 0 }", 1)}}, edit: noWrapper},
 		{name: "only file of a replaced module deleted", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}},
 		{name: "only file of an imported package in a directory with _ deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/_x/x.go"}}},
 		{name: "replacement changed", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/go.mod", "../lib", "../lib2")}},
@@ -210,8 +218,6 @@ func TestCachedEdits(t *testing.T) {
 					undo := change(tc.earlier)
 					check("after the earlier edit", "", cachetest.Compare(cache, t.TempDir(), run))
 					undo()
-					back, _ := run(cache)
-					check("after undoing the earlier edit", "", cachetest.Runs{Cached: back, Fresh: base})
 				}
 				undo := change(tc.edit)
 				edited := cachetest.Compare(cache, t.TempDir(), run)
