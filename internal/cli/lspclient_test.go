@@ -39,7 +39,8 @@ type editor struct {
 	checks  int
 	running map[string]bool
 	logged  []string
-	asked   []string // the methods of the server's requests
+	asked   []string            // the methods of the server's requests
+	ran     map[string][]string // the results of runsOn, by the files it ran on
 }
 
 type editorFinding struct {
@@ -73,7 +74,7 @@ func startEditor(t *testing.T, bin string, utf8 bool, trusted ...string) *editor
 // startEditorWith is startEditor for one with a workspaceEdit capability.
 func startEditorWith(t *testing.T, bin string, utf8 bool, edits map[string]any, trusted ...string) *editor {
 	t.Helper()
-	e := &editor{t: t, utf8: utf8, inbox: make(chan editorMessage, 1000), files: map[string][]editorFinding{}, sent: map[string]int{}, open: map[string]int{}, running: map[string]bool{}}
+	e := &editor{t: t, utf8: utf8, inbox: make(chan editorMessage, 1000), files: map[string][]editorFinding{}, sent: map[string]int{}, open: map[string]int{}, running: map[string]bool{}, ran: map[string][]string{}}
 	if bin == "" {
 		exe, err := os.Executable()
 		if err != nil {
@@ -305,6 +306,10 @@ func (e *editor) wantRun(dir string, unsaved map[string]string) {
 func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []string {
 	e.t.Helper()
 	saved := savedCopy(e.t, dir, unsaved)
+	key := filesIn(e.t, saved) + strings.Join(in, "\x00")
+	if out, ok := e.ran[key]; ok {
+		return slices.Clone(out)
+	}
 	cmd := exec.Command(e.cmd.Path, "run", "--no-cache", "--format", "json")
 	cmd.Dir = filepath.Join(append([]string{saved}, in...)...)
 	cmd.Env = append(cmd.Environ(), "TEST_AS_GOLYZE=1")
@@ -351,7 +356,25 @@ func (e *editor) runsOn(dir string, unsaved map[string]string, in ...string) []s
 		out = append(out, fmt.Sprintf("%s:%d:%d: %s: %s (%s)", filepath.Join(dir, rel), is.Pos.Line, column, is.Level, text, is.Rule))
 	}
 	slices.Sort(out)
-	return out
+	e.ran[key] = out
+	return slices.Clone(out)
+}
+
+// filesIn has the names and texts of all files of a directory.
+func filesIn(t *testing.T, dir string) string {
+	t.Helper()
+	var b strings.Builder
+	if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		text, err := os.ReadFile(path)
+		fmt.Fprintf(&b, "%q %q\n", strings.TrimPrefix(path, dir), text)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }
 
 // savedCopy is a copy of a module where the text of the unsaved files is saved.
