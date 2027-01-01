@@ -344,9 +344,24 @@ var (
 	files := map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml": "rules:\n  unused/unused-object: error\n",
-		"z/z.go":       "package z\n\ntype Z struct{ Y, X int }\n\nfunc (Z) Lock() {}\n\ntype I_Z interface{ Name() string }\n\ntype N_Z interface{ ~int | ~string }\n\nconst C_Z = 4\n\ntype M_Z map[string]int\n\nconst Key = \"k\"\n",
-		"sized/z.go":   "package sized\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/b\"\n)\n\nconst Z = unsafe.Sizeof(b.Row{})\n",
-		"own/r/r.go":   "package r\n\nimport \"unsafe\"\n\ntype A struct{ B [unsafe.Sizeof(B{})]int }\n\ntype B struct{ A A }\n",
+		"z/z.go": `package z
+
+type Z struct{ Y, X int }
+
+func (Z) Lock() {}
+
+type I_Z interface{ Name() string }
+
+type N_Z interface{ ~int | ~string }
+
+const C_Z = 4
+
+type M_Z map[string]int
+
+const Key = "k"
+`,
+		"sized/z.go": "package sized\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/b\"\n)\n\nconst Z = unsafe.Sizeof(b.Row{})\n",
+		"own/r/r.go": "package r\n\nimport \"unsafe\"\n\ntype A struct{ B [unsafe.Sizeof(B{})]int }\n\ntype B struct{ A A }\n",
 		"own/p.go": `package own
 
 import (

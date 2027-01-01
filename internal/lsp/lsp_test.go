@@ -201,7 +201,21 @@ func TestDependencies(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, text := range map[string]string{
-		"go.work":    "go 1.27\n\nreplace example.org/x => ./c\n\nuse (\n\t./a\n\t./a/b\n\t./c\n\t./d\n\t./e\n\t./f\n\t./g\n\t./y\n)\n",
+		"go.work": `go 1.27
+
+replace example.org/x => ./c
+
+use (
+	./a
+	./a/b
+	./c
+	./d
+	./e
+	./f
+	./g
+	./y
+)
+`,
 		"a/go.mod":   "module example.com/a\n",
 		"a/b/b.go":   "package b\n",
 		"a/b/go.mod": "module example.com/a/b\n",

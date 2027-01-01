@@ -250,7 +250,22 @@ func TestGoRuleFollows(t *testing.T) {
 // which name files that this machine does not have. No importer may be checked
 // again for that, but one whose method is now another has to be.
 func TestGoRuleStandardLibraryPlaces(t *testing.T) {
-	const a = "package a\n\nimport (\n\t\"compress/flate\"\n\t\"context\"\n\t\"strings\"\n)\n\ntype T context.Context\n\ntype R strings.Reader\n\ntype S flate.Resetter\n\nvar Map = strings.Map\n"
+	const a = `package a
+
+import (
+	"compress/flate"
+	"context"
+	"strings"
+)
+
+type T context.Context
+
+type R strings.Reader
+
+type S flate.Resetter
+
+var Map = strings.Map
+`
 	// zlib.Resetter has the only method of flate.Resetter.
 	swapped := strings.ReplaceAll(strings.ReplaceAll(a, "compress/flate", "compress/zlib"), "flate.", "zlib.")
 	files := map[string]string{

@@ -280,7 +280,22 @@ func TestTestsAddNoBodyFacts(t *testing.T) {
 		"u/u_test.go":  "package u\n\nimport \"fmt\"\n\nfunc init() {\n\tlogf = func(format string, args ...any) { fmt.Printf(format, args...) }\n\tvar t T\n\tt.out = func(format string, args ...any) { fmt.Printf(format, args...) }\n}\n",
 		"h/h.go":       "package h\n\nvar Hook func(format string, args ...any)\n",
 		"h/h_test.go":  "package h\n\nimport \"fmt\"\n\nfunc init() { Hook = func(format string, args ...any) { fmt.Printf(format, args...) } }\n",
-		"a/a.go":       "package a\n\nimport (\n\t\"example.com/m/h\"\n\t\"example.com/m/u\"\n\t\"example.com/m/w\"\n)\n\nfunc A(l w.Logger) {\n\tl.Logf(\"%d\", \"x\")\n\tw.Errf(\"%d\", \"x\")\n\th.Hook(\"%d\", \"x\")\n\tu.Trace(\"in\", 1)\n\tu.T{}.Trace(\"in\", 1)\n}\n",
+		"a/a.go": `package a
+
+import (
+	"example.com/m/h"
+	"example.com/m/u"
+	"example.com/m/w"
+)
+
+func A(l w.Logger) {
+	l.Logf("%d", "x")
+	w.Errf("%d", "x")
+	h.Hook("%d", "x")
+	u.Trace("in", 1)
+	u.T{}.Trace("in", 1)
+}
+`,
 	})
 	want := []string{"11 govet/printf"}
 	for _, pattern := range []string{"./a", "./..."} {

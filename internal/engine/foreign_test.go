@@ -222,13 +222,41 @@ func TestForeignSuppression(t *testing.T) {
 			yaml: on + "  golyze/suppression-reason: error\noverrides:\n  - files: [shadow.go]\n    rules:\n      local/bad: shadow\n",
 			files: map[string]string{
 				"several.go": "package m\n\n//nolint:local\nfunc f() {\n\ttype T struct{ bad1, worse1 int }\n\ttype worse2 int\n\ttype U struct{ bad2, worse3 int }\n}\n",
-				"many.go":    "package m\n\n//nolint\nfunc g() {\n\ttype bad1 int\n\ttype bad2 int\n\ttype bad3 int\n\ttype bad4 int\n\ttype bad5 int\n\ttype bad6 int\n\ttype bad7 int\n}\n",
-				"at.go":      "package m\n\n//nolint:local\nfunc badOne() {\n\ttype bad1 int\n}\n",
-				"shadow.go":  "package m\n\n//nolint:local\nfunc h() {\n\ttype bad1 int\n}\n",
-				"others.go":  "package m\n\n//nolint:errcheck\nfunc i() {\n\ttype bad1 int\n}\n",
+				"many.go": `package m
+
+//nolint
+func g() {
+	type bad1 int
+	type bad2 int
+	type bad3 int
+	type bad4 int
+	type bad5 int
+	type bad6 int
+	type bad7 int
+}
+`,
+				"at.go":     "package m\n\n//nolint:local\nfunc badOne() {\n\ttype bad1 int\n}\n",
+				"shadow.go": "package m\n\n//nolint:local\nfunc h() {\n\ttype bad1 int\n}\n",
+				"others.go": "package m\n\n//nolint:errcheck\nfunc i() {\n\ttype bad1 int\n}\n",
 				// Neither golangci-lint nor staticcheck takes these to be for the body.
-				"notall.go": "package m\n\n//nolint:local\n//nolint:local\nfunc j() {\n\ttype bad1 int\n}\n\nfunc k() { //nolint:local\n\ttype bad2 int\n}\n\n//lint:ignore SA1019 why\nfunc l() {\n\ttype bad3 int\n}\n",
-				"last.go":   "package m\n\n//nolint:local\nvar x int",
+				"notall.go": `package m
+
+//nolint:local
+//nolint:local
+func j() {
+	type bad1 int
+}
+
+func k() { //nolint:local
+	type bad2 int
+}
+
+//lint:ignore SA1019 why
+func l() {
+	type bad3 int
+}
+`,
+				"last.go": "package m\n\n//nolint:local\nvar x int",
 			},
 			want: []string{
 				"at.go:3:1 " + rule + "//nolint; write //golyze:ignore local/bad <reason>" + then,

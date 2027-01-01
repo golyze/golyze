@@ -14,7 +14,20 @@ func TestMessagesNameFilesFromTheRunDirectory(t *testing.T) {
 		"go.mod":       goMod,
 		".golyze.yaml": "rules:\n  staticcheck/SA5005: error\n",
 		"p/a.go":       "package p\n",
-		"q/q.go":       "package q\n\nimport (\n\t\"fmt\"\n\t\"runtime\"\n)\n\n// F is.\nfunc F() {\n\tvar x *int\n\tfoo := func(*int) { fmt.Println(x) }\n\truntime.SetFinalizer(x, foo)\n}\n",
+		"q/q.go": `package q
+
+import (
+	"fmt"
+	"runtime"
+)
+
+// F is.
+func F() {
+	var x *int
+	foo := func(*int) { fmt.Println(x) }
+	runtime.SetFinalizer(x, foo)
+}
+`,
 	})
 	root, err := os.Getwd()
 	if err != nil {
