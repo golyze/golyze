@@ -221,6 +221,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 
 	for _, c := range prebuiltCases(goroot, fork) {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			dir := c.write(t, tools, string(sum))
 			full, fullCode, _ := run(t, dir, cacheDir(t), buildEnv+"=full")
 			wantCode := 1
@@ -263,6 +264,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		{"published analyzers", "bench/published/.golyze.yaml", BuildPrebuilt, []string{"errcheck", "exhaustive", "noctx", "paralleltest"}, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			args := []string{"--format", "json", "--config", filepath.Join(src, filepath.FromSlash(tt.config)), "./..."}
 			full, fullCode, _ := runWith(t, args, src, cacheDir(t), buildEnv+"=full")
 			if fullCode != tt.wantCode {
@@ -287,6 +289,8 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		})
 	}
 
+	// Not parallel, so it ends before the parallel cases start: "other settings" leaves a
+	// full build for the settings that this has to be the first to build for.
 	t.Run("auto", func(t *testing.T) {
 		c := versionRule
 		c.want = "error: " + runtime.Version()
@@ -322,7 +326,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		edit(t)
 		check(t, cacheDir(t), "", "GOCACHE="+empty)
 
-		// The runs above left a full build in the cache of the go command.
+		// TestReleasedGolyze left a full build in the cache of the go command.
 		const compiled = "has most packages already"
 		check(t, cacheDir(t), compiled)
 		edit(t)
@@ -332,6 +336,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		check(t, cacheDir(t), "GOEXPERIMENT", "GOEXPERIMENT=nogreenteagc")
 	})
 	t.Run("file next to the source in another checkout", func(t *testing.T) {
+		t.Parallel()
 		// Both start from one build cache of the go command.
 		c := prebuiltCases(goroot, fork)[0]
 		for _, list := range []string{"the first list", "the second list"} {
@@ -343,6 +348,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		}
 	})
 	t.Run("another checkout", func(t *testing.T) {
+		t.Parallel()
 		c := versionRule
 		cache := cacheDir(t)
 		first, _, _ := run(t, c.write(t, tools, string(sum)), cache, buildEnv+"=prebuilt")
@@ -361,12 +367,14 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		}
 	})
 	t.Run("other settings", func(t *testing.T) {
+		t.Parallel()
 		out, code, info := run(t, versionRule.write(t, tools, string(sum)), t.TempDir(), buildEnv+"=prebuilt", "GOEXPERIMENT=nogreenteagc")
 		if code != 1 || info.Compiled != nil || !strings.HasPrefix(out, inFull) || !strings.Contains(out, "GOEXPERIMENT=nogreenteagc") {
 			t.Errorf("exit code %d, compiled %q:\n%s", code, info.Compiled, out)
 		}
 	})
 	t.Run("older Go", func(t *testing.T) {
+		t.Parallel()
 		if runtime.Version() == oldGo {
 			t.Skip("golyze is built with it")
 		}
@@ -383,6 +391,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		}
 	})
 	t.Run("Go too old for golyze", func(t *testing.T) {
+		t.Parallel()
 		const tooOldGo = "go1.26.0"
 		old := strings.TrimSpace(command(t, os.TempDir(), append(os.Environ(), "GOTOOLCHAIN="+tooOldGo, "GOWORK=off"), "go", "env", "GOROOT"))
 		user := []string{"GOTOOLCHAIN=local", "GOROOT=", "PATH=" + filepath.Join(old, "bin") + string(filepath.ListSeparator) + os.Getenv("PATH")}
@@ -398,15 +407,18 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 		}
 	})
 	t.Run("damaged archive", func(t *testing.T) {
+		t.Parallel()
 		data, err := os.ReadFile(archive)
 		if err != nil {
 			t.Fatal(err)
 		}
 		data[len(data)/2] ^= 1
-		if err := errors.Join(os.Remove(archive), os.WriteFile(archive, data, 0o644)); err != nil {
+		damaged := t.TempDir()
+		file := filepath.Join(damaged, version, filepath.Base(archive))
+		if err := errors.Join(os.Mkdir(filepath.Dir(file), 0o755), os.WriteFile(file, data, 0o644)); err != nil {
 			t.Fatal(err)
 		}
-		out, code, info := run(t, versionRule.write(t, tools, string(sum)), t.TempDir(), buildEnv+"=prebuilt")
+		out, code, info := run(t, versionRule.write(t, tools, string(sum)), t.TempDir(), buildEnv+"=prebuilt", urlEnv+"=file://"+filepath.ToSlash(damaged))
 		if code != 1 || info.Compiled != nil || !strings.HasPrefix(out, inFull) || !strings.Contains(out, "has the checksum") || !strings.Contains(out, "(local/a)") {
 			t.Errorf("exit code %d, compiled %q:\n%s", code, info.Compiled, out)
 		}

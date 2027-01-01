@@ -102,7 +102,7 @@ var (
 
 // timed matches the lines that golyze prints on standard error only when something
 // takes long, also about the state that a run compares with.
-var timed = regexp.MustCompile(`(?m)^golyze: (?:at [^:\n]+: )?(?:building golyze with your Go rules; |still loading the packages after |\d+ of \d+ packages done after |finishing after |this run took \d).*\n`)
+var timed = regexp.MustCompile(`(?m)^golyze: (?:at [^:\n]+: )?(?:building golyze with your Go rules; |still loading the packages after |\d+ of \d+ packages done after |finishing after |this run took \d|(?:the type check|\S+) has been running on ).*\n`)
 
 // Untimed is what golyze printed without the lines that depend on how fast the
 // machine is, for a test that compares all of it.

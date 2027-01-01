@@ -311,8 +311,8 @@ func TestRunChangedNamesASlowRuleOnce(t *testing.T) {
 	const slow = "local/slow has been running on example.com/m/lib for 200ms\n"
 	want := func(want string) {
 		t.Helper()
-		code, stdout, stderr := run("run", "--new=HEAD", "--no-cache")
-		if code != 0 || withoutNote(stdout) != "0 new since HEAD (2 existing not shown)\n" || stderr != want {
+		code, stdout, stderr := runUnfiltered("run", "--new=HEAD", "--no-cache")
+		if code != 0 || withoutNote(summarized(stdout)) != "0 new since HEAD (2 existing not shown)\n" || stderr != want {
 			t.Errorf("exit %d, stdout %q, stderr %q, want %q", code, stdout, stderr, want)
 		}
 	}
