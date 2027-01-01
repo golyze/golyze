@@ -21,7 +21,7 @@ func TestGolyzesShareTheMemory(t *testing.T) {
 	files := map[string]string{".golyze.yaml": "rules: {}\n", "main.go": "package main\n\nfunc main() {}\n", "a/a.go": found, "b/b.go": found}
 	for _, dir := range []string{"a", "b"} {
 		files[dir+"/.golyze.yaml"] = "rules:\n  local/call: error\n"
-		maps.Copy(files, rulesIn(t, dir, rule+"\n// "+dir+"\n"))
+		maps.Copy(files, rulesIn(t, dir, rule))
 	}
 	put(t, files)
 	const gib = 1 << 30
@@ -29,8 +29,10 @@ func TestGolyzesShareTheMemory(t *testing.T) {
 	t.Setenv("GOMEMLIMIT", "")
 	t.Setenv("GOLYZE_INTERNAL_MEMORY", strconv.Itoa(12*gib))
 	for _, tc := range []struct{ procs, part string }{
+		// One of the others at a time. After both at once, each would have been built,
+		// while here the second takes the binary of the first, as the rules are the same.
+		{"4", strconv.Itoa(6 * gib)},
 		{"8", strconv.Itoa(4 * gib)}, // both others at once, and this one
-		{"4", strconv.Itoa(6 * gib)}, // one of the others at a time
 	} {
 		out, _ := exec.Command(bin, "run", "--no-cache", "-j", tc.procs).CombinedOutput()
 		want := "a/a.go:3:12: error: " + tc.part + " (local/call)\nb/b.go:3:12: error: " + tc.part + " (local/call)\n"
