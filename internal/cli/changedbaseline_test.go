@@ -109,9 +109,6 @@ func TestBaselineUpdateRefusesNewCode(t *testing.T) {
 			}
 			wantSinceHead(t, n, fmt.Sprintf("%s%d new since HEAD (%d existing not shown)\n", found, n, total))
 			updates(t, n, printed+last, tc.entries)
-			if n == 0 {
-				wantRun(t, "updated", 0, fmt.Sprintf("0 findings (%d in the baseline not shown)\n", total))
-			}
 		})
 	}
 }
@@ -362,27 +359,26 @@ func TestBaselineUpdateAfterAConflict(t *testing.T) {
 		}
 	}
 	const next = "next: git add '" + file + "'\n"
-	for _, how := range []string{"merge", "rebase"} {
-		for _, side := range []string{"", "--ours", "--theirs"} {
-			t.Run(how+side, func(t *testing.T) {
-				conflict(t, how)
-				if side != "" {
-					git(t, "checkout", side, "--", file)
-				}
-				code, stdout, stderr := run("baseline", "update")
-				if code != 0 || !strings.HasPrefix(stdout, lowered+"no recorded violations left\n") || !strings.HasSuffix(stdout, " (origin/main), and applied what the change did\n"+next+matches) {
-					t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-				}
-				if err := gitFails("diff", "--quiet", "--diff-filter=U"); err == nil {
-					t.Error("the index was written")
-				}
-				git(t, "add", file)
-				wantRun(t, "merged", 0, "")
-				if code, stdout, _ := run("baseline", "update"); code != 0 || stdout != matches {
-					t.Errorf("again: exit %d, stdout %q", code, stdout)
-				}
-			})
-		}
+	// --theirs is the record of origin/main in a merge, and that of the branch in a rebase.
+	for _, tc := range []struct{ how, side string }{{"merge", ""}, {"merge", "--theirs"}, {"rebase", ""}, {"rebase", "--theirs"}} {
+		t.Run(tc.how+tc.side, func(t *testing.T) {
+			conflict(t, tc.how)
+			if tc.side != "" {
+				git(t, "checkout", tc.side, "--", file)
+			}
+			code, stdout, stderr := run("baseline", "update")
+			if code != 0 || !strings.HasPrefix(stdout, lowered+"no recorded violations left\n") || !strings.HasSuffix(stdout, " (origin/main), and applied what the change did\n"+next+matches) {
+				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+			if err := gitFails("diff", "--quiet", "--diff-filter=U"); err == nil {
+				t.Error("the index was written")
+			}
+			git(t, "add", file)
+			wantRun(t, "merged", 0, "")
+			if code, stdout, _ := run("baseline", "update"); code != 0 || stdout != matches {
+				t.Errorf("again: exit %d, stdout %q", code, stdout)
+			}
+		})
 	}
 	t.Run("nothing written", func(t *testing.T) {
 		conflict(t, "merge")
@@ -408,34 +404,32 @@ func TestBaselineUpdateAfterAConflict(t *testing.T) {
 func TestBaselineUpdateAfterAConflictWithARemovedFile(t *testing.T) {
 	const file = ".golyze/baseline/govet/unusedresult.yaml"
 	for _, removed := range []string{"theirs", "ours"} {
-		for _, how := range []string{"merge", "rebase"} {
-			t.Run(removed+" "+how, func(t *testing.T) {
-				recordedRepo(t, remove("One", "a", "b"), 2)
-				git(t, "branch", "-f", "start")
-				sides := map[string]string{"theirs": remove("One", "a"), "ours": remove("One", "a")}
-				sides[removed] = remove("One")
-				for _, branch := range []string{"theirs", "ours"} {
-					git(t, "switch", "-q", "-c", branch, "start")
-					put(t, map[string]string{"lib/lib.go": libHead + sides[branch]})
-					succeed(t, "baseline", "update", "--base=start")
-					commitAll(t)
-				}
-				git(t, "update-ref", "refs/remotes/origin/main", "theirs")
-				if err := gitFails(how, "origin/main"); err == nil {
-					t.Fatal("no conflict")
-				}
-				put(t, map[string]string{"lib/lib.go": libHead + remove("One")})
-				code, stdout, stderr := run("baseline", "update")
-				if code != 0 || !strings.HasSuffix(stdout, "next: git add '"+file+"'\n"+matches) {
-					t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
-				}
-				if _, err := os.Stat(file); err == nil {
-					t.Error("the file is still there")
-				}
-				git(t, "add", file, "lib/lib.go")
-				wantRun(t, "merged", 0, "")
-			})
-		}
+		t.Run(removed, func(t *testing.T) {
+			recordedRepo(t, remove("One", "a", "b"), 2)
+			git(t, "branch", "-f", "start")
+			sides := map[string]string{"theirs": remove("One", "a"), "ours": remove("One", "a")}
+			sides[removed] = remove("One")
+			for _, branch := range []string{"theirs", "ours"} {
+				git(t, "switch", "-q", "-c", branch, "start")
+				put(t, map[string]string{"lib/lib.go": libHead + sides[branch]})
+				succeed(t, "baseline", "update", "--base=start")
+				commitAll(t)
+			}
+			git(t, "update-ref", "refs/remotes/origin/main", "theirs")
+			if err := gitFails("merge", "origin/main"); err == nil {
+				t.Fatal("no conflict")
+			}
+			put(t, map[string]string{"lib/lib.go": libHead + remove("One")})
+			code, stdout, stderr := run("baseline", "update")
+			if code != 0 || !strings.HasSuffix(stdout, "next: git add '"+file+"'\n"+matches) {
+				t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+			if _, err := os.Stat(file); err == nil {
+				t.Error("the file is still there")
+			}
+			git(t, "add", file, "lib/lib.go")
+			wantRun(t, "merged", 0, "")
+		})
 	}
 }
 

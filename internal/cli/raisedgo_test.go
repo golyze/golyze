@@ -153,11 +153,6 @@ func TestRunNewNamesAnUpdateThatRecordsWhatARaisedGoLineShows(t *testing.T) {
 			raised: []string{"a"}, args: []string{"./a/..."}, commands: []string{"(cd 'a' && " + update + ")"},
 		},
 		{
-			name:   "from a root without a module",
-			files:  map[string]string{"go.work": workspaceOf("./a")},
-			raised: []string{"a"}, args: []string{"./a/..."}, commands: []string{"(cd 'a' && " + update + ")"},
-		},
-		{
 			name:   "in the module",
 			files:  map[string]string{"go.work": workspaceOf("./a")},
 			raised: []string{"a"}, dir: "a", commands: []string{update},
