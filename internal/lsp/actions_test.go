@@ -13,9 +13,9 @@ import (
 	"github.com/golyze/golyze/internal/fix"
 )
 
-// editedText applies edits as an editor does, by the lines and UTF-16 units of the
-// text before all of them.
-func editedText(t *testing.T, before string, edits []textEdit) string {
+// editedText applies edits as an editor does, by the lines and the units of the
+// encoding in the text before all of them.
+func editedText(t *testing.T, before string, edits []textEdit, encoding string) string {
 	t.Helper()
 	offset := func(p position) int {
 		at := 0
@@ -28,8 +28,15 @@ func editedText(t *testing.T, before string, edits []textEdit) string {
 		}
 		line, _, _ := strings.Cut(before[at:], "\n")
 		units := utf16.Encode([]rune(line))
-		if p.Character > len(units) || p.Character == len(units) && strings.HasSuffix(line, "\r") {
+		count := len(units)
+		if encoding == utf8Encoding {
+			count = len(line)
+		}
+		if p.Character > count || p.Character == count && strings.HasSuffix(line, "\r") {
 			t.Fatalf("character %d is past the line %q", p.Character, line)
+		}
+		if encoding == utf8Encoding {
+			return at + p.Character
 		}
 		return at + len(string(utf16.Decode(units[:p.Character])))
 	}
@@ -67,8 +74,10 @@ func TestTextEdits(t *testing.T) {
 	}
 	for range 20000 {
 		before, after := text(), text()
-		if got := editedText(t, before, textEdits([]byte(before), []byte(after), utf16Encoding)); got != after {
-			t.Fatalf("%q to %q gives %q", before, after, got)
+		for _, encoding := range []string{utf16Encoding, utf8Encoding} {
+			if got := editedText(t, before, textEdits([]byte(before), []byte(after), encoding), encoding); got != after {
+				t.Fatalf("%s: %q to %q gives %q", encoding, before, after, got)
+			}
 		}
 	}
 }
