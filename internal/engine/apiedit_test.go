@@ -44,9 +44,23 @@ func Map[V any](v V) V { return v }
 
 func New() T { return T{} }
 `,
-	"field/field.go":     "package field\n\nimport \"example.com/m/d\"\n\nfunc Y() int { return d.New().F.Y }\n",
-	"dot/dot.go":         "package dot\n\nimport . \"example.com/m/d\"\n\nfunc Extra() int { return 1 }\n\nvar _ = New\n",
-	"embed/embed.go":     "package embed\n\nimport \"example.com/m/d\"\n\ntype Inner struct{}\n\nfunc (Inner) Z() int { return 1 }\n\ntype K struct {\n\td.S\n\tInner\n}\n\nfunc Use() int { return K{}.Z() }\n",
+	"field/field.go": "package field\n\nimport \"example.com/m/d\"\n\nfunc Y() int { return d.New().F.Y }\n",
+	"dot/dot.go":     "package dot\n\nimport . \"example.com/m/d\"\n\nfunc Extra() int { return 1 }\n\nvar _ = New\n",
+	"embed/embed.go": `package embed
+
+import "example.com/m/d"
+
+type Inner struct{}
+
+func (Inner) Z() int { return 1 }
+
+type K struct {
+	d.S
+	Inner
+}
+
+func Use() int { return K{}.Z() }
+`,
 	"iface/iface.go":     "package iface\n\nimport \"example.com/m/d\"\n\nvar _ d.I = d.S{}\n",
 	"constant/c.go":      "package constant\n\nimport \"example.com/m/d\"\n\nvar A [4]int\n\nvar _ = A[d.N]\n",
 	"infer/infer.go":     "package infer\n\nimport \"example.com/m/d\"\n\nvar V int = d.Map(1)\n",

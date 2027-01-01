@@ -167,7 +167,21 @@ func TestGoRuleSharingAnAnalyzerInLaterWaves(t *testing.T) {
 				"go.mod":       "module example.com/m\n\ngo 1.27\n",
 				".golyze.yaml": "rules:\n" + rules,
 				"a/a.go":       "package a\n\nfunc A() {}\n",
-				"b/b.go":       "package b\n\nimport (\n\t\"fmt\"\n\t\"strings\"\n\n\t\"example.com/m/a\"\n)\n\nfunc B() {\n\ta.A()\n\tfmt.Sprintf(\"a\")\n\tstrings.ToUpper(\"a\")\n}\n",
+				"b/b.go": `package b
+
+import (
+	"fmt"
+	"strings"
+
+	"example.com/m/a"
+)
+
+func B() {
+	a.A()
+	fmt.Sprintf("a")
+	strings.ToUpper("a")
+}
+`,
 			})
 			want := []string{
 				"b/b.go:12:2 govet/unusedresult unusedresult: result of fmt.Sprintf call not used",

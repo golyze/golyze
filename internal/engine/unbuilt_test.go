@@ -20,7 +20,28 @@ func TestUnsavedFiles(t *testing.T) {
 		calls  = "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\\n\", helper()) }\n"
 		helper = "package a\n\nimport \"fmt\"\n\nfunc helper() string {\n\tfmt.Printf(\"%d\\n\", \"new\")\n\treturn \"\"\n}\n"
 		ofB    = "package b\n\nimport \"fmt\"\n\nfunc Name() string {\n\tfmt.Printf(\"%d\\n\", \"b\")\n\treturn \"\"\n}\n"
-		cgo    = "package a\n\n// int one(void) { return 1; }\nimport \"C\"\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\n\nfunc N() {\n\t_ = C.one()\n\tfmt.Printf(\"%d\\n\", \"cgo\")\n}\n\nvar ErrNo = errors.New(\"No.\")\n\nfunc ignored() {\n\t//golyze:ignore govet/printf wrong on purpose\n\tfmt.Printf(\"%d\\n\", \"ignored\")\n}\n"
+		cgo    = `package a
+
+// int one(void) { return 1; }
+import "C"
+
+import (
+	"errors"
+	"fmt"
+)
+
+func N() {
+	_ = C.one()
+	fmt.Printf("%d\n", "cgo")
+}
+
+var ErrNo = errors.New("No.")
+
+func ignored() {
+	//golyze:ignore govet/printf wrong on purpose
+	fmt.Printf("%d\n", "ignored")
+}
+`
 	)
 	for _, tc := range []struct {
 		name string

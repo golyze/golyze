@@ -462,7 +462,25 @@ func TestBaselineLeavesOutErrorsInTheCode(t *testing.T) {
 // without a conflict.
 func TestBaselineMerges(t *testing.T) {
 	changedRepo(t)
-	const lib = "package lib\n\nimport \"errors\"\n\nfunc One() {\n\terrors.New(\"1\")\n\n\tprintln()\n\n\tprintln()\n}\n\nfunc Two(p string) {\n\terrors.New(\"2\")\n\tp = p\n}\n\nfunc Load() {}\n"
+	const lib = `package lib
+
+import "errors"
+
+func One() {
+	errors.New("1")
+
+	println()
+
+	println()
+}
+
+func Two(p string) {
+	errors.New("2")
+	p = p
+}
+
+func Load() {}
+`
 	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/assign: off\n  # ----\n  # ----\n  # ----\n  govet/unusedresult: off\n", "lib/lib.go": lib})
 	commitAll(t)
 	branch := func(name string, files map[string]string) {

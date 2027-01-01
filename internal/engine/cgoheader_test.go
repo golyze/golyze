@@ -18,8 +18,22 @@ func TestResultsFollowAHeaderOutsideThePackage(t *testing.T) {
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml": "rules:\n  govet/printf: error\n",
 		"inc/h.h":      "typedef int result;\n",
-		"p/p.go":       "package p\n\n/*\n#cgo CFLAGS: -I${SRCDIR}/../inc\n#include \"h.h\"\n*/\nimport \"C\"\nimport \"fmt\"\n\n// F is.\nfunc F() {\n\tvar r C.result\n\tfmt.Printf(\"%d\\n\", r)\n}\n",
-		"q/q.go":       "package q\n\nimport \"example.com/m/p\"\n\n// G is.\nfunc G() { p.F() }\n",
+		"p/p.go": `package p
+
+/*
+#cgo CFLAGS: -I${SRCDIR}/../inc
+#include "h.h"
+*/
+import "C"
+import "fmt"
+
+// F is.
+func F() {
+	var r C.result
+	fmt.Printf("%d\n", r)
+}
+`,
+		"q/q.go": "package q\n\nimport \"example.com/m/p\"\n\n// G is.\nfunc G() { p.F() }\n",
 	})
 	cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 	if err != nil {

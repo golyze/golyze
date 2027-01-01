@@ -52,7 +52,21 @@ func write(t *testing.T, dir string, files map[string]string) {
 
 func rules() map[string]string {
 	return map[string]string{
-		"rules/go.mod":                 "module example.com/rules\n\ngo 1.27\n\nrequire (\n\tgolang.org/x/tools v0.54.0\n\texample.com/help v0.0.0\n)\n\nreplace example.com/help => ../help\n\nreplace example.com/dep => ../dep\n\nreplace example.com/repo => ..\n",
+		"rules/go.mod": `module example.com/rules
+
+go 1.27
+
+require (
+	golang.org/x/tools v0.54.0
+	example.com/help v0.0.0
+)
+
+replace example.com/help => ../help
+
+replace example.com/dep => ../dep
+
+replace example.com/repo => ..
+`,
 		"rules/go.sum":                 "a\n",
 		"rules/rules.go":               "package rules\n\nimport (\n\t_ \"embed\"\n\t_ \"example.com/help/names\"\n\t_ \"example.com/rules/_hidden\"\n\t_ \"example.com/rules/in\"\n)\n\n//go:embed names.txt testdata\nvar names string\n",
 		"rules/names.txt":              "a\n",

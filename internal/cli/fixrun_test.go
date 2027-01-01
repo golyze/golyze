@@ -97,10 +97,40 @@ func TestRunFixSaysWhichImportCommentsItDeletes(t *testing.T) {
 // left out, also when a later pass finds it, and the finding stays.
 func TestRunFixImportsOnce(t *testing.T) {
 	const (
-		src   = "package m\n\nfunc A(out, m map[string]int) {\n\tfor k, v := range m {\n\t\tout[k] = v\n\t}\n}\n\nfunc B(maps []map[string]int, out map[string]int) {\n\tfor _, m := range maps {\n\t\tfor k, v := range m {\n\t\t\tout[k] = v\n\t\t}\n\t}\n}\n"
-		fixed = "package m\n\nimport \"maps\"\n\nfunc A(out, m map[string]int) {\n\tmaps.Copy(out, m)\n}\n\nfunc B(maps []map[string]int, out map[string]int) {\n\tfor _, m := range maps {\n\t\tfor k, v := range m {\n\t\t\tout[k] = v\n\t\t}\n\t}\n}\n"
-		left  = "a.go:12:4: mapsloop: Replace m[k]=v loop with maps.Copy (modernize/mapsloop)\n"
-		note  = "golyze: the fix of modernize/mapsloop is left out at a.go:12: it imports \"maps\" a second time\n"
+		src = `package m
+
+func A(out, m map[string]int) {
+	for k, v := range m {
+		out[k] = v
+	}
+}
+
+func B(maps []map[string]int, out map[string]int) {
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+}
+`
+		fixed = `package m
+
+import "maps"
+
+func A(out, m map[string]int) {
+	maps.Copy(out, m)
+}
+
+func B(maps []map[string]int, out map[string]int) {
+	for _, m := range maps {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+}
+`
+		left = "a.go:12:4: mapsloop: Replace m[k]=v loop with maps.Copy (modernize/mapsloop)\n"
+		note = "golyze: the fix of modernize/mapsloop is left out at a.go:12: it imports \"maps\" a second time\n"
 	)
 	textModule(t, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
@@ -717,7 +747,19 @@ func TestRunFixReadOnlyFile(t *testing.T) {
 // after the first, where the findings that were there have moved.
 func TestRunFixChanged(t *testing.T) {
 	changedRepo(t)
-	const loop = "func %s(xs []string) bool {\n\tprintln()\n\tfound := false\n\tfor _, x := range xs {\n\t\tif x == \"a\" {\n\t\t\tfound = true\n\t\t\tbreak\n\t\t}\n\t}\n\n\treturn found\n}\n"
+	const loop = `func %s(xs []string) bool {
+	println()
+	found := false
+	for _, x := range xs {
+		if x == "a" {
+			found = true
+			break
+		}
+	}
+
+	return found
+}
+`
 	old := "package lib\n\nfunc Load() {}\n\n" + fmt.Sprintf(loop, "Old") + "\nfunc OldAny(x interface{}) {}\n"
 	put(t, map[string]string{".golyze.yaml": "rules:\n  modernize/any: error\n  modernize/slicescontains: error\n", "lib/lib.go": old})
 	commitAll(t)
@@ -1095,7 +1137,20 @@ func TestRunFixKeepsWhatDoesNotTypeCheck(t *testing.T) {
 // thing. Those around the inner negation stay for t{}.ok, which does not parse
 // without them in the header of an if.
 func TestRunFixDoubleNegation(t *testing.T) {
-	const src = "package m\n\ntype t struct{ ok bool }\n\nfunc F(a, b bool) []bool {\n\tif !!(t{} == t{}) {\n\t\treturn nil\n\t}\n\tif !(!t{}.ok) {\n\t\treturn nil\n\t}\n\treturn []bool{!!b, !(!b), !!!!b, a && !!(a || b)}\n}\n"
+	const src = `package m
+
+type t struct{ ok bool }
+
+func F(a, b bool) []bool {
+	if !!(t{} == t{}) {
+		return nil
+	}
+	if !(!t{}.ok) {
+		return nil
+	}
+	return []bool{!!b, !(!b), !!!!b, a && !!(a || b)}
+}
+`
 	textModule(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  staticcheck/SA4013: error\n", "a.go": src})
 	if code, stdout, stderr := run("run", "--fix-suggestions"); code != 0 || stderr != "" {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)

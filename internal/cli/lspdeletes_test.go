@@ -10,7 +10,27 @@ import (
 // The editor shows the comments that a fix deletes, and the log has the lines of
 // golyze run --fix.
 func TestLSPSaysWhichCommentsFixesDelete(t *testing.T) {
-	const src = "package del\n\nimport \"sort\"\n\n// F sorts.\nfunc F(x []int) {\n\tsort.Slice(x, func(i, j int) bool {\n\t\t// ascending: the reader relies on it\n\t\treturn x[i] < x[j]\n\t})\n\tfor i := 0; i /* bound */ < 3; i++ {\n\t\tprintln(i)\n\t}\n\tfor i := 0; i /* two */ < 2; i++ {\n\t\tprintln(i)\n\t}\n\tfor i := 0; i /* one */ < 1; i++ {\n\t\tprintln(i)\n\t}\n}\n"
+	const src = `package del
+
+import "sort"
+
+// F sorts.
+func F(x []int) {
+	sort.Slice(x, func(i, j int) bool {
+		// ascending: the reader relies on it
+		return x[i] < x[j]
+	})
+	for i := 0; i /* bound */ < 3; i++ {
+		println(i)
+	}
+	for i := 0; i /* two */ < 2; i++ {
+		println(i)
+	}
+	for i := 0; i /* one */ < 1; i++ {
+		println(i)
+	}
+}
+`
 	module(t, map[string]string{
 		"go.mod":       goMod,
 		".golyze.yaml": "rules:\n  modernize/slicessort: error\n  modernize/rangeint: error\n  modernize/any: error\n",

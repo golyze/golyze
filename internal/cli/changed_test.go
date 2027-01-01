@@ -666,7 +666,20 @@ func TestRunChangedWithNestedModulesOutsideTheRepository(t *testing.T) {
 		"../ext/s/s.go":   "package s" + e,
 		"go.mod": "module example.com/m\n\ngo 1.25\n\nrequire (\n\texample.com/ext v0.0.0\n\texample.com/ext/s v0.0.0\n)\n\n" +
 			"replace (\n\texample.com/ext/s => ../ext/s\n\texample.com/ext => ../ext\n)\n",
-		"app/ext.go": "package app\n\nimport (\n\t\"example.com/ext\"\n\t\"example.com/ext/s\"\n\t\"example.com/up\"\n)\n\nfunc E() {\n\text.E()\n\ts.E()\n\tup.E()\n}\n",
+		"app/ext.go": `package app
+
+import (
+	"example.com/ext"
+	"example.com/ext/s"
+	"example.com/up"
+)
+
+func E() {
+	ext.E()
+	s.E()
+	up.E()
+}
+`,
 	})
 	commitAll(t)
 	wantSinceHead(t, 0, "0 new since HEAD (4 existing not shown)\n")

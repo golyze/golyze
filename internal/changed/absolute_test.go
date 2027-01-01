@@ -18,7 +18,20 @@ func TestTreeMakesAbsolutePathsRelative(t *testing.T) {
 	// spaces and the blank lines are not those of go mod edit.
 	text := strings.NewReplacer("ROOT", filepath.ToSlash(r.Root), "LINK", filepath.ToSlash(link)).Replace(
 		"module m\n\ngo 1.25\nreplace   (\n\n\n  a.example/a v1.0.0  =>   \"ROOT/a b\" // why\n\ta.example/b => ROOT/gone/b\n\ta.example/l => LINK/l\n\ta.example/r => ./r\n)\n\nreplace a.example/v => a.example/w v1.0.0\n")
-	want := "module m\n\ngo 1.25\nreplace   (\n\n\n  a.example/a v1.0.0  =>   \"./a b\" // why\n\ta.example/b => ./gone/b\n\ta.example/l => ./l\n\ta.example/r => ./r\n)\n\nreplace a.example/v => a.example/w v1.0.0\n"
+	want := `module m
+
+go 1.25
+replace   (
+
+
+  a.example/a v1.0.0  =>   "./a b" // why
+	a.example/b => ./gone/b
+	a.example/l => ./l
+	a.example/r => ./r
+)
+
+replace a.example/v => a.example/w v1.0.0
+`
 	r.write(map[string]string{"go.mod": text})
 	r.commit()
 	r.ref = r.reference("HEAD")

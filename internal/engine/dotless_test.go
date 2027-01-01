@@ -9,7 +9,20 @@ import (
 // staticcheck takes an import path without a dot for one of the standard library.
 func TestDeprecatedInAModuleWithoutADot(t *testing.T) {
 	const lib = "package a\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc Old() {}\n"
-	const use = "package c\n\nimport (\n\t\"io\"\n\t\"io/ioutil\"\n\n\t\"LIB\"\n)\n\nfunc F(r io.Reader) {\n\ta.Old()\n\t_, _ = ioutil.ReadAll(r)\n}\n"
+	const use = `package c
+
+import (
+	"io"
+	"io/ioutil"
+
+	"LIB"
+)
+
+func F(r io.Reader) {
+	a.Old()
+	_, _ = ioutil.ReadAll(r)
+}
+`
 	for _, tc := range []struct {
 		name, path string
 		files      map[string]string
