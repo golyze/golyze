@@ -60,7 +60,7 @@ func TestRuleFailsOnDependency(t *testing.T) {
 	useGoRules(t,
 		&analysis.Analyzer{Name: "panics", Doc: "panics", FactTypes: facts, Run: fails("example.com/lib", nil)},
 		&analysis.Analyzer{Name: "errs", Doc: "errs", FactTypes: facts, Run: fails("example.com/lib", no)},
-		&analysis.Analyzer{Name: "std", Doc: "std", FactTypes: facts, Run: fails("errors", no)},
+		&analysis.Analyzer{Name: "std", Doc: "std", FactTypes: facts, Run: fails("unicode/utf8", no)},
 		&analysis.Analyzer{Name: "needs", Doc: "needs", FactTypes: facts, Requires: []*analysis.Analyzer{helper}, Run: nothing},
 		&analysis.Analyzer{Name: "nofacts", Doc: "nofacts", Run: fails("example.com/lib", no)},
 		&analysis.Analyzer{Name: "cgo", Doc: "cgo", FactTypes: facts, Run: fails("runtime/cgo", no)},
@@ -69,7 +69,7 @@ func TestRuleFailsOnDependency(t *testing.T) {
 	for _, tc := range []struct{ name, config, want string }{
 		{"panic", "rules:\n  local/panics: error\n", "example.com/lib: local/panics: panic: no" + fmt.Sprintf(off, "local/panics") + "\ngoroutine "},
 		{"error", "rules:\n  local/errs: error\n", "example.com/lib: local/errs: no" + fmt.Sprintf(off, "local/errs")},
-		{"standard library", "rules:\n  local/std: error\n", "errors: local/std: no" + fmt.Sprintf(off, "local/std")},
+		{"standard library", "rules:\n  local/std: error\n", "unicode/utf8: local/std: no" + fmt.Sprintf(off, "local/std")},
 		{"what the rule requires", "rules:\n  local/needs: error\n", "example.com/lib: helper: panic: no" + fmt.Sprintf(off, "local/needs") + "\ngoroutine "},
 		{"no facts", "rules:\n  local/nofacts: error\n", ""},
 		{"off", "rules:\n  local/errs: off\n  local/nofacts: error\n", ""},
@@ -78,12 +78,15 @@ func TestRuleFailsOnDependency(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n := newNestedTree(t, map[string]string{
-				"lib/go.mod": "module example.com/lib\n\ngo 1.27\n", "lib/lib.go": "package lib\n\nimport \"errors\"\n\nvar Err = errors.New(\"\")\n",
+				"lib/go.mod": "module example.com/lib\n\ngo 1.27\n", "lib/lib.go": "package lib\n\nimport \"unicode/utf8\"\n\nvar Max = utf8.UTFMax\n",
 				"m/go.mod":       "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
 				"m/.golyze.yaml": tc.config,
-				"m/a/a.go":       "package a\n\nimport \"example.com/lib\"\n\nvar Err = lib.Err\n",
-				"m/b/b.go":       "package b\n\nimport _ \"runtime/cgo\"\n",
+				"m/a/a.go":       "package a\n\nimport \"example.com/lib\"\n\nvar Max = lib.Max\n",
+				"m/b/b.go":       "package b\n",
 			})
+			if tc.name == "without cgo's types" {
+				n.put(map[string]string{"m/b/b.go": "package b\n\nimport _ \"runtime/cgo\"\n"})
+			}
 			if tc.name == "off where the import is" {
 				n.put(map[string]string{"m/a/.golyze.yaml": "rules:\n  local/errs: off\n"})
 			}

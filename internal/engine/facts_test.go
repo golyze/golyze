@@ -95,9 +95,11 @@ func listRule() *analysis.Analyzer {
 // dependency is computed in the same run, comes from the cache, and is
 // edited: importers must read what the encoded facts hold each time.
 func TestGoRuleFactsMatchUncached(t *testing.T) {
+	// The rules run on every package below a on each empty cache, and unicode/utf8
+	// imports no other.
 	const (
-		a0 = "package a\n\nimport \"strconv\"\n\nfunc A() { own() }\n\nfunc own() {}\n\ntype hidden struct{}\n\nfunc (hidden) M() { _ = strconv.Itoa }\n"
-		a1 = "package a\n\nimport \"strconv\"\n\nfunc A() { own(); own() }\n\nfunc own() {}\n\ntype hidden struct{}\n\nfunc (hidden) M() { _ = strconv.Itoa }\n"
+		a0 = "package a\n\nimport \"unicode/utf8\"\n\nfunc A() { own() }\n\nfunc own() {}\n\ntype hidden struct{}\n\nfunc (hidden) M() { _ = utf8.RuneLen }\n"
+		a1 = "package a\n\nimport \"unicode/utf8\"\n\nfunc A() { own(); own() }\n\nfunc own() {}\n\ntype hidden struct{}\n\nfunc (hidden) M() { _ = utf8.RuneLen }\n"
 		b0 = "package b\n\nimport \"example.com/m/a\"\n\nfunc B() { a.A() }\n"
 		b1 = b0 + "\n// edited\n"
 	)
