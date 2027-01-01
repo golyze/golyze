@@ -92,6 +92,9 @@ func proxy(t *testing.T) string {
 	t.Setenv("GOMODCACHE", filepath.Join(shared, "mod"))
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Setenv("GOSUMDB", "off")
+	// A go older than the toolchain line of golyze's go.mod looks for that toolchain, in
+	// vain without the checksum database, and takes a second for it in each command.
+	t.Setenv("GOTOOLCHAIN", "local")
 	return out
 }
 
