@@ -317,7 +317,22 @@ func TestRunWithAnotherRuleOnTheLine(t *testing.T) {
 	const on = "rules:\n  staticcheck/SA4017: error\n  golyze/foreign-suppression: warning\n  golyze/unused-suppression: error\n"
 	module(t, map[string]string{
 		"go.mod": goMod,
-		"a.go":   "package m\n\nimport \"strings\"\n\nfunc keep(s string) string {\n\tprintln(s)\n\treturn s\n}\n\nfunc F(p string) { strings.ToUpper(p); keep(p) }\n\nfunc G(p string) {\n\tkeep(p) //nolint:errcheck\n\tprintln() //golyze:ignore govet/unusedresult\n}\n",
+		"a.go": `package m
+
+import "strings"
+
+func keep(s string) string {
+	println(s)
+	return s
+}
+
+func F(p string) { strings.ToUpper(p); keep(p) }
+
+func G(p string) {
+	keep(p) //nolint:errcheck
+	println() //golyze:ignore govet/unusedresult
+}
+`,
 	})
 	trial := func(level string) string {
 		return "  govet/unusedresult: { level: \"" + level + "\", options: { funcs: [example.com/m.keep] } }\n"

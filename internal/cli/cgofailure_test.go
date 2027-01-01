@@ -111,8 +111,25 @@ func TestRunReportsCgoFailure(t *testing.T) {
 		{name: "size of a C type in another package", files: cachetest.Files{"p/p.go": cgo("#include <nosuch.h>", "type T struct{ X, Y C.int }"), "q/q.go": "package q\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/p\"\n)\n\nvar A [8 - unsafe.Sizeof(p.T{})]byte\n"},
 			want: [][2]string{{"p/p.go:4:", "nosuch.h"}, {"q/q.go:9:12:", "T needs example.com/m/p, on which cgo failed"}}},
 		{name: "constants from the size of a C type", files: cachetest.Files{
-			"p/p.go":     cgo("#include <nosuch.h>", "import \"unsafe\"\n\ntype T struct{ X, Y C.int }\n\nconst Size = unsafe.Sizeof(struct{ X C.int }{})"),
-			"q/q.go":     "package q\n\nimport (\n\t\"unsafe\"\n\n\t\"example.com/m/p\"\n)\n\nconst (\n\tSize = unsafe.Sizeof(p.T{})\n\tAlign uint8 = uint8(unsafe.Alignof(p.T{}))\n\tOffset = unsafe.Offsetof(p.T{}.Y)\n\tNested = unsafe.Sizeof(Array{})\n\tKnown = unsafe.Sizeof(int64(0)) + unsafe.Alignof(int64(0))\n)\n\ntype Array struct{ A [Size]byte }\n",
+			"p/p.go": cgo("#include <nosuch.h>", "import \"unsafe\"\n\ntype T struct{ X, Y C.int }\n\nconst Size = unsafe.Sizeof(struct{ X C.int }{})"),
+			"q/q.go": `package q
+
+import (
+	"unsafe"
+
+	"example.com/m/p"
+)
+
+const (
+	Size = unsafe.Sizeof(p.T{})
+	Align uint8 = uint8(unsafe.Alignof(p.T{}))
+	Offset = unsafe.Offsetof(p.T{}.Y)
+	Nested = unsafe.Sizeof(Array{})
+	Known = unsafe.Sizeof(int64(0)) + unsafe.Alignof(int64(0))
+)
+
+type Array struct{ A [Size]byte }
+`,
 			"q/dot/d.go": "package dot\n\nimport (\n\t. \"unsafe\"\n\n\t\"example.com/m/p\"\n)\n\nconst Size = Sizeof(p.T{})\n",
 			"q/a/a.go":   "package a\n\nimport \"example.com/m/q\"\n\nvar A [8 - q.Size]byte\n",
 			"q/b/b.go":   "package b\n\nimport \"example.com/m/q\"\n\nvar B [4 - q.Align]byte\n",
@@ -137,8 +154,20 @@ func TestRunReportsCgoFailure(t *testing.T) {
 				{"q/q.go:10:9:", "T needs example.com/m/p, on which cgo failed"},
 			}},
 		{name: "size of a C type and other errors", files: cachetest.Files{
-			"p/p.go":     cgo("#include <nosuch.h>", "type T struct{ X, Y C.int }"),
-			"q/q.go":     "package q\n\nimport (\n\t. \"unsafe\"\n\n\t\"example.com/m/p\"\n\t\"example.com/m/q/bad\"\n)\n\nconst Size = Sizeof(p.T{})\n\nvar _ = bad.F\n",
+			"p/p.go": cgo("#include <nosuch.h>", "type T struct{ X, Y C.int }"),
+			"q/q.go": `package q
+
+import (
+	. "unsafe"
+
+	"example.com/m/p"
+	"example.com/m/q/bad"
+)
+
+const Size = Sizeof(p.T{})
+
+var _ = bad.F
+`,
 			"q/a/a.go":   "package a\n\nimport (\n\t\"example.com/m/q\"\n\t\"example.com/m/q/bad\"\n)\n\nvar A [q.Size]byte\n\nvar _ = bad.F\n",
 			"q/b/b.go":   "package b\n\nimport (\n\t\"example.com/m/q\"\n\t\"example.com/m/q/x\"\n)\n\nvar _ = x.X\n\nvar B [q.Size]byte\n",
 			"q/bad/b.go": "package bad\n\nfunc F( {}\n",

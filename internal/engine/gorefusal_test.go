@@ -87,7 +87,23 @@ func TestGoRefusal(t *testing.T) {
 		"what only the compiler refuses": {
 			files: map[string]string{
 				"a/a.go": "package a\n\n//go:embed nothing.txt\nvar s string\n\nfunc F() { s = s }\n",
-				"b/b.go": "package b\n\nimport _ \"embed\"\n\n//go:embed b.go\nvar i int\n\n//go:embed b.go\nfunc F() int\n\nvar (\n\t//go:embed b.go\n\ts string\n\t//go:embed b.go\n\tt, u string\n)\n",
+				"b/b.go": `package b
+
+import _ "embed"
+
+//go:embed b.go
+var i int
+
+//go:embed b.go
+func F() int
+
+var (
+	//go:embed b.go
+	s string
+	//go:embed b.go
+	t, u string
+)
+`,
 				"c/c.go": "package c\n\n//go:linkname nanotime runtime.nanotime\nfunc nanotime() int64\n",
 				"d/d.go": "package d\n\nimport _ \"unsafe\"\n\n//go:linkname nanotime runtime.nanotime\nfunc nanotime() int64\n", // right
 				"e/e.go": "package e\n\nfunc F()\n", "e/e.s": "",                                                                 // it can have the body
@@ -104,7 +120,25 @@ func TestGoRefusal(t *testing.T) {
 		},
 		"several files for a variable that holds one": {
 			files: map[string]string{
-				"a/a.go":      "package a\n\nimport \"embed\"\n\ntype T string\n\n//go:embed sql/*.sql\nvar a string\n\n//go:embed sql\nvar b []byte\n\n//go:embed x\n//go:embed \"y z\"\nvar c T\n\n//go:embed sql x\nvar d embed.FS\n",
+				"a/a.go": `package a
+
+import "embed"
+
+type T string
+
+//go:embed sql/*.sql
+var a string
+
+//go:embed sql
+var b []byte
+
+//go:embed x
+//go:embed "y z"
+var c T
+
+//go:embed sql x
+var d embed.FS
+`,
 				"a/right.go":  "package a\n\nimport _ \"embed\"\n\n//go:embed x `x`\n//go:embed x\nvar e string\n\n//go:embed one\nvar f string\n\n//go:embed */1.sql\nvar g string\n",
 				"a/a_test.go": "package a\n\nimport _ \"embed\"\n\n//go:embed all:one\nvar h string\n",
 				"a/sql/1.sql": "", "a/sql/2.sql": "", "a/x": "", "a/y z": "", "a/one/1": "", "a/one/.2": "", "a/one/_3/4": "",

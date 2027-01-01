@@ -172,12 +172,10 @@ func withoutNote(stdout string) string {
 // findings shortened to file:line rule.
 func wantChanged(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	args = append([]string{"run", "--new"}, args...)
-	got, stdout, stderr := run(args...)
-	if out := message.ReplaceAllString(withoutNote(stdout), "$1 $2"); got != code || out != want {
-		t.Errorf("golyze %s: exit %d, want %d\n%swant\n%sstderr: %s", strings.Join(args, " "), got, code, out, want, stderr)
-	}
+	wantOutput(t, placesWithoutNote, code, want, append([]string{"run", "--new"}, args...)...)
 }
+
+func placesWithoutNote(stdout string) string { return places(withoutNote(stdout)) }
 
 func TestRunChanged(t *testing.T) {
 	changedRepo(t)
@@ -391,10 +389,7 @@ func TestRunChangedUsesTheCurrentConfiguration(t *testing.T) {
 	})
 	wantConfigured := "lib/new.go:3:5: ST1003: should not use underscores in Go names; var New_var should be NewVar (staticcheck/ST1003)\n" +
 		checksMore + inOldElsewhere("2 findings", "staticcheck/SA4017 1, staticcheck/ST1003 1") + "1 new since HEAD (2 existing not shown)\n"
-	code, stdout, stderr := run("run", "--new=HEAD")
-	if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != wantConfigured {
-		t.Errorf("exit %d\n%swant\n%sstderr: %s", code, out, wantConfigured, stderr)
-	}
+	wantOutput(t, places, 1, wantConfigured, "run", "--new=HEAD")
 }
 
 func TestRunChangedUsesTheOptionsOfOverrides(t *testing.T) {
@@ -529,10 +524,7 @@ func commitAll(t *testing.T) {
 
 func wantSinceHead(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	got, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
-	if out := message.ReplaceAllString(withoutNote(stdout), "$1 $2"); got != code || out != want {
-		t.Errorf("%v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
-	}
+	wantOutput(t, placesWithoutNote, code, want, append([]string{"run", "--new=HEAD"}, args...)...)
 }
 
 // Of a line, every finding that the change added is reported, and every other one
@@ -674,7 +666,20 @@ func TestRunChangedWithNestedModulesOutsideTheRepository(t *testing.T) {
 		"../ext/s/s.go":   "package s" + e,
 		"go.mod": "module example.com/m\n\ngo 1.25\n\nrequire (\n\texample.com/ext v0.0.0\n\texample.com/ext/s v0.0.0\n)\n\n" +
 			"replace (\n\texample.com/ext/s => ../ext/s\n\texample.com/ext => ../ext\n)\n",
-		"app/ext.go": "package app\n\nimport (\n\t\"example.com/ext\"\n\t\"example.com/ext/s\"\n\t\"example.com/up\"\n)\n\nfunc E() {\n\text.E()\n\ts.E()\n\tup.E()\n}\n",
+		"app/ext.go": `package app
+
+import (
+	"example.com/ext"
+	"example.com/ext/s"
+	"example.com/up"
+)
+
+func E() {
+	ext.E()
+	s.E()
+	up.E()
+}
+`,
 	})
 	commitAll(t)
 	wantSinceHead(t, 0, "0 new since HEAD (4 existing not shown)\n")

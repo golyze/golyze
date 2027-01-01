@@ -44,7 +44,20 @@ func F(name string) (interface{}, error) {
 
 func unused() {}
 `,
-	"c.go": "package m\n\n/*\nstatic int one(void) { return 1; }\n*/\nimport \"C\"\n\nimport \"strings\"\n\nfunc one() int {\n\tstrings.ToUpper(\"one\")\n\treturn int(C.one())\n}\n",
+	"c.go": `package m
+
+/*
+static int one(void) { return 1; }
+*/
+import "C"
+
+import "strings"
+
+func one() int {
+	strings.ToUpper("one")
+	return int(C.one())
+}
+`,
 }
 
 // A run with Edited reports what one does with the same files on disk, and

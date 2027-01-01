@@ -280,10 +280,46 @@ var shapeFiles = map[string]string{
 	"shapes/s_test.go": "package shapes\n\nvar forTests int\n",
 	// It imports nothing, and calls what the types in s.go have from below.
 	"shapes/other.go": "package shapes\n\nfunc OtherFile() { hold.t.Halt() }\nfunc OtherFileCall() { fromBelow().Halt() }\nfunc (w Wrapped) OtherFile() { w.Halt() }\nfunc OtherFileNil(x bool) error { if x { return newErr() }; hold.t.Halt(); return nil }\n",
-	"printer/p.go":    "package printer\n\nimport \"fmt\"\n\ntype Logger interface{ Logf(f string, a ...any) }\n\ntype std struct{}\n\nfunc (std) Logf(f string, a ...any) { fmt.Printf(f, a...) }\n\nvar Std Logger = std{}\n\nfunc Use() { var l Logger = std{}; l.Logf(\"\") }\n",
-	"below/b.go":      "package below\n\nimport \"fmt\"\n\ntype T struct{}\n\nfunc New() *T { return new(T) }\nfunc (*T) Halt() { panic(1) }\nfunc Stop() { panic(1) }\nfunc Logf(f string, a ...any) { fmt.Printf(f, a...) }\nfunc Twice(x int) int { return x + x }\nfunc Err() error { return fmt.Errorf(\"x\") }\n\ntype E struct{}\n\nfunc (*E) Error() string { return \"\" }\n\nfunc NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }\nfunc Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }\nfunc Quits() { quits() }\nfunc quits() { panic(1) }\nfunc (*T) Ends() { ends() }\nfunc ends() { quits() }\n",
-	"dot/d.go":        "package dot\n\nfunc DotStop() { panic(1) }\n",
-	"cmd/main.go":     "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
+	"printer/p.go": `package printer
+
+import "fmt"
+
+type Logger interface{ Logf(f string, a ...any) }
+
+type std struct{}
+
+func (std) Logf(f string, a ...any) { fmt.Printf(f, a...) }
+
+var Std Logger = std{}
+
+func Use() { var l Logger = std{}; l.Logf("") }
+`,
+	"below/b.go": `package below
+
+import "fmt"
+
+type T struct{}
+
+func New() *T { return new(T) }
+func (*T) Halt() { panic(1) }
+func Stop() { panic(1) }
+func Logf(f string, a ...any) { fmt.Printf(f, a...) }
+func Twice(x int) int { return x + x }
+func Err() error { return fmt.Errorf("x") }
+
+type E struct{}
+
+func (*E) Error() string { return "" }
+
+func NewOrStop(x bool) *E { if x { return &E{} }; Stop(); return nil }
+func Pairs(kv ...string) { if len(kv)%2 != 0 { panic(1) } }
+func Quits() { quits() }
+func quits() { panic(1) }
+func (*T) Ends() { ends() }
+func ends() { quits() }
+`,
+	"dot/d.go":    "package dot\n\nfunc DotStop() { panic(1) }\n",
+	"cmd/main.go": "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
 }
 
 // TestTrimmedFacts compares the facts about dependencies from the bodies that

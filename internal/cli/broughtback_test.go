@@ -48,10 +48,11 @@ func revert(t *testing.T, rev string) {
 
 func wantBack(t *testing.T, code int, want string, args ...string) {
 	t.Helper()
-	got, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
-	if out := shortCommit.ReplaceAllString(message.ReplaceAllString(stdout, "$1 $2"), "COMMIT"); got != code || out != want || stderr != "" {
-		t.Errorf("exit %d, want %d; stderr %q; got:\n%swant:\n%s", got, code, stderr, out, want)
-	}
+	wantQuiet(t, placesAtCommit, code, want, append([]string{"run", "--new=HEAD"}, args...)...)
+}
+
+func placesAtCommit(stdout string) string {
+	return shortCommit.ReplaceAllString(places(stdout), "COMMIT")
 }
 
 // Code that comes back together with its entry in the baseline is not new when the branch
@@ -291,7 +292,7 @@ func TestRunNewWithCodeThatComesBackInAPartOfTheHistory(t *testing.T) {
 			t.Chdir(clone)
 			put(t, map[string]string{"i.go": wrongPrintf, printfRecord: "\".:G@i.go\": 1\n"})
 			code, stdout, stderr := run("run", "--new=HEAD")
-			if out := message.ReplaceAllString(stdout, "$1 $2"); code != 1 || out != isNew+oneRecorded+oneNew || !strings.Contains(stderr, "this clone lacks a part of the history before HEAD") {
+			if out := places(stdout); code != 1 || out != isNew+oneRecorded+oneNew || !strings.Contains(stderr, "this clone lacks a part of the history before HEAD") {
 				t.Errorf("exit %d, stdout:\n%sstderr:\n%s", code, stdout, stderr)
 			}
 		})

@@ -219,7 +219,24 @@ func TestSuppressionsWithCgo(t *testing.T) {
 	writeTree(t, dir, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml": identRules + unusedOn,
-		"a.go":         "package m\n\n// int one(void) { return 1; }\nimport \"C\"\n\n//golyze:ignore local/bad\nvar bad1 = C.one()\n\nvar bad2 = C.one()\n\n//golyze:ignore local/bad,local/worse\nvar bad3 = int(\n\tC.one(),\n)\n\n//golyze:ignore local/nosuch\nvar x int\n",
+		"a.go": `package m
+
+// int one(void) { return 1; }
+import "C"
+
+//golyze:ignore local/bad
+var bad1 = C.one()
+
+var bad2 = C.one()
+
+//golyze:ignore local/bad,local/worse
+var bad3 = int(
+	C.one(),
+)
+
+//golyze:ignore local/nosuch
+var x int
+`,
 	})
 	got, _ := lintTree(t, dir, "")
 	for i, l := range got { // findings of the linters keep cgo's path

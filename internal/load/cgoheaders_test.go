@@ -144,7 +144,22 @@ func TestScanOfAHeaderChangedDuringTheRun(t *testing.T) {
 }
 
 func TestPreambleOf(t *testing.T) {
-	src := "package p\n\n// #cgo CFLAGS: -DX\n// #include <a.h>\nimport \"C\"\n\nimport (\n\t\"fmt\"\n\n\t/*\n\t\t#cgo LDFLAGS: -lm\n\t\t#include \"b.h\"\n\t*/\n\t\"C\"\n)\n"
+	src := `package p
+
+// #cgo CFLAGS: -DX
+// #include <a.h>
+import "C"
+
+import (
+	"fmt"
+
+	/*
+		#cgo LDFLAGS: -lm
+		#include "b.h"
+	*/
+	"C"
+)
+`
 	got, err := preambleOf("p.go", []byte(src))
 	if err != nil {
 		t.Fatal(err)

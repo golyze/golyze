@@ -39,7 +39,20 @@ func realTemp(t *testing.T) string {
 // TestContent compares the rules of two checkouts, of which one has a change.
 func TestContent(t *testing.T) {
 	base := map[string]string{
-		"rules/go.mod":              "module example.com/rules\n\ngo 1.26\n\nrequire (\n\texample.com/m v0.0.0\n\texample.com/unused v0.0.0\n)\n\nreplace (\n\texample.com/m => ..\n\texample.com/unused => ../unused\n)\n",
+		"rules/go.mod": `module example.com/rules
+
+go 1.26
+
+require (
+	example.com/m v0.0.0
+	example.com/unused v0.0.0
+)
+
+replace (
+	example.com/m => ..
+	example.com/unused => ../unused
+)
+`,
 		"rules/rules.go":            "package rules\n\nimport (\n\t_ \"example.com/m/lib\"\n\t_ \"example.com/rules/words\"\n)\n",
 		"rules/rules_test.go":       "package rules\n",
 		"rules/words/words.go":      "package words\n\nimport _ \"embed\"\n\n//go:embed list.txt extra\nvar list string\n",

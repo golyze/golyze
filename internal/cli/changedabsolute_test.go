@@ -184,7 +184,19 @@ func TestRunNewWithAbsolutePathsIntoTheRepository(t *testing.T) {
 		put(t, map[string]string{
 			".golyze.yaml": callerRules, "go.mod": require + "\nreplace example.com/dep => " + top + "/dep\n",
 			"dep/go.mod": dep, "dep/d.go": "package dep\n", "dep/f.gen.go": "package dep\n\nfunc F() {}\n",
-			"app/g.go": "package app\n\nimport (\n\t\"errors\"\n\n\t\"example.com/dep\"\n)\n\nfunc G() {\n\tdep.F()\n\terrors.New(\"x\")\n}\n",
+			"app/g.go": `package app
+
+import (
+	"errors"
+
+	"example.com/dep"
+)
+
+func G() {
+	dep.F()
+	errors.New("x")
+}
+`,
 		})
 		commitAll(t)
 		put(t, map[string]string{"app/g.go": "package app\n\nimport \"errors\"\n\nfunc G() { errors.New(\"x\") }\n"})

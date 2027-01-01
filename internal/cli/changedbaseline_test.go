@@ -28,10 +28,13 @@ func remove(name string, args ...string) string {
 // prints and the entries that it leaves.
 func updates(t *testing.T, code int, want, entries string) {
 	t.Helper()
-	got, stdout, stderr := run("baseline", "update", "--base=HEAD")
-	if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || out != want {
-		t.Errorf("exit %d, want %d\n%swant\n%sstderr: %s", got, code, out, want, stderr)
-	}
+	wantUpdated(t, code, want, entries, "--base=HEAD")
+}
+
+// wantUpdated compares what golyze baseline update prints and the entries that it leaves.
+func wantUpdated(t *testing.T, code int, want, entries string, args ...string) {
+	t.Helper()
+	wantOutput(t, places, code, want, append([]string{"baseline", "update"}, args...)...)
 	if got := written(loadRecord(t).Violations); got != entries {
 		t.Errorf("record\n%swant\n%s", got, entries)
 	}

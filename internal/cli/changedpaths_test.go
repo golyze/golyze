@@ -184,8 +184,33 @@ func TestRunNewWithALinkBackIntoTheRepository(t *testing.T) {
 // module with another path stands for the old one in messages.
 func TestRunNewWithRenamedImportPaths(t *testing.T) {
 	const (
-		util = "// Package util has helpers.\npackage util\n\n// Old is old.\n//\n// Deprecated: use New.\nfunc Old() {}\n\n// New is new.\nfunc New() {}\n\n// T is a type.\ntype T struct{ S string }\n"
-		uses = "package a\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/m/util\"\n)\n\nfunc Use() {\n\tutil.Old()\n\tfmt.Printf(\"%d\", util.T{})\n}\n"
+		util = `// Package util has helpers.
+package util
+
+// Old is old.
+//
+// Deprecated: use New.
+func Old() {}
+
+// New is new.
+func New() {}
+
+// T is a type.
+type T struct{ S string }
+`
+		uses = `package a
+
+import (
+	"fmt"
+
+	"example.com/m/util"
+)
+
+func Use() {
+	util.Old()
+	fmt.Printf("%d", util.T{})
+}
+`
 		none = "0 new since HEAD (2 existing not shown)\n"
 	)
 	for name, tc := range map[string]struct {

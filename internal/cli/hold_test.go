@@ -36,7 +36,19 @@ func signalWhenHeld() {
 func TestStoppedWhileWriting(t *testing.T) {
 	violations := map[string]string{
 		"go.mod": goMod,
-		"m.go":   "package m\n\nimport (\n\t\"errors\"\n\t\"regexp\"\n)\n\nfunc F() {\n\terrors.New(\"a\")\n\terrors.New(\"b\")\n\tregexp.MustCompile(\"(\")\n}\n",
+		"m.go": `package m
+
+import (
+	"errors"
+	"regexp"
+)
+
+func F() {
+	errors.New("a")
+	errors.New("b")
+	regexp.MustCompile("(")
+}
+`,
 	}
 	for _, c := range []struct {
 		args  []string
