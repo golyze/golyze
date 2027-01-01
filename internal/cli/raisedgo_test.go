@@ -315,21 +315,18 @@ func TestRunNewWithAGoLineThatBreaksADependency(t *testing.T) {
 // The package that imports the broken one has Go rules of its own, so another golyze
 // lints it.
 func TestRunNewWithAGoLineThatBreaksADependencyOfAnotherGolyze(t *testing.T) {
-	bin := goRuleModule(t, fixRules)
-	files := map[string]string{
+	version := laterToolchain(t)
+	repository(t, map[string]string{
 		"go.mod": withGo("1.25"), ".golyze.yaml": "rules:\n  govet/printf: error\n",
 		"p/p.go":         "package p\n\nimport \"fmt\"\n\nfunc Logf(format string, a ...any) { fmt.Printf(format, a...) }\n\nfunc F() string { return name }\n",
 		"p/old.go":       "//go:build !go1.26\n\npackage p\n\nconst name = \"p\"\n",
 		"q/q.go":         "package q\n\nimport \"example.com/m/p\"\n\nfunc G() { p.Logf(\"%d\", \"x\") }\n",
-		"q/.golyze.yaml": "rules:\n  govet/printf: error\n  local/r: error\n",
-	}
-	maps.Copy(files, rulesIn(t, "q", fixRules))
-	version := laterToolchain(t)
-	repository(t, files)
+		"q/.golyze.yaml": "rules:\n  govet/printf: error\n  local/noexit: error\n",
+		"q/" + rulesFile: noExit,
+	})
 	put(t, map[string]string{"go.mod": withGo(version), "p/new.go": "//go:build go1.26\n\npackage p\n\nconst name = \"p\"\n"})
-	out, err := exec.Command(bin, "run", "--new=HEAD").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "new since HEAD (1 existing not shown)") {
-		t.Errorf("%v\n%s", err, out)
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 0 || !strings.Contains(stdout, "new since HEAD (1 existing not shown)") {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
 
