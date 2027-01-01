@@ -17,8 +17,8 @@ import (
 
 // TestCachedEdits makes edits to the module of package cachetest and compares
 // a run on the cache from before with one on an empty cache, after each edit
-// and again after it is taken back. Each case has its rules alone, and with
-// many others that can hide that they are stale.
+// and again after it is taken back. Each case has its rules alone, since others
+// can hide that they are stale.
 //
 // `go run ./internal/cachetest/generate` looks for cases that are missing
 // here. A case that needs a rule written in Go belongs in internal/worker or
@@ -77,6 +77,10 @@ func TestCachedEdits(t *testing.T) {
 		earlier, edit cachetest.Edit
 		// same: the edit is one that changes nothing for a fresh run.
 		same bool
+		// many: the case runs among many rules, too, which also pass on facts and
+		// look at importers. It is for an edit that changes what a package sees of
+		// another. Which packages and files a run has does not depend on rules.
+		many bool
 		// cgo: the case needs a C compiler.
 		cgo bool
 		// stale and staleUndone name the open issue when the run after the
@@ -98,21 +102,21 @@ func TestCachedEdits(t *testing.T) {
 		{name: "package added in a module that is replaced by one in testdata", rules: []string{deprecated}, files: inside, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/b/b.go": added}}},
 		{name: "only file back in a module that is replaced by one in testdata", rules: []string{deprecated}, files: insideTagged, args: "example.com/lib/...", edit: cachetest.Edit{Write: cachetest.Files{"m/testdata/lib/tag/tag.go": added}}},
 		{name: "package added in the module of the rules", rules: []string{deprecated}, files: ruleModule, dir: "m/.golyze/rules", edit: cachetest.Edit{Write: cachetest.Files{"m/.golyze/rules/added/added.go": added}}},
-		{name: "file added to a replaced module", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
-		{name: "function body edited in a replaced module", rules: []string{"govet/printf: error"}, files: cachetest.Files{
+		{name: "file added to a replaced module", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"lib/added.go": cachetest.Closer("lib")}}},
+		{name: "function body edited in a replaced module", many: true, rules: []string{"govet/printf: error"}, files: cachetest.Files{
 			"lib/log.go":   "package lib\n\nimport \"example.com/lib/out\"\n\nfunc Logf(format string, args ...any) { out.Printf(format, args...) }\n",
 			"lib/out/o.go": "package out\n\nimport \"fmt\"\n\nfunc Printf(format string, args ...any) { fmt.Printf(format, args...) }\n",
 			"m/a/uses.go":  "package a\n\nimport \"example.com/lib\"\n\nfunc Uses() { lib.Logf(\"%d\", \"x\") }\n",
 		}, edit: cachetest.Edit{Write: cachetest.Files{"lib/out/o.go": "package out\n\nfunc Printf(format string, args ...any) {}\n"}}},
-		{name: "only file of a replaced module deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}},
+		{name: "only file of a replaced module deleted", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"lib/lib.go"}}},
 		{name: "only file of an imported package in a directory with _ deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/_x/x.go"}}},
-		{name: "replacement changed", rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/go.mod", "../lib", "../lib2")}},
+		{name: "replacement changed", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/go.mod", "../lib", "../lib2")}},
 		{name: "go.work created in a parent directory", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"go.work": workspace}}},
 		{name: "go.work edited in a parent directory", rules: []string{deprecated}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Write: cachetest.Files{"go.work": strings.Replace(workspace, "./lib2", "./lib", 1)}}},
 		{name: "go.work deleted in a parent directory", rules: []string{deprecated}, files: cachetest.Files{"go.work": workspace}, edit: cachetest.Edit{Remove: []string{"go.work"}}},
 		{name: "only file of a package left out of the build", rules: []string{deprecated}, edit: cachetest.Edit{Write: cachetest.Files{"m/remove/r.go": "//go:build never\n\n" + module["m/remove/r.go"]}}},
 		{name: "malformed build constraint corrected", rules: []string{deprecated}, files: cachetest.Files{"m/a/added.go": "//go:build linux ||\n\n" + added}, edit: cachetest.Edit{Write: cachetest.Files{"m/a/added.go": strings.Replace(added, "package added", "package a", 1)}}},
-		{name: "package added that an import of a replaced module misses", rules: []string{deprecated}, files: cachetest.Files{"m/a/uses.go": "package a\n\nimport \"example.com/lib/x/y\"\n\nfunc Uses() { y.F() }\n"}, edit: cachetest.Edit{Write: cachetest.Files{"lib/x/y/y.go": "package y\n\n// Deprecated: use another.\nfunc F() {}\n"}}},
+		{name: "package added that an import of a replaced module misses", many: true, rules: []string{deprecated}, files: cachetest.Files{"m/a/uses.go": "package a\n\nimport \"example.com/lib/x/y\"\n\nfunc Uses() { y.F() }\n"}, edit: cachetest.Edit{Write: cachetest.Files{"lib/x/y/y.go": "package y\n\n// Deprecated: use another.\nfunc F() {}\n"}}},
 		{name: "package added at an import path of another module", rules: []string{deprecated}, files: otherModule, edit: cachetest.Edit{Write: cachetest.Files{"lib/v/v.go": "package v\n"}}},
 		{name: "go.mod added above an imported package", rules: []string{deprecated}, files: cachetest.Files{"m/a/uses.go": "package a\n\nimport _ \"example.com/lib/x/y\"\n", "lib/x/y/y.go": "package y\n"}, edit: cachetest.Edit{Write: cachetest.Files{"lib/x/go.mod": "module example.com/x\n\ngo 1.27\n"}}},
 		{name: "go.mod added above the directory of the rules", rules: []string{deprecated}, files: cachetest.Files{"m/.golyze/rules/x/x.go": added}, args: "./.golyze/rules/...", edit: cachetest.Edit{Write: cachetest.Files{"m/.golyze/go.mod": "module example.com/x\n\ngo 1.27\n"}}},
@@ -131,19 +135,22 @@ func TestCachedEdits(t *testing.T) {
 		{name: "skipped argument deleted", rules: []string{deprecated}, files: cachetest.Files{"m/_web/app.ts": ""}, args: "remove/r.go ./_web/app.ts", edit: cachetest.Edit{Remove: []string{"m/_web/app.ts"}}},
 
 		// What a package depends on in others.
-		{name: "comment added", rules: []string{deprecated}, edit: cachetest.Edit{Write: appended("m/a/a.go", "// The end.")}, same: true},
+		{name: "comment added", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Write: appended("m/a/a.go", "// The end.")}, same: true},
 		// The rule does not run on a package with a broken import. Among many
 		// rules, others make golyze check d again anyway.
-		{name: "blank import broken", rules: []string{"staticcheck/SA4006: error"}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}},
+		{name: "blank import broken", many: true, rules: []string{"staticcheck/SA4006: error"}, edit: cachetest.Edit{Write: appended("m/a/a.go", "func Broken(")}},
 		// c does not import a, whose method it calls.
-		{name: "method of an indirect import deprecated", rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "func (X) Old()", "// Old is old.\n//\n// Deprecated: use another.\nfunc (X) Old()")}},
+		{name: "method of an indirect import deprecated", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Write: replaced("m/a/a.go", "func (X) Old()", "// Old is old.\n//\n// Deprecated: use another.\nfunc (X) Old()")}},
 		// b has a test, and c calls a method of a type of a.
-		{name: "indirect import deleted", rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/a/a.go"}}},
+		{name: "indirect import deleted", many: true, rules: []string{deprecated}, edit: cachetest.Edit{Remove: []string{"m/a/a.go"}}},
 	} {
 		for _, config := range []struct{ name, text string }{
 			{"alone", cachetest.Config(tc.rules...)},
 			{"with many", cachetest.ManyConfig(tc.rules...)},
 		} {
+			if config.name == "with many" && !tc.many {
+				continue
+			}
 			t.Run(tc.name+"/"+config.name, func(t *testing.T) {
 				t.Parallel()
 				env := []string{keptEnv + "=2"}
@@ -303,41 +310,38 @@ func TestCachedPermissions(t *testing.T) {
 			t.Cleanup(func() { _ = os.Chmod(path, fi.Mode()) })
 			args := strings.Fields(cmp.Or(tc.args, "./..."))
 			run := cachetest.Command{Exe: exe, Dir: filepath.Join(root, cachetest.Main), Env: []string{keptEnv + "=2"}, Args: args, Limit: time.Minute}.Run
-			check := func(step string) []string {
+			check := func(step string, runs cachetest.Runs) {
 				t.Helper()
-				runs := cachetest.Compare(cache, t.TempDir(), run)
 				if diff := runs.Diff(); !runs.Ended() || diff != "" {
 					t.Errorf("%s: the cache changes what golyze reports\n%s", step, diff)
-				}
-				return runs.Fresh
-			}
-			unreadable := func(step string) {
-				t.Helper()
-				got := check(step)
-				all := strings.Join(got, "\n")
-				if tc.dependency {
-					if !strings.Contains(all, "golyze/typecheck") || !strings.Contains(all, "permission denied") {
-						t.Errorf("%s: the import is not reported:\n%s", step, all)
-					}
-					return
-				}
-				failed := strings.Contains(all, "permission denied") && strings.Contains(all, filepath.Base(path)) && !slices.Contains(got, "exit code 1")
-				if failed == tc.read {
-					t.Errorf("%s: the run failing for the permissions is %v, want %v:\n%s", step, failed, !tc.read, all)
 				}
 			}
 			// The first run on the cache is one that cannot read, then one that can.
 			chmod(tc.mode)
-			unreadable("on an empty cache")
-			chmod(fi.Mode())
-			base := check("after the permissions came back")
-			if !slices.Contains(base, "exit code 1") {
-				t.Errorf("the readable module reports nothing:\n%s", strings.Join(base, "\n"))
+			unreadable, _ := run(cache)
+			all := strings.Join(unreadable, "\n")
+			failed := strings.Contains(all, "permission denied") && strings.Contains(all, filepath.Base(path)) && !slices.Contains(unreadable, "exit code 1")
+			switch {
+			case tc.dependency:
+				if !strings.Contains(all, "golyze/typecheck") || !strings.Contains(all, "permission denied") {
+					t.Errorf("the import is not reported:\n%s", all)
+				}
+			case failed == tc.read:
+				t.Errorf("the run failing for the permissions is %v, want %v:\n%s", failed, !tc.read, all)
 			}
-			chmod(tc.mode)
-			unreadable("after a run that read everything")
 			chmod(fi.Mode())
-			check("after the permissions came back again")
+			back := cachetest.Compare(cache, t.TempDir(), run)
+			check("after the permissions came back", back)
+			if !slices.Contains(back.Fresh, "exit code 1") {
+				t.Errorf("the readable module reports nothing:\n%s", strings.Join(back.Fresh, "\n"))
+			}
+			// What a run on an empty cache reports for each of the two is known by now.
+			chmod(tc.mode)
+			again, _ := run(cache)
+			check("after a run that read everything", cachetest.Runs{Cached: again, Fresh: unreadable})
+			chmod(fi.Mode())
+			again, _ = run(cache)
+			check("after the permissions came back again", cachetest.Runs{Cached: again, Fresh: back.Fresh})
 		})
 	}
 }
