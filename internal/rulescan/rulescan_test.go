@@ -540,11 +540,22 @@ func module(t *testing.T) string {
 }
 
 func TestScan(t *testing.T) {
-	dir := module(t)
+	// Scan checks all that a rule imports, which takes most of its time, so the rules
+	// are checked together and scanned one by one.
+	all, err := read(load.Options{Dir: module(t), Patterns: []string{"./..."}, Env: append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages := map[string]*load.Package{}
+	for _, p := range all.roots {
+		packages[strings.TrimPrefix(p.PkgPath, "example.com/rules/")] = p
+	}
 	for name, r := range rules {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			res, err := Scan(load.Options{Dir: dir, Patterns: []string{"./" + name}, Env: append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")})
+			if packages[name] == nil {
+				t.Fatal("not loaded")
+			}
+			res, err := all.scan([]*load.Package{packages[name]})
 			if err != nil {
 				t.Fatal(err)
 			}
