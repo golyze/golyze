@@ -149,46 +149,22 @@ func TestOutcomes(t *testing.T) {
 
 // What a rule of the repository detects is part of it.
 func TestOutcomesOfAGoRule(t *testing.T) {
-	bin := goRuleModule(t, `package rules
-
-import (
-	"go/ast"
-
-	"golang.org/x/tools/go/analysis"
-)
-
-var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
-	ast.Inspect(pass.Files[0], func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && id.Name == "println" {
-			pass.Reportf(id.Pos(), "found")
-		}
-		return true
-	})
-	return nil, nil
-}}}
-`)
-	ownGit(t)
-	git(t, "init", "-q", "-b", "main")
-	commitAll(t)
+	repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  local/r: error\n", rulesFile: noCalls("r", "println"), "m.go": "package m\n"})
 	state := t.TempDir()
 	t.Setenv("GOLYZE_STATE", state)
-	run := func(code int, want string) {
+	want := func(code int, want string) {
 		t.Helper()
-		cmd := exec.Command(bin, "run", "--new=main")
-		out, _ := cmd.CombinedOutput()
-		if got := cmd.ProcessState.ExitCode(); got != code {
-			t.Fatalf("exit %d, want %d\n%s", got, code, out)
-		}
+		runNew(t, code)
 		if got := numbers(t, state); got != want {
 			t.Errorf("%s, want %s", got, want)
 		}
 	}
-	put(t, map[string]string{"main.go": "package main\n\nfunc main() {\n\tprintln(1)\n\tprintln(2)\n}\n"})
-	run(1, `"new":2`)
-	edit(t, "main.go", "println(1)", "print(1)")
-	run(1, `"new":2,"fixed":1,"runs-until-gone":[1]`)
-	edit(t, ".golyze/rules/rules.go", `"println"`, `"printed"`)
-	run(0, `"new":2,"fixed":1,"rule-changed":1,"runs-until-gone":[1,2]`)
+	put(t, map[string]string{"m.go": "package m\n\nfunc F() {\n\tprintln(1)\n\tprintln(2)\n}\n"})
+	want(1, `"new":2`)
+	edit(t, "m.go", "println(1)", "print(1)")
+	want(1, `"new":2,"fixed":1,"runs-until-gone":[1]`)
+	edit(t, rulesFile, `"println"`, `"printed"`)
+	want(0, `"new":2,"fixed":1,"rule-changed":1,"runs-until-gone":[1,2]`)
 }
 
 func TestOutcomeOfAFixOnAnotherLine(t *testing.T) {

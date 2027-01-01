@@ -701,40 +701,33 @@ func TestRenameOnlyTheCase(t *testing.T) {
 }
 
 func TestRenameGoRule(t *testing.T) {
-	source := strings.Replace(callRule("println", "no println"), `Name: "call", Doc: "call"`, `Name: "noexit", Doc: "noexit"`, 1)
-	bin := goRuleModule(t, source)
-	ownGit(t)
-	textFormat(t)
 	golyze := func(want int, text string, args ...string) string {
 		t.Helper()
-		cmd := exec.Command(bin, args...)
-		raw, err := cmd.CombinedOutput()
-		out := summarized(string(raw))
-		if code := cmd.ProcessState.ExitCode(); code != want || !strings.Contains(out, text) {
-			t.Fatalf("golyze %q: exit %d, want %d with %q, %v:\n%s", args, code, want, text, err, out)
+		code, stdout, stderr := run(args...)
+		out := stdout + stderr
+		if code != want || !strings.Contains(out, text) {
+			t.Fatalf("golyze %q: exit %d, want %d with %q:\n%s", args, code, want, text, out)
 		}
 		return out
 	}
 	const code = "package main\n\nfunc main() {\n\tprintln(1)\n\tprintln(2) //golyze:ignore local/noexit x\n}\n"
-	put(t, map[string]string{
-		".golyze.yaml": ownRule, "main.go": code,
-		".golyze/rules/more.go": "package rules\n\n//golyze:ignore local/noexit here too\nvar more = \"noexit\"\n",
-		".golyze/rules/lax.go":  "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nfunc init() {\n\tAnalyzers = append(Analyzers, &analysis.Analyzer{Name: \"lax\", Doc: \"lax\", Run: func(*analysis.Pass) (any, error) { return nil, nil }})\n}\n",
+	source := rulesOf(callsRule{Name: "noexit", Func: "println", Message: "no println"}, callsRule{Name: "lax", Func: "lax"})
+	repository(t, map[string]string{
+		"go.mod": goMod, ".golyze.yaml": ownRule, "main.go": code, rulesFile: source,
+		".golyze/rules/more.go":              "package rules\n\n//golyze:ignore local/noexit here too\nvar more = \"noexit\"\n",
+		".golyze/baseline/local/noexit.yaml": "\".:main@main.go\": 1\n",
 	})
-	git(t, "init", "-q", "-b", "main")
-	put(t, map[string]string{".golyze/baseline/local/noexit.yaml": "\".:main@main.go\": 1\n"})
 	golyze(0, "0 findings (1 in the baseline not shown)", "run")
-	commitAll(t)
 
 	golyze(2, "an analyzer in .golyze/rules still has the name noexit: change its Name to noquit first, or update the module that has the analyzer", "rule", "rename", "local/noexit", "local/noquit")
 	golyze(2, "no-quit cannot be the Name of an analyzer, which has to be a Go identifier, such as noquit", "rule", "rename", "local/noexit", "local/no-quit")
-	put(t, map[string]string{".golyze/rules/rules.go": strings.Replace(source, `Name: "noexit"`, `Name: "other"`, 1)})
+	put(t, map[string]string{rulesFile: strings.Replace(source, `Name: "noexit"`, `Name: "other"`, 1)})
 	golyze(2, "no analyzer in the directories of rules here has the name noquit", "rule", "rename", "local/noexit", "local/noquit")
 	renamed := strings.Replace(source, `Name: "noexit"`, `Name: "noquit"`, 1)
-	put(t, map[string]string{".golyze/rules/rules.go": renamed})
+	put(t, map[string]string{rulesFile: renamed})
 	golyze(2, "no configuration, comment, baseline or judgment here names local/noexti", "rule", "rename", "local/noexti", "local/noquit")
 	golyze(0, "renamed local/noexit to local/noquit in 4 files", "rule", "rename", "local/noexit", "local/noquit")
-	if got := read(t, ".golyze/rules/rules.go"); got != renamed {
+	if got := read(t, rulesFile); got != renamed {
 		t.Errorf("the Go code of the rule changed:\n%s", got)
 	}
 	noMoreOf(t, "local/noexit")
@@ -748,32 +741,54 @@ func TestRenameGoRule(t *testing.T) {
 		t.Errorf("--new, compacted: %s", out)
 	}
 	// Git tells of two in one change too.
-	put(t, map[string]string{".golyze.yaml": read(t, ".golyze.yaml") + "  local/lax: error\n", ".golyze/rules/lax.go": strings.Replace(read(t, ".golyze/rules/lax.go"), `Name: "lax"`, `Name: "loose"`, 1)})
+	put(t, map[string]string{".golyze.yaml": read(t, ".golyze.yaml") + "  local/lax: error\n", rulesFile: strings.Replace(renamed, `Name: "lax"`, `Name: "loose"`, 1)})
 	golyze(0, "renamed local/lax to local/loose", "rule", "rename", "local/lax", "local/loose")
 	if out := golyze(0, "0 new since HEAD (1 existing not shown)", "run", "--new=HEAD"); strings.Contains(out, "new suppression") {
 		t.Errorf("--new, two renamed: %s", out)
 	}
 }
 
-func TestRenameJudgments(t *testing.T) {
+// Only a golyze that is built with the rules knows the name of an analyzer that an
+// init function adds.
+func TestRenameGoRuleAddedByInit(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "no println"))
-	// The test binary cannot build Go rules.
-	golyze := func(args ...string) (string, string) {
-		t.Helper()
-		var stdout, stderr strings.Builder
-		cmd := exec.Command(bin, args...)
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("golyze %q: %v, stdout %q, stderr %q", args, err, stdout.String(), stderr.String())
-		}
-		return stdout.String(), stderr.String()
-	}
+	ownGit(t)
 	put(t, map[string]string{
+		".golyze.yaml":         "rules:\n  local/noexit: error\n",
+		"main.go":              "package main\n\nfunc main() {\n\tprintln(1) //golyze:ignore local/noexit x\n}\n",
+		".golyze/rules/add.go": "package rules\n\nfunc init() {\n\tadded := *Analyzers[0]\n\tadded.Name = \"no\" + \"quit\"\n\tAnalyzers = append(Analyzers, &added)\n}\n",
+	})
+	git(t, "init", "-q")
+	for _, tc := range []struct {
+		want string
+		args []string
+	}{
+		{"renamed local/noexit to local/noquit in 2 files", []string{"rule", "rename", "local/noexit", "local/noquit"}},
+		{"golyze: pass: 0 findings", []string{"run"}},
+	} {
+		if out, err := exec.Command(bin, tc.args...).CombinedOutput(); err != nil || !strings.Contains(string(out), tc.want) {
+			t.Errorf("golyze %q: %v, want %q\n%s", tc.args, err, tc.want, out)
+		}
+	}
+}
+
+func TestRenameJudgments(t *testing.T) {
+	module(t, map[string]string{
+		"go.mod":       goMod,
 		".golyze.yaml": "rules:\n  local/call: warning\n",
 		"main.go":      "package main\n\nfunc main() {\n\tprintln(1)\n}\n",
+		rulesFile:      noCalls("call", "println"),
 	})
 	ownGit(t)
 	git(t, "init", "-q")
+	golyze := func(args ...string) (stderr string) {
+		t.Helper()
+		code, stdout, stderr := printed(args...)
+		if code != 0 {
+			t.Fatalf("golyze %q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
+		return stderr
+	}
 	golyze("feedback", "local/call", "main.go:4", "--useful")
 	judged, err := filepath.Glob(".golyze/feedback/*.yaml")
 	if err != nil || len(judged) != 1 {
@@ -783,8 +798,7 @@ func TestRenameJudgments(t *testing.T) {
 	rename := func(old, id string) string {
 		t.Helper()
 		change(t, rulesFile, fmt.Sprintf("Name: %q", old), fmt.Sprintf("Name: %q", id))
-		_, stderr := golyze("rule", "rename", "local/"+old, "local/"+id)
-		return stderr
+		return golyze("rule", "rename", "local/"+old, "local/"+id)
 	}
 	if stderr := rename("call", "calls"); strings.Contains(stderr, "count") {
 		t.Errorf("only the Name changed: %s", stderr)
@@ -793,7 +807,7 @@ func TestRenameJudgments(t *testing.T) {
 	renamed := read(t, judged[0])
 	put(t, map[string]string{judged[0]: before})
 	const left = "1 judgment of local/call does not count, since there is no such rule: "
-	if _, stderr := golyze("rule", "stats"); !strings.Contains(stderr, left) {
+	if stderr := golyze("rule", "stats"); !strings.Contains(stderr, left) {
 		t.Errorf("after the merge: %q, want %q", stderr, left)
 	}
 	golyze("rule", "rename", "local/call", "local/calls")

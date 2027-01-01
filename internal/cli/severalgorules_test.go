@@ -78,6 +78,12 @@ func TestGoRulesOfSeveralConfigurations(t *testing.T) {
 	// b sees the modules of both directories, which one build holds.
 	files["b/.golyze/rules/go.mod"] = strings.Replace(files["b/.golyze/rules/go.mod"], "example.com/m/rules", "example.com/m/b/rules", 1)
 	put(t, files)
+	// The rule in a after an edit. It has an init function and panics on a package with
+	// Lost, as one golyze for each of these would take seconds to build.
+	editedRule := strings.NewReplacer(
+		"\t\"go/ast\"\n", "\t\"go/ast\"\n\t\"io\"\n\t\"os\"\n",
+		"\tfor _, f", "\tif pass.Pkg.Scope().Lookup(\"Lost\") != nil {\n\t\tpanic(\"lost\")\n\t}\n\tfor _, f",
+	).Replace(callRule("print", "edited")) + "\nfunc init() {\n\t_ = os.WriteFile(\"ran\", nil, 0o644)\n\t_, _ = os.Stdout.WriteString(\"hello\")\n\t_, _ = io.ReadAll(os.Stdin)\n}\n"
 
 	golyze := func(dir string, args ...string) (int, string, string) {
 		t.Helper()
@@ -116,10 +122,11 @@ main.go:5:2: at the root (local/call)
 	want("the fixes of another golyze", ".", 1, diff, "--fix-suggestions", "--diff", "./off", "./a")
 	want("again", ".", 1, diff, "--fix-suggestions", "--diff", "./off", "./a")
 
-	put(t, map[string]string{"a/.golyze/rules/rules.go": callRule("print", "edited")})
-	want("an edited rule", ".", 1, strings.Replace(all, "in a", "edited", 1))
+	edited := strings.Replace(all, "in a", "edited", 1)
+	put(t, map[string]string{"a/.golyze/rules/rules.go": editedRule})
+	want("an edited rule", ".", 1, edited)
 	put(t, map[string]string{"a/a.go": "package a\n" + calls})
-	want("an edited file", ".", 1, strings.Replace(all, "a.go:4:2: in a", "a.go:5:2: edited", 1))
+	want("an edited file", ".", 1, strings.Replace(edited, "a.go:4:2", "a.go:5:2", 1))
 	put(t, files)
 
 	put(t, map[string]string{
@@ -191,8 +198,8 @@ main.go:5:2: at the root (local/call)
 	put(t, files)
 
 	// A rule that was on in the last run is code of the repository like any.
-	put(t, map[string]string{"a/.golyze/rules/rules.go": strings.Replace(callRule("print", "in a"), "\t\"go/ast\"\n", "\t\"go/ast\"\n\t\"io\"\n\t\"os\"\n", 1) + "\nfunc init() {\n\t_ = os.WriteFile(\"ran\", nil, 0o644)\n\t_, _ = os.Stdout.WriteString(\"hello\")\n\t_, _ = io.ReadAll(os.Stdin)\n}\n"})
-	want("a rule with an init function", ".", 1, all)
+	put(t, map[string]string{"a/.golyze/rules/rules.go": editedRule})
+	want("a rule with an init function", ".", 1, edited)
 	if err := os.Remove("ran"); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +272,7 @@ main.go:5:2: at the root (local/call)
 		}
 	}
 
-	put(t, map[string]string{"a/.golyze/rules/rules.go": strings.Replace(callRule("print", "in a"), "\tfor _, f", "\tpanic(\"lost\")\n\tfor _, f", 1)})
+	put(t, map[string]string{"a/.golyze/rules/rules.go": editedRule, "a/lost.go": "package a\n\nvar Lost int\n"})
 	if code, _, stderr := golyze("."); code != 2 || !strings.Contains(stderr, "lost") {
 		t.Errorf("a rule that fails: exit %d\n%s", code, stderr)
 	}
@@ -274,20 +281,21 @@ main.go:5:2: at the root (local/call)
 // golyze baseline update lowers what another golyze of the run linted, and
 // keeps what that one could not check.
 func TestBaselineUpdateWithGoRulesOfSeveralConfigurations(t *testing.T) {
-	bin := goRuleModule(t, callRule("println", "at the root"))
 	const on = "rules:\n  local/call: error\n"
-	files := map[string]string{
+	module(t, map[string]string{
+		"go.mod":  "module example.com/m\n\ngo 1.27\n",
+		rulesFile: noCalls("call", "println"), "a/" + rulesFile: noCalls("call", "print"),
 		".golyze.yaml": on, "main.go": "package main\n\nfunc main() {\n\tprintln(1)\n\tprintln(2)\n}\n",
 		"a/.golyze.yaml": on, "a/a.go": "package a\n\nfunc F() {\n\tprint(1)\n\tprint(2)\n\tprint(3)\n}\n",
 		"a/d/d.go": "package d\n\nfunc G() { print(1) }\n", "a/d/other.go": "package d\n",
 		"a/uses/u.go": "package uses\n\nimport _ \"example.com/m/a/d\"\n\nfunc H() { print(1) }\n",
 		"top/t.go":    "package top\n\nimport _ \"example.com/m/a/d\"\n\nfunc I() { println(1) }\n",
-	}
-	maps.Copy(files, rulesIn(t, "a", callRule("print", "in a")))
-	put(t, files)
+	})
 	want := func(what, printed, record string) {
 		t.Helper()
-		updateWith(t, bin, printed)
+		if _, stdout, stderr := update(t); stdout != printed {
+			t.Errorf("%s:\n%swant\n%s%s", what, stdout, printed, stderr)
+		}
 		if got := written(loadRecord(t).Violations); got != record {
 			t.Errorf("%s:\n%swant\n%s", what, got, record)
 		}
@@ -363,28 +371,16 @@ func TestRunLooksUpGoRulesThatAreOff(t *testing.T) {
 
 // The state before the change has the Go rules of the current configurations.
 func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
-	bin := goRuleModule(t, callRule("println", "at the root"))
 	const f, on = "\n\nfunc F() {\n\tprint(1)\n\tprintln(1)\n}\n", "rules:\n  local/call: error\n"
 	goMod := func(version string) string { return "module example.com/m\n\ngo " + version + "\n" }
-	files := map[string]string{"go.mod": goMod("1.21"), ".golyze.yaml": "rules: {}\n", "a/.golyze.yaml": "rules: {}\n", "main.go": "package main" + f, "a/a.go": "package a" + f, "gone/g.go": "package gone" + f}
-	maps.Copy(files, rulesIn(t, "a", callRule("print", "in a")))
-	put(t, files)
-	git(t, "init", "-q")
-	commit := func() {
-		t.Helper()
-		git(t, "add", "-A")
-		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
-	}
-	commit()
+	repository(t, map[string]string{
+		"go.mod": goMod("1.21"), ".golyze.yaml": "rules: {}\n", "a/.golyze.yaml": "rules: {}\n", "main.go": "package main" + f, "a/a.go": "package a" + f, "gone/g.go": "package gone" + f,
+		rulesFile: noCalls("call", "println"), "a/" + rulesFile: noCalls("call", "print"),
+	})
 	want := func(what string, code int, want string) {
 		t.Helper()
-		cmd := exec.Command(bin, "run", "--new=HEAD", "--format", "text")
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		raw, _ := cmd.Output()
-		out := summarized(string(raw))
-		if cmd.ProcessState.ExitCode() != code || out != want {
-			t.Errorf("%s: exit %d, want %d\n%swant\n%s%s", what, cmd.ProcessState.ExitCode(), code, out, want, &stderr)
+		if got, stdout, stderr := run("run", "--new=HEAD", "--format", "text"); got != code || stdout != want {
+			t.Errorf("%s: exit %d, want %d\n%swant\n%s%s", what, got, code, stdout, want, stderr)
 		}
 	}
 	put(t, map[string]string{".golyze.yaml": on, "a/.golyze.yaml": on})
@@ -393,15 +389,15 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 	}
 	want("rules turned on", 0, old("3")+"0 new since HEAD (3 existing not shown)\n")
 	put(t, map[string]string{"a/new.go": "package a\n\nfunc G() { print(1) }\n", "new.go": "package main\n\nfunc G() { println(1) }\n"})
-	added := "a/new.go:3:12: in a (local/call)\nnew.go:3:12: at the root (local/call)\n" + old("3") + "2 new since HEAD (3 existing not shown)\n"
+	added := "a/new.go:3:12: no print (local/call)\nnew.go:3:12: no println (local/call)\n" + old("3") + "2 new since HEAD (3 existing not shown)\n"
 	want("new files", 1, added)
 	want("again", 1, added)
 	// The rule applies to the go.mod before, but not to that of now.
 	put(t, map[string]string{"go.mod": goMod("1.27"), "a/.golyze.yaml": "rules:\n  local/call: {level: error, premise: {go: \"<1.22\"}}\n"})
-	want("a rule that is not needed", 1, "new.go:3:12: at the root (local/call)\n"+old("2")+"1 new since HEAD (2 existing not shown)\n")
+	want("a rule that is not needed", 1, "new.go:3:12: no println (local/call)\n"+old("2")+"1 new since HEAD (2 existing not shown)\n")
 	put(t, map[string]string{"go.mod": goMod("1.21"), "a/.golyze.yaml": on})
 	// Only the state before has a file under a's configuration.
-	commit()
+	commitAll(t)
 	if err := os.Remove("a/new.go"); err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +405,7 @@ func TestRunChangedWithGoRulesOfSeveralConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	put(t, map[string]string{"main2.go": "package main\n\nfunc H() { println(2) }\n"})
-	want("a package that is gone", 1, "main2.go:3:12: at the root (local/call)\n1 new since HEAD (3 existing not shown)\n")
+	want("a package that is gone", 1, "main2.go:3:12: no println (local/call)\n1 new since HEAD (3 existing not shown)\n")
 }
 
 // Nor may a golyze stay that lints the files with the Go rules of another

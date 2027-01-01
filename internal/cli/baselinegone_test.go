@@ -114,29 +114,25 @@ func TestRunInASparseCheckout(t *testing.T) {
 
 // Without a configuration no rule runs, and one in .golyze/rules is off.
 func TestBaselineUpdateWithoutAConfiguration(t *testing.T) {
-	const rules = `package rules
-
-import "golang.org/x/tools/go/analysis"
-
-var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(pass *analysis.Pass) (any, error) {
-	pass.Reportf(pass.Files[0].Decls[0].Pos(), "found")
-	return nil, nil
-}}}
-`
-	bin := goRuleModule(t, rules)
-	updateWith(t, bin, "local/r: 1 more\n"+matches)
-	want := written(loadRecord(t).Violations)
+	module(t, map[string]string{
+		"go.mod": goMod, ".golyze.yaml": "rules:\n  local/r: error\n", rulesFile: noCalls("r", "println"),
+		"a.go": "package m\n\nfunc F() { println() }\n",
+	})
+	wantUpdate := func(want, entries string) {
+		t.Helper()
+		code, stdout, stderr := update(t)
+		if got := written(loadRecord(t).Violations); code != 0 || stdout != want || got != entries {
+			t.Errorf("exit %d\n%swant\n%srecord\n%swant\n%s%s", code, stdout, want, got, entries, stderr)
+		}
+	}
+	const recorded = ".:F@a.go:local/r 1\n"
+	wantUpdate("local/r: 1 more\n"+matches, recorded)
 	if err := os.Rename(".golyze.yaml", "golyze.yaml"); err != nil {
 		t.Fatal(err)
 	}
-	updateWith(t, bin, matches)
-	if got := written(loadRecord(t).Violations); got != want || want == "" {
-		t.Errorf("record\n%swant\n%s", got, want)
-	}
-	if err := os.RemoveAll(filepath.Join(".golyze", "rules")); err != nil {
-		t.Fatal(err)
-	}
-	updateWith(t, bin, "local/r: 1 dropped, since no rule has this ID\n"+matches)
+	wantUpdate(matches, recorded)
+	removed(t, ".golyze/rules")
+	wantUpdate("local/r: 1 dropped, since no rule has this ID\n"+matches, "")
 }
 
 // futureRule is a rule that another version of golyze can have.

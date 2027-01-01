@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -302,32 +301,22 @@ func TestRuleRenameKeepsJudgments(t *testing.T) {
 
 func TestFeedbackOfAGoRule(t *testing.T) {
 	// Two rules in one module, which share the hash of its source.
-	bin := goRuleModule(t, strings.Replace(callRule("panic", "no panic"), "var Analyzers = []*analysis.Analyzer{", "var Analyzers = []*analysis.Analyzer{{Name: \"exit\", Doc: \"exit\", Run: func(pass *analysis.Pass) (any, error) {\n\tfor _, f := range pass.Files {\n\t\tpass.Reportf(f.Decls[0].Pos(), \"no exit\")\n\t}\n\treturn nil, nil\n}}, ", 1))
-	put(t, map[string]string{
+	module(t, map[string]string{
+		"go.mod":       goMod,
 		".golyze.yaml": "rules:\n  local/call: shadow\n  local/exit: shadow\n",
 		"main.go":      "package main\n\nfunc main() { panic(1) }\n",
+		rulesFile:      rulesOf(callsRule{Name: "exit", Message: "no exit"}, callsRule{Name: "call", Func: "panic", Message: "no panic"}),
 	})
-	run := func(args ...string) string {
-		out, err := exec.Command(bin, args...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("golyze %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return string(out)
-	}
-	run("feedback", "local/call", "main.go:3", "--useful")
-	if out := run("rule", "sample", "local/call"); !strings.Contains(out, "1 of 1 finding, 1 judged\n") {
-		t.Errorf("golyze rule sample:\n%s", out)
-	}
-	change(t, ".golyze/rules/rules.go", `"no panic"`, `"do not panic"`)
-	if out := run("rule", "sample", "local/call"); !strings.Contains(out, "1 of 1 finding, 0 judged\n") {
-		t.Errorf("after a change to the rule:\n%s", out)
-	}
+	succeed(t, "feedback", "local/call", "main.go:3", "--useful")
+	wantJudged(t, "local/call", "1 of 1 finding, 1 judged")
+	change(t, rulesFile, `"Message":"no panic"`, `"Message":"do not panic"`)
+	wantJudged(t, "local/call", "1 of 1 finding, 0 judged")
 	// A rename changes the source, but not what the rules there detect.
 	ownGit(t)
 	git(t, "init", "-q")
-	run("feedback", "local/call", "main.go:3", "--useful")
-	run("feedback", "local/exit", "main.go:3", "--useful")
-	change(t, ".golyze/rules/rules.go", `Name: "call"`, `Name: "calls"`)
+	succeed(t, "feedback", "local/call", "main.go:3", "--useful")
+	succeed(t, "feedback", "local/exit", "main.go:3", "--useful")
+	change(t, rulesFile, `Name: "call"`, `Name: "calls"`)
 	// A judgment of another rule does not make the rename read the configuration there.
 	for name, data := range map[string]string{
 		"sub/.golyze.yaml":            "rules: [",
@@ -340,13 +329,9 @@ func TestFeedbackOfAGoRule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run("rule", "rename", "local/call", "local/calls")
-	if out := run("rule", "sample", "local/exit"); !strings.Contains(out, "1 of 1 finding, 1 judged\n") {
-		t.Errorf("the other rule after a rename:\n%s", out)
-	}
-	if out := run("rule", "sample", "local/calls"); !strings.Contains(out, "1 of 1 finding, 1 judged\n") {
-		t.Errorf("after a rename:\n%s", out)
-	}
+	succeed(t, "rule", "rename", "local/call", "local/calls")
+	wantJudged(t, "local/exit", "1 of 1 finding, 1 judged")
+	wantJudged(t, "local/calls", "1 of 1 finding, 1 judged")
 }
 
 func TestRealPlaceOfAMissingFile(t *testing.T) {
