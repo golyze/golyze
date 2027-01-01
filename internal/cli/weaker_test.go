@@ -222,6 +222,13 @@ func TestWeakerThroughASymbolicLink(t *testing.T) {
 			t.Errorf("in %s: got\n%swant\n%s", dir, got, want)
 		}
 	}
+	commitAll(t)
+	changeTo(t, map[string]string{
+		rulesFile: strings.Replace(weakerExit, `"noexit"`, `"exits"`, 1), ".golyze.yaml": strings.Replace(withLocal, "noexit", "exits", 1),
+	})
+	if got := weakerLines(t); got != "" {
+		t.Errorf("a rule with another name: got\n%s", got)
+	}
 }
 
 // Code that moves out from under a configuration is checked less, although no
