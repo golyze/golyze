@@ -110,6 +110,31 @@ nix develop --command corepack pnpm exec wrangler login
 nix develop --command corepack pnpm exec wrangler rollback --name golyze-docs
 ```
 
+## Tests
+
+CI runs every test on every pull request, and most of its time goes to `internal/cli`, where a test runs the whole command. So write a test in the lowest place that can show the defect:
+
+| What can go wrong | Where the test belongs |
+|---|---|
+| A decision, such as what counts as new or which rule wins | The package that decides, as a table of inputs of the function. When it cannot be called without running golyze, separate the decision from the reading and writing first |
+| A rule or option of a linter | `internal/linters`, and the rule's file in `internal/linters/examples` |
+| What a run finds, without its output | `internal/engine` |
+| A result from the cache that an empty cache would not give | The table of `TestCachedEdits` ([The cache](#the-cache)) |
+| A diagnostic in the editor that depends on the order of edits | The sequences of `TestLSPSequences` |
+| Output, exit codes, flags, Git, and how the parts are connected | `internal/cli`, with one case for each connection and not for each input |
+
+**Before you add a test,** look for a table or a relation between runs that takes the case as another input. One more case there costs less than a test of its own, and the next reader finds it beside the others.
+
+**Show that it detects the defect.** Undo the fix, and see the test fail. Do the same before you delete a test: break the code that it is about, and name the test that still fails.
+
+**Do not build a golyze for a Go rule** unless the build is what the test is about. Each set of rules costs seconds of CPU on every run of CI. `noCalls`, `rulesOf` and `compiledRules` in `internal/cli/standin_test.go` give a rule to the test binary, which then acts as the golyze with that rule.
+
+**Keep the input small.** A Git repository, a second module or an import of `fmt` that the defect does not need makes the test slower and hides what it is about. A rule with facts, or a run with build tags, analyzes everything that the code imports.
+
+**Compare what the test is about.** The whole output is right where an extra line would be a defect. Elsewhere, compare the part, so that a better message breaks the one test of that message.
+
+Each test job of CI ends with the ten tests that took longest.
+
 ## The cache
 
 With the cache of earlier runs, golyze has to report the same as with an empty cache. `TestCachedEdits` in `internal/cli` makes a table of edits to a small module, and compares the two after each edit and again after taking it back. When a cached run was wrong, add its edit to the table. A case that needs a rule written in Go belongs in a test of its own, in `internal/worker` or `internal/cli`, because golyze builds a binary for it.
