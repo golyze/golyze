@@ -48,7 +48,9 @@ func sayRule(say func(*analysis.Pass) string) *analysis.Analyzer {
 // edit when the rule can see it, also through a package in between, and check
 // no importer again when no rule can.
 func TestGoRuleFollows(t *testing.T) {
-	const a = "package a\n\nimport \"strconv\"\n\nfunc A() string { return strconv.Itoa(1) }\n\ntype marker struct{}\n\ntype T struct{ F int }\n\nfunc (T) M() {}\n"
+	// A rule with facts runs on every package below a on each empty cache, and
+	// unicode/utf8 imports no other.
+	const a = "package a\n\nimport \"unicode/utf8\"\n\nfunc A() string { return string(utf8.AppendRune(nil, 'a')) }\n\ntype marker struct{}\n\ntype T struct{ F int }\n\nfunc (T) M() {}\n"
 	files := map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml": "rules:\n  local/facts: error\n",
@@ -157,7 +159,7 @@ func TestGoRuleFollows(t *testing.T) {
 			name:    "imports",
 			rule:    sayRule(func(pass *analysis.Pass) string { return fmt.Sprint(reached(pass.Pkg)) }),
 			follows: rulescan.Follows{Imports: true}, computed: 5, // unicode/utf16 among them
-			edit: strings.Replace(a, "\"strconv\"\n", "\"strconv\"\nimport _ \"unicode/utf16\"\n", 1), want: []string{`package utf16 ("unicode/utf16")`},
+			edit: strings.Replace(a, "\"unicode/utf8\"\n", "\"unicode/utf8\"\nimport _ \"unicode/utf16\"\n", 1), want: []string{`package utf16 ("unicode/utf16")`},
 		},
 		{name: "facts", rule: listRule(), follows: rulescan.Follows{Facts: true, Imports: true}, edit: a + "\nfunc New() {}\n", computed: 4, want: []string{"example.com/m/a:3 example.com/m/b:1 example.com/m/c:1"}},
 		{name: "fact of a package reached", rule: far, follows: rulescan.Follows{Facts: true, Imports: true}, edit: a + "\nfunc (T) N() {}\n", computed: 4, want: []string{"c: a functions=3, b functions=1"}},
@@ -248,17 +250,17 @@ func TestGoRuleFollows(t *testing.T) {
 // which name files that this machine does not have. No importer may be checked
 // again for that, but one whose method is now another has to be.
 func TestGoRuleStandardLibraryPlaces(t *testing.T) {
-	const a = "package a\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"strings\"\n)\n\ntype T context.Context\n\ntype R strings.Reader\n\ntype S fmt.Stringer\n\nvar Map = strings.Map\n"
-	// expvar.Var has the only method of fmt.Stringer.
-	swapped := strings.NewReplacer("\"fmt\"", "\"expvar\"", "fmt.Stringer", "expvar.Var").Replace(a)
+	const a = "package a\n\nimport (\n\t\"compress/flate\"\n\t\"context\"\n\t\"strings\"\n)\n\ntype T context.Context\n\ntype R strings.Reader\n\ntype S flate.Resetter\n\nvar Map = strings.Map\n"
+	// zlib.Resetter has the only method of flate.Resetter.
+	swapped := strings.ReplaceAll(strings.ReplaceAll(a, "compress/flate", "compress/zlib"), "flate.", "zlib.")
 	files := map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml": "rules:\n  local/facts: error\n",
 		"a/a.go":       a,
-		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.T }\n\ntype R struct{ F a.R }\n\nvar Map = a.Map\n\nfunc F(s a.S) string { return s.String() }\n",
+		"b/b.go":       "package b\n\nimport \"example.com/m/a\"\n\ntype T struct{ F a.T }\n\ntype R struct{ F a.R }\n\nvar Map = a.Map\n\nfunc F(s a.S) error { return s.Reset(nil, nil) }\n",
 		"c/c.go":       "package c\n\nimport \"example.com/m/b\"\n\nvar V b.T\n\nvar R b.R\n\nvar Map = b.Map\n",
 		// The edits then have no more of the standard library to check.
-		"d/d.go": "package d\n\nimport _ \"expvar\"\n",
+		"d/d.go": "package d\n\nimport _ \"compress/zlib\"\n",
 	}
 	rule := sayRule(func(pass *analysis.Pass) string {
 		pass.ExportPackageFact(&codedFact{"seen"})
@@ -307,9 +309,9 @@ func TestGoRuleStandardLibraryPlaces(t *testing.T) {
 				computed   int
 				want       string
 			}{
-				{"first edit", a + "\n", 1, "b: String in print.go"},
-				{"undone", a, 0, "b: String in print.go"},
-				{"another type", swapped, 2, "b: String in expvar.go"},
+				{"first edit", a + "\n", 1, "b: Reset in inflate.go"},
+				{"undone", a, 0, "b: Reset in inflate.go"},
+				{"another type", swapped, 2, "b: Reset in reader.go"},
 			} {
 				writeTree(t, dir, map[string]string{"a/a.go": step.text})
 				found, log := cachetest.Check(t, step.name, cacheDir, run)

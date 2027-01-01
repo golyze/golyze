@@ -15,14 +15,14 @@ import (
 	"github.com/golyze/golyze/internal/driver"
 )
 
-type prints struct{ Yes bool }
+type adds struct{ Yes bool }
 
-func (*prints) AFact() {}
+func (*adds) AFact() {}
 
-// printsRule reports calls of functions that call fmt.Println or, as that
-// does, fmt.Fprintln, by a fact on each such function.
-func printsRule(name string) *analysis.Analyzer {
-	return &analysis.Analyzer{Name: name, Doc: name, FactTypes: []analysis.Fact{(*prints)(nil)}, Run: func(pass *analysis.Pass) (any, error) {
+// addsRule reports calls of functions that call bits.Add or, as that
+// does, bits.Add64, by a fact on each such function.
+func addsRule(name string) *analysis.Analyzer {
+	return &analysis.Analyzer{Name: name, Doc: name, FactTypes: []analysis.Fact{(*adds)(nil)}, Run: func(pass *analysis.Pass) (any, error) {
 		for _, f := range pass.Files {
 			for _, d := range f.Decls {
 				fd, ok := d.(*ast.FuncDecl)
@@ -38,11 +38,11 @@ func printsRule(name string) *analysis.Analyzer {
 					if !ok {
 						return true
 					}
-					if name := fn.FullName(); name == "fmt.Println" || name == "fmt.Fprintln" {
-						pass.ExportObjectFact(pass.TypesInfo.Defs[fd.Name], &prints{true})
+					if name := fn.FullName(); name == "math/bits.Add" || name == "math/bits.Add64" {
+						pass.ExportObjectFact(pass.TypesInfo.Defs[fd.Name], &adds{true})
 					}
-					if fn.Pkg() != pass.Pkg && pass.ImportObjectFact(fn, new(prints)) {
-						pass.Reportf(id.Pos(), "%s prints", fn.Name())
+					if fn.Pkg() != pass.Pkg && pass.ImportObjectFact(fn, new(adds)) {
+						pass.Reportf(id.Pos(), "%s adds", fn.Name())
 					}
 					return true
 				})
@@ -77,23 +77,23 @@ func TestGoRuleNamedAsBuiltIn(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
 		"dep/go.mod": "module example.com/dep\n\ngo 1.27\n",
-		"dep/d.go":   "package dep\n\nimport \"fmt\"\n\nfunc P() { fmt.Println() }\n",
+		"dep/d.go":   "package dep\n\nimport \"math/bits\"\n\nfunc P() { _, _ = bits.Add(1, 2, 0) }\n",
 		"m/go.mod":   "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ../dep\n",
-		"m/p/p.go":   "package p\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/dep\"\n)\n\nfunc F() { dep.P() }\n\nfunc G() { fmt.Println() }\n",
+		"m/p/p.go":   "package p\n\nimport (\n\t\"math/bits\"\n\n\t\"example.com/dep\"\n)\n\nfunc F() { dep.P() }\n\nfunc G() { _, _ = bits.Add(1, 2, 0) }\n",
 	})
 	dir := filepath.Join(root, "m")
 	t.Cleanup(func() { GoRules, IsWorker = nil, false })
 	for _, name := range append(slices.Clone(names), "unique") {
 		writeTree(t, dir, map[string]string{".golyze.yaml": fmt.Sprintf("extends: [golyze:recommended]\nrules:\n  local/%s: error\n", name)})
 		cacheDir := t.TempDir()
-		GoRules, IsWorker = []*analysis.Analyzer{printsRule(name)}, true
+		GoRules, IsWorker = []*analysis.Analyzer{addsRule(name)}, true
 		cfg, err := config.Load(filepath.Join(dir, ".golyze.yaml"), Presets)
 		if err != nil {
 			t.Fatal(err)
 		}
 		// The second run takes the dependency's facts from the cache.
 		for _, src := range []string{"", "\n// edited\n"} {
-			writeTree(t, dir, map[string]string{"p/p.go": "package p\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/dep\"\n)\n\nfunc F() { dep.P() }\n\nfunc G() { fmt.Println() }\n" + src})
+			writeTree(t, dir, map[string]string{"p/p.go": "package p\n\nimport (\n\t\"math/bits\"\n\n\t\"example.com/dep\"\n)\n\nfunc F() { dep.P() }\n\nfunc G() { _, _ = bits.Add(1, 2, 0) }\n" + src})
 			res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg, CacheDir: cacheDir})
 			if err != nil {
 				t.Fatal(err)
@@ -103,7 +103,7 @@ func TestGoRuleNamedAsBuiltIn(t *testing.T) {
 				got = append(got, is.Rule+": "+is.Text)
 			}
 			slices.Sort(got)
-			if want := "local/" + name + ": P prints\nlocal/" + name + ": Println prints"; strings.Join(got, "\n") != want {
+			if want := "local/" + name + ": Add adds\nlocal/" + name + ": P adds"; strings.Join(got, "\n") != want {
 				t.Errorf("edit %q: got %q, want %q", src, got, want)
 			}
 		}
