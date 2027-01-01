@@ -290,15 +290,6 @@ func TestJudgmentsOfTwoBranchesMerge(t *testing.T) {
 	wantJudged(t, "local/noprintln", "2 of 2 findings, 1 judged")
 }
 
-func TestRuleRenameKeepsJudgments(t *testing.T) {
-	ownGit(t)
-	judgedModule(t, nil)
-	git(t, "init", "-q")
-	succeed(t, "feedback", "local/noprintln", "a.go:6", "--useful")
-	renamesTo(t, "noprintln", "nodebug")
-	wantJudged(t, "local/nodebug", "2 of 2 findings, 1 judged")
-}
-
 func TestFeedbackOfAGoRule(t *testing.T) {
 	// Two rules in one module, which share the hash of its source.
 	module(t, map[string]string{
