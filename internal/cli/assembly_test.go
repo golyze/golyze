@@ -34,7 +34,7 @@ func TestRunReportsInAssembly(t *testing.T) {
 	lint := func(code int, want string) {
 		t.Helper()
 		got, stdout, stderr := run("run")
-		if out := message.ReplaceAllString(stdout, "$1 $2"); got != code || !strings.Contains(out, want) {
+		if out := places(stdout); got != code || !strings.Contains(out, want) {
 			t.Errorf("exit %d, want %d\n%swant\n%sstderr: %s", got, code, stdout, want, stderr)
 		}
 	}
@@ -140,10 +140,7 @@ func TestRunNamedAssembly(t *testing.T) {
 	})
 	lint := func(code int, want string, args ...string) {
 		t.Helper()
-		got, stdout, stderr := run(append([]string{"run"}, args...)...)
-		if out := message.ReplaceAllString(withoutNote(stdout), "$1 $2"); got != code || out != want {
-			t.Errorf("run %v: exit %d, want %d\n%swant\n%sstderr: %s", args, got, code, out, want, stderr)
-		}
+		wantOutput(t, placesWithoutNote, code, want, append([]string{"run"}, args...)...)
 	}
 	const one = "add_amd64.s:3 govet/asmdecl\n"
 	lint(1, one, "add_amd64.s")

@@ -264,10 +264,7 @@ func TestRunNewCountsWhatGolyzeRunReportsSinceTheChange(t *testing.T) {
 // what makes golyze check less, and wants it to pass.
 func wantSinceHeadAll(t *testing.T, want string, args ...string) {
 	t.Helper()
-	code, stdout, stderr := run(append([]string{"run", "--new=HEAD"}, args...)...)
-	if out := withoutNote(stdout); code != 0 || out != want || stderr != "" {
-		t.Errorf("exit %d; stderr %q; got:\n%swant:\n%s", code, stderr, out, want)
-	}
+	wantQuiet(t, withoutNote, 0, want, append([]string{"run", "--new=HEAD"}, args...)...)
 }
 
 // A rule of the repository that finds more is checksMore too, and one with a new ID is not.
