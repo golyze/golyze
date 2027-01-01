@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nishanths/exhaustive/passes/exhaustive"
 	"golang.org/x/tools/go/analysis"
 
 	"github.com/golyze/golyze/internal/config"
@@ -103,6 +104,26 @@ func TestRuleFailsOnDependency(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The functions in the variables of a dependency are not checked for a rule that takes its
+// facts from declarations, and such a rule expects a type of all that it sees.
+func TestRuleWithFactsOfDeclarationsOnDependency(t *testing.T) {
+	useGoRules(t, exhaustive.Analyzer)
+	n := newNestedTree(t, map[string]string{
+		"lib/go.mod":     "module example.com/lib\n\ngo 1.27\n",
+		"lib/lib.go":     "package lib\n\ntype T int\n\nconst (\n\tA T = iota\n\tB\n)\n\nvar Size, Sizes = func() int {\n\tconst n = 1\n\treturn n\n}, []func() int{func() int {\n\tconst n = 2\n\treturn n\n}}\n",
+		"m/go.mod":       "module example.com/m\n\ngo 1.27\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
+		"m/.golyze.yaml": "rules:\n  local/exhaustive: error\n",
+		"m/m.go":         "package m\n\nimport \"example.com/lib\"\n\nfunc F(t lib.T) {\n\tswitch t {\n\tcase lib.A:\n\t}\n}\n",
+	})
+	res, err := Run(Options{Dir: filepath.Join(n.dir, "m"), Patterns: []string{"./..."}, Configs: config.Nearest(Presets), CacheDir: n.cache})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) > 0 || len(res.Issues) != 1 || !strings.Contains(res.Issues[0].Text, "lib.B") {
+		t.Errorf("got %v and the errors %v, want the missing lib.B", res.Issues, res.Errors)
 	}
 }
 

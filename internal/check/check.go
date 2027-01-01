@@ -439,9 +439,22 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 				if fd, ok := d.(*ast.FuncDecl); ok {
 					fd.Body = nil
 				}
+				emptyFuncLits(d)
 			}
 		}
 	}
+}
+
+// emptyFuncLits removes the statements of function literals, such as in the value of a
+// package variable. Syntax needs a body in each.
+func emptyFuncLits(d ast.Decl) {
+	ast.Inspect(d, func(n ast.Node) bool {
+		lit, ok := n.(*ast.FuncLit)
+		if ok {
+			lit.Body = &ast.BlockStmt{Lbrace: lit.Body.Lbrace, Rbrace: lit.Body.Rbrace}
+		}
+		return !ok
+	})
 }
 
 // importsUnsafe reports whether one of the files imports unsafe.
