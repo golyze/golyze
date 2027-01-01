@@ -322,13 +322,41 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 		"baseline/snapshot.yaml":     "violations:\n  \"a:F:l/c\": 1\n",
 		"baseline/l/c/snapshot.yaml": "suppressions:\n  \"a:F:l/c\": 1\n",
 	} {
-		_, err := Load(tree(t, map[string]string{file: text}))
-		if _, ok := errors.AsType[*OldError](err); !ok || !strings.Contains(err.Error(), "from an older version of golyze: delete ") || !strings.Contains(err.Error(), "and run golyze baseline update") {
-			t.Errorf("%s with %q: %v", file, text, err)
+		root := tree(t, map[string]string{file: text})
+		dir, _, _ := strings.Cut(file, "/")
+		want := "from an older version of golyze: delete " + filepath.Join(root, dirName, dir) + ", and run golyze baseline update"
+		_, err := Load(root)
+		if _, ok := errors.AsType[*OldError](err); !ok || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s with %q: %v, want %q", file, text, err, want)
 		}
 	}
 	if r, err := Load(tree(t, map[string]string{"approvals/": ""})); err != nil || !r.Empty() {
 		t.Errorf("an empty directory of an older golyze: %v, %v", r, err)
+	}
+}
+
+// git can commit a symbolic link that leads out of the repository.
+func TestRecordThroughALink(t *testing.T) {
+	for name, holdsRecord := range map[string]bool{".": true, "baseline": true, "baseline/l": true, "baseline/l/a.yaml": true, "feedback": false} {
+		other := tree(t, map[string]string{"baseline/l/a.yaml": "\"a:F\": 1\n", "feedback/": ""})
+		before := filesIn(t, other)
+		root := t.TempDir()
+		u, err := loadRecord(t, root).With(Counts{entryOf(t, "a:F:l/b"): 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(root, dirName, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o755), os.Symlink(filepath.Join(other, dirName, name), link)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(root); holdsRecord && (err == nil || !strings.Contains(err.Error(), "such as a symbolic link")) {
+			t.Errorf("%s is a link: %v", name, err)
+		}
+		_ = Write(u)
+		_, _ = AddJudgment(root, Judgment{Rule: "l/b", Useful: true, Entry: "a:F:l/b", At: "a/a.go:1"})
+		if got := filesIn(t, other); !maps.Equal(got, before) {
+			t.Errorf("%s is a link, and the files where it leads are %q, want %q", name, got, before)
+		}
 	}
 }
 
