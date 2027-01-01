@@ -104,6 +104,7 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ran := map[string]bool{} // several skills name the same command
 	for _, s := range skills {
 		commands := skillCommandsIn(s.Text)
 		if len(commands) == 0 {
@@ -115,6 +116,10 @@ func TestSkillsNameWorkingCommands(t *testing.T) {
 			}
 		}
 		for _, line := range commands {
+			if ran[line] {
+				continue
+			}
+			ran[line] = true
 			t.Run(s.Name+"/"+line, func(t *testing.T) {
 				skillModule(t)
 				// They refuse where golyze is set up.

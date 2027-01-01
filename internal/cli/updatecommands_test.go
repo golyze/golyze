@@ -134,8 +134,10 @@ func wantEnded(t *testing.T, args, want []string) (stdout string) {
 			follow(t, command)
 		}
 		after := recordFiles(t)
-		if _, stdout, stderr := run(append([]string{"run"}, args...)...); len(want) > 0 && len(namedUpdates(stdout)) > 0 {
-			t.Errorf("after %q:\n%s%s", order, stdout, stderr)
+		if len(want) > 0 {
+			if _, stdout, stderr := run(append([]string{"run"}, args...)...); len(namedUpdates(stdout)) > 0 {
+				t.Errorf("after %q:\n%s%s", order, stdout, stderr)
+			}
 		}
 		all := foundBy(t, slices.DeleteFunc(slices.Clone(args), func(a string) bool { return strings.HasPrefix(a, "--new") })...)
 		for _, is := range reported {
