@@ -5,12 +5,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/golyze/golyze/internal/cache"
-	"github.com/golyze/golyze/internal/cachetest"
 )
 
 // TestLostEntries takes each kind of entry from the cache, as cache.Trim does
@@ -28,6 +28,23 @@ func TestLostEntries(t *testing.T) {
 		"c/d.go":       "package c\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(M[1]) }\n",
 		"e/e.go":       embeds,
 		"e/d.txt":      "d\n",
+	}
+	edits := []struct {
+		name, file, src string
+		lists           bool
+	}{
+		{"body", "a/a.go", "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\"); strings.ToLower(\"y\") }\n", false},
+		{"body beside cgo", "c/d.go", "package c\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(M[1]); strings.ToLower(\"y\") }\n", false},
+		// The line is known only from the run before the entries went.
+		{"embed line dropped", "e/e.go", strings.Replace(embeds, "//go:embed d.txt\n", "", 1), true},
+	}
+	// The issues after each edit with an empty cache, which every case compares with.
+	fresh := make([][]string, len(edits))
+	dir := t.TempDir()
+	writeTree(t, dir, files)
+	for i, edit := range edits {
+		writeTree(t, dir, map[string]string{edit.file: edit.src})
+		fresh[i], _ = lintTree(t, dir, t.TempDir())
 	}
 	for _, tc := range []struct {
 		name, kind string
@@ -74,17 +91,12 @@ func TestLostEntries(t *testing.T) {
 			if lost == 0 {
 				t.Fatalf("the run stored no %s", tc.kind)
 			}
-			for _, edit := range []struct {
-				name, file, src string
-				lists           bool
-			}{
-				{"body", "a/a.go", "package a\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(\"x\"); strings.ToLower(\"y\") }\n", false},
-				{"body beside cgo", "c/d.go", "package c\n\nimport \"strings\"\n\nfunc F() { strings.ToUpper(M[1]); strings.ToLower(\"y\") }\n", false},
-				// The line is known only from the run before the entries went.
-				{"embed line dropped", "e/e.go", strings.Replace(embeds, "//go:embed d.txt\n", "", 1), true},
-			} {
+			for i, edit := range edits {
 				writeTree(t, dir, map[string]string{edit.file: edit.src})
-				_, log := cachetest.Check(t, edit.name, cacheDir, func(cacheDir string) ([]string, string) { return lintTree(t, dir, cacheDir) })
+				got, log := lintTree(t, dir, cacheDir)
+				if !slices.Equal(got, fresh[i]) {
+					t.Errorf("%s: got %q, want %q as with an empty cache\n%s", edit.name, got, fresh[i], log)
+				}
 				if edit.lists && strings.Contains(log, "reused the package listing") {
 					t.Errorf("%s: the package listing is out of date\n%s", edit.name, log)
 				}

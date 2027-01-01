@@ -216,9 +216,9 @@ func TestFindingsWithoutOtherRules(t *testing.T) {
 	nothing := &analysis.Analyzer{Name: "nothing", Doc: "nothing", FactTypes: []analysis.Fact{new(lossyFact)}, Run: func(*analysis.Pass) (any, error) { return nil, nil }}
 	useGoRules(t, nothing, ssaRule("ssa"))
 	builtin := rulesOfLinters(func(linter string) bool { return linter != "golyze" })
-	// of returns the findings of all rules but one after each edit.
+	// of returns the findings of one rule and of all others after each edit.
 	edits := []string{"", "a/a.go", "b/b.go"}
-	of := func(t *testing.T, rule string) [][]string {
+	of := func(t *testing.T, rule string) (own, others [][]string) {
 		root := t.TempDir()
 		writeTree(t, root, exactTree)
 		dir, cacheDir := filepath.Join(root, "m"), t.TempDir()
@@ -227,17 +227,30 @@ func TestFindingsWithoutOtherRules(t *testing.T) {
 			rules += "  " + rule + ": error\n"
 		}
 		writeTree(t, dir, map[string]string{".golyze.yaml": rules})
-		var out [][]string
 		for _, file := range edits {
 			if file != "" {
 				writeTree(t, dir, map[string]string{file: exactTree["m/"+file] + "\nvar edited int\n"})
 			}
-			found, _ := cachetest.Check(t, "edit of "+file, cacheDir, func(cacheDir string) ([]string, string) { return allFindings(t, dir, cacheDir) })
-			out = append(out, slices.DeleteFunc(found, func(s string) bool { return rule != "" && strings.Contains(s, " "+rule+" ") }))
+			lint := func(cacheDir string) ([]string, string) { return allFindings(t, dir, cacheDir) }
+			if rule == "" {
+				found, _ := cachetest.Check(t, "edit of "+file, cacheDir, lint)
+				others = append(others, found)
+				continue
+			}
+			var mine, rest []string
+			found, _ := lint(cacheDir)
+			for _, s := range found {
+				if strings.Contains(s, " "+rule+" ") {
+					mine = append(mine, s)
+				} else {
+					rest = append(rest, s)
+				}
+			}
+			own, others = append(own, mine), append(others, rest)
 		}
-		return out
+		return own, others
 	}
-	want := of(t, "")
+	_, want := of(t, "")
 	all := strings.Join(want[0], "\n")
 	for _, s := range []string{"fmt.Printf format %d", "Logf format", "impossible condition", "SA4017", "SA4023", "SA5012"} {
 		if !strings.Contains(all, s) {
@@ -249,7 +262,12 @@ func TestFindingsWithoutOtherRules(t *testing.T) {
 	}
 	for _, rule := range []string{"local/nothing", "local/ssa"} {
 		t.Run(rule, func(t *testing.T) {
-			for i, got := range of(t, rule) {
+			own, others := of(t, rule)
+			for i, got := range others {
+				// No edit changes what the rule reports, and the first run has an empty cache.
+				if !slices.Equal(own[i], own[0]) {
+					t.Errorf("edit of %q: %s reports %q, and %q before", edits[i], rule, own[i], own[0])
+				}
 				for _, s := range got {
 					if !slices.Contains(want[i], s) {
 						t.Errorf("edit of %q: only with %s: %s", edits[i], rule, s)

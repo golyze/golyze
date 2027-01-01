@@ -240,7 +240,7 @@ func TestBodyFactsMatchUncached(t *testing.T) {
 					t.Fatalf("step %d changes nothing", i)
 				}
 			}
-			for _, edit := range []map[string]string{src, bodyTree} {
+			for undone, edit := range []map[string]string{src, bodyTree} {
 				writeTree(t, dir, place(edit))
 				want := slices.Clone(bodyFindings)
 				if step.finds != "" && edit[step.file] != bodyTree[step.file] {
@@ -249,7 +249,14 @@ func TestBodyFactsMatchUncached(t *testing.T) {
 					want = slices.Insert(want, 4, "18 govet/lostcancel", "21 govet/lostcancel")
 				}
 				for _, pattern := range []string{"./a", "./..."} {
-					got, _ := cachetest.Check(t, pattern, cacheDir, func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, pattern) })
+					run := func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, pattern) }
+					var got []string
+					if undone == 0 {
+						got, _ = cachetest.Check(t, pattern, cacheDir, run)
+					} else {
+						// The first step ran these files on an empty cache.
+						got, _ = run(cacheDir)
+					}
 					if !slices.Equal(got, want) {
 						t.Errorf("%s, step %d, %s: got %q, want %q", name, i, pattern, got, want)
 					}
