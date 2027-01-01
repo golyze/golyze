@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,8 @@ type callsRule struct {
 	Except  string // a function where the calls are fine
 	Fix     string // what to call instead
 	FailsAt string // a `go` line with which the rule returns an error
+
+	Compiled int // the analyzer to run instead, counted from 1 in compiled
 }
 
 const rulesFile = ".golyze/rules/rules.go"
@@ -53,16 +56,39 @@ func rulesOf(rules ...callsRule) string {
 	return b.String()
 }
 
+// compiled has the analyzers of compiledRules.
+var compiled []*analysis.Analyzer
+
+// compiledRules is a package of rules like that of rulesOf, with analyzers of the
+// test binary. Only for the value of a package variable: the stand-in is another
+// process, which finds the analyzers by the order in which the variables add them.
+func compiledRules(analyzers ...*analysis.Analyzer) string {
+	var rules []callsRule
+	for _, a := range analyzers {
+		compiled = append(compiled, a)
+		rules = append(rules, callsRule{Name: a.Name, Message: a.Doc, Compiled: len(compiled)})
+	}
+	return rulesOf(rules...)
+}
+
+// readsInput can follow a package of rules from rulesOf or compiledRules. The golyze
+// with them then prints, and reads to the end of its input, before its command starts,
+// as the initialization of a package of rules can.
+const readsInput = "\nvar _, _ = io.ReadAll(os.Stdin)\n"
+
+// standsIn reports whether src is a package of rules that only the stand-in can run.
+func standsIn(src string) bool { return strings.Contains(src, "func calls(string)") }
+
 var callsRuleLine = regexp.MustCompile("(?m)^\t{Name: \"(.*?)\", Doc: .* Run: calls\\(`(.*)`\\)},$")
 
-// withRuleModules adds the go.mod of the packages from rulesOf, and makes run use
-// the stand-in.
+// withRuleModules adds the go.mod of the packages from rulesOf and compiledRules, and
+// makes run use the stand-in.
 func withRuleModules(t *testing.T, files map[string]string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for name, text := range files {
 		out[name] = text
-		if !strings.HasSuffix(filepath.ToSlash(name), rulesFile) || !strings.Contains(text, "func calls(string)") {
+		if !strings.HasSuffix(filepath.ToSlash(name), rulesFile) || !standsIn(text) {
 			continue
 		}
 		t.Setenv(asGolyze, "1")
@@ -96,13 +122,13 @@ func runAsGolyze(args []string) (code int, stdout, stderr string) {
 	return cmd.ProcessState.ExitCode(), out.String(), errs.String()
 }
 
-// holdStandIn is worker.Hold with the stand-in, for rules from rulesOf.
+// holdStandIn is worker.Hold with the stand-in, for rules from rulesOf and compiledRules.
 func holdStandIn(o worker.Options) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\x00%q\x00", o.BuildID, o.RuleDirs)
 	for _, dir := range o.RuleDirs {
 		src, err := os.ReadFile(filepath.Join(dir, "rules.go"))
-		if err != nil || !strings.Contains(string(src), "func calls(string)") {
+		if err != nil || !standsIn(string(src)) {
 			return worker.Hold(o)
 		}
 		fmt.Fprintf(h, "%s\x00", src)
@@ -167,6 +193,12 @@ func carryRules() error {
 			return err
 		}
 		fmt.Fprintf(held, "%s\x00%s\x00", dir, src)
+		if strings.Contains(string(src), readsInput) {
+			fmt.Println("printed")
+			if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+				return err
+			}
+		}
 		found := callsRuleLine.FindAllStringSubmatch(string(src), -1)
 		engine.GoRuleCounts = append(engine.GoRuleCounts, len(found))
 		for _, m := range found {
@@ -174,7 +206,13 @@ func carryRules() error {
 			if err := json.Unmarshal([]byte(m[2]), &r); err != nil {
 				return err
 			}
-			engine.GoRules = append(engine.GoRules, &analysis.Analyzer{Name: m[1], Doc: r.Message, Run: r.run})
+			a := analysis.Analyzer{Name: m[1], Doc: r.Message, Run: r.run}
+			if r.Compiled > len(compiled) {
+				return fmt.Errorf("local/%s: compiledRules was not called for a package variable", m[1])
+			} else if r.Compiled > 0 {
+				a = *compiled[r.Compiled-1] // a copy: two packages can have the same one
+			}
+			engine.GoRules = append(engine.GoRules, &a)
 		}
 	}
 	return nil
