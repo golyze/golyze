@@ -80,7 +80,7 @@ docs-readers:
         exit 1
     fi
 
-# CI runs these three in jobs of their own, test-cli in three. One
+# CI runs these three in jobs of their own, test-cli in two. One
 # `go test ./...` would run internal/cli in one process, which can pass go
 # test's limit of 10 minutes.
 test *args: (test-others args) (test-release args) (test-cli args)
@@ -119,7 +119,7 @@ test-docs *args:
 # internal/cli takes as long as all other packages together. Its tests change
 # the working directory and the environment, which rules out t.Parallel except
 # below a test that does neither, so they are spread over processes instead.
-# SHARD=1/3 runs a third of them, for a job of CI.
+# SHARD=1/2 runs half of them, for a job of CI.
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail
