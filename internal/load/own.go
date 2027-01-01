@@ -628,18 +628,26 @@ var stdDirs sharedDirs
 // sharedDirs reads each directory once per build context.
 type sharedDirs struct {
 	m     sync.Map
-	found sync.Map // the directories that has said yes to
+	found sync.Map // directory with Go files -> its fs.FileInfo when it was read
 }
 
-// has is isGoDir, which asks only once about a directory with Go files.
+// has is isGoDir, which reads a directory with Go files again only after its list of
+// names changed. To keep a yes for good would save no more CPU time in the tests, and
+// miss a package that goes away.
 func (s *sharedDirs) has(dir string) bool {
-	if _, ok := s.found.Load(dir); ok {
-		return true
+	now, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	if was, ok := s.found.Load(dir); ok {
+		if was := was.(fs.FileInfo); os.SameFile(was, now) && was.ModTime().Equal(now.ModTime()) {
+			return true
+		}
 	}
 	if !isGoDir(dir) {
 		return false
 	}
-	s.found.Store(dir, true)
+	s.found.Store(dir, now)
 	return true
 }
 
