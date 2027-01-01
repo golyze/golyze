@@ -236,19 +236,22 @@ func TestRunNewCountsWhatGolyzeRunReportsSinceTheChange(t *testing.T) {
 				}
 				commitAll(t)
 			}
-			before := runErrors(t, test.args...)
+			// The command of the others is that of these cases, and golyze run does not fail
+			// on what a line only lists.
+			compares := (test.record || len(test.args) > 0) && !strings.Contains(test.want, " lists ")
+			before := 0
+			if compares {
+				before = runErrors(t, test.args...)
+			}
 			put(t, test.after)
 			removed(t, test.removed...)
 			wantSinceHeadAll(t, test.want, test.args...)
-			if strings.Contains(test.want, " lists ") {
-				return // golyze run does not fail
+			if !compares {
+				return
 			}
 			// The second comparison has the results of the first in the cache.
 			if told, now := toldSince(t, "HEAD", test.args...), runErrors(t, test.args...); told != now-before {
 				t.Errorf("the lines have %d findings; golyze run fails on %d, and on %d before the change", told, now, before)
-			}
-			if len(test.args) == 0 && !test.record {
-				return // the command is that of the other cases
 			}
 			if code, stdout, stderr := run(append([]string{"baseline", "update", "--base", "HEAD"}, test.args...)...); code != 0 {
 				t.Fatalf("exit %d: %s%s", code, stdout, stderr)
