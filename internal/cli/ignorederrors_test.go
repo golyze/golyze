@@ -43,7 +43,6 @@ func TestRunIgnoredTestWithAnotherPackageName(t *testing.T) {
 
 // A comment in go.mod hides nothing, and golyze says so instead of nothing.
 func TestRunReportsACommentInGoMod(t *testing.T) {
-	ownGit(t)
 	const comment = "\n//golyze:ignore local/noreplace a local checkout\n"
 	module(t, map[string]string{"go.mod": goMod + comment, "a.go": "package m\n", "b.go": "package m\n"})
 	const want = "go.mod:5 golyze/invalid-suppression\n"

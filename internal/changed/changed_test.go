@@ -1153,36 +1153,14 @@ func envOf(cmd *exec.Cmd, name string) string {
 // The files are read at once, also one with a line break in its name, and
 // one that is stored as no Go is read through the filters.
 func TestContents(t *testing.T) {
-	dir := t.TempDir()
-	run := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	run("init", "-q")
-	run("config", "filter.upper.clean", "sed s/package/PACKAGE/")
-	run("config", "filter.upper.smudge", "sed s/PACKAGE/package/")
+	r := newRepo(t, nil)
+	r.run("config", "filter.upper.clean", "sed s/package/PACKAGE/")
+	r.run("config", "filter.upper.smudge", "sed s/PACKAGE/package/")
 	files := map[string]string{"a.go": "package a\n// a", "b\nc.go": "package b\n", "s.go": "package s\n", ".gitattributes": "s.go filter=upper\n"}
-	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	run("add", "-A")
-	run("commit", "-q", "-m", "base")
-	repo, err := Open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref, err := repo.Reference("HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
+	r.write(files)
+	r.commit()
 	names := []string{"s.go", "b\nc.go", "a.go"}
-	got, err := repo.contents(ref, names)
+	got, err := r.contents(r.reference("HEAD"), names)
 	if err != nil {
 		t.Fatal(err)
 	}

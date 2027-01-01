@@ -43,7 +43,6 @@ func TestRuleHeldNamesWhereTheRuleDoesNotRun(t *testing.T) {
 
 func TestRuleNewSaysWhichJudgmentsItEnds(t *testing.T) {
 	judgedModule(t, nil)
-	ownGit(t)
 	git(t, "init", "-q")
 	succeed(t, "feedback", "local/noprintln", "a.go:6", "--useful")
 	succeed(t, "feedback", "govet/unusedresult", "a.go:7", "--useful")

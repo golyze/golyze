@@ -49,10 +49,8 @@ func TestRunChangedNotNeeded(t *testing.T) {
 		".golyze.yaml": "rules:\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n  local/s: error\n",
 		rulesFile:      rulesOf(callsRule{Name: "r", Func: "println", Message: "no println"}, callsRule{Name: "s", Func: "os.Remove", Message: "no os.Remove"}),
 	})
-	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "base")
+	commitAll(t)
 	check := func(version, line, existing string, notNeeded bool) {
 		t.Helper()
 		put(t, map[string]string{"go.mod": gomod(version)})
@@ -81,11 +79,9 @@ func TestRunChangedNotNeededInANewModule(t *testing.T) {
 		".golyze.yaml": "rules:\n  local/r: { level: error, premise: { go: \"<1.22\" } }\n",
 		rulesFile:      noCalls("r", "println"),
 	})
-	ownGit(t)
 	t.Setenv("GOWORK", "")
 	git(t, "init", "-q", "-b", "main")
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "base")
+	commitAll(t)
 	put(t, map[string]string{
 		"sub/go.mod": "module example.com/m/sub\n\ngo 1.21\n",
 		"go.work":    "go 1.24\n\nuse (\n\t.\n\t./sub\n)\n",

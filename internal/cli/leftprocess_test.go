@@ -55,9 +55,8 @@ func leave(stderr *os.File) {
 `))
 	put(t, files)
 	git(t, "init", "-q")
-	for _, commit := range []string{"base", "next"} {
-		git(t, "add", "-A")
-		git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", commit)
+	for range 2 {
+		commitAll(t)
 		put(t, map[string]string{"a/a.go": "package a\n\nfunc F() { print(1) }\n"})
 	}
 	const found, none = "a/a.go:3:12: in a (local/call)\n", "0 new since HEAD (1 existing not shown)\n"

@@ -27,7 +27,6 @@ func demotable(t *testing.T, config string, n, wrong int, extra map[string]strin
 	put(t, map[string]string{".golyze.yaml": config})
 	put(t, extra)
 	judgeSample(t, n, wrong)
-	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	if code, stdout, stderr := update(t); code != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -180,7 +179,6 @@ func demotableBuiltIn(t *testing.T, config, code string, rules ...string) {
 			}
 		}
 	}
-	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	if code, stdout, stderr := update(t); code != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -210,7 +208,6 @@ func TestRuleDemoteAGoRule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	if out := golyze("explain", "local/call"); !strings.Contains(out, "\nAbout style: golyze rule demote can lower it from error to warning\n") {
@@ -238,7 +235,6 @@ func TestRuleDemoteNamesEntriesWithoutTheMark(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	const why = "local/call: stays at error, although 31 of 31 judged findings are not useful: "
@@ -305,7 +301,6 @@ func TestRuleDemoteOfTwoRulesWithOneID(t *testing.T) {
 	t.Chdir("sub")
 	judgeSample(t, 30, 30)
 	t.Chdir(top)
-	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	commitAll(t)
 	wantJudged(t, "local/noprintln", "60 of 80 findings, 30 judged")
@@ -363,7 +358,6 @@ func sharedEntry(t *testing.T, judged map[string][2]int, extra map[string]string
 	}
 	put(t, extra)
 	judgeSamples(t, judged)
-	ownGit(t)
 	git(t, "init", "-q", "-b", "main")
 	commitAll(t)
 }

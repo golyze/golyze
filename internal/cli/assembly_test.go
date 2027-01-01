@@ -16,7 +16,6 @@ var asmBad = strings.Replace(asmGood, "$0-24", "$0-16", 1)
 // asmModule makes a module with assembly for amd64 the working directory.
 func asmModule(t *testing.T, asm string) {
 	t.Helper()
-	ownGit(t)
 	t.Setenv("GOWORK", "")
 	t.Setenv("GOARCH", "amd64")
 	cacheDir := t.TempDir()

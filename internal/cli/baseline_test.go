@@ -73,7 +73,7 @@ func asCommitted(t *testing.T, f func()) {
 	}
 	git(t, "init", "-q")
 	git(t, "add", "-A", "-f")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "all")
+	git(t, "commit", "-q", "--allow-empty", "-m", "all")
 	f()
 }
 

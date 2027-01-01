@@ -31,7 +31,6 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 		return filepath.ToSlash(hint)
 	}
 
-	ownGit(t)
 	textFormat(t)
 	module(t, map[string]string{
 		"go.work": workspaceOf("./a", "./b", "./c"), "docs/x.md": "", ".golyze.yaml": "extends: [golyze:recommended]\n",
@@ -130,8 +129,7 @@ func TestRunAboveAModuleNamesTheCommand(t *testing.T) {
 	}
 	module(t, files)
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

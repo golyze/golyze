@@ -45,7 +45,6 @@ func Fetch() {
 // with files that no commit has, and gives it a state directory.
 func shopRepo(t *testing.T, files map[string]string) (state string) {
 	t.Helper()
-	ownGit(t)
 	module(t, map[string]string{
 		"go.mod":       "module example.com/shop\n\ngo 1.25\n",
 		".golyze.yaml": "rules:\n  govet/unusedresult: error\n  unused/unused-object: error\n",

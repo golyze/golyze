@@ -57,7 +57,6 @@ func TestWaitingGolyzeSharesTheMemory(t *testing.T) {
 	for _, f := range pass.Files {
 `, 1)
 	bin := goRuleModule(t, strings.Replace(rule, "import (\n", "import (\n\t\"fmt\"\n\t\"os\"\n", 1))
-	ownGit(t)
 	notes := filepath.Join(t.TempDir(), "notes")
 	for name, value := range map[string]string{"GOGC": "", "GOMEMLIMIT": "", "NOTES": notes, "GOLYZE_INTERNAL_MEMORY": strconv.Itoa(12 * gib)} {
 		t.Setenv(name, value)
