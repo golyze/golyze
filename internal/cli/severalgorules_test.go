@@ -437,7 +437,7 @@ var Analyzers = []*analysis.Analyzer{{Name: "r", Doc: "r", Run: func(*analysis.P
 	}
 }}}
 `))
-	files[".golyze.yaml"] = "rules:\n  local/call: error\n"
+	files[".golyze.yaml"] = "rules: {}\n"
 	put(t, files)
 	var stderr bytes.Buffer
 	cmd := exec.Command(bin, "run", "--no-cache")

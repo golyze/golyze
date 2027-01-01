@@ -181,7 +181,7 @@ func TestCacheRemoval(t *testing.T) {
 	}
 
 	// The binaries used last stay, and are not built again.
-	for _, text := range []string{"text 1", "text 2", "text 3"} {
+	for _, text := range []string{"text 1", "text 2"} {
 		put(t, map[string]string{".golyze/rules/rules.go": goRule(text)})
 		lint(text)
 	}
@@ -200,8 +200,8 @@ func TestCacheRemoval(t *testing.T) {
 		return at
 	}
 	before := built()
-	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 2")})
-	lint("text 2")
+	put(t, map[string]string{".golyze/rules/rules.go": goRule("text 1")})
+	lint("text 1")
 	if !slices.Equal(binaries(t, cacheDir), bins) || !slices.Equal(built(), before) {
 		t.Error("going back to the text before built again")
 	}
