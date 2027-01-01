@@ -212,17 +212,22 @@ func checkConfig(t *testing.T, e example) error {
 	return nil
 }
 
+// imports type-checks a package only for the first example that imports it.
+var (
+	fset    = token.NewFileSet()
+	imports = importer.ForCompiler(fset, "source", nil)
+)
+
 // checkGo type-checks the example. A path under example.com, or one the
 // repository does not require, stands for a package the reader has.
 func checkGo(_ *testing.T, e example) error {
-	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "example.go", e.text, parser.SkipObjectResolution)
 	if err != nil {
 		return err
 	}
 	var errs []error
 	conf := types.Config{
-		Importer: importer.ForCompiler(fset, "source", nil),
+		Importer: imports,
 		Error: func(err error) {
 			if m := missing.FindStringSubmatch(err.Error()); m == nil || !readersPackage[m[1]] {
 				errs = append(errs, err)
