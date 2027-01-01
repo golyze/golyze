@@ -134,6 +134,9 @@ func TestOutcomes(t *testing.T) {
 		"line_edited":      {change("line_edited(f)", "line_edited((f))"), opened},
 		"moved_below":      {change("// List lists.", "// List lists\n// all."), opened},
 		"function_renamed": {change("func List", "func Lists"), opened},
+		"in_another_function": {func(t *testing.T, file string) {
+			put(t, map[string]string{file: "package p\n\nfunc G(f int) {\n\tprintln(1)\n\tin_another_function(f)\n\tprintln(2)\n}\n"})
+		}, opened},
 		"file_renamed": {func(t *testing.T, file string) {
 			if err := os.Rename(file, filepath.Join(filepath.Dir(file), "lists.go")); err != nil {
 				t.Fatal(err)
