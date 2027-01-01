@@ -4,14 +4,22 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestJudgmentWithAWrongPosition(t *testing.T) {
-	for _, position := range []string{"nth: -1", "nth: 1", "of: -1", "nth: 2\nof: 2"} {
-		data := "rule: local/r\nuseful: true\nentry: \".:F:local/r\"\nat: a.go:1\ncode: x\n" + position + "\n"
+func TestJudgmentWithAMistake(t *testing.T) {
+	const right = "rule: local/r\nuseful: true\nentry: \".:F:local/r\"\nat: a.go:1\ncode: x\n"
+	if _, err := parseJudgment([]byte(right)); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range [][2]string{
+		{"code: x", "nth: -1"}, {"code: x", "nth: 1"}, {"code: x", "of: -1"}, {"code: x", "nth: 2\nof: 2"}, {"code: x", "cod: x"},
+		{"rule: local/r\n", ""}, {"entry: \".:F:local/r\"\n", ""}, {"at: a.go:1\n", ""}, {".:F:local/r", "F"}, {"useful: true", "useful: false"},
+	} {
+		data := strings.Replace(right, edit[0], edit[1], 1)
 		if _, err := parseJudgment([]byte(data)); err == nil {
-			t.Errorf("%q was read", position)
+			t.Errorf("%q was read", data)
 		}
 	}
 }

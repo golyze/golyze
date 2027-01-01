@@ -255,6 +255,7 @@ overrides:
 ignores:
   - gen/**
   - "!gen/keep.go"
+  - other/**
 `)
 	c, err := Load(p, presets)
 	if err != nil {

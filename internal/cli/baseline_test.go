@@ -239,6 +239,8 @@ func TestBaselineChangesUnderACachedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRun(t, "no file", 1, a+p)
+	put(t, map[string]string{file: "\".:A@a.go\": 2\n"})
+	wantRun(t, "a file in a directory that was there", 1, p+"2 findings (2 in the baseline not shown)\n")
 	if err := os.RemoveAll(".golyze"); err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ const gib = 1 << 30
 
 func TestLinuxMemory(t *testing.T) {
 	const (
-		v2 = "30 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n"
-		v1 = "45 41 0:33 / /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n44 41 0:32 / /sys/fs/cgroup/cpuset rw - cgroup cgroup rw,cpuset\n"
+		v2 = "23 1 259:1 / / rw - ext4 /dev/root rw\n30 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup2 rw\n"
+		v1 = "44 41 0:32 / /sys/fs/cgroup/cpuset rw - cgroup cgroup rw,cpuset\n45 41 0:33 / /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n"
 	)
 	for _, tc := range []struct {
 		name  string
@@ -23,6 +23,7 @@ func TestLinuxMemory(t *testing.T) {
 		{"the root cgroup", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/cgroup.procs": ""}, 16},
 		{"a container", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "8589934592\n"}, 6},
 		{"a limit further up", map[string]string{"proc/self/cgroup": "0::/a/b\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/a/memory.max": "8589934592\n", "sys/fs/cgroup/a/b/memory.max": "17179869184\n"}, 6},
+		{"a limit of its own", map[string]string{"proc/self/cgroup": "0::/a/b\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/a/memory.max": "max\n", "sys/fs/cgroup/a/b/memory.max": "8589934592\n"}, 6},
 		{"a small container", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "4294967296\n"}, 3},
 		{"a tiny container", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "1073741824\n"}, 0.75},
 		{"more than the machine", map[string]string{"proc/self/cgroup": "0::/\n", "proc/self/mountinfo": v2, "sys/fs/cgroup/memory.max": "99999999999999\n"}, 16},
