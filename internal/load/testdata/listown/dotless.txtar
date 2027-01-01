@@ -1,0 +1,25 @@
+A module without a dot in its path is looked for in the standard library
+first.
+want: same
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require lib v0.0.0
+
+replace lib => ./lib
+-- a/a.go --
+package a
+
+import (
+	_ "io"
+	_ "lib/b"
+)
+-- lib/go.mod --
+module lib
+
+go 1.22
+-- lib/b/b.go --
+package b

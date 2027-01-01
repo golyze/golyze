@@ -626,7 +626,30 @@ func (l *ownLister) read(ip, dir string, m *Module, std, matched bool) (*ownPkg,
 var stdDirs sharedDirs
 
 // sharedDirs reads each directory once per build context.
-type sharedDirs struct{ m sync.Map }
+type sharedDirs struct {
+	m     sync.Map
+	found sync.Map // directory with Go files -> its fs.FileInfo when it was read
+}
+
+// has is isGoDir, which reads a directory with Go files again only after its list of
+// names changed. To keep a yes for good would save no more CPU time in the tests, and
+// miss a package that goes away.
+func (s *sharedDirs) has(dir string) bool {
+	now, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	if was, ok := s.found.Load(dir); ok {
+		if was := was.(fs.FileInfo); os.SameFile(was, now) && was.ModTime().Equal(now.ModTime()) {
+			return true
+		}
+	}
+	if !isGoDir(dir) {
+		return false
+	}
+	s.found.Store(dir, now)
+	return true
+}
 
 type sharedDir struct {
 	dir, goroot, goos, goarch, tags string
@@ -925,12 +948,12 @@ func (l *ownLister) locate(imp string, fromStd bool) found {
 	if fromStd && strings.Contains(first, ".") {
 		// std vendors golang.org/x/... under GOROOT/src/vendor.
 		vd := filepath.Join(l.ctxt.GOROOT, "src", "vendor", filepath.FromSlash(imp))
-		if isGoDir(vd) {
+		if stdDirs.has(vd) {
 			ip, dir, std = "vendor/"+imp, vd, true
 		}
 	}
 	if dir == "" && !strings.Contains(first, ".") && first != "testdata" {
-		if d := filepath.Join(l.ctxt.GOROOT, "src", filepath.FromSlash(imp)); isGoDir(d) {
+		if d := filepath.Join(l.ctxt.GOROOT, "src", filepath.FromSlash(imp)); stdDirs.has(d) {
 			dir, std = d, true
 		}
 	}

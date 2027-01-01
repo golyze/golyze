@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 )
 
 func writeTestFile(t *testing.T, path, text string) {
@@ -105,4 +106,48 @@ func TestOnlyStandardLibraryIsShared(t *testing.T) {
 	if want := []string{"added.go", "dep.go"}; !slices.Equal(got["example.com/dep"], want) {
 		t.Errorf("a dependency: %v, want %v", got["example.com/dep"], want)
 	}
+}
+
+// The next listing of the process can find other files than the one before.
+func TestSharedDirsHas(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "p")
+	file := filepath.Join(dir, "a.go")
+	var s sharedDirs
+	want := func(when string, want bool) {
+		t.Helper()
+		if got := s.has(dir); got != want {
+			t.Errorf("%s: %v, want %v", when, got, want)
+		}
+	}
+	// A time long ago, so that the next change cannot leave it as it is.
+	old := time.Now().Add(-time.Hour)
+	age := func() {
+		t.Helper()
+		if err := os.Chtimes(dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(path string) {
+		t.Helper()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("no directory", false)
+	writeTestFile(t, filepath.Join(dir, "a.txt"), "")
+	want("no Go file", false)
+	writeTestFile(t, file, "package p\n")
+	age()
+	want("a Go file was added", true)
+	remove(file)
+	want("the Go file was removed", false)
+	writeTestFile(t, file, "package p\n")
+	age()
+	want("the Go file is back", true)
+	remove(file)
+	age()
+	want("the same directory with the same time, which is not read again", true)
+	remove(filepath.Join(dir, "a.txt"))
+	remove(dir)
+	want("the directory was removed", false)
 }
