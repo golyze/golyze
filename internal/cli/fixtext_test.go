@@ -24,8 +24,7 @@ func TestRunFixInAnotherTextWithTheSameStamp(t *testing.T) {
 	maps.Copy(files, rulesIn(t, "b", fixRules))
 	put(t, files)
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "base")
+	commitAll(t)
 	stamp := time.Now().Add(-time.Hour)
 	golyze := func(args ...string) (int, string) {
 		cmd := exec.Command(bin, args...)

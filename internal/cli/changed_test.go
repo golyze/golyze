@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 		err = os.Setenv("GOLYZE_STATE", state)
 	}
 	if err == nil {
-		err = noGitMaintenance()
+		err = ownGit()
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
@@ -62,29 +62,21 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// noGitMaintenance turns off the maintenance that git leaves running in the
-// background after a commit, which changes .git while a test compares the files
-// of a repository or removes it. It goes through the environment, so that it
-// also reaches the tests that commit with the configuration of the machine.
-// Neither does git wait for the disk, as these repositories need not outlive a crash.
-func noGitMaintenance() error {
-	return errors.Join(os.Setenv("GIT_CONFIG_COUNT", "2"),
-		os.Setenv("GIT_CONFIG_KEY_0", "maintenance.auto"), os.Setenv("GIT_CONFIG_VALUE_0", "false"),
-		os.Setenv("GIT_CONFIG_KEY_1", "core.fsync"), os.Setenv("GIT_CONFIG_VALUE_1", "none"))
-}
-
-// A test that commits has not to call anything for noGitMaintenance to hold.
-func TestGitStartsNoMaintenance(t *testing.T) {
-	check := func() {
-		t.Helper()
-		out, err := exec.Command("git", "config", "--get", "maintenance.auto").Output()
-		if got := strings.TrimSpace(string(out)); got != "false" {
-			t.Errorf("maintenance.auto is %q, want false: %v", got, err)
-		}
+// ownGit keeps the git that the tests run from the configuration of the machine,
+// which can sign commits, and in CI has no identity to commit with. It also turns
+// off the maintenance that git leaves running in the background after a commit,
+// which changes .git while a test compares the files of a repository or removes
+// it. Neither does git wait for the disk: these repositories need not outlive a crash.
+func ownGit() error {
+	var errs []error
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_COUNT": "2",
+		"GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false", "GIT_CONFIG_KEY_1": "core.fsync", "GIT_CONFIG_VALUE_1": "none",
+	} {
+		errs = append(errs, os.Setenv(k, v))
 	}
-	check()
-	ownGit(t)
-	check()
+	return errors.Join(errs...)
 }
 
 const oldViolation = "package lib\n\nimport \"errors\"\n\nfunc Old() {\n\terrors.New(\"a\")\n}\n\nfunc Load() {}\n"
@@ -97,7 +89,6 @@ const callerRules = "rules:\n  govet/unusedresult: error\n  staticcheck/SA1019: 
 // branch of its own.
 func changedRepo(t *testing.T) {
 	t.Helper()
-	ownGit(t)
 	t.Setenv("GOWORK", "")
 	cacheDir := t.TempDir()
 	t.Setenv("GOLYZE_CACHE", cacheDir)
@@ -113,25 +104,12 @@ func changedRepo(t *testing.T) {
 		"lib/lib.go":   oldViolation,
 		"app/app.go":   "package app\n\nimport \"example.com/m/lib\"\n\nfunc Run() {\n\tlib.Load()\n\tgenerated()\n}\n",
 	})
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "base")
+	commitAll(t)
 	t.Chdir(dir)
 	git(t, "clone", "-q", "origin", "work")
 	t.Chdir("work")
 	git(t, "switch", "-q", "-c", "feature")
 	put(t, map[string]string{"app/x.gen.go": "package app\n\nfunc generated() {}\n"})
-}
-
-// ownGit keeps the git that a test runs from the configuration of the
-// machine, which in CI has no identity to commit with.
-func ownGit(t *testing.T) {
-	t.Helper()
-	for k, v := range map[string]string{
-		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
-	} {
-		t.Setenv(k, v)
-	}
 }
 
 func git(t *testing.T, args ...string) {
@@ -530,7 +508,6 @@ func wantSinceHead(t *testing.T, code int, want string, args ...string) {
 // Of a line, every finding that the change added is reported, and every other one
 // counted.
 func TestRunChangedWithSeveralFindingsOnALine(t *testing.T) {
-	ownGit(t)
 	const old = "package m\n\nfunc Old(a bool, b interface{}) bool { return a || a || b == nil }\n"
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/bools: error\n  modernize/any: error\n", "a.go": old})
 	git(t, "init", "-q")

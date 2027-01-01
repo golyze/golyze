@@ -18,7 +18,6 @@ func throughLink(t *testing.T, test func(t *testing.T, config string)) {
 	for _, from := range []string{"real", "link"} {
 		for _, config := range []string{"real", "link"} {
 			t.Run("in "+from+" with the configuration in "+config, func(t *testing.T) {
-				ownGit(t)
 				module(t, map[string]string{
 					"real/go.mod":       goMod,
 					"real/ci.yaml":      linkConfig,
@@ -105,7 +104,6 @@ func TestBaselineUpdateWithAConfigurationThroughALink(t *testing.T) {
 
 // The .golyze.yaml is above the module, and nothing is above the link to it.
 func TestConfigurationAboveALinkedModule(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{
 		"repo/.golyze.yaml": "overrides:\n  - files: [\"svc/api/**\"]\n    rules:\n      govet/unusedresult: error\n",
 		"repo/svc/go.mod":   goMod,
@@ -296,7 +294,6 @@ func TestGlobsBelowALinkToADirectory(t *testing.T) {
 // The files that an extended configuration is about are the same with and without git,
 // and also when its directory and the module are repositories of their own.
 func TestExtendedConfigurationBesideTheModule(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{
 		"lint/base.yaml":   "rules:\n  govet/unusedresult: error\nignores: [\"**/*.go\", \"../svc/gen/**\"]\n",
 		"svc/.golyze.yaml": "extends: [../lint/base.yaml]\n",
@@ -320,7 +317,6 @@ func TestExtendedConfigurationBesideTheModule(t *testing.T) {
 
 // A configuration can be for repositories that it is not in.
 func TestRunWithAConfigurationOutsideTheRepository(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{
 		"shared/ci.yaml": "overrides:\n  - files: [\"**/*.go\"]\n    rules:\n      govet/unusedresult: error\n",
 		"repo/go.mod":    goMod,

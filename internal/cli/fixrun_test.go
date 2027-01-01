@@ -521,7 +521,6 @@ var wholeRules = compiledRules(replaces("r", "Println", "Print"), &analysis.Anal
 func TestRunFixOfAFileThatWasNotNamed(t *testing.T) {
 	textFormat(t)
 	bin := goRuleModule(t, wholeRules)
-	ownGit(t)
 	git(t, "init", "-q")
 	put(t, map[string]string{
 		".golyze.yaml": "rules:\n  local/r: error\n  local/api: { level: error, fix: safe }\n  golyze/suppression-reason: error\n",

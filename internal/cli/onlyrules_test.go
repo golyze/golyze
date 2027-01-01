@@ -71,7 +71,6 @@ func TestRunOnlyRulesFixes(t *testing.T) {
 }
 
 func TestRunOnlyRulesNew(t *testing.T) {
-	ownGit(t)
 	onlyRulesModule(t)
 	git(t, "init", "-q")
 	commitAll(t)

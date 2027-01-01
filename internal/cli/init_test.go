@@ -159,7 +159,6 @@ func TestInitAfterRuns(t *testing.T) {
 // initGit is initRepo with a repository that git can read.
 func initGit(t *testing.T, files map[string]string) {
 	t.Helper()
-	ownGit(t)
 	module(t, files)
 	textFormat(t)
 	git(t, "init", "-q")

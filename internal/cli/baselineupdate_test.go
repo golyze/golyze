@@ -242,7 +242,6 @@ func TestBaselineUpdateThatFails(t *testing.T) {
 
 // Without the code before the change, golyze only lowers.
 func TestBaselineUpdateWithoutHistory(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a.go": removeAB})
 	refused := func(what, want string) {
 		t.Helper()
@@ -373,7 +372,6 @@ func TestBaselineUpdateOfAPackageNotTypeCheckedBefore(t *testing.T) {
 	// base makes a module of which a does not type-check at HEAD.
 	base := func(t *testing.T, files map[string]string) {
 		t.Helper()
-		ownGit(t)
 		all := map[string]string{"go.mod": goMod, ".golyze.yaml": dropped, "a/a.go": old, "a/a_test.go": broken}
 		maps.Copy(all, files)
 		module(t, all)

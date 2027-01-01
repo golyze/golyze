@@ -15,10 +15,8 @@ func TestRunTiming(t *testing.T) {
 		"m.go":         "package m\n\nfunc F(a int) {\n\ta = a\n}\n",
 		"b/b.go":       "package b\n",
 	})
-	ownGit(t)
 	git(t, "init", "-q")
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "base")
+	commitAll(t)
 	code, want, stderr := run("run", "--no-cache", "--format", "text")
 	if code != 1 || !strings.Contains(want, "govet/assign") || stderr != "" {
 		t.Fatalf("without --timing: exit %d, stdout %q, stderr %q", code, want, stderr)

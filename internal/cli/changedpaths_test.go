@@ -27,7 +27,6 @@ func requireC(t *testing.T) {
 // environment names their directory by its absolute path.
 func TestRunNewWithHeadersOfAnAbsolutePath(t *testing.T) {
 	requireC(t)
-	ownGit(t)
 	const (
 		old  = "typedef int num;\n"
 		code = "package m\n\n// #include \"h.h\"\nimport \"C\"\n\nimport \"fmt\"\n\nfunc F() {\n\tvar n C.num\n\tfmt.Printf(\"%d\\n\", n)\n}\n"
@@ -54,7 +53,6 @@ func TestRunNewWithHeadersOfAnAbsolutePath(t *testing.T) {
 // git ignores, and those that a relative path finds beside the repository.
 func TestRunNewWithHeadersThatGitDoesNotHave(t *testing.T) {
 	requireC(t)
-	ownGit(t)
 	for name, dir := range map[string]string{"submodule": "lib/include", "ignored": "gen/include", "beside the repository": "../ext/include"} {
 		t.Run(name, func(t *testing.T) {
 			top := t.TempDir()
@@ -95,7 +93,6 @@ func TestRunNewWithHeadersThatGitDoesNotHave(t *testing.T) {
 // A link with an absolute path into the repository leads the code before a change
 // to its own files.
 func TestRunNewWithAnAbsoluteLinkIntoTheRepository(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/assign: error\n", "shared/f.src": "package pkg\n\nfunc F(x int) int {\n\treturn x\n}\n", "pkg/p.go": "package pkg\n"})
 	if err := os.Symlink(filepath.Join(workingDir(t), "shared", "f.src"), filepath.Join("pkg", "f.go")); err != nil {
 		t.Skip(err)
@@ -126,7 +123,6 @@ func TestRunNewWithARelativeLinkOutOfTheRepository(t *testing.T) {
 		"a module of the workspace":               {"l", "../l", module, map[string]string{"go.work": "go 1.27\n\nuse (\n\t.\n\t./l\n)\n"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ownGit(t)
 			t.Setenv("GOWORK", "")
 			t.Chdir(t.TempDir())
 			put(t, map[string]string{
@@ -159,7 +155,6 @@ func TestRunNewWithARelativeLinkOutOfTheRepository(t *testing.T) {
 func TestRunNewWithALinkBackIntoTheRepository(t *testing.T) {
 	for _, absolute := range []bool{false, true} {
 		t.Run(fmt.Sprintf("absolute %t", absolute), func(t *testing.T) {
-			ownGit(t)
 			t.Chdir(t.TempDir())
 			put(t, map[string]string{"repo/go.mod": goMod, "repo/.golyze.yaml": "rules:\n  govet/assign: error\n", "repo/s/f.src": "package m\n\nfunc F(x int) int {\n\treturn x\n}\n"})
 			to := filepath.Join("..", "alias")
@@ -244,7 +239,6 @@ func Use() {
 		}, 1, "a/a.go:15:2: SA1019: example.com/m/helpers.Old is deprecated: use New. (staticcheck/SA1019)\n1 new since HEAD (2 existing not shown)\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ownGit(t)
 			module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  staticcheck/SA1019: error\n  govet/printf: error\n", "util/util.go": util, "a/a.go": uses})
 			git(t, "init", "-q")
 			commitAll(t)
@@ -257,7 +251,6 @@ func Use() {
 // A link to a directory stands for the directory, which has the names that the
 // repository knows.
 func TestRunNewWithALinkToADirectoryAsTarget(t *testing.T) {
-	ownGit(t)
 	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/printf: error\n", "a/a.go": "package a\n\nimport \"fmt\"\n\nfunc F() { fmt.Printf(\"%d\\n\", \"x\") }\n", "b/b.go": "package b\n"})
 	if err := os.Symlink("a", "al"); err != nil {
 		t.Skip(err)

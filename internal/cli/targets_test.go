@@ -32,11 +32,9 @@ func TestTargetsArePathsInEveryCommand(t *testing.T) {
 		wantFiles(t, map[string]string{"net/n.go": fixed, "internal/db/d.go": files["internal/db/d.go"]})
 	})
 	t.Run("run --new", func(t *testing.T) {
-		ownGit(t)
 		textModule(t, map[string]string{"go.mod": files["go.mod"], ".golyze.yaml": files[".golyze.yaml"]})
 		git(t, "init", "-q", "-b", "main")
-		git(t, "add", "-A")
-		git(t, "commit", "-q", "-m", "base")
+		commitAll(t)
 		put(t, files)
 		wantFixRun(t, "--new=HEAD net/...", 1, finding+"1 new since HEAD (0 existing not shown)\n", "")
 		wantFixRun(t, "--new=HEAD internal/db net", 1, "internal/db/d.go:3:10: "+anyText+" (modernize/any)\n"+finding+"2 new since HEAD (0 existing not shown)\n", "")
@@ -46,7 +44,6 @@ func TestTargetsArePathsInEveryCommand(t *testing.T) {
 // A directory that was named and that the build leaves out is a usage error. The
 // directory of a named file, which some commands lint in its place, is none.
 func TestUnbuiltDirectoryTargetInEveryCommand(t *testing.T) {
-	ownGit(t)
 	textModule(t, map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml": "rules:\n  modernize/any: error\n",
@@ -54,8 +51,7 @@ func TestUnbuiltDirectoryTargetInEveryCommand(t *testing.T) {
 		"w/w.go":       "//go:build never\n\npackage w\n",
 	})
 	git(t, "init", "-q", "-b", "main")
-	git(t, "add", "-A")
-	git(t, "commit", "-q", "-m", "base")
+	commitAll(t)
 	const reason = "matches no packages: build constraints exclude all of its Go files"
 	// A run that names the file must not leave its result to one that names the
 	// directory, which has the same patterns with --new.
@@ -184,7 +180,6 @@ func TestLinkToADirectoryAsTargetInEveryCommand(t *testing.T) {
 	const added = "\nfunc New(x interface{}) {}\n"
 	const code = "package a\n\nimport _ \"example.com/m/lib/internal/x\"\n\n" + old
 	record := filepath.FromSlash(".golyze/baseline/modernize/any.yaml")
-	ownGit(t)
 	textModule(t, map[string]string{
 		"go.mod":              "module example.com/m\n\ngo 1.27\n",
 		".golyze.yaml":        "rules:\n  modernize/any: error\n",

@@ -40,7 +40,6 @@ func C() {
 // repository is module in a git repository, committed.
 func repository(t *testing.T, files map[string]string) {
 	t.Helper()
-	ownGit(t)
 	textFormat(t)
 	module(t, files)
 	git(t, "init", "-q", "-b", "main")
@@ -730,7 +729,6 @@ func TestRenameGoRule(t *testing.T) {
 // init function adds.
 func TestRenameGoRuleAddedByInit(t *testing.T) {
 	bin := goRuleModule(t, callRule("println", "no println"))
-	ownGit(t)
 	put(t, map[string]string{
 		".golyze.yaml":         "rules:\n  local/noexit: error\n",
 		"main.go":              "package main\n\nfunc main() {\n\tprintln(1) //golyze:ignore local/noexit x\n}\n",
@@ -757,7 +755,6 @@ func TestRenameJudgments(t *testing.T) {
 		"main.go":      "package main\n\nfunc main() {\n\tprintln(1)\n}\n",
 		rulesFile:      noCalls("call", "println"),
 	})
-	ownGit(t)
 	git(t, "init", "-q")
 	golyze := func(args ...string) (stderr string) {
 		t.Helper()

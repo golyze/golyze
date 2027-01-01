@@ -214,7 +214,6 @@ func TestRunNamesBaselineUpdateAboveModules(t *testing.T) {
 	if code, stdout, stderr := update(t, "./api/...", "./server/..."); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
 	}
-	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	put(t, map[string]string{"api/a.go": "package api\n\nfunc A() {}\n"})
@@ -273,7 +272,6 @@ func TestRunNamesBaselineUpdateForTheWorkspace(t *testing.T) {
 				}
 			}
 			t.Chdir(top)
-			ownGit(t)
 			git(t, "init", "-q")
 			commitAll(t)
 			fixed := map[string]string{"api/a.go": "package api\n\nfunc A() {}\n", "tools/a.go": "package tools\n\nfunc A() {}\n"}
@@ -301,7 +299,6 @@ func TestRunOfADirectoryNamedWork(t *testing.T) {
 	if code, stdout, stderr := update(t); code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
 	}
-	ownGit(t)
 	git(t, "init", "-q")
 	commitAll(t)
 	put(t, map[string]string{"a.go": "package m\n\nfunc A() {}\n"})

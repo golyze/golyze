@@ -158,7 +158,6 @@ func TestUndefinedNameInOtherCommands(t *testing.T) {
 	const says = "\tp/x.go declares name, but //go:build e2e leaves it out of this build\n\tnext: "
 
 	t.Run("since a commit, and the baseline", func(t *testing.T) {
-		ownGit(t)
 		textFormat(t)
 		module(t, files)
 		put(t, map[string]string{".golyze.yaml": initConfig, "p/p.go": "package p\n"})
