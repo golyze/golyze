@@ -173,8 +173,62 @@ func Scan(o load.Options) (res Result, err error) {
 			res, err = Result{}, fmt.Errorf("the scan of the Go rules failed: %v", r)
 		}
 	}()
-	s := &scan{fset: token.NewFileSet(), seen: map[*load.Package]bool{}}
-	if err := s.load(o); err != nil {
+	c, err := read(o)
+	if err != nil {
+		return Result{}, err
+	}
+	return c.scan(c.roots)
+}
+
+// checked are packages with rules, type-checked with what they import.
+type checked struct {
+	fset     *token.FileSet
+	roots    []*load.Package
+	units    map[*load.Package]*check.Unit
+	modcache string
+}
+
+func read(o load.Options) (*checked, error) {
+	g, err := load.Load(o)
+	if err != nil {
+		return nil, err
+	}
+	defer g.StopCgo()
+	if err := g.WaitCgo(); err != nil {
+		return nil, err
+	}
+	c := &checked{fset: token.NewFileSet(), roots: g.Roots, modcache: g.GoEnv["GOMODCACHE"]}
+	s := c.reached(c.roots)
+	if len(s.scanned) == 0 {
+		return nil, fmt.Errorf("no package matches %s", strings.Join(o.Patterns, " "))
+	}
+	c.units = check.Check(g, check.Options{
+		Fset:  c.fset,
+		Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]),
+		Mode: func(p *load.Package) check.Mode {
+			if s.scanned[p] {
+				return check.ModeFull
+			}
+			return check.ModeAPI
+		},
+		Refers: func(*load.Package) bool { return false },
+	})
+	return c, nil
+}
+
+// reached starts a scan of the packages.
+func (c *checked) reached(roots []*load.Package) *scan {
+	s := &scan{fset: c.fset, modcache: c.modcache, seen: map[*load.Package]bool{}}
+	for _, p := range roots {
+		s.reach(p)
+	}
+	return s
+}
+
+// scan reads the rules in some of the packages.
+func (c *checked) scan(packages []*load.Package) (Result, error) {
+	s := c.reached(packages)
+	if err := s.read(c.units, packages); err != nil {
 		return Result{}, err
 	}
 	slices.Sort(s.reasons)
@@ -188,33 +242,7 @@ func Scan(o load.Options) (res Result, err error) {
 	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened, Located: slices.Compact(s.places)}, nil
 }
 
-func (s *scan) load(o load.Options) error {
-	g, err := load.Load(o)
-	if err != nil {
-		return err
-	}
-	defer g.StopCgo()
-	if err := g.WaitCgo(); err != nil {
-		return err
-	}
-	s.modcache = g.GoEnv["GOMODCACHE"]
-	for _, p := range g.Roots {
-		s.reach(p)
-	}
-	if len(s.scanned) == 0 {
-		return fmt.Errorf("no package matches %s", strings.Join(o.Patterns, " "))
-	}
-	units := check.Check(g, check.Options{
-		Fset:  s.fset,
-		Sizes: types.SizesFor("gc", g.GoEnv["GOARCH"]),
-		Mode: func(p *load.Package) check.Mode {
-			if s.scanned[p] {
-				return check.ModeFull
-			}
-			return check.ModeAPI
-		},
-		Refers: func(*load.Package) bool { return false },
-	})
+func (s *scan) read(units map[*load.Package]*check.Unit, packages []*load.Package) error {
 	scanned := map[*load.Package]*check.Unit{}
 	byID := func(a, b *load.Package) int { return cmp.Compare(a.ID, b.ID) }
 	for _, p := range slices.SortedFunc(maps.Keys(s.scanned), byID) {
@@ -236,7 +264,7 @@ func (s *scan) load(o load.Options) error {
 		s.located(u)
 	}
 	var roots []*check.Unit
-	for _, p := range g.Roots {
+	for _, p := range packages {
 		if u := scanned[p]; u != nil {
 			roots = append(roots, u)
 		}
