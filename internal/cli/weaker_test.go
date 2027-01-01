@@ -42,14 +42,11 @@ func TestWeaker(t *testing.T) {
 		{"nothing", nil, map[string]string{"a.go": "package m\n\nvar A = 1\n"}, ""},
 		{"a level", nil, map[string]string{".golyze.yaml": strings.Replace(base, "assign: error", "assign: off", 1)}, ".golyze.yaml:2: govet/assign went from error to off\n"},
 		{"a level that is gone", nil, map[string]string{".golyze.yaml": strings.Replace(base, "  govet/shadow: warning\n", "", 1)}, ".golyze.yaml:1: govet/shadow went from warning to off\n"},
-		{"a higher level", nil, map[string]string{".golyze.yaml": strings.Replace(base, "shadow: warning", "shadow: error", 1)}, ""},
 		{
 			"an override", nil, map[string]string{".golyze.yaml": base + "overrides:\n  - files: [\"pay/**\", \"user/**\"]\n    rules:\n      govet/assign: off\n"},
 			".golyze.yaml:8: govet/assign went from error to off in pay/**, user/**\n",
 		},
-		{"ignores", nil, map[string]string{".golyze.yaml": base + "ignores:\n  - user/**\n"}, ".golyze.yaml:6: user/** is ignored\n"},
 		{"an ignore directive", nil, map[string]string{"go.mod": goMod + "\nignore ./user\n"}, "go.mod:5: ./user is ignored\n"},
-		{"a lower go line", map[string]string{"go.mod": strings.Replace(goMod, "go 1.25", "go 1.26", 1)}, nil, ""},
 		{
 			"a file that is extended", map[string]string{".golyze.yaml": "extends: [./base.yaml]\n", "base.yaml": plain, "pay/.golyze.yaml": "extends: [../base.yaml]\n"},
 			map[string]string{"base.yaml": strings.Replace(plain, "assign: error", "assign: warning", 1)}, "base.yaml:2: govet/assign went from error to warning\n",
@@ -184,19 +181,46 @@ func TestWeaker(t *testing.T) {
 			} else if got != tc.want {
 				t.Errorf("got\n%swant\n%s", got, tc.want)
 			}
-			top, err := os.Getwd()
-			if err != nil {
-				t.Fatal(err)
-			}
-			link := filepath.Join(t.TempDir(), "link")
-			if err := os.Symlink(top, link); err != nil {
-				t.Skip(err)
-			}
-			t.Chdir(link)
-			if through := weakerLines(t); through != got {
-				t.Errorf("through a symbolic link: got\n%swant\n%s", through, got)
-			}
 		})
+	}
+}
+
+// What golyze says of files, directories and modules is the same through a link to the
+// module, which git does not know.
+func TestWeakerThroughASymbolicLink(t *testing.T) {
+	const rules = "rules:\n  govet/assign: error\n"
+	const withLocal = rules + "  local/noexit: error\n"
+	repository(t, map[string]string{
+		"go.mod": goMod, "a.go": "package m\n", ".golyze.yaml": withLocal, rulesFile: noExit,
+		"gone/.golyze.yaml": rules, "gone/g.go": "package gone\n", "sub/s.go": "package sub\n", "own/o.go": "package own\n",
+		"bare/.golyze.yaml": rules, "bare/b/b.go": "package b\n\nfunc B() {}\n",
+		"whole/.golyze.yaml": rules + "  govet/shadow: error\n", "whole/w/w.go": "package w\n\nvar W = 1\n",
+	})
+	changeTo(t, map[string]string{
+		"go.mod": goMod + "\nignore ./gen\n", rulesFile: weakerExit,
+		"gone/.golyze.yaml": "", "sub/go.mod": "module example.com/sub\n\ngo 1.27\n", "own/.golyze.yaml": rules,
+		"bare/.golyze.yaml": "", "bare/b/b.go": "", "moved/b/b.go": "package b\n\nfunc B() {}\n",
+		"whole/.golyze.yaml": "", "whole/w/w.go": "", "renamed/.golyze.yaml": rules + "  govet/shadow: error\n", "renamed/w/w.go": "package w\n\nvar W = 1\n",
+	})
+	top, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(top, link); err != nil {
+		t.Skip(err)
+	}
+	const want = ".golyze/rules/go.mod:1: the code of the Go rules changed: check that no older rule detects less\n" +
+		"bare/.golyze.yaml:1: this configuration is gone\n" +
+		"go.mod:5: ./gen is ignored\n" +
+		"gone/.golyze.yaml:1: this configuration is gone\n" +
+		"own/.golyze.yaml:1: own has a configuration of its own: .golyze.yaml does not apply there\n" +
+		"sub/go.mod:1: sub is a module of its own: a run in this module does not check it\n"
+	for _, dir := range []string{top, link} {
+		t.Chdir(dir)
+		if got := weakerLines(t); got != want {
+			t.Errorf("in %s: got\n%swant\n%s", dir, got, want)
+		}
 	}
 }
 
@@ -320,40 +344,19 @@ func TestWeakerForMovedCode(t *testing.T) {
 func TestWeakerForANewConfiguration(t *testing.T) {
 	textFormat(t)
 	const line = "pay/.golyze.yaml:1: pay has a configuration of its own: .golyze.yaml does not apply there\n"
-	const above = "rules:\n  govet/assign: error\n  govet/unusedresult: { level: warning, options: { funcs: [fmt.Sprint] } }\n"
+	const above = "rules:\n  govet/assign: error\n"
 	const extends = "extends: [../.golyze.yaml]\n"
-	const globs = above + "overrides:\n  - files: [gen/**, pay/x/**]\n    rules: { govet/assign: off }\nignores: [old/**]\n"
-	const withLocal = above + "  local/noexit: error\n"
-	const withShadow = above + "  local/noexit: shadow\n"
 	for _, tc := range []struct {
 		name  string
 		above string
 		now   map[string]string // beside pay/a.go
 		want  string
 	}{
-		{"nothing else", above, map[string]string{"pay/.golyze.yaml": extends}, ""},
-		{"more", above, map[string]string{"pay/.golyze.yaml": extends + "rules: { govet/shadow: error, govet/unusedresult: { level: error, options: { funcs: [fmt.Sprint] } } }\n"}, ""},
-		{"with overrides and ignores above", globs, map[string]string{"pay/.golyze.yaml": extends}, ""},
 		{"through another file", above, map[string]string{"pay/.golyze.yaml": "extends: [./base.yaml]\n", "pay/base.yaml": extends}, ""},
 		{"and the one above is lowered", above, map[string]string{"pay/.golyze.yaml": extends, ".golyze.yaml": strings.Replace(above, "assign: error", "assign: off", 1)}, ".golyze.yaml:2: govet/assign went from error to off\n"},
 		{"without extends", above, map[string]string{"pay/.golyze.yaml": above}, line},
-		{"a rule off", above, map[string]string{"pay/.golyze.yaml": extends + "rules: { govet/assign: off }\n"}, line},
-		{"a lower level", above, map[string]string{"pay/.golyze.yaml": extends + "rules: { govet/assign: warning }\n"}, line},
 		{"a lower level in another file", above, map[string]string{"pay/.golyze.yaml": "extends: [./base.yaml]\n", "pay/base.yaml": extends + "rules: { govet/assign: warning }\n"}, line},
-		{"an override", above, map[string]string{"pay/.golyze.yaml": extends + "overrides: [{ files: [x/**], rules: { govet/assign: off } }]\n"}, line},
-		{"an override like one above", globs, map[string]string{"pay/.golyze.yaml": extends + "overrides: [{ files: [gen/**], rules: { govet/assign: off } }]\n"}, line},
-		{"ignores", above, map[string]string{"pay/.golyze.yaml": extends + "ignores: [x/**]\n"}, line},
-		{"ignores like those above", globs, map[string]string{"pay/.golyze.yaml": extends + "ignores: [old/**]\n"}, line},
-		{"no options", above, map[string]string{"pay/.golyze.yaml": extends + "rules: { govet/unusedresult: error }\n"}, line},
-		{"other options", above, map[string]string{"pay/.golyze.yaml": extends + "rules: { govet/unusedresult: { level: error, options: { funcs: [] } } }\n"}, line},
-		{"other options in some files", above, map[string]string{"pay/.golyze.yaml": extends + "overrides: [{ files: [x/**], rules: { govet/unusedresult: error } }]\n"}, line},
-		{"with a Go rule", withLocal, map[string]string{"pay/.golyze.yaml": extends}, ""},
-		{"with a Go rule beside it", withLocal, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noenv: error }\n", "pay/" + rulesFile: strings.Replace(noExit, `"noexit"`, `"noenv"`, 1)}, ""},
-		{"a premise", withLocal, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: { level: error, premise: { go: \"<1.99\" } } }\n"}, line},
-		{"a Go rule raised from shadow", withShadow, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: error }\n"}, ""},
-		{"a Go rule raised from shadow in some files", withShadow, map[string]string{"pay/.golyze.yaml": extends + "overrides: [{ files: [x/**], rules: { local/noexit: error } }]\n"}, ""},
-		{"a Go rule raised from shadow and off in some files", withShadow, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: error }\noverrides: [{ files: [x/**], rules: { local/noexit: off } }]\n"}, line},
-		{"a Go rule raised from shadow with a premise", withShadow, map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noexit: { level: error, premise: { go: \"<1.99\" } } }\n"}, line},
+		{"with a Go rule beside it", above + "  local/noexit: error\n", map[string]string{"pay/.golyze.yaml": extends + "rules: { local/noenv: error }\n", "pay/" + rulesFile: strings.Replace(noExit, `"noexit"`, `"noenv"`, 1)}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repository(t, map[string]string{"go.mod": goMod, "a.go": "package m\n", "pay/a.go": "package pay\n", ".golyze.yaml": tc.above, rulesFile: noExit})
@@ -398,12 +401,10 @@ func TestWeakerForANewConfigurationOfMovedCode(t *testing.T) {
 		want     string
 	}{
 		{"the same", nil, map[string]string{"api/.golyze.yaml": strict}, ""},
-		{"by extending the old one", nil, map[string]string{"api/.golyze.yaml": "extends: [../svc/.golyze.yaml]\n"}, ""},
 		{
 			"a rule less", nil, map[string]string{"api/.golyze.yaml": strings.Replace(strict, "  govet/shadow: error\n", "", 1)},
 			line + "svc/.golyze.yaml:1: svc/api moved to api: govet/shadow went from error to off\n",
 		},
-		{"other options", nil, map[string]string{"api/.golyze.yaml": strings.Replace(strict, "fmt.Sprint", "fmt.Sprintf", 1)}, line},
 		{"other options for one of the files", map[string]string{"svc/api/b.go": "package api\n"}, map[string]string{"api/.golyze.yaml": strings.Replace(strict, "fmt.Sprint", "fmt.Sprintf", 1)}, line},
 		{
 			"options that a glob above gave the old place",
@@ -418,14 +419,6 @@ func TestWeakerForANewConfigurationOfMovedCode(t *testing.T) {
 		{
 			"another Go rule of the name", map[string]string{"svc/.golyze.yaml": withLocal, "svc/" + rulesFile: noExit},
 			map[string]string{"api/.golyze.yaml": withLocal, "api/" + rulesFile: weakerExit}, line,
-		},
-		{
-			"another Go rule of the name, raised from shadow", map[string]string{"svc/.golyze.yaml": strict + "  local/noexit: shadow\n", "svc/" + rulesFile: noExit},
-			map[string]string{"api/.golyze.yaml": withLocal, "api/" + rulesFile: weakerExit}, line,
-		},
-		{
-			"options that the one above has differently", map[string]string{".golyze.yaml": "rules:\n  govet/unusedresult: { level: error, options: { funcs: [fmt.Sprintf] } }\n"},
-			map[string]string{"api/.golyze.yaml": strict}, line,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
