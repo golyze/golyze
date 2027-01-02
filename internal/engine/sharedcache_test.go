@@ -326,14 +326,15 @@ func TestRunsShareACache(t *testing.T) {
 // in the key of the run, or to have no effect on the result.
 func everyOption(t *testing.T, base Options, runs []sharedRun) {
 	without := map[string]string{
-		"Golyzes":  "their results are parts, which TestEditDuringPart is about",
-		"Procs":    "speed",
-		"Log":      "where to write",
-		"Warn":     "where to write",
-		"Progress": "what is on Warn",
-		"Labels":   "profiles",
-		"CacheDir": "what the test compares",
-		"TempDir":  "where Edited is written",
+		"Golyzes":   "their results are parts, which TestEditDuringPart is about",
+		"Procs":     "speed",
+		"Log":       "where to write",
+		"Warn":      "where to write",
+		"Progress":  "what is on Warn",
+		"Labels":    "profiles",
+		"CacheDir":  "what the test compares",
+		"TempDir":   "where Edited is written",
+		"CopyBelow": "which entries of other checkouts it uses",
 	}
 	set := map[string]bool{}
 	for _, r := range runs {

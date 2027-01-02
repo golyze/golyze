@@ -28,6 +28,8 @@ var notInRunKey = map[string]string{
 	"Listed":          "such a run reads no result from a manifest",
 	"read":            "the run sets it",
 	"Config":          "Configs has it",
+	"CopyBelow":       "it says which entries of the package cache the run shares",
+	"checkout":        "as CopyBelow",
 }
 
 // A field that decides what a run reports and is not in its key gives a later run the
