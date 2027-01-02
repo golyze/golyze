@@ -594,13 +594,18 @@ func (t *targets) report(p *load.Package, found outcome) outcome {
 		return found
 	}
 	named := found
-	named.Issues, named.Uses, named.Foreign = nil, nil, nil
+	named.Issues, named.Suppressed, named.Uses, named.Foreign = nil, nil, nil, nil
 	for _, i := range found.Issues {
 		if i.Linter == "typecheck" || t.isNamed(i.Pos.Filename) {
 			if fix := i.Fix(); fix != nil && slices.ContainsFunc(fix.Edits, func(e report.Edit) bool { return !t.isNamed(e.File) }) {
 				i.LeaveOutFix(notNamed)
 			}
 			named.Issues = append(named.Issues, i)
+		}
+	}
+	for _, i := range found.Suppressed {
+		if t.isNamed(i.Pos.Filename) {
+			named.Suppressed = append(named.Suppressed, i)
 		}
 	}
 	for _, u := range found.Uses {

@@ -23,6 +23,7 @@ import (
 // prints values that hold only a Warning.
 type findings struct {
 	Warning string
+	// Issues has the suppressed ones too, for changed.Match.
 	Issues  []report.Issue
 	Errors  []string
 	Untyped []string
@@ -224,7 +225,8 @@ func findingsFor(input findingsInput, inv invocation, out *json.Encoder) (findin
 		}
 		found.Config = errors.As(err, &ce)
 	} else if found.Part = res.Part; found.Part == nil {
-		found.Issues, found.Untyped, found.ModuleDirs, found.Toolchain = res.Issues, res.Untyped, res.ModuleDirs, res.Toolchain
+		found.Issues = slices.Concat(res.Issues, res.Suppressed)
+		found.Untyped, found.ModuleDirs, found.Toolchain = res.Untyped, res.ModuleDirs, res.Toolchain
 		found.ImportsUntyped, found.Failed = res.ImportsUntyped, res.Failed
 		for _, e := range res.Errors {
 			found.Errors = append(found.Errors, e.Error())

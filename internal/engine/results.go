@@ -36,13 +36,14 @@ type results struct {
 
 // foundIn is what a run found in several packages.
 type foundIn struct {
-	issues  []report.Issue
-	uses    []ruleUse
-	foreign []foreignComment
+	issues, suppressed []report.Issue
+	uses               []ruleUse
+	foreign            []foreignComment
 }
 
 func (f *foundIn) add(o outcome) {
-	f.issues, f.uses, f.foreign = append(f.issues, o.Issues...), append(f.uses, o.Uses...), append(f.foreign, o.Foreign...)
+	f.issues, f.suppressed = append(f.issues, o.Issues...), append(f.suppressed, o.Suppressed...)
+	f.uses, f.foreign = append(f.uses, o.Uses...), append(f.foreign, o.Foreign...)
 }
 
 func (r *results) add(p *load.Package, found outcome) {
@@ -202,9 +203,10 @@ func (r *results) describe() (err error) {
 func (r *results) compared() error {
 	sources, others := dependedOn(r.inputs(), r.full)
 	r.res.Issues, r.res.Files = report.Distinct(r.all.issues), append(sources, others...)
-	r.res.Suppressions = suppressionsOf(r.all.uses)
+	r.res.Suppressed, r.res.Suppressions = report.Distinct(r.all.suppressed), suppressionsOf(r.all.uses)
 	r.res.Unshown = distinctUnshown(r.res.Unshown)
 	if r.o.Sole { // whether the others ran is up to the cache
+		r.res.Suppressed = report.OnlyRules(r.res.Suppressed, r.o.Rules)
 		r.res.Suppressions = slices.DeleteFunc(r.res.Suppressions, func(s Suppression) bool { return !slices.Contains(r.o.Rules, s.Rule) })
 		r.res.Unshown = slices.DeleteFunc(r.res.Unshown, func(u Unshown) bool { return !slices.Contains(r.o.Rules, u.Rule) })
 	}
