@@ -153,7 +153,8 @@ jobs:
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/go-cache
         with:
-          name: lint
+          name: test-cli
+      # Side by side, because the tests mostly wait for Neovim.
       - name: Test with the oldest and the current Neovim
         env:
           # The oldest version that docs/editors.md names.
@@ -164,18 +165,28 @@ jobs:
           CURRENT_NVIM_SHA256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
         run: |
           archive=nvim-linux-x86_64.tar.gz
-          failed=0
-          while read -r version sha256; do
-            echo "::group::Neovim $version"
-            dir="$RUNNER_TEMP/nvim-$version"
+          test_with() (
+            set -e
+            version=$1 sha256=$2 dir="$RUNNER_TEMP/nvim-$1"
             mkdir "$dir"
             curl -fsSL --retry 3 -o "$dir/$archive" "https://github.com/neovim/neovim/releases/download/$version/$archive"
             echo "$sha256  $dir/$archive" | shasum -a 256 -c -
             tar -xzf "$dir/$archive" -C "$dir"
-            GOLYZE_TEST_NVIM="$dir/nvim-linux-x86_64/bin/nvim" just test-neovim -count=1 -vet=off -v < /dev/null || failed=1
-            echo "::endgroup::"
-          done <<< "$OLDEST_NVIM $OLDEST_NVIM_SHA256
-          $CURRENT_NVIM $CURRENT_NVIM_SHA256"
+            GOLYZE_TEST_NVIM="$dir/nvim-linux-x86_64/bin/nvim" just test-neovim -count=1 -vet=off -v
+          )
+          test_with "$OLDEST_NVIM" "$OLDEST_NVIM_SHA256" > "$RUNNER_TEMP/oldest.txt" 2>&1 &
+          oldest=$!
+          test_with "$CURRENT_NVIM" "$CURRENT_NVIM_SHA256" > "$RUNNER_TEMP/current.txt" 2>&1 &
+          current=$!
+          failed=0
+          wait "$oldest" || failed=1
+          wait "$current" || failed=1
+          echo "::group::Neovim $OLDEST_NVIM"
+          cat "$RUNNER_TEMP/oldest.txt"
+          echo "::endgroup::"
+          echo "::group::Neovim $CURRENT_NVIM"
+          cat "$RUNNER_TEMP/current.txt"
+          echo "::endgroup::"
           exit "$failed"
 
   # The platforms of a release besides Linux on amd64, which the part release of
