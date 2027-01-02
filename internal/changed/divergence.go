@@ -112,10 +112,15 @@ func (d *divergence) forget(diff *Diff) error {
 }
 
 // sameLine reports whether a line of the revision and one of the working tree can come from
-// one line of the fork: one side left its line alone, or both edited the same.
+// one line of the fork: the revision left its line alone, the change did and the revision
+// edited or moved that line, or both edited the same.
 func (d *divergence) sameLine(theirs string, theirLine int, own string, ownLine int) bool {
-	if d.theirs.OldLine(theirs, theirLine) != 0 || d.own.OldLine(own, ownLine) != 0 {
+	if d.theirs.OldLine(theirs, theirLine) != 0 {
 		return true
+	}
+	if line := d.own.OldLine(own, ownLine); line != 0 {
+		// A line that the revision still has is the old form of this one itself.
+		return !d.theirs.keeps(d.own.Old(own), line)
 	}
 	a, aFrom, aTo := d.theirs.replaced(theirs, theirLine)
 	b, bFrom, bTo := d.own.replaced(own, ownLine)
