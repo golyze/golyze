@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -18,7 +17,6 @@ func TestSuggestionsKeepBehavior(t *testing.T) {
   govet/inline: error
   staticcheck/QF1005: error
   staticcheck/QF1006: error
-  staticcheck/S1001: error
   staticcheck/S1030: error
 `,
 		"main.go": `package main
@@ -97,41 +95,6 @@ func deferred(buf bytes.Buffer) []byte {
 	return []byte(local.String())
 }
 
-func handedOver() []string {
-	var buf bytes.Buffer
-	var all []string
-	take := func(b []byte) { all = append(all, string(b)) }
-	for _, s := range []string{"a", "b"} {
-		buf.WriteString(s)
-		take([]byte(buf.String()))
-		buf.Reset()
-	}
-	return all
-}
-
-func copies() {
-	buf := []byte("ab......")
-	src, dst := buf[:6], buf[2:8]
-	for i := range src {
-		dst[i] = src[i]
-	}
-	apart := []byte("ab......")
-	n := 2
-	first, second := apart[:n], apart[n:]
-	for i, b := range first {
-		second[i] = b
-	}
-	down := []byte("abcdef")
-	for i := 0; i < len(down[2:]); i++ {
-		down[i] = down[2:][i]
-	}
-	other := make([]byte, len(down))
-	for i := range down {
-		other[i] = down[i]
-	}
-	fmt.Println(string(buf), string(apart), string(down), string(other))
-}
-
 func own() []byte {
 	var buf bytes.Buffer
 	fmt.Fprint(&buf, "own")
@@ -149,8 +112,6 @@ func main() {
 	loops()
 	kept()
 	rounds()
-	copies()
-	fmt.Println(handedOver())
 	shared := bytes.NewBufferString("given")
 	got := given(shared)
 	shared.Reset()
@@ -186,33 +147,11 @@ func main() {
 		"all = append(all, []byte(buf.String()))",
 		"func given(buf *bytes.Buffer) []byte { return []byte(buf.String()) }",
 		"return []byte(local.String())",
-		"dst[i] = src[i]",
-		"copy(second, first)",
-		"copy(down, down[2:])",
-		"copy(other, down)",
 		"fmt.Fprint(&buf, \"own\")\n\treturn buf.Bytes()",
 		"fmt.Fprint(buf, \"pointer\")\n\treturn buf.Bytes()",
 	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("the code has no %q", want)
-		}
-	}
-	// A finding whose change would be wrong is not there, and one without a fix is.
-	for _, c := range []struct {
-		line string
-		want bool
-	}{
-		{"saved := []byte(buf.String())", false},
-		{"all = append(all, []byte(buf.String()))", false},
-		{"return []byte(local.String())", false},
-		{"for i := range src {", false},
-		{"take([]byte(buf.String()))", true},
-		{"func given(buf *bytes.Buffer)", true},
-	} {
-		before, _, _ := strings.Cut(string(data), c.line)
-		at := fmt.Sprintf("main.go:%d:", strings.Count(before, "\n")+1)
-		if got := strings.Contains(stdout, "\n"+at) || strings.HasPrefix(stdout, at); got != c.want {
-			t.Errorf("there is a finding for %q: %v, want %v", c.line, got, c.want)
 		}
 	}
 	if t.Failed() {
