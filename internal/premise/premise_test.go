@@ -41,6 +41,13 @@ func TestCheck(t *testing.T) {
 		// A pseudo-version is in semantic version order, below v0.0.0.
 		{`{require: {example.com/b: ">v0.0.0-20230101000000-000000000000 <v0.0.0"}}`, mod, nil},
 		{`{require: {example.com/b: "<v0.0.0-20240101000000-000000000000"}}`, mod, &Failure{Premise: "example.com/b <v0.0.0-20240101000000-000000000000", Found: "v0.0.0-20240101000000-abcdefabcdef", Module: "example.com/b"}},
+		// A mapping wins over what it merges, and that over the next.
+		{`{<<: {go: "<1.22"}}`, mod, nil},
+		{`{<<: {go: ">1.21"}}`, mod, &Failure{Premise: "go >1.21", Found: "1.21.5"}},
+		{`{<<: {go: ">1.21"}, go: "<1.22"}`, mod, nil},
+		{`{<<: [{go: ">1.21"}, {go: "<1.22", require: {example.com/c: }}]}`, mod, &Failure{Premise: "go >1.21", Found: "1.21.5"}},
+		{`{require: {<<: {<<: {example.com/a: "<v1.4.0"}}, example.com/b: }}`, mod, &Failure{Premise: "example.com/a <v1.4.0", Found: "v1.4.0", Module: "example.com/a"}},
+		{`&p {<<: [*p, *p], go: ">1.21"}`, mod, &Failure{Premise: "go >1.21", Found: "1.21.5"}},
 		{`{go: "<1.22", require: {example.com/c: }}`, mod, &Failure{Premise: "example.com/c", Module: "example.com/c"}},
 	} {
 		p, err := parse(t, c.premise)
@@ -69,6 +76,9 @@ func TestParseMistakes(t *testing.T) {
 		`{go: "<v1.22"}`:                      "cannot read",
 		`{go: ["<1.22"]}`:                     "want a version range",
 		`{go: "<1.22", go: "<1.23"}`:          "written twice",
+		`{<<: {gox: "<1.22"}}`:                `unknown key "gox"`,
+		`{<<: 1}`:                             "<<: want a mapping",
+		`{"<<": {go: "<1.22"}}`:               `unknown key "<<"`,
 		`{require: {}}`:                       "names no module",
 		`{require: [example.com/a]}`:          "want a mapping",
 		`{require: {example.com/a: "<1.0"}}`:  "cannot read",
