@@ -316,7 +316,9 @@ func (r *Repo) CherryPicking() bool {
 		_, err = os.Stat(file)
 		return err == nil
 	}
-	return there("CHERRY_PICK_HEAD") && !there("rebase-merge") && !there("rebase-apply")
+	// A ref, which a repository with reftable has in no file. MERGE_HEAD is a file there too.
+	picking := r.ask("rev-parse", "--verify", "--quiet", "CHERRY_PICK_HEAD") != ""
+	return picking && !there("rebase-merge") && !there("rebase-apply")
 }
 
 // gitPath returns where git keeps name for this working tree.
