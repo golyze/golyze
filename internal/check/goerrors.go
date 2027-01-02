@@ -87,8 +87,7 @@ func (u *Unit) refusedAt(fset *token.FileSet, at token.Position) token.Pos {
 			continue
 		}
 		for _, spec := range f.Imports {
-			// cgo writes an import of unsafe in the place of that of "C".
-			if at.Filename != "" && at.Line == 0 && (spec.Path.Value == `"C"` || u.Pkg.Built().Compiled && spec.Path.Value == `"unsafe"` && spec.Name != nil && spec.Name.Name == "_") {
+			if at.Filename != "" && at.Line == 0 && u.isImportC(spec) {
 				return spec.Pos()
 			}
 		}
