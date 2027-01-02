@@ -185,7 +185,7 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{entry, "./...", "./..."},
 		{filepath.Join(repo, "al", "a"), "...", "..."},
 	} {
-		if got := targetPath(tc.dir, tc.arg); got != tc.want {
+		if got := targetPaths(tc.dir, []string{tc.arg})[0]; got != tc.want {
 			t.Errorf("in %s, %q: got %q, want %q", tc.dir, tc.arg, got, tc.want)
 		}
 	}
