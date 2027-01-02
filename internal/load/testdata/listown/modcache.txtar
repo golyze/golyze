@@ -1,4 +1,5 @@
-Modules from the module cache, one with upper case in its path (mod_case).
+Modules from the module cache, one with upper case in its path (mod_case), and one
+without a go line.
 want: same
 -- go.mod --
 module example.com/m
@@ -8,6 +9,7 @@ go 1.22
 require (
 	example.com/Upper v1.0.0
 	example.com/lib v1.1.0
+	example.com/old v1.0.0
 )
 -- m.go --
 package m
@@ -15,7 +17,12 @@ package m
 import (
 	_ "example.com/Upper/u"
 	_ "example.com/lib"
+	_ "example.com/old"
 )
+-- modcache/example.com/old@v1.0.0/go.mod --
+module example.com/old
+-- modcache/example.com/old@v1.0.0/old.go --
+package old
 -- modcache/example.com/Upper@v1.0.0/go.mod --
 module example.com/Upper
 

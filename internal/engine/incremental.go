@@ -659,6 +659,11 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 	} else if c != nil {
 		h.String(c.Answer)
 	}
+	if p.RunsCgo {
+		for _, kv := range load.CompilerEnv(nil) {
+			h.String(kv)
+		}
+	}
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
 	switch {
 	case p.Standard:

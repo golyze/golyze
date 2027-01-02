@@ -381,6 +381,10 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		if rel != "." {
 			ip += "/" + filepath.ToSlash(rel)
 		}
+		// A module can have the name of a package of the standard library, as sort or log.
+		if first, _, _ := strings.Cut(ip, "/"); !strings.Contains(first, ".") && stdDirs.has(filepath.Join(l.ctxt.GOROOT, "src", filepath.FromSlash(ip))) {
+			return nil, decline("ambiguous import %s: in the standard library and in %s", ip, dir)
+		}
 		mod := m.Module
 		paths[i] = ip
 		loads[i] = started(func() (*ownPkg, error) { return l.load(ip, dir, &mod, false, true) })
@@ -906,6 +910,9 @@ func (l *ownLister) resolve(importer *ownPkg, imp string) (*ownPkg, error) {
 	if err := checkInternal(importer, f); err != nil {
 		return nil, err
 	}
+	if err := l.mod.checkDirect(importer, f.m); err != nil {
+		return nil, err
+	}
 	p, err := l.load(f.ip, f.dir, f.m, f.std, false)
 	if err != nil {
 		return nil, err
@@ -960,11 +967,16 @@ func (l *ownLister) locate(imp string, fromStd bool) found {
 			dir, std = d, true
 		}
 	}
-	if dir == "" {
+	switch {
+	case dir == "":
 		var err error
 		dir, m, err = l.mod.locate(imp)
 		if err != nil {
 			return found{err: err}
+		}
+	case !fromStd:
+		if own, _, err := l.mod.locate(imp); err == nil {
+			return found{err: decline("ambiguous import %s: in the standard library and in %s", imp, own)}
 		}
 	}
 	return found{ip: ip, dir: dir, m: m, std: std}

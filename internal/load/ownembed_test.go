@@ -39,6 +39,8 @@ func TestResolveEmbedRefuses(t *testing.T) {
 		{"reserved/ok.txt", []string{"reserved/ok.txt"}},
 		{"all:hidden", []string{"hidden/ok.txt"}},
 		{"sub", []string{"sub/ok.txt"}},
+		{"none.txt", nil},
+		{"real/../real/a.txt", nil},
 	} {
 		got, err := ResolveEmbed(dir, []string{tc.pattern})
 		if !slices.Equal(got, tc.want) || (err != nil) != (tc.want == nil) {

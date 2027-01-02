@@ -1,9 +1,11 @@
 package suppress
 
 import (
+	"cmp"
 	"fmt"
 	"go/parser"
 	"go/token"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -75,6 +77,7 @@ func TestParseForeign(t *testing.T) {
 		{"// revive:disable-next-line:exported,var-naming a reason", []string{"revive exported,var-naming (a reason)"}},
 		{"//revive:enable:exported", []string{"revive exported ends"}},
 		{"//bodyclose:handled\n// @contextcheck(req_has_ctx)\n//go:noinline\n//golyze:ignore errcheck/unchecked-error", nil},
+		{"// about +checklocksignore\n// about //revive:disable\n//godoclint:enable", nil},
 	} {
 		f, err := parser.ParseFile(token.NewFileSet(), "a.go", "package p\n\n"+tc.comments+"\nvar x int\n", parser.ParseComments)
 		if err != nil {
@@ -96,6 +99,14 @@ func TestParseForeign(t *testing.T) {
 		}
 		if strings.Join(got, "; ") != strings.Join(tc.want, "; ") {
 			t.Errorf("%q: got %q, want %q", tc.comments, got, tc.want)
+		}
+		for _, c := range ForeignComments(f) {
+			if c.Form == "" {
+				t.Errorf("%q: golyze has no name for the comment", tc.comments)
+			}
+			if slices.ContainsFunc(c.Readings, func(r Foreign) bool { return r.Ends }) {
+				t.Errorf("%q: the comment hides nothing", tc.comments)
+			}
 		}
 	}
 }
@@ -119,6 +130,7 @@ func TestForeignCommentWithin(t *testing.T) {
 		{"// #nosec G104", "//nolint:gosec", false},
 		{"//lint:ignore SA1019 a reason", "//lint:ignore SA1019,U1000 a reason", true},
 		{"//lint:ignore U1000 a reason", "//lint:ignore SA1019 a reason", false},
+		{"//lint:ignore SA1019 a reason", "//lint:ignore SA4006 a reason", false},
 		{"//lint:file-ignore SA1019 a reason", "//lint:ignore SA1019 a reason", false},
 		{"//revive:disable:exported", "//revive:disable", true},
 		{"//revive:disable", "//revive:disable-line", false},
@@ -157,6 +169,7 @@ func TestForeignCommentSplit(t *testing.T) {
 		{comment: "// #nosec G304", analyzers: "gosec"},
 		{comment: "//exhaustruct:ignore", analyzers: "exhaustruct"},
 		{comment: "//revive:disable", analyzers: "revive"},
+		{comment: "//nozero", analyzers: "makezero"},
 		{comment: "//lint:ignore SA1019 why", runner: "SA1019"},
 		{comment: "//lint:file-ignore U1000,ST* why", runner: "U1000,ST*"},
 		{comment: "//lint:ignore * why", runner: "*"},
@@ -181,9 +194,9 @@ func TestForeignCommentSplit(t *testing.T) {
 				names = r.Names
 			}
 		}
-		got := strings.Join(names, ",")
-		if ok && got == "" {
-			got = "all"
+		got := ""
+		if ok {
+			got = cmp.Or(strings.Join(names, ","), "all")
 		}
 		if got != tc.runner || strings.Join(runner.Part, ",") != tc.part || strings.Join(analyzers, ",") != tc.analyzers {
 			t.Errorf("%q: got %q, part %q, analyzers %q", tc.comment, got, runner.Part, analyzers)

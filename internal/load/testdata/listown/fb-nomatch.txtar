@@ -1,0 +1,12 @@
+A directory without Go files among those asked for, which go warns of.
+want: fallback: pattern ./docs matched no packages
+envs: linux/amd64/0
+patterns: . ./docs
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- m.go --
+package m
+-- docs/a.txt --
+text

@@ -342,7 +342,7 @@ func hasGoFile(dir string) bool {
 // ModuleBefore returns the directory that a module had at ref, or "" when the
 // change did not move it.
 func (r *Repo) ModuleBefore(ref Reference, d *Diff, dir string) (string, error) {
-	rel, ok := r.Rel(dir)
+	rel, ok := r.RelDir(dir)
 	if !ok {
 		return "", nil
 	}
