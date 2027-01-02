@@ -73,8 +73,11 @@ func (c *refCutoff) bodies(asked []*load.Package) (b bodiesRead, ok bool) {
 	return b, ok
 }
 
-// stillRead reports whether the bodies that e comes from are the same.
-func (c *refCutoff) stillRead(e *cachedPackage) bool {
+// stillRead reports whether the bodies that e, an entry of p, comes from are the same.
+func (c *refCutoff) stillRead(p *load.Package, e *cachedPackage) bool {
+	if _, ok := c.ownBelow(p, e); !ok {
+		return false
+	}
 	k, ok := c.bodiesKey(e.Bodies.IDs)
 	return ok && k == e.Bodies.Key
 }
@@ -115,13 +118,31 @@ func (c *refCutoff) bodiesKey(ids []string) (cache.Key, bool) {
 }
 
 // readable reports whether all is decided that stillRead looks at.
-func (c *refCutoff) readable(e *cachedPackage) bool {
+func (c *refCutoff) readable(p *load.Package, e *cachedPackage) bool {
+	own, _ := c.ownBelow(p, e)
+	return !slices.ContainsFunc(own, func(d *load.Package) bool { return !c.state[d].decided })
+}
+
+// ownBelow returns the packages of the main module that the bodies which e, an entry of p,
+// comes from can refer to. It reports false when e does not hold, since p no longer imports
+// the packages of those bodies. To wait for what these import could then be to wait for an
+// importer of p, for good.
+func (c *refCutoff) ownBelow(p *load.Package, e *cachedPackage) (own []*load.Package, ok bool) {
 	from, ok := c.packages(e.Bodies.IDs)
 	if !ok {
-		return true // the entry does not hold
+		return nil, false
 	}
-	_, own := fromOthers(from)
-	return !slices.ContainsFunc(own, func(p *load.Package) bool { return !c.state[p].decided })
+	if _, own = fromOthers(from); len(own) == 0 {
+		return nil, true // nothing to wait for
+	}
+	below := map[*load.Package]bool{}
+	for _, d := range needed([]*load.Package{p}) {
+		below[d] = true
+	}
+	if slices.ContainsFunc(from, func(d *load.Package) bool { return !below[d] }) {
+		return nil, false
+	}
+	return own, true
 }
 
 func (c *refCutoff) packages(ids []string) (out []*load.Package, ok bool) {

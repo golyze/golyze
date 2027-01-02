@@ -228,7 +228,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 				ready = false
 			}
 		}
-		ready = ready && (st.entry == nil || c.cut.readable(st.entry))
+		ready = ready && (st.entry == nil || c.cut.readable(p, st.entry))
 		switch {
 		case ready && (c.holds(p) || c.bringBack(p)):
 			st.decided = true
@@ -292,7 +292,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 // holds reports whether the entry of a package is right for the dependencies as they are.
 func (c *computation) holds(p *load.Package) bool {
 	e := c.state[p].entry
-	return (valid(e, depRefs(p, c.state)) || c.cut.validThroughRefs(p)) && c.cut.stillShown(e) && c.cut.stillRead(e)
+	return (valid(e, depRefs(p, c.state)) || c.cut.validThroughRefs(p)) && c.cut.stillShown(e) && c.cut.stillRead(p, e)
 }
 
 // bringBack looks for an entry that another one replaced, and reports whether it holds.
@@ -340,7 +340,7 @@ func (c *computation) whyMissed(p *load.Package) string {
 			why += " facts:" + now[i].ID
 		}
 	}
-	if !c.cut.stillRead(e) {
+	if !c.cut.stillRead(p, e) {
 		why += " bodies"
 	}
 	return why

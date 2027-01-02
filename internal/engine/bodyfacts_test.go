@@ -269,6 +269,63 @@ func TestKnownFactsBelowAnotherModule(t *testing.T) {
 	}
 }
 
+// TestBodiesOfAnotherGraph alternates between two states of two modules. In one, a asks about
+// w, which imports x, and in the other x imports a. The entry of a from the first state must
+// not have a wait for x in the second, where x waits for a.
+func TestBodiesOfAnotherGraph(t *testing.T) {
+	files := map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./dep\n",
+		".golyze.yaml": "rules:\n  govet/lostcancel: error\n",
+		"a/a.go": `package a
+
+import (
+	"context"
+
+	"example.com/dep/v"
+)
+
+const Code = 1
+
+func A(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	if ctx == nil {
+		cancel()
+	}
+	v.T{}.Stop()
+}
+`,
+		"u/u.go":     "package u\n\nimport \"example.com/dep/w\"\n\nfunc U() { w.T{}.Stop() }\n",
+		"dep/go.mod": "module example.com/dep\n\ngo 1.27\n\nrequire example.com/m v1.0.0\n",
+		"dep/w/w.go": "package w\n\nimport \"example.com/m/x\"\n\ntype T struct{}\n\nfunc (T) Stop() { x.Quit() }\n",
+	}
+	throughW := map[string]string{
+		"dep/v/v.go": "package v\n\nimport \"example.com/dep/w\"\n\ntype T = w.T\n",
+		"x/x.go":     "package x\n\nimport \"os\"\n\nfunc Quit() { os.Exit(1) }\n",
+	}
+	aboveA := map[string]string{
+		"dep/v/v.go": "package v\n\ntype T struct{}\n\nfunc (T) Stop() {}\n",
+		"x/x.go":     "package x\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc Quit() { os.Exit(a.Code) }\n",
+	}
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	for i, state := range []map[string]string{aboveA, throughW, aboveA, throughW, aboveA} {
+		writeTree(t, dir, state)
+		got, log := cachetest.Check(t, fmt.Sprintf("state %d", i), cacheDir, func(cacheDir string) ([]string, string) {
+			return findingsIn(t, dir, cacheDir, "./...")
+		})
+		var want []string
+		if i%2 == 0 {
+			want = []string{"12 govet/lostcancel", "17 govet/lostcancel"}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("state %d: got %q, want %q", i, got, want)
+		}
+		if i > 1 && computed(log) != 0 {
+			t.Errorf("state %d: a known state was computed again:\n%s", i, log)
+		}
+	}
+}
+
 // TestBodyFactsMatchUncached edits only function bodies, in a package that a
 // imports and in one that it does not, and alternates between a and the whole
 // module. Each run through the cache must report as one without.
