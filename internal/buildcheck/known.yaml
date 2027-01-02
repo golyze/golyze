@@ -9,7 +9,9 @@
 #     inputs:
 #       - src/cmd/go/testdata/script/a.txt
 #
-# An entry that no longer differs is an error.
+# An entry that no longer differs is an error. All entries come from runs on macOS.
+# Those that depend on its C compiler and linker, or on a tool that was not
+# installed, have os: darwin, so that a run elsewhere shows what differs there.
 
 - why: The go command itself dies of the GODEBUG that the script sets, and so does golyze, a Go program too.
   class: crashes
@@ -19,13 +21,11 @@
 - why: A refused flag of the linker is not reported (docs/cli-run.md, "Packages that use cgo").
   class: passes
   inputs:
-    - src/cmd/go/testdata/script/darwin_lto_library_ldflag.txt
     - src/cmd/go/testdata/script/ldflag.txt
 
-- why: The build lacks a tool, swig, or the state of the repository. The Go code can be checked without them.
+- why: The go command cannot read the state of the repository for its stamp. The Go code can be checked without it.
   class: passes
   inputs:
-    - src/cmd/go/testdata/script/list_find_nodeps.txt
     - src/cmd/go/testdata/script/version_buildvcs_git.txt
 
 - why: Only the compiler refuses it, and ordinary code does not run into it (docs/design.md, "Code that does not compile").
@@ -46,9 +46,12 @@
     - test/fixedbugs/issue42058a.go
     - test/fixedbugs/issue42058b.go
     - test/fixedbugs/issue49767.go
+    - test/fixedbugs/issue49814.go
     - test/fixedbugs/issue52697.go
+    - test/fixedbugs/issue56103.go
     - test/fixedbugs/issue63333.go
     - test/fixedbugs/issue74626.go
+    - test/fixedbugs/issue78355.go
     - test/typeparam/issue54765.go
 
 - why: golyze refuses an overlay that replaces a file of the build.
@@ -62,6 +65,7 @@
 
 - why: go names the built-in input of the C compiler, and golyze the file whose flag it is.
   class: elsewhere
+  os: darwin
   inputs:
     - src/cmd/go/testdata/script/cgo_bad_directives.txt
 
@@ -98,12 +102,40 @@
   inputs:
     - src/cmd/go/testdata/script/mod_dot.txt
 
-- why: The linker does not find what the script leaves out, which golyze does not run (docs/design.md, "Code that does not compile").
+- why: An error of the linker, or a flag that the C compiler refuses for runtime/cgo. golyze neither links nor builds the standard library (docs/design.md, "Code that does not compile").
   class: passes
+  os: darwin
   inputs:
+    - src/cmd/go/testdata/script/cgo_suspect_flag_force_external.txt
+    - src/cmd/go/testdata/script/cgo_syso_issue29253.txt
     - src/cmd/go/testdata/script/cgo_undef.txt
+    - src/cmd/go/testdata/script/gccgo_link_c.txt
 
 - why: The go command stops at an error in a function body of a dependency, which golyze does not read. It reports another error in the package that imports it.
   class: elsewhere
   inputs:
+    - src/cmd/go/testdata/script/mod_get_issue48511.txt
     - src/cmd/go/testdata/script/mod_overlay.txt
+
+- why: The assembler refuses the file. golyze does not run it, and checks assembly files only with rules (docs/cli-run.md, "Code that does not compile").
+  class: passes
+  inputs:
+    - src/cmd/go/testdata/script/list_issue_56509.txt
+
+- why: golyze takes ./testdata/... for the packages below, and go for none (docs/design.md, where it describes golyze's own lister).
+  class: passes
+  inputs:
+    - src/cmd/go/testdata/script/test_rebuildall.txt
+
+- why: The script is for macOS alone. A refused flag of the linker is not reported (docs/cli-run.md, "Packages that use cgo").
+  class: passes
+  os: darwin
+  inputs:
+    - src/cmd/go/testdata/script/darwin_lto_library_ldflag.txt
+
+- why: swig, which the go command runs, is not installed. The Go code can be checked without it.
+  class: passes
+  os: darwin
+  inputs:
+    - src/cmd/go/testdata/script/list_find_nodeps.txt
+    - src/cmd/go/testdata/script/list_swigcxx.txt

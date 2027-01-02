@@ -286,6 +286,8 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - a file in Go's assembly language in a package that uses cgo;
   - a test, benchmark, fuzz test or `TestMain` with a wrong signature, or a second `TestMain` in the external test package.
 
+**Not reported** is an error that only the assembler finds in a `.s` file, where `go build` stops. golyze checks these files only with rules, such as `govet/asmdecl`.
+
 A use of a missing type in a generated file or a file in `ignores` is reported only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
 
 ## Packages that use cgo
