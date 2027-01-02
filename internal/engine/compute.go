@@ -189,7 +189,9 @@ func (c *computation) run() error {
 		StdFacts: func(p *load.Package) ([]byte, bool) { return c.std.factsOf(p, c.roots[p]) },
 		Shipped:  c.std.has,
 		Facts: func(p *load.Package) ([]byte, bool) {
-			if st := c.state[p]; st != nil && st.decided && st.outcome.Standing != unreferenced {
+			// With its facts at hand, a dependency is checked without function bodies. A type
+			// error in one, which an earlier wave saw, would then not reach the importers.
+			if st := c.state[p]; st != nil && st.decided && st.wrong == "" && st.outcome.Standing != unreferenced {
 				return st.facts.Encoded, true
 			}
 			return nil, false
