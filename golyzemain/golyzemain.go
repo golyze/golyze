@@ -9,15 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sync"
 
 	"golang.org/x/tools/go/analysis"
 
-	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/cli"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/memory"
 	"github.com/golyze/golyze/internal/worker"
 )
@@ -75,9 +74,6 @@ func validateRules(goRules []*analysis.Analyzer) error {
 	return nil
 }
 
-// unquoted is what a shell takes as it is.
-var unquoted = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
-
 // renaming says how to go on after an error of analysis.Validate about the name
 // of a rule, and nothing after another error.
 func renaming(err error, rules []*analysis.Analyzer) string {
@@ -89,11 +85,8 @@ func renaming(err error, rules []*analysis.Analyzer) string {
 		if name == "" {
 			break
 		}
-		old := "local/" + a.Name
-		if !unquoted.MatchString(old) {
-			old = baseline.ShellQuote(old)
-		}
-		return fmt.Sprintf(": a Name has to be a Go identifier. Change it, for example to %s, then run golyze rule rename %s local/%s", name, old, name)
+		rename := escape.NewCommand("golyze", "rule", "rename", "local/"+a.Name, "local/"+name)
+		return fmt.Sprintf(": a Name has to be a Go identifier. Change it, for example to %s, then run %s", name, rename.Raw())
 	}
 	return ""
 }

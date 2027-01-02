@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -190,7 +190,7 @@ func TestRunNewNamesAnUpdateThatRecordsWhatARaisedGoLineShows(t *testing.T) {
 				t.Fatalf("exit %d, names %q, want %q\n%s%s", code, commands, tc.commands, stdout, stderr)
 			}
 			for _, command := range commands {
-				cmd := exec.Command("sh", "-c", "golyze() { "+baseline.ShellQuote(exe)+` "$@"; }; `+command)
+				cmd := exec.Command("sh", "-c", "golyze() { "+escape.Command{}.QuotedPaths(exe).Raw()+` "$@"; }; `+command)
 				cmd.Env = append(os.Environ(), asGolyze+"=1")
 				if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "modernize/forvar: 1 more") {
 					t.Errorf("%s: %v\n%s", command, err, out)

@@ -341,15 +341,15 @@ func ConflictOf(rule string) error {
 
 // ConflictError is that of a conflict which golyze baseline update resolves.
 type ConflictError struct {
-	base string // for --base, as a shell takes it
+	base string // for --base
 }
 
 func (e *ConflictError) Error() string {
-	command := UpdateCommand
+	command := UpdateCommand()
 	if e.base != "" {
-		command += " --base=" + e.base
+		command = command.Set("--base", e.base)
 	}
-	return fmt.Sprintf("%v: run %s in its module without paths or --rules, which resolves it", errConflict, command)
+	return fmt.Sprintf("%v: run %s in its module without paths or --rules, which resolves it", errConflict, command.Raw())
 }
 
 // fileError names the file of an error. The text of fmt.Errorf would not have what

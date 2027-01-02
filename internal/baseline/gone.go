@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateCommand makes the record match the code.
-const UpdateCommand = "golyze baseline update"
+func UpdateCommand() escape.Command { return escape.NewCommand("golyze", "baseline", "update") }
 
 // Renamed is a declaration that is gone, whose recorded violations of a rule may be
 // those of another one now.
@@ -25,11 +25,11 @@ type Renamed struct {
 // RecordsWhenSame says how to record some findings when the command by itself would compare
 // with another commit than the run, and could record or refuse others.
 func RecordsWhenSame(them string) string {
-	return UpdateCommand + " records " + them + " when it compares with the same commit as this run"
+	return UpdateCommand().Raw() + " records " + them + " when it compares with the same commit as this run"
 }
 
 // Hint is the line about it, with the command that takes the violations along, or "".
-func (g Renamed) Hint(command string) string {
+func (g Renamed) Hint(command escape.Command) string {
 	if g.Old.Older() {
 		return "the record has " + g.Old.Decl + " without its file, as an older golyze wrote it. " + orWhenSame("Run: ", command, "it with its file")
 	}
@@ -42,11 +42,11 @@ func (g Renamed) Hint(command string) string {
 	return decl + " is gone from " + from + ". If you renamed or moved it, " + orWhenSame("run: ", command, "it under the new name")
 }
 
-func orWhenSame(run, command, it string) string {
-	if command == "" {
+func orWhenSame(run string, command escape.Command, it string) string {
+	if command.IsZero() {
 		return RecordsWhenSame(it)
 	}
-	return run + command
+	return run + command.Raw()
 }
 
 // plain reports whether a directory or declaration is without what a sentence or a command is

@@ -50,7 +50,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	defer func() {
 		if e, ok := errors.AsType[*engine.ConfigError](err); ok && !since.base {
 			if base := baseForConflict(dir, since.rev, repo, ref); base != "" {
-				baseline.ResolveWith(e.Err, shellArg(base))
+				baseline.ResolveWith(e.Err, base)
 			}
 		}
 	}()

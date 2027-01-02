@@ -18,6 +18,7 @@ import (
 // not edit.
 type uneditedCode struct {
 	report.Unedited
+	command escape.Command
 	// named: the line above, about old findings of the module, names the same command.
 	named bool
 }
@@ -51,10 +52,11 @@ func (c *comparison) findUnedited(updates *updateCommands) []uneditedCode {
 		if len(found) == 0 {
 			continue
 		}
-		u := uneditedCode{Unedited: report.Unedited{Command: update.command(filesOf(found))}}
+		command := update.command(filesOf(found))
+		u := uneditedCode{Unedited: report.Unedited{Command: command.Raw()}, command: command}
 		if len(out) == 0 {
-			of, command := c.lastUpdate()
-			u.named = u.Command != "" && u.Command == command && module == of
+			of, last := c.lastUpdate()
+			u.named = !command.IsZero() && command == last && module == of
 		}
 		for _, is := range found {
 			u.Findings = append(u.Findings, report.Position{Filename: is.Pos.Filename, Line: is.Pos.Line, Column: is.Pos.Column})
@@ -66,7 +68,7 @@ func (c *comparison) findUnedited(updates *updateCommands) []uneditedCode {
 
 // lastUpdate returns the command in the last of the lines about old findings, and the
 // module that it is for. The order is that of writeText.
-func (c *comparison) lastUpdate() (module, command string) {
+func (c *comparison) lastUpdate() (module string, command escape.Command) {
 	if n := len(c.unrecorded); n > 0 {
 		return c.unrecorded[n-1].module, c.unrecorded[n-1].command
 	}
@@ -76,7 +78,7 @@ func (c *comparison) lastUpdate() (module, command string) {
 	if n := len(c.raisedGo); n > 0 {
 		return c.raisedGo[n-1].module, c.raisedGo[n-1].command
 	}
-	return "", ""
+	return "", escape.Command{}
 }
 
 // withoutIgnored takes out the findings in hand-written files that git ignores, of which
@@ -123,9 +125,9 @@ func writeUnedited(w io.Writer, unedited []uneditedCode, rel func(string) string
 		if n == 1 {
 			are, them, findings = "is", "it", "an existing finding"
 		}
-		how := fmt.Sprintf("to accept %s as %s instead, run this and commit the files that it changes: %s", them, findings, escape.Text(u.Command))
+		how := fmt.Sprintf("to accept %s as %s instead, run this and commit the files that it changes: %s", them, findings, u.command)
 		switch {
-		case u.Command == "":
+		case u.command.IsZero():
 			how = baseline.RecordsWhenSame(them)
 		case u.named:
 			how = "the same command records " + them + " too"

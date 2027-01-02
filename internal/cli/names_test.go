@@ -97,3 +97,20 @@ func TestQuotedNamesKeepOneLine(t *testing.T) {
 		t.Errorf("run: exit %d, want %q\n%q%s", code, want, stdout.String(), stderr.String())
 	}
 }
+
+// A command that golyze prints can name a directory of the repository.
+func TestPrintedCommandsEscapeNames(t *testing.T) {
+	const dir, shown = "a\x1b[2J", `(cd 'a\x1b[2J' && golyze `
+	initGit(t, map[string]string{dir + "/go.mod": goMod, dir + "/a.go": "package m\n"})
+	wantInit(t, 0, `Wrote .golyze.yaml, which applies to 1 module: a\x1b[2J.`+"\nTo see what the code breaks, run:\n  "+shown+"run)\n")
+	put(t, map[string]string{
+		"go.work":      "go 1.27\n\nuse \"./" + dir + "\"\n",
+		".golyze.yaml": "rules:\n  modernize/any: error\n",
+		dir + "/.golyze/baseline/modernize/any.yaml": "\".:F@a.go\": 1\n",
+	})
+	commitAll(t)
+	want := "1 recorded finding is gone; run: " + shown + "baseline update)\n"
+	if code, stdout, stderr := run("run", "work"); code != 0 || !strings.Contains(stdout, want) {
+		t.Errorf("exit %d, want %q in\n%q%q", code, want, stdout, stderr)
+	}
+}
