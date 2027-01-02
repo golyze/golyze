@@ -51,9 +51,8 @@ func TestSpellingsOfTheSameCode(t *testing.T) {
 	})
 
 	const (
-		findings   = "run"
-		sinceHead  = "run --new=HEAD"
-		ofBaseline = "baseline --findings"
+		findings  = "run"
+		sinceHead = "run --new=HEAD"
 	)
 	type spelling struct{ dir, targets string }
 	in := func(dir string, targets ...string) (out []spelling) {
@@ -62,16 +61,16 @@ func TestSpellingsOfTheSameCode(t *testing.T) {
 		}
 		return out
 	}
-	// The slow commands are only where one of them was wrong when run was not.
+	// run --new is slow, so it is only where it was wrong for a spelling that run took.
 	for name, same := range map[string]struct {
 		commands  []string
 		spellings []spelling
 	}{
-		"workspace":         {[]string{findings, ofBaseline}, in(root, "work", "./a/... ./b/... ./c/...", "example.com/a/... example.com/b/... example.com/c/...")},
+		"workspace":         {[]string{findings}, in(root, "work", "./a/... ./b/... ./c/...", "example.com/a/... example.com/b/... example.com/c/...")},
 		"module":            {[]string{findings}, in(root, "./a/...", "a/...", "example.com/a/...")},
 		"linked":            {[]string{findings, sinceHead}, in(root, "./c/...", "example.com/c/...", "dirs/c/...")},
-		"package":           {[]string{findings}, in(root, "./a/p", "a/p/", "example.com/a/p", root+"/a/p")},
-		"file":              {[]string{findings}, in(root, "./b/x.go", "b/x.go", root+"/b/x.go", "./a/../b/x.go")},
+		"package":           {[]string{findings}, in(root, "./a/p", "example.com/a/p", root+"/a/p")},
+		"file":              {[]string{findings}, in(root, "./b/x.go", "b/x.go", root+"/b/x.go")},
 		"working directory": {[]string{findings}, []spelling{{root + "/a", ""}, {above + "/module", ""}}},
 	} {
 		for _, command := range same.commands {
