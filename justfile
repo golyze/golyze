@@ -1,6 +1,11 @@
 default:
     @just --list
 
+# For the recipes that run tests. The collector took a fifth of their CPU time, much of it
+# in go commands that end before they need the memory. A golyze for which these are set
+# does not limit its memory itself, so the tests of that unset them.
+collect_less := 'export GOGC="${GOGC:-400}" GOMEMLIMIT="${GOMEMLIMIT:-4GiB}"'
+
 # Run every check CI runs, but test-neovim, which needs a Neovim.
 check: format-check lint test lint-actions
 
@@ -93,6 +98,7 @@ test *args: (test-others args) (test-release args) (test-cli args)
 test-others *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    {{ collect_less }}
     packages=$(go list ./... | grep -vE '/internal/cli$')
     if [ -n "${LEAVE_OUT:-}" ]; then packages=$(grep -vE "$LEAVE_OUT" <<< "$packages"); fi
     engine= failed=0
@@ -123,10 +129,12 @@ test-docs *args:
 test-cli *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    {{ collect_less }}
     dir=$(mktemp -d)
     trap 'rm -r "$dir"' EXIT
-    # Or every process would link the golyze that its tests with Go rules run.
-    go build -o "$dir/golyze" ./cmd/golyze
+    # Or every process would link the golyze that its tests with Go rules run. That one
+    # builds itself without cgo on Linux, and with what this compiles only if it is the same.
+    CGO_ENABLED=0 go build -o "$dir/golyze" ./cmd/golyze
     # They wait for git and go most of the time, so four would leave cores idle.
     PROCESSES=8 GOLYZE_TEST_GOLYZE="$dir/golyze" just spread ./internal/cli {{ args }}
 
@@ -205,6 +213,7 @@ cache-trace *args:
 test-race *args:
     #!/usr/bin/env bash
     set -euo pipefail
+    {{ collect_less }}
     failed=0
     for package in load check driver engine; do
         just spread "./internal/$package" -race {{ args }} || failed=1
