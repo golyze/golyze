@@ -59,11 +59,20 @@ func runInit(inv invocation) int {
 		return fail(err)
 	}
 	if err := place.write(); err != nil {
-		return fail(fmt.Errorf("%w; nothing was written", err))
+		code := fail(fmt.Errorf("%w; nothing was written", err))
+		// The setup that the first golyze init started needs them still.
+		if errors.Is(err, errInitialized) && len(place.modules) > 0 {
+			place.report(inv.stdout, "")
+		}
+		return code
 	}
-	place.report(inv.stdout)
+	place.report(inv.stdout, "Wrote ")
+	fmt.Fprint(inv.stdout, initSkills)
 	return 0
 }
+
+// errInitialized is the error of write where golyze init has nothing left to write.
+var errInitialized = errors.New("already exists, and golyze init overwrites nothing")
 
 // initPlace is what golyze init sets up.
 type initPlace struct {
@@ -224,7 +233,7 @@ func workingTree(dir string) (string, bool) {
 func (p initPlace) write() error {
 	rel, cfg := shownFrom(p.dir), p.config()
 	if config.Exists(cfg) {
-		return fmt.Errorf("%s already exists, and golyze init overwrites nothing", rel(cfg))
+		return fmt.Errorf("%s %w", rel(cfg), errInitialized)
 	}
 	repo, ok := workingTree(p.top)
 	if !ok {
@@ -256,9 +265,14 @@ func (p initPlace) write() error {
 // repository can have more than a hundred.
 const mostCommands = 3
 
-// report says what the new file applies to, and what is left to do.
-func (p initPlace) report(w io.Writer) {
-	fmt.Fprintf(w, "Wrote %s, which applies to %s.\n", shownFrom(p.dir)(p.config()), p.describe())
+// report says what the file applies to, and the commands for it. wrote comes before its
+// name.
+func (p initPlace) report(w io.Writer, wrote string) {
+	which := ""
+	if wrote != "" {
+		which = ", which"
+	}
+	fmt.Fprintf(w, "%s%s%s applies to %s.\n", wrote, shownFrom(p.dir)(p.config()), which, p.describe())
 	p.writeIgnored(w)
 	commands := p.commands()
 	shown := commands[:min(len(commands), mostCommands)]
@@ -289,7 +303,6 @@ func (p initPlace) report(w io.Writer) {
 		when = "commit the code to Git and "
 	}
 	write("To record what you do not fix now, "+when+"run", baseline.UpdateCommand())
-	fmt.Fprint(w, initSkills)
 }
 
 // describe names all modules that the file applies to: the commands are only for the

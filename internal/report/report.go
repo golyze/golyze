@@ -146,6 +146,10 @@ func ShowsIn(filename string) bool {
 	return strings.HasSuffix(filename, ".go") || IsAssembly(filename) || filepath.Base(filename) == "go.mod"
 }
 
+// CanIgnore reports whether a //golyze:ignore in a file can suppress an issue there, of
+// the files that ShowsIn has.
+func CanIgnore(filename string) bool { return strings.HasSuffix(filename, ".go") }
+
 // IsAssembly reports whether a file is Go assembly, where asmdecl and
 // framepointer report. The .S and .sx files of a cgo package are C's.
 func IsAssembly(filename string) bool { return strings.HasSuffix(filename, ".s") }
