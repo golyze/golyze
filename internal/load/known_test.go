@@ -23,6 +23,9 @@ func sameWithKnown(t *testing.T, o Options, env map[string]string, before *Graph
 	t.Helper()
 	want := listWith(t, o, env)
 	o.Known = before.Known(edited)
+	if o.Known.goVersion != env["GOVERSION"] {
+		t.Fatalf("the known packages are of Go %q, and not used", o.Known.goVersion)
+	}
 	got := listWith(t, o, env)
 	if len(got) != len(want) {
 		t.Fatalf("%d packages with %d known, want %d", len(got), len(o.Known.packages), len(want))

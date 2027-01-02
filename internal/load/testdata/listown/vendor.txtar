@@ -1,5 +1,5 @@
 Vendor mode: auto-enabled, modules.txt with explicit modules and go
-versions, a replaced vendored module (mod_vendor_auto,
+versions, one without, a replaced vendored module (mod_vendor_auto,
 mod_vendor_goversion, mod_vendor_replace).
 want: same
 -- go.mod --
@@ -10,6 +10,7 @@ go 1.22
 require (
 	example.com/vv v1.0.0
 	example.com/r v1.0.0
+	example.com/old v1.0.0
 )
 
 replace example.com/r => ./local/r
@@ -17,6 +18,7 @@ replace example.com/r => ./local/r
 package m
 
 import (
+	_ "example.com/old"
 	_ "example.com/r"
 	_ "example.com/vv/pkg"
 )
@@ -27,6 +29,9 @@ go 1.20
 -- local/r/r.go --
 package r
 -- vendor/modules.txt --
+# example.com/old v1.0.0
+## explicit
+example.com/old
 # example.com/r v1.0.0 => ./local/r
 ## explicit; go 1.20
 example.com/r
@@ -34,6 +39,8 @@ example.com/r
 ## explicit; go 1.18
 example.com/vv/pkg
 # example.com/r => ./local/r
+-- vendor/example.com/old/old.go --
+package old
 -- vendor/example.com/vv/pkg/p.go --
 package pkg
 -- vendor/example.com/r/r.go --

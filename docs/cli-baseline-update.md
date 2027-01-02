@@ -102,7 +102,7 @@ A finding is in new code when the code before the change did not have it, and th
 - **After a finding was pushed to the default branch**, it is old, and the command records it: golyze cannot tell it from one that an upgrade found. `golyze run` fails until then, and the diff shows the higher number.
 - **Running it again** changes nothing.
 
-It exits with 2 and writes nothing for wrong usage or configuration, a baseline that it cannot read or that changed in the meantime, and code that it could not analyze.
+It exits with 2 and writes nothing for wrong usage or configuration, a baseline that it cannot read, that a sparse checkout leaves out of the working tree, or that changed in the meantime, and code that it could not analyze.
 
 ## Packages that did not type-check
 
