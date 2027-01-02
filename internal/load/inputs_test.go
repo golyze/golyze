@@ -24,6 +24,7 @@ func TestReadModuleInputs(t *testing.T) {
 		"w/m/sub/sub.go": "package sub\n",
 		"w/n/go.mod":     "module example.com/n\n\ngo 1.27\n",
 		"w/go.work":      "go 1.27\n\nuse (\n\t./m\n\t./n\n)\n\nreplace example.com/d => ../d\n",
+		"w/n/over.json":  `{"Replace": {"n.go": "", "other.mod": "../text"}}`,
 	} {
 		path := at(name)[0]
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -70,6 +71,14 @@ func TestReadModuleInputs(t *testing.T) {
 			modules: []LocalModule{mod("example.com/m", "w/m", true), mod("example.com/other", "w/m/other", false)},
 			files:   at("w/m/go.mod", "w/m/go.sum", "w/m/vendor/modules.txt", "w/m/other.mod", "w/m/other.sum", "w/m/other/go.mod"),
 			absent:  at("w/m/vendor"),
+		},
+		{
+			name: "-overlay", dir: "w/n",
+			environ: map[string]string{"GOWORK": "off"},
+			env:     map[string]string{"GOMOD": "w/n/go.mod", "GOWORK": "off", "GOFLAGS": "-overlay=over.json"},
+			modules: []LocalModule{mod("example.com/n", "w/n", true)},
+			files:   at("w/n/over.json", "w/text", "w/n/go.mod", "w/n/go.sum", "w/n/vendor/modules.txt"),
+			absent:  at("w/n/vendor"),
 		},
 		{
 			name: "no module", dir: "w",
