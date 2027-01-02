@@ -125,7 +125,7 @@ golyze parses and type-checks code with the Go that it was built with, which can
 - the `go` line of a module of the run, or the build constraint of one of its files, asks for a later release than golyze was built with;
 - the installed Go is of a later release, and a package of its standard library that the run needs does not parse or type-check. Much of a newer standard library can still be read, so a module with the `toolchain` line of a newer release is linted as long as nothing it imports is out of reach.
 
-Install a golyze built with that Go, or build golyze with it. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them outside your module, where its `go` and `toolchain` lines do not count. So the message says to set the `go` line in the `go.mod` of the rules, which has golyze build them again with that Go.
+Install a golyze built with that Go, or build golyze with it. When the go command cannot get the Go of the `go` line, as with `GOTOOLCHAIN=local`, the message also has the error of the go command, and you need that Go too. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them outside your module, where its `go` and `toolchain` lines do not count. So the message says to set the `go` line in the `go.mod` of the rules, which has golyze build them again with that Go.
 
 ## Cache
 
