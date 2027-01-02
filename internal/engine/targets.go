@@ -342,17 +342,20 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 		msgs = append(msgs, named[i]+" matches no packages: build constraints exclude all of its Go files")
 		unmatched = append(unmatched, p)
 	}
+	var refused []string
 	// go lists a target it cannot find as a package with an error and no
 	// files, under the pattern itself.
 	for _, p := range g.Packages {
 		if !p.Target || len(p.Errors) == 0 || len(p.Sources)+len(p.Ignored)+len(p.OtherFiles) > 0 {
 			continue
 		}
+		asPattern := false
 		for _, pat := range patterns {
 			// go lists it in JSON, with U+FFFD for each byte that is not UTF-8.
 			if path.Clean(p.ID) != path.Clean(string([]rune(pat))) {
 				continue
 			}
+			asPattern = true
 			// go adds such a package also for a wildcard that matched
 			// others, when it could not read or name a directory.
 			if severalPackages(pat) {
@@ -374,6 +377,17 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 			msgs = append(msgs, t.noPackages(o, g, pat, strings.Join(p.Errors, "; ")))
 			unmatched = append(unmatched, pat)
 		}
+		// go has no directory for a package of the module whose import path it does not
+		// allow. The run names those that are malformed (see unimportable).
+		if asPattern || p.Dir != "" || module.CheckImportPath(p.ID) != nil {
+			continue
+		}
+		if inMain := func(m load.LocalModule) bool { return m.Main && strings.HasPrefix(p.ID, m.Path+"/") }; slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, inMain) {
+			refused = append(refused, p.ID+": "+strings.Join(p.Errors, "; "))
+		}
+	}
+	if len(refused) > 0 {
+		return errors.New("go list: " + strings.Join(refused, "\n"))
 	}
 	if len(msgs) == 0 {
 		return nil
@@ -594,13 +608,18 @@ func (t *targets) report(p *load.Package, found outcome) outcome {
 		return found
 	}
 	named := found
-	named.Issues, named.Uses, named.Foreign = nil, nil, nil
+	named.Issues, named.Suppressed, named.Uses, named.Foreign = nil, nil, nil, nil
 	for _, i := range found.Issues {
 		if i.Linter == "typecheck" || t.isNamed(i.Pos.Filename) {
 			if fix := i.Fix(); fix != nil && slices.ContainsFunc(fix.Edits, func(e report.Edit) bool { return !t.isNamed(e.File) }) {
 				i.LeaveOutFix(notNamed)
 			}
 			named.Issues = append(named.Issues, i)
+		}
+	}
+	for _, i := range found.Suppressed {
+		if t.isNamed(i.Pos.Filename) {
+			named.Suppressed = append(named.Suppressed, i)
 		}
 	}
 	for _, u := range found.Uses {

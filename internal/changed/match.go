@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -48,6 +49,13 @@ import (
 // comment, as in NewSuppressions: its message follows the findings under it. One that
 // is left after these steps goes through pairEdited.
 //
+// Suppressed findings, which now and before have too, take part and are in neither result.
+// An old finding that got a //golyze:ignore comment is still there, so it stands for no
+// other one. In each step, one that a comment covers on both sides, or on neither, comes
+// first. When the change took out the comment of a finding, that one is added unless an
+// old finding is left that golyze reported: in a second round, such findings go through
+// the steps again, with only those.
+//
 // When the change lacks commits of the reference, none of these steps takes a finding in
 // code that only they wrote for one in code that the change wrote; see
 // divergence.standsFor.
@@ -67,7 +75,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 		if ok && diff.hidden(tree.repo, name) {
 			continue
 		}
-		olds = append(olds, &finding{rule: is.Rule, message: message(edits.paths.message(is.Text)), decl: declIn(name, is.Place), in: is.Place.Decl, file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		olds = append(olds, &finding{rule: is.Rule, message: message(edits.paths.message(is.Text)), decl: declIn(name, is.Place), in: is.Place.Decl, file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line, suppressed: is.Suppressed, code: !report.AboutGolyze(is.Linter, is.Rule)})
 		if ok {
 			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.oldText(text(name, data)) }
 		}
@@ -79,7 +87,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
 	for _, is := range now {
-		f := &finding{rule: is.Rule, message: message(resolved(is.Text)), in: is.Place.Decl, path: is.Pos.Filename, pathLine: is.Pos.Line, edited: edits.text}
+		f := &finding{rule: is.Rule, message: message(resolved(is.Text)), in: is.Place.Decl, path: is.Pos.Filename, pathLine: is.Pos.Line, edited: edits.text, suppressed: is.Suppressed, code: !report.AboutGolyze(is.Linter, is.Rule)}
 		if name, ok := tree.repo.Rel(is.Pos.Filename); ok {
 			f.file, f.line = diff.Old(name), diff.OldLine(name, is.Pos.Line)
 			if is.Place.Decl != "" {
@@ -92,16 +100,31 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 		texts.foreign(f, is)
 		news = append(news, f)
 	}
-	pair(news, olds, texts, diff.apart)
-	texts.pairEdited(news, olds, diff.apart)
-	texts.pairRenamed(news, olds, edits.names, diff.apart)
+	match := func(news, olds []*finding) {
+		pair(news, olds, texts, diff.apart)
+		texts.pairEdited(news, olds, diff.apart)
+		texts.pairRenamed(news, olds, edits.names, diff.apart)
+	}
+	match(news, olds)
+	var uncovered []*finding
+	for _, f := range news {
+		if f.was != nil && f.was.suppressed && !f.suppressed {
+			f.matched, f.was = false, nil
+			uncovered = append(uncovered, f)
+		}
+	}
+	if len(uncovered) > 0 {
+		match(uncovered, slices.DeleteFunc(slices.Clone(olds), func(f *finding) bool { return f.suppressed }))
+	}
 	if err := diff.apart.failed(); err != nil {
 		return nil, nil, err
 	}
 	for i, f := range news {
-		if f.matched {
+		switch {
+		case f.suppressed:
+		case f.matched:
 			existing = append(existing, now[i])
-		} else {
+		default:
 			added = append(added, now[i])
 		}
 	}
@@ -198,16 +221,24 @@ func pair(news, olds []*finding, texts lineTexts, apart *divergence) {
 	}
 }
 
-// takeOne marks f and the first of the old ones that can stand for it, and returns the rest.
+// takeOne marks f and the first of the old ones that can stand for it, and returns the
+// rest. One that is suppressed as f is comes first.
 func (f *finding) takeOne(olds []*finding, apart *divergence) []*finding {
-	for i, old := range olds {
-		if apart.standsFor(old, f) {
-			f.matched, old.matched = true, true
-			copy(olds[1:], olds[:i])
-			return olds[1:]
+	for _, suppressed := range []bool{f.suppressed, !f.suppressed} {
+		for i, old := range olds {
+			if old.suppressed == suppressed && apart.standsFor(old, f) {
+				f.take(old)
+				copy(olds[1:], olds[:i])
+				return olds[1:]
+			}
 		}
 	}
 	return olds
+}
+
+func (f *finding) take(old *finding) {
+	f.matched, old.matched = true, true
+	f.was = old
 }
 
 // finding is an issue placed where it is, or would be, at the reference.
@@ -222,8 +253,11 @@ type finding struct {
 	pathLine      int
 	edited        func(data []byte) []byte // what path is read as, if not nil
 	matched       bool
-	moved         bool // decl was renamed or moved
-	kept          bool // of the reference: a file that was not checked has its code
+	was           *finding // what stands for it, of one in the working tree
+	moved         bool     // decl was renamed or moved
+	kept          bool     // of the reference: a file that was not checked has its code
+	suppressed    bool     // a //golyze:ignore comment covers it
+	code          bool     // it is about code, and not about a comment
 	// Of a suppression comment: see commentAt.
 	alone, wholeFile bool
 }
@@ -290,7 +324,7 @@ func (t lineTexts) pairEdited(news, olds []*finding, apart *divergence) {
 		k, c, _ := find(f)
 		for _, old := range left[k] {
 			if !old.matched && c.Within(old.comment.ForeignComment) && apart.standsFor(old.finding, f) {
-				f.matched, old.matched = true, true
+				f.take(old.finding)
 				break
 			}
 		}
@@ -363,9 +397,13 @@ func withoutNumbers(message string) string { return number.ReplaceAllString(mess
 type lineTexts map[string][][]byte
 
 // of returns the text of a finding's line without the space around it, and of
-// the line below a comment that stands alone.
+// the line below a comment that stands alone. Of a finding about code, it leaves out a
+// //golyze:ignore comment behind the code, which can have come or gone with the change.
 func (t lineTexts) of(f *finding) string {
 	text := string(bytes.TrimSpace(t.line(f)))
+	if at := strings.Index(text, suppress.Prefix); f.code && at > 0 {
+		text = strings.TrimSpace(text[:at])
+	}
 	if f.alone {
 		text += "\n" + string(t.below(f))
 	}

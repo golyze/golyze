@@ -58,7 +58,7 @@ func (r *Repo) BroughtBack(ref Reference, edits *Edits, sought []Sought) (found 
 	if err != nil {
 		return nil, false
 	}
-	blobs, err := r.blobs()
+	blobs, err := r.blobs(noFetch...)
 	if err != nil {
 		return nil, false
 	}
@@ -190,8 +190,8 @@ type blobs struct {
 	missing bool // a text that the clone lacks was asked for
 }
 
-func (r *Repo) blobs() (*blobs, error) {
-	cmd := r.command(call{env: noFetch}, "cat-file", "--batch")
+func (r *Repo) blobs(env ...string) (*blobs, error) {
+	cmd := r.command(call{env: env}, "cat-file", "--batch")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

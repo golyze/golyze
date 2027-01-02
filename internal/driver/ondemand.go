@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -28,7 +29,7 @@ type onDemand struct {
 	// types returns the types of a package, which it checks when the run went without.
 	types func(*load.Package) *types.Package
 	// wholePackage runs a on the bodies of a package that printf's facts can be from.
-	wholePackage func(a *analysis.Analyzer, on *node) map[objKey]analysis.Fact
+	wholePackage func(a *analysis.Analyzer, on *node) map[place]analysis.Fact
 	// checkAgain returns a node of on's package whose types are from its source.
 	checkAgain func(on *node) *node
 }
@@ -53,7 +54,7 @@ type asked struct {
 	done    map[askKey]*answer
 	// whole has printf's facts from all of the package, and params the functions by
 	// their parameters.
-	whole  func() map[objKey]analysis.Fact
+	whole  func() map[place]analysis.Fact
 	params map[*types.Var]*types.Func
 
 	callsOnce sync.Once
@@ -61,6 +62,23 @@ type asked struct {
 
 	keptOnce sync.Once
 	answers  *answers
+}
+
+// place is where an object is declared, which is the same in each check of a package. An
+// object path is not enough: a variable that is not exported has none, and an exported
+// function that calls it is a wrapper when it is. The file has no directory, because the
+// bundled types of the standard library name that of the machine that made them.
+type place struct {
+	file   string
+	offset int
+}
+
+func placeOf(fset *token.FileSet, obj types.Object) (place, bool) {
+	f := fset.File(obj.Pos())
+	if f == nil {
+		return place{}, false
+	}
+	return place{filepath.Base(f.Name()), f.Offset(obj.Pos())}, true
 }
 
 // sourceFile is a file, with what its imports say about the functions in it.
@@ -164,7 +182,7 @@ func (q *asking) fact(from *askKey, a *analysis.Analyzer, on *node, obj types.Ob
 		return nil, false // it is about the package
 	}
 	if factType(a) == printfFact && onlyPackageTells(obj) {
-		return q.d.packageFact(a, on, obj, want)
+		return q.d.packageFact(a, on, obj)
 	}
 	fn, ok := obj.(*types.Func)
 	if v, isVar := obj.(*types.Var); isVar && factType(a) == evenFact {
@@ -482,16 +500,20 @@ func onlyPackageTells(obj types.Object) bool {
 }
 
 // packageFact answers from an analysis of all of the package that such a reason can be in.
-func (d *onDemand) packageFact(a *analysis.Analyzer, on *node, obj types.Object, want analysis.Fact) (analysis.Fact, bool) {
+func (d *onDemand) packageFact(a *analysis.Analyzer, on *node, obj types.Object) (analysis.Fact, bool) {
 	st := on.askedOf()
 	st.mu.Lock()
 	if st.whole == nil {
-		st.whole = sync.OnceValue(func() map[objKey]analysis.Fact {
+		st.whole = sync.OnceValue(func() map[place]analysis.Fact {
 			return d.wholePackage(a, on)
 		})
 	}
 	st.mu.Unlock()
-	f, ok := st.whole()[objKey{obj, reflect.TypeOf(want)}]
+	at, ok := placeOf(d.o.Fset, obj)
+	if !ok {
+		return nil, false
+	}
+	f, ok := st.whole()[at]
 	return f, ok
 }
 

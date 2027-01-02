@@ -17,6 +17,8 @@ import (
 type outcome struct {
 	Standing standing
 	Issues   []report.Issue // after the filters for the package
+	// Suppressed are those that a //golyze:ignore comment covers.
+	Suppressed []report.Issue
 	// Uses are what the suppressions were found to cover, and Foreign the
 	// comments of other tools to report.
 	Uses    []ruleUse

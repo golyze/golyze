@@ -213,9 +213,24 @@ func (e *edited) report(found outcome) outcome {
 		return found
 	}
 	found.TestMain.Filename = e.original(found.TestMain.Filename)
-	found.Issues, found.Uses, found.Foreign = slices.Clone(found.Issues), slices.Clone(found.Uses), slices.Clone(found.Foreign)
-	for i := range found.Issues {
-		is := &found.Issues[i]
+	found.Issues, found.Suppressed = e.issues(found.Issues), e.issues(found.Suppressed)
+	found.Uses, found.Foreign = slices.Clone(found.Uses), slices.Clone(found.Foreign)
+	for i := range found.Uses {
+		u := &found.Uses[i]
+		u.Pos.Filename, u.Place.Dir = e.original(u.Pos.Filename), e.original(u.Place.Dir)
+	}
+	for i := range found.Foreign {
+		c := &found.Foreign[i]
+		c.Pos.Filename, c.Place.Dir = e.original(c.Pos.Filename), e.original(c.Place.Dir)
+	}
+	return found
+}
+
+// issues returns a copy of issues that names the originals.
+func (e *edited) issues(issues []report.Issue) []report.Issue {
+	out := slices.Clone(issues)
+	for i := range out {
+		is := &out[i]
 		is.Pos.Filename, is.Source.Filename, is.Place.Dir = e.original(is.Pos.Filename), e.original(is.Source.Filename), e.original(is.Place.Dir)
 		is.Text = strings.ReplaceAll(is.Text, e.root, "")
 		if f := is.Fix(); f != nil {
@@ -226,15 +241,7 @@ func (e *edited) report(found outcome) outcome {
 			is.SetFix(fix)
 		}
 	}
-	for i := range found.Uses {
-		u := &found.Uses[i]
-		u.Pos.Filename, u.Place.Dir = e.original(u.Pos.Filename), e.original(u.Place.Dir)
-	}
-	for i := range found.Foreign {
-		c := &found.Foreign[i]
-		c.Pos.Filename, c.Place.Dir = e.original(c.Pos.Filename), e.original(c.Place.Dir)
-	}
-	return found
+	return out
 }
 
 // originals is original for a list of names, which it changes.

@@ -459,9 +459,10 @@ func (r *changedRun) lintThen() (*comparing, error) {
 	return p, nil
 }
 
-// pair divides the findings now by whether before has them.
+// pair divides the findings now by whether before has them. before has to have the
+// suppressed ones too, or those of now would stand for others.
 func (p *comparing) pair(now, before []report.Issue) (added, existing []report.Issue, err error) {
-	return changed.Match(p.diff, p.c.edits, p.tree, now, before, p.c.unchecked, p.text)
+	return changed.Match(p.diff, p.c.edits, p.tree, slices.Concat(now, p.now.Suppressed), before, p.c.unchecked, p.text)
 }
 
 // toShow returns those of the findings that the targets and rules cover.
