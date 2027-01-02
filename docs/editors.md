@@ -27,7 +27,7 @@ The findings are diagnostics of Neovim with the source `golyze`.
 
 ### Trust a repository
 
-Checking a module can run code of its repository: its [Go rules](custom-rules.md#analyzers), and the C compiler for packages that use cgo. So golyze checks only the modules in the directories that `trusted` names.
+Checking a module can run code of its repository: its [Go rules](custom-rules.md#analyzers), and the C compiler for packages that use cgo, also for those that it [imports from elsewhere](cli-lsp.md). So golyze checks only the modules in the directories that `trusted` names.
 
 To trust one repository and only that one, name its root directory. Everything below a named directory is trusted too, so never name the directory that you clone everything into, such as `~/src`. The Go rules of a `.golyze.yaml` above a trusted directory run too, when it applies there. To trust another repository, add its directory to the list, and restart Neovim.
 
@@ -130,7 +130,7 @@ The README of the extension says what it [requires](https://github.com/golyze/go
 
 Open the root of the module, the directory with its `go.mod`, or a directory above it. golyze checks only modules whose root is in a folder that you have opened. When you open a folder below a `go.mod` that a `.golyze.yaml` applies to, the extension offers to open the root. Open the modules of one `go.work` as one folder, the directory of the `go.work`: when they are [separate folders](https://github.com/golyze/golyze-vscode#several-folders), a finding that depends on a change in another module is updated only after you save that change.
 
-The extension starts golyze only in a [trusted workspace](https://code.visualstudio.com/docs/editor/workspace-trust). Trusting the workspace lets golyze run code of the repository: its [Go rules](custom-rules.md#analyzers), also those of a `.golyze.yaml` above the folder that applies there, and the C compiler for packages that use cgo. The settings in the repository can also name the program to run as golyze, with `golyze.path`. So trust only a repository whose code you would run.
+The extension starts golyze only in a [trusted workspace](https://code.visualstudio.com/docs/editor/workspace-trust). Trusting the workspace lets golyze run code of the repository: its [Go rules](custom-rules.md#analyzers), also those of a `.golyze.yaml` above the folder that applies there, and the C compiler for packages that use cgo, also for those that it [imports from elsewhere](cli-lsp.md). The settings in the repository can also name the program to run as golyze, with `golyze.path`. So trust only a repository whose code you would run.
 
 ### Save with the fixes
 

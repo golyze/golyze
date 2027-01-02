@@ -11,7 +11,7 @@
 The paths are absolute, and a symbolic link counts as the directory that it leads to. In a module that is not trusted, golyze starts no process, and says once how to trust it when a `.golyze.yaml` applies.
 
 > [!WARNING]
-> Name the repositories that you trust, and not the directory that you clone everything into. Checking a module, and making a fix in it, can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `.golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo.
+> Name the repositories that you trust, and not the directory that you clone everything into. Checking a module, and making a fix in it, can run code: the [Go rules](custom-rules.md#analyzers) of the repository, also those of a `.golyze.yaml` above the trusted directory, and the C compiler for packages that use cgo. That includes the packages that the module imports, wherever they lie: in the module cache, in a directory that `replace` names, or behind a symbolic link that leads out of the trusted directory.
 
 **When it checks.** golyze checks the whole module that a file is in, as `golyze run` does in the root of the module. A new check ends the one that runs. It starts:
 
