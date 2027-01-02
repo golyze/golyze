@@ -17,7 +17,7 @@ golyze run --fix --diff       # only show what they would change
 | `--max-diagnostics N` | List only this many findings. The default is 0, which lists all |
 | `--config FILE` | Use this configuration for every file instead of the `.golyze.yaml` [nearest to each](configuration.md#several-configurations) |
 | `--no-cache` | Neither read nor write results in the [cache](cli.md#cache) |
-| `-j N` | Parallelism. The default is the number of CPUs |
+| `-j N` | Parallelism. The default is 0, which stands for `GOMAXPROCS` |
 | `-v` | Print the time of each phase to stderr |
 | `--timing` | Print [what each rule costs](#what-each-rule-costs) to stderr. With `-v`, every rule |
 | `--deny-warnings` | Exit with 1 for a finding at the `warning` level too. See [Exit codes](cli.md#exit-codes) |

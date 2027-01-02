@@ -15,7 +15,7 @@ golyze holds back 2 findings of local/errcheck
 options, which only golyze applies: exclude (.golyze.yaml:5)
 ```
 
-It lints the module and lists each finding that a `//golyze:ignore` comment, a level in `overrides`, a glob in `ignores` or a generated file keeps out of `golyze run`, with every reason that it has. With none, it says so, and exits with 0 in both cases.
+It lints the module and lists each finding that a `//golyze:ignore` comment, a level in `overrides`, a glob in `ignores` or a generated file keeps out of `golyze run`, with every reason that it has. With none, it says so, and exits with 0 in both cases. It exits with 2 for a rule that is off for every file or that golyze does not have, a rule about golyze's comments or configuration, wrong usage, and code that cannot be analyzed.
 
 - **Not held back** are findings that `golyze run` reports, that the baseline has or that the rule has at `shadow` everywhere. It only counts them.
 - **Options** that `.golyze.yaml` sets are named with their lines. What an option leaves out, golyze cannot tell. Options that [must be the same in every file](configuration.md#options-per-file) also apply where the rule is off.
