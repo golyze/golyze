@@ -164,6 +164,8 @@ jobs:
           CURRENT_NVIM: v0.13.0
           CURRENT_NVIM_SHA256: c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0
         run: |
+          # Or both would compile golyze at the same time.
+          go test -vet=off -c -o /dev/null ./internal/cli
           archive=nvim-linux-x86_64.tar.gz
           test_with() (
             set -e
