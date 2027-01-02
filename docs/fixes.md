@@ -34,7 +34,7 @@ A rule's fixes are safe or suggestions as a whole. [Which ones are safe](configu
 - **Buffers:** `staticcheck/S1030` proposes `buf.Bytes()` for `[]byte(buf.String())`, which is no copy: it changes with the buffer. golyze offers that fix only for a buffer that the function declares and does not use afterwards. The finding stays.
 - **Advice:** a suggested fix without edits is no fix, and golyze does not print it.
 - **Formatting:** a file that `gofmt` accepts stays so, unless `gofmt` would sort another import under a `//golyze:ignore`. One with `\r\n` at the end of every line counts as accepted when only they are in the way, and keeps them. Other files are not reformatted: a fix that adds or removes blank lines keeps the indentation of the code, but the lines that another fix writes can lack theirs. Added lines end as those around them.
-- **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2. The same goes for a finding from the [cache](cli.md#cache) that is about another text of its file, which can happen when a file was replaced by one with the same size and modification time. Run the command again with `--no-cache` then.
+- **Writing:** each file is replaced as a whole, and only after golyze made sure that it can write all of them and that none changed while it ran. Otherwise it writes none and exits with code 2. The same goes for a finding from the [cache](cli.md#cache) that is about another text of its file, which can happen when a file was replaced by one with the same size and modification time. Run the command again with `--no-cache` then. A golyze that is killed with `SIGKILL` while it writes can leave files named `.golyze-fix-…`, which you can delete. The next fix in that directory removes those that are over an hour old.
 - **Exit codes** are those of `golyze run` for the findings that are left: 0 when everything was fixed.
 
 What was fixed comes before the findings, one line each. The position is the one that the finding had when it was fixed, so earlier fixes in the file can have moved it. A fix that a later one undid is not listed. `--max-diagnostics` limits these lines apart from the findings, and the `json` format lists them in `Fixed`, in the form of `Issues`.
@@ -54,9 +54,9 @@ With `--recorded`, `--fix` and `--fix-suggestions` also fix what the [baseline](
 ```console
 $ golyze run --fix --recorded --rules modernize/any ./api/...
 api/api.go:6:15: fixed: any: interface{} can be replaced by any (modernize/any)
-to take what was fixed out of the record, run: golyze baseline update './api/...'
+to take what was fixed out of the record, run: golyze baseline update --rules modernize/any './api/...'
 golyze: pass: 0 findings in 1 package; only modernize/any
-$ golyze baseline update './api/...'
+$ golyze baseline update --rules modernize/any './api/...'
 modernize/any: 1 fewer
 golyze: pass: the record matches the code
 ```

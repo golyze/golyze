@@ -263,6 +263,48 @@ func TestRunNewCountsWhatGolyzeRunReportsSinceTheChange(t *testing.T) {
 	}
 }
 
+// A directory that gets a go.mod of its own leaves its findings in the record of the module
+// above, which no run in the new module lints or reads.
+func TestRunNewInADirectoryThatBecameAModule(t *testing.T) {
+	const update = "golyze baseline update"
+	for name, tc := range map[string]struct {
+		more   map[string]string // of the change, from the root
+		record bool
+		want   string
+	}{
+		"recorded":          {record: true, want: uncovered + inOld("1 finding", "govet/assign 1", update)},
+		"beside a new rule": {record: true, more: map[string]string{".golyze.yaml": assignRule + "  modernize/any: error\n"}, want: checksMore + inOld("1 finding", "modernize/any 1", update) + uncovered + inOld("1 finding", "govet/assign 1", update)},
+		"not recorded":      {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repository(t, map[string]string{
+				"go.mod": withGo("1.27"), ".golyze.yaml": assignRule,
+				"m.go": "package m\n" + selfIn("F"), "sub/s.go": "package sub\n" + selfIn("G") + anyIn("H"),
+			})
+			if tc.record {
+				recordAll(t)
+			}
+			put(t, map[string]string{"sub/go.mod": "module example.com/m/sub\n\ngo 1.27\n"})
+			put(t, tc.more)
+			t.Chdir("sub")
+			code, stdout, stderr := run("run", "--new=HEAD")
+			if code != 0 || !strings.HasPrefix(stdout, tc.want) || tc.want == "" && strings.Contains(stdout, "before this change") {
+				t.Fatalf("exit %d\n%s%swant\n%s", code, stdout, stderr, tc.want)
+			}
+			if tc.want == "" {
+				return
+			}
+			if told, now := toldSince(t, "HEAD"), runErrors(t); told != now {
+				t.Errorf("the lines have %d findings; golyze run fails on %d", told, now)
+			}
+			follow(t, update+" --base=HEAD")
+			if told, now := toldSince(t, "HEAD"), runErrors(t); told != 0 || now != 0 {
+				t.Errorf("after the update, the lines have %d findings; golyze run fails on %d", told, now)
+			}
+		})
+	}
+}
+
 // wantSinceHeadAll compares what golyze run --new=HEAD prints, but for the lines that say
 // what makes golyze check less, and wants it to pass.
 func wantSinceHeadAll(t *testing.T, want string, args ...string) {

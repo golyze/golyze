@@ -2,6 +2,7 @@ package worker
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/golyze/golyze/internal/cache"
 )
 
 // TestTouched changes something between two looks at the content and puts it back.
@@ -255,6 +258,16 @@ exec "$@"
 				info, binary := build(t, cacheDir, dir, "")
 				if info.Once != "" || !bytes.Contains(binary, []byte(settled)) || bytes.Contains(binary, []byte(between)) || bytes.Contains(binary, []byte(more)) {
 					t.Errorf("checkout %d does not have the rules as they are: %s", i, info.Build())
+				}
+			}
+			// The binary of the edit is gone, and each of the others has its key.
+			entries, err := os.ReadDir(cache.Worker.In(cacheDir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if _, err := hex.DecodeString(e.Name()); e.IsDir() && err != nil {
+					t.Errorf("%s is left", e.Name())
 				}
 			}
 		})

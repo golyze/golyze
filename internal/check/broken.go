@@ -81,6 +81,13 @@ func (u *Unit) addBrokenImports(fset *token.FileSet) {
 			}
 			id, _ := importedID(u.Pkg, path)
 			broken, ok := u.broken[id]
+			if ok {
+				// A package without a name, which its syntax error took, has an error
+				// of go/types too, which says neither where it is nor who reports it.
+				u.TypeErrors = slices.DeleteFunc(u.TypeErrors, func(e types.Error) bool {
+					return e.Msg == "could not import "+path+` (invalid package name: "")`
+				})
+			}
 			// go/types has said why already.
 			said := func(e types.Error) bool { return strings.HasPrefix(e.Msg, "could not import "+path+" (") }
 			msg, in := "could not import "+path+" ("+broken.why+")", broken.in

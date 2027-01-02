@@ -32,4 +32,4 @@ Its output has:
 - **The pattern, when Git ignores the file.** Other machines, such as CI, run without it then.
 - **What to tell an agent** that is to propose [the rest of the setup](cli-skill.md), and the commands that [install the skill](cli-skill.md#install-the-skill) by hand.
 
-It overwrites nothing, and writes nothing and exits with 2 where a `.golyze.yaml` applies already, or when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read. [`golyze baseline update`](cli-baseline-update.md) needs a commit to compare with, so commit the code before you record what it breaks.
+It overwrites nothing, and writes nothing and exits with 2 where a `.golyze.yaml` applies already, or when there is a `golyze.yaml`, `golyze.yml` or `.golyze.yml`, which golyze does not read. Where it would write the file and one is there already, it still prints the modules and the commands, for a setup that is not finished. [`golyze baseline update`](cli-baseline-update.md) needs a commit to compare with, so commit the code before you record what it breaks.

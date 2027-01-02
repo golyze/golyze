@@ -65,12 +65,7 @@ func noModuleHere(err error, dir string, flags []string) error {
 	if len(modulesWithCode(dir)) == 0 {
 		return err
 	}
-	return fmt.Errorf("there is no go.mod in %s or above it: for all modules of the workspace, run: %s", dir, runWith(dir, flags).Raw())
-}
-
-// runWith returns a golyze run with these flags and the build of this run.
-func runWith(dir string, flags []string) escape.Command {
-	return buildOfThisRun(dir).Words("golyze", "run").Words(flags...)
+	return fmt.Errorf("there is no go.mod in %s or above it: for all modules of the workspace, run: %s", dir, buildOfThisRun(dir).Words("golyze", "run").Words(flags...).Raw())
 }
 
 // inModulesBelow returns the error for a golyze run in a directory that is in no module
@@ -85,6 +80,11 @@ func inModulesBelow(err error, dir string, flags, targets []string) error {
 	if !failed && !matchesNoneHere(err, dir) || load.ModuleRoot(dir) != "" {
 		return err
 	}
+	return inModulesOf(err, dir, []string{"run"}, flags, targets)
+}
+
+// inModulesOf is inModulesBelow for any command that takes targets, whatever err is.
+func inModulesOf(err error, dir string, command, flags, targets []string) error {
 	if env := load.ReadGoEnv(load.Options{Dir: dir}); env["GOMOD"] != os.DevNull || env["GOWORK"] != "" && env["GOWORK"] != "off" {
 		return err
 	}
@@ -122,7 +122,8 @@ func inModulesBelow(err error, dir string, flags, targets []string) error {
 	}
 	var commands []string
 	for _, m := range modules {
-		commands = append(commands, baseline.CommandAt(dir, m, runWith(dir, flagsFrom(dir, m, flags)).With(sameScope(dir, m, in, nil))).Raw())
+		again := buildOfThisRun(dir).Words("golyze").Words(command...).Words(flagsFrom(dir, m, flags)...)
+		commands = append(commands, baseline.CommandAt(dir, m, again.With(sameScope(dir, m, in, nil))).Raw())
 	}
 	if len(out) > 0 {
 		more = "; in no module: " + escape.Text(strings.Join(out, ", "))
@@ -179,19 +180,7 @@ func buildOfThisRun(dir string) escape.Command {
 	// Not those that load.SettingsFor finds for the files of this build: it leaves out
 	// a tag that only keeps files away, and has the system of a file without anyone
 	// having set it.
-	var out escape.Command
-	env := os.Environ()
-	now := load.ReadGoEnv(load.Options{Dir: dir})
-	for _, name := range []string{"GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOWORK"} {
-		if os.Getenv(name) == "" {
-			continue
-		}
-		without := slices.DeleteFunc(slices.Clone(env), func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
-		if load.ReadGoEnv(load.Options{Dir: dir, Env: without})[name] != now[name] {
-			out = out.Set(name, now[name])
-		}
-	}
-	return out
+	return setHere(dir, "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOWORK")
 }
 
 // matchesNoneHere reports whether err only says that there is no package in dir and
@@ -216,10 +205,17 @@ func moduleFor(dir string, command ...string) (string, error) {
 	for _, m := range modulesWithCode(dir) {
 		names = append(names, relativeTo(dir)(m))
 	}
+	where := "of the workspace"
+	if len(names) == 0 {
+		where = "below it"
+		for _, m := range notIgnored(dir, engine.NearestModules(dir, most)) {
+			names = append(names, relativeTo(dir)(m))
+		}
+	}
 	if len(names) == 0 {
 		return "", err
 	}
-	return "", fmt.Errorf("%w: run %s in a module of the workspace, such as %s", err, buildOfThisRun(dir).Words("golyze").Words(command...).Raw(), list(names[:min(most, len(names))], "or"))
+	return "", fmt.Errorf("%w: run %s in a module %s, such as %s", err, buildOfThisRun(dir).Words("golyze").Words(command...).Raw(), where, list(names[:min(most, len(names))], "or"))
 }
 
 // outsideWorkspace reports whether a module is below a go.work that does not use it. The

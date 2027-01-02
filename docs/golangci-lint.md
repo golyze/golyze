@@ -93,9 +93,10 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | `linters.enable` | An entry under `rules` for each check |
 | `linters.default` | `standard`, the default: [what golyze checks without a configuration](#what-golyze-checks-without-a-configuration) compares the two. `none`: leave `extends` out, so that only the rules under `rules` run, without golyze's two about suppression comments. Keep it when you take entries from [the list of the default checks](#the-default-checks-of-golangci-lint), which leaves out those that `golyze:recommended` turns on. `all` and `fast`: none; turn on each rule by its ID |
 | `linters.disable` | Each rule of the linter that is on, set to `off`; no entry names a whole linter. [`golyze config show <file>`](cli-config-show.md) lists the rules |
-| `linters.settings` | [`options`](configuration.md#rules) of the rule, or [Go](#settings-with-several-entries) for several entries |
+| `linters.settings` | [`options`](configuration.md#rules) of the rule, or [Go](#settings-with-several-entries) for several entries. For `checks` of staticcheck and `enable` or `enable-all` of govet, see [Settings that choose checks](#settings-that-choose-checks) |
 | `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}`. golangci-lint matches an entry against the path of a file, so one such as `examples$`, as `golangci-lint migrate` writes, excludes no Go file: leave it out. `examples/` is `**/examples/**` |
 | `linters.exclusions.rules` with `path` and `linters` | [`overrides`](configuration.md#options-per-file) that turn the rule `off` |
+| `linters.exclusions.rules` with `path-except` and `linters` | The rule `off` under `rules`, and `overrides` that turn it on for the files that `path-except` matches |
 | `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
 | `linters.exclusions.presets` | None |
 | `linters.exclusions.generated` | `strict`, the default: nothing, golyze skips these [generated files](configuration.md#files) too. `lax`: list in `ignores` the files that only `lax` skips. `disable`: none; golyze does not check a generated Go file |
@@ -103,6 +104,16 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | `run.build-tags` | [`builds`](configuration.md#files) |
 | `issues.new-from-rev`, `issues.new-from-merge-base` | [`golyze run --new`](new-findings.md) |
 | `formatters` | None |
+
+### Settings that choose checks
+
+In golyze, each check of staticcheck and govet is a rule with a level of its own, so no option stands for these settings. [The list of the default checks](#the-default-checks-of-golangci-lint) is right only without them. With them, change it as follows, or golyze passes without the checks that you turned on:
+
+- **`checks` of staticcheck** replaces the default of golangci-lint. With `all` in it, as in `checks: ["all", "-QF1008"]`, add the six that the default leaves out: `staticcheck/ST1000`, `staticcheck/ST1003`, `staticcheck/ST1016`, `staticcheck/ST1020`, `staticcheck/ST1021` and `staticcheck/ST1022`. Then set those that `checks` excludes to `off`, here `staticcheck/QF1008`. Without `all`, golangci-lint runs only the checks that the setting names, such as `SA*`.
+- **`enable-all: true` of govet** adds `govet/atomicalign`, `govet/deepequalerrors`, `govet/fieldalignment`, `govet/findcall`, `govet/httpmux`, `govet/nilness`, `govet/reflectvaluecompare`, `govet/shadow` and `govet/unusedwrite`. It also adds `govet/sortslice`, which `golyze:recommended` has. Set those that `disable` names to `off`.
+- **`enable` of govet** adds the checks that it names to the default.
+
+gocritic has [options for this](#gocritic-as-a-rule).
 
 ### Settings under another name
 
@@ -173,7 +184,7 @@ For another analyzer whose setting is a list, the usage text in `golyze explain`
 
 ### Linters that golyze can run
 
-These are the linters that at least 13 of the 75 repositories turn on, without the default five. modernize is built in, with [a rule for each check](rules.md#modernize), and gocritic needs [some Go](#gocritic-as-a-rule). For the others, run `golyze rule add` with the package:
+These are the linters that at least 13 of the 75 repositories turn on, without the default five. modernize is built in, with [a rule for each check](rules.md#modernize) except `omitzero`, which modernize itself has left out since. `golyze:modern` turns on most of them, and the table there shows which. gocritic needs [some Go](#gocritic-as-a-rule). For the others, run `golyze rule add` with the package:
 
 | Linter | Package |
 |---|---|
@@ -218,7 +229,7 @@ For sqlclosecheck, take `sqlclosecheck.NewDeferOnlyAnalyzer()`, as golangci-lint
 
 ### Defaults that differ
 
-With these settings, golyze reports what golangci-lint does when `.golangci.yml` has no settings for the linter:
+With these settings, golyze reports what golangci-lint does by default. Use them also when `.golangci.yml` has other settings for the linter, since golangci-lint keeps its default for each one that is not there: with `errorlint: { asserts: true }`, it still checks `fmt.Errorf`.
 
 | Linter | Setting | Without it |
 |---|---|---|
@@ -229,7 +240,7 @@ With these settings, golyze reports what golangci-lint does when `.golangci.yml`
 | sloglint | `sloglint.New(&sloglint.Options{NoMixedArguments: true})` in the list `Analyzers` | Misses key-value pairs mixed with attributes |
 | decorder | `options: { disable-dec-num-check: true, disable-dec-order-check: true, disable-init-func-first-check: true }` | Reports the number and order of declarations, which golangci-lint does not check by default |
 
-golangci-lint keeps the three checks of decorder off also when `.golangci.yml` has other settings for it, so leave out only an option that it sets to `false`.
+Change only what `.golangci.yml` sets itself: for decorder, for example, leave out an option that it sets to `false`.
 
 ### Linters that `golyze rule add` cannot add
 
@@ -332,6 +343,7 @@ This rule runs the checks that golangci-lint runs by default: all but those that
 The lists of checks and tags in `.golangci.yml` become these options. Each takes the names of checks and of tags as one string, separated by commas, not as a list:
 
 - **`enabled-checks` and `enabled-tags`** are `enable`. With `disable-all: true`, also put the default checks that you do not want in `disable`.
+- **`enable-all: true`** is `enable: "diagnostic, style, performance"`, since every check has one of these tags. Without it, `disable` alone leaves the experimental, opinionated and performance checks off.
 - **`disabled-checks` and `disabled-tags`** are `disable`, which turns on nothing else: `disabled-checks: [exitAfterDefer]` becomes `options: { disable: exitAfterDefer }`.
 
 What `disable` names stays off, also when a name in `enable` has it too, as in golangci-lint. A name that is neither a check nor a tag of gocritic is an error.
@@ -422,7 +434,7 @@ Create the module as for [unconvert](#unconvert-as-a-rule), with `go get github.
 
 ## The default checks of golangci-lint
 
-This turns on every check that golangci-lint runs without a configuration. On five public repositories, golyze then reported all of the 1,102 lines that golangci-lint did. It reported more, mostly because it does not honor `//nolint`.
+This turns on every check that golangci-lint runs without a configuration. On five public repositories, golyze then reported all of the 1,102 lines that golangci-lint did. It reported more, mostly because it does not honor `//nolint`. When `.golangci.yml` [chooses checks](#settings-that-choose-checks) of staticcheck or govet, change the list accordingly.
 
 ```sh
 golyze rule add github.com/kisielk/errcheck/errcheck github.com/gordonklaus/ineffassign/pkg/ineffassign

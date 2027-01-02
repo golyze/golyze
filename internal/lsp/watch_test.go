@@ -150,3 +150,48 @@ func TestWatchOutsideOfTheWorkspace(t *testing.T) {
 	send("workspace/didChangeWatchedFiles", map[string]any{"changes": []any{map[string]any{"uri": uriOf(filepath.Join(top, ".golyze.yaml")), "type": 2}}})
 	checked()
 }
+
+// An editor can have one module of a workspace open as its folder, and the module
+// that a replace directive names can have no go.mod yet.
+func TestReadsOfAModule(t *testing.T) {
+	t.Setenv("GOWORK", "")
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"go.work":          "go 1.27\n\nuse (\n\t./app\n\t./lib\n)\n",
+		"app/go.mod":       "module example.com/app\n\ngo 1.27\n\nreplace example.com/empty => ../empty\n",
+		"app/.golyze.yaml": "rules: {}\n",
+		"app/a.go":         "package app\n",
+		"empty/README.md":  "No module yet.\n",
+		"app/b.go":         "package app\n",
+		"app/sub/sub.s":    "\n",
+		"lib/go.mod":       "module example.com/lib\n\ngo 1.27\n",
+		"lib/lib.go":       "package lib\n",
+	} {
+		path := filepath.Join(top, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := readsOf(filepath.Join(top, "app"))
+	var files, watchers []string
+	for _, file := range r.files {
+		files = append(files, strings.TrimPrefix(file, top))
+	}
+	for _, w := range r.watchers {
+		watchers = append(watchers, strings.TrimPrefix(w.base, top)+" "+w.pattern)
+	}
+	slices.Sort(files)
+	slices.Sort(watchers)
+	if want := []string{"/app/.golyze.yaml", "/app/a.go", "/app/go.mod", "/app/sub/sub.s", "/go.work", "/lib/go.mod", "/lib/lib.go"}; !slices.Equal(files, want) {
+		t.Errorf("files %q, want %q", files, want)
+	}
+	if want := []string{" *", "/app *", "/app **", "/empty **", "/lib **"}; !slices.Equal(watchers, want) {
+		t.Errorf("watchers %q, want %q", watchers, want)
+	}
+}

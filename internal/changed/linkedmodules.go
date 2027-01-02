@@ -1,8 +1,12 @@
 package changed
 
 import (
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
+	"strings"
+	"sync"
 
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
@@ -21,15 +25,32 @@ func LinkedModules(dir string) []LinkedModule { return linkedModules(goWork(dir)
 
 func linkedModules(work string) []LinkedModule {
 	top, modules := workspaceOf(work)
+	realTop := sync.OnceValue(func() string { return pathname.Real(top) })
 	var out []LinkedModule
 	for _, module := range modules {
-		m := LinkedModule{Link: module, Dir: pathname.Real(module)}
 		// A link above the go.work is in the path of each module.
-		if below, err := filepath.Rel(top, m.Link); err == nil && filepath.Join(pathname.Real(top), below) != m.Dir {
+		below, err := filepath.Rel(top, module)
+		if err != nil || filepath.IsLocal(below) && plainBelow(top, below) {
+			continue
+		}
+		if m := (LinkedModule{Link: module, Dir: pathname.Real(module)}); filepath.Join(realTop(), below) != m.Dir {
 			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// plainBelow reports whether the directory below dir is there and no symbolic link leads
+// to it from dir. It asks only for the names after dir: every run in a workspace does so for
+// each of its modules, and following their whole paths takes several times as long.
+func plainBelow(dir, below string) bool {
+	for name := range strings.SplitSeq(below, string(filepath.Separator)) {
+		dir = filepath.Join(dir, name)
+		if fi, err := os.Lstat(dir); err != nil || fi.Mode()&fs.ModeSymlink != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // linkedNames are the modules that the go.work of a working tree names by a link, with

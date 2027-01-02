@@ -55,6 +55,8 @@ type refCutoff struct {
 	follows rulescan.Follows
 	// names holds the names of follows in one string.
 	names string
+	// moved has the packages that move found.
+	moved map[*load.Package]bool
 }
 
 // far reports whether a Go rule may go to packages that the source of the
@@ -72,6 +74,7 @@ func newRefCutoff(order []*load.Package, state map[*load.Package]*pkgState, modc
 		state:   state,
 		frozen:  newFrozenAPIs(order, state, modcache),
 		logf:    logf,
+		moved:   map[*load.Package]bool{},
 
 		declared: declared,
 	}
@@ -503,34 +506,50 @@ func (c *refCutoff) fillRefs(pr *pendingRefs) []byte {
 }
 
 // missesFor reports whether p's entry cannot hold whatever its undecided dependencies turn
-// out to be: something that p refers to changed in one that this run computed. In one
+// out to be, as something that it depends on changed in one that this run computes. In one
 // that has an entry for its new source, the change may be known, and p have an entry
 // for it too (computation.bringBack).
 func (c *refCutoff) missesFor(p *load.Package) bool {
 	e := c.state[p].entry
-	if e == nil || len(e.Refs) == 0 {
+	if e == nil {
 		return false
 	}
 	var rs *refSet
 	for _, d := range c.state[p].depList(p) {
 		ds := c.state[d]
-		if !ds.decided || !ds.miss || ds.types == nil {
+		i := slices.IndexFunc(e.Deps, func(r depRef) bool { return r.ID == d.ID })
+		if !ds.miss || i < 0 {
 			continue
 		}
-		i := slices.IndexFunc(e.Deps, func(r depRef) bool { return r.ID == d.ID })
-		if i < 0 || e.Deps[i].API == ds.surface.API {
+		if c.moved[d] || ds.decided && depRefOf(d, ds).FactsDigest != e.Deps[i].FactsDigest {
+			return true
+		}
+		api, fixed := c.frozen.key(d)
+		if !fixed {
+			api = ds.surface.API
+		}
+		if !fixed && !ds.decided || api == e.Deps[i].API {
 			continue
+		}
+		if len(e.Refs) == 0 {
+			return true
 		}
 		if rs == nil {
 			if rs = decodeRefs(e.Refs); rs == nil {
-				return false
+				return true
 			}
 		}
 		for _, r := range rs.Deps {
 			if r.Pkg != d.ID {
 				continue
 			}
-			if k, ok := r.hashUnder(ds.surface.API); ok && k == r.Hash {
+			if k, ok := r.hashUnder(api); ok && k == r.Hash {
+				continue
+			}
+			if fixed {
+				return true // the hash of each object has the one of the package
+			}
+			if ds.types == nil {
 				continue
 			}
 			if k, ok := c.objects.hashObjects(ds.types, r.Names); !ok || k != r.Hash {
@@ -539,6 +558,19 @@ func (c *refCutoff) missesFor(p *load.Package) bool {
 		}
 	}
 	return false
+}
+
+// move notes whether what stands for p beyond its references (look) changes for certain now
+// that p is computed: it has the same of each dependency.
+func (c *refCutoff) move(p *load.Package) {
+	e := c.state[p].entry
+	if e == nil || c.wide || !c.far() || !c.records(p) {
+		return
+	}
+	c.moved[p] = slices.ContainsFunc(c.state[p].depList(p), func(d *load.Package) bool {
+		k, ok := c.frozen.key(d)
+		return c.moved[d] || ok && slices.ContainsFunc(e.Deps, func(r depRef) bool { return r.ID == d.ID && r.API != k })
+	})
 }
 
 // validThroughRefs reports whether p's entry still holds although the API

@@ -43,7 +43,13 @@ golyze could not compare a package with its code before the change, so it cannot
 
 This happens when the package did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old findings would look new.
 
-**What to do:** run `golyze run` with the package, such as `golyze run internal/db`. It lists all findings there, old ones too. Fix those that are yours.
+**When go could not download a module** that only the code before the change needs, the line says so and names up to four packages. Run the command in it, and then golyze again:
+
+```text
+not compared: p (go could not download example.com/dep@v1.0.0, which it needs at origin/main): run go mod download example.com/dep@v1.0.0, and golyze again
+```
+
+**What to do otherwise:** run `golyze run` with the package, such as `golyze run internal/db`. It lists all findings there, old ones too. Fix those that are yours.
 
 - **Not reported:** the findings in its files, also those that the change did add there.
 - **Reported all the same:** findings in a file that the change added, and added comments of golangci-lint and staticcheck ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
@@ -62,7 +68,7 @@ nothing to compare: no other file differs from HEAD; --new=REV compares with an 
 golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
 ```
 
-- **What to do:** run the command at the end of the line, which lists the findings. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
+- **What to do:** run the command at the end of the line as it is, which lists the findings. It has the `--config` of the run, and starts with the settings of the build that the file needs, such as `GOFLAGS=-tags=integration`: without them, golyze would find nothing there. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
 - **Another repository:** the same goes for a file of a git repository inside this one that is no submodule, such as a clone. git would not add its files either, and the line names that repository in place of the pattern.
 - **Not named:** a file without a finding that `golyze run` reports, and generated files, also in assembly.
 - **More than four files:** the text format names the first three and has the number of the others.
@@ -186,7 +192,7 @@ golyze: pass: 0 findings in 31 packages; new since origin/main (13 existing not 
 
 ## `the baseline no longer covers`
 
-The change took away entries of the baseline that old findings need, or renamed or moved the code of these findings. As with the line above, `golyze run` would fail on them after the merge:
+The change took away entries of the baseline that old findings need, renamed or moved the code of these findings, or made a directory with them a module of its own, which has its own baseline. As with the line above, `golyze run` would fail on them after the merge:
 
 ```text
 the baseline no longer covers 1 finding in code from before this change (govet/assign 1); golyze run fails on it until golyze baseline update records it
@@ -227,7 +233,7 @@ The change brings back code together with its entries in the baseline, [as a rev
 
 ## The command that records old findings
 
-The `golyze baseline update` in these lines, and in the one about recorded findings that are gone, never records a finding that the run reports in code that the change wrote. Run it as the line has it.
+The `golyze baseline update` in these lines, and in the one about recorded findings that are gone, never records a finding that the run reports in code that the change wrote. Run it as the line has it: it starts with the settings of the run that it needs, such as `GOOS=linux` for a file of that system, or `GOWORK=off` for a module that `go.work` does not use.
 
 The lines name it only when it compares with the same commit as the run, as after `golyze run --new`, or with a `REV` that is the merge base with the default branch. Otherwise it could record or refuse other findings than the line is about, and the line only says when it records them:
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -57,12 +58,20 @@ func TestRuleFailsOnDependency(t *testing.T) {
 	}
 	nothing := func(*analysis.Pass) (any, error) { return nil, nil }
 	facts, no := []analysis.Fact{new(codedFact)}, errors.New("no")
+	leaves := func(pass *analysis.Pass) (any, error) {
+		if pass.Pkg.Path() == "example.com/lib" {
+			runtime.Goexit()
+		}
+		return nil, nil
+	}
 	helper := &analysis.Analyzer{Name: "helper", Doc: "helper", Run: fails("example.com/lib", nil)}
 	useGoRules(t,
 		&analysis.Analyzer{Name: "panics", Doc: "panics", FactTypes: facts, Run: fails("example.com/lib", nil)},
 		&analysis.Analyzer{Name: "errs", Doc: "errs", FactTypes: facts, Run: fails("example.com/lib", no)},
 		&analysis.Analyzer{Name: "std", Doc: "std", FactTypes: facts, Run: fails("unicode/utf8", no)},
 		&analysis.Analyzer{Name: "needs", Doc: "needs", FactTypes: facts, Requires: []*analysis.Analyzer{helper}, Run: nothing},
+		&analysis.Analyzer{Name: "leaves", Doc: "leaves", FactTypes: facts, Run: leaves},
+		&analysis.Analyzer{Name: "needsleaves", Doc: "needsleaves", FactTypes: facts, Requires: []*analysis.Analyzer{{Name: "leaveshelper", Doc: "leaveshelper", Run: leaves}}, Run: nothing},
 		&analysis.Analyzer{Name: "nofacts", Doc: "nofacts", Run: fails("example.com/lib", no)},
 		&analysis.Analyzer{Name: "cgo", Doc: "cgo", FactTypes: facts, Run: fails("runtime/cgo", no)},
 	)
@@ -71,6 +80,8 @@ func TestRuleFailsOnDependency(t *testing.T) {
 		{"panic", "rules:\n  local/panics: error\n", "example.com/lib: local/panics: panic: no" + fmt.Sprintf(off, "local/panics") + "\ngoroutine "},
 		{"error", "rules:\n  local/errs: error\n", "example.com/lib: local/errs: no" + fmt.Sprintf(off, "local/errs")},
 		{"standard library", "rules:\n  local/std: error\n", "unicode/utf8: local/std: no" + fmt.Sprintf(off, "local/std")},
+		{"Goexit", "rules:\n  local/leaves: error\n", "example.com/lib: local/leaves: it ended its goroutine instead of returning"},
+		{"Goexit in what the rule requires", "rules:\n  local/needsleaves: error\n", "example.com/lib: leaveshelper: it ended its goroutine instead of returning"},
 		{"what the rule requires", "rules:\n  local/needs: error\n", "example.com/lib: helper: panic: no" + fmt.Sprintf(off, "local/needs") + "\ngoroutine "},
 		{"no facts", "rules:\n  local/nofacts: error\n", ""},
 		{"off", "rules:\n  local/errs: off\n  local/nofacts: error\n", ""},

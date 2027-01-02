@@ -79,6 +79,21 @@ func TestBaselineOfAssembly(t *testing.T) {
 	wantUpdate(t, "fixed", "govet/asmdecl: no recorded violations left\n")
 }
 
+// No comment suppresses in assembly, so the advice to write one would lead nowhere.
+func TestBaselineRefusesNewAssembly(t *testing.T) {
+	asmModule(t, asmGood)
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	put(t, map[string]string{"add_amd64.s": asmBad})
+	code, stdout, stderr := run("baseline", "update", "--base=HEAD")
+	if code != 1 || !strings.Contains(stdout, "next: fix the code, or turn the rule off for the file under overrides") || strings.Contains(stdout, "golyze:ignore") {
+		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
+	}
+	// What it says to do works.
+	put(t, map[string]string{".golyze.yaml": "rules:\n  govet/asmdecl: error\noverrides:\n  - files: [\"add_amd64.s\"]\n    rules:\n      govet/asmdecl: off\n"})
+	wantRun(t, "off in the file", 0, "")
+}
+
 func wantUpdate(t *testing.T, what, want string) {
 	t.Helper()
 	if code, stdout, stderr := update(t); code != 0 || !strings.Contains(stdout, want) {

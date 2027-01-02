@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
-	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -18,9 +16,9 @@ import (
 // updateCommands makes each golyze baseline update that a line of golyze run names, so that
 // no line has to know what the command needs to do what the line says.
 type updateCommands struct {
-	dir, config string // where golyze runs, and --config
-	// targets and rules are those of the run, and tags those that it built with.
-	targets, rules, tags []string
+	ranWith
+	// targets and rules are those of the run.
+	targets, rules []string
 	// unbuilt are the modules without a package in the build of the run.
 	unbuilt []string
 	c       *comparison // nil without --new
@@ -43,10 +41,7 @@ func (u *updateCommands) in(module string) *moduleRecording {
 
 // ofRun returns the command for all that the run covers, without --new.
 func (u *updateCommands) ofRun(found []report.Issue) escape.Command {
-	command := updateFor(u.tags, filesOf(found))
-	if u.config != "" {
-		command = command.Flag("--config", u.config)
-	}
+	command := u.again(u.dir, filesOf(found), baseline.UpdateCommand())
 	if len(u.rules) > 0 {
 		command = command.Flag("--rules", strings.Join(u.rules, ","))
 	}
@@ -142,20 +137,14 @@ func (m *moduleRecording) command(files []string) escape.Command {
 	if m.elsewhere {
 		return escape.Command{}
 	}
-	command := updateFor(m.u.tags, files)
 	from, to := pathname.Real(m.u.dir), pathname.Real(m.module)
 	to = cmp.Or(byLinkOfWork(changed.LinkedModules(from), from, to), to)
 	here := baseline.Concerns(from, to)
-	if at := m.u.config; at != "" {
-		if !here && !filepath.IsAbs(at) {
-			at = filepath.Join(from, at)
-			if rel, err := filepath.Rel(to, at); err == nil && filepath.Join(pathname.Real(to), rel) == at {
-				at = rel
-			}
-		}
-		command = command.Flag("--config", at)
+	in := to
+	if here {
+		in = m.u.dir
 	}
-	command = command.With(sameScope(from, to, m.u.targets, m.u.rules))
+	command := m.u.again(in, files, baseline.UpdateCommand()).With(sameScope(from, to, m.u.targets, m.u.rules))
 	if slices.Contains(m.u.unbuilt, m.module) {
 		command = command.Words("work") // the only target that passes over such a module
 	}
@@ -163,12 +152,6 @@ func (m *moduleRecording) command(files []string) escape.Command {
 		return command
 	}
 	return baseline.CommandAt(from, to, command)
-}
-
-// updateFor returns a golyze baseline update that sees the same in some files as a run with
-// tags, with the settings that it needs on another system, such as GOOS=linux.
-func updateFor(tags, files []string) escape.Command {
-	return buildSetting(load.SettingsFor(tags, files)).With(baseline.UpdateCommand())
 }
 
 // renamedFiles returns, by module, the files with the findings that may be of declarations

@@ -3,6 +3,7 @@ package changed
 import (
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -130,13 +131,7 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 			if still(from) {
 				continue
 			}
-			best := ""
-			for to, n := range counts {
-				if best == "" || n > counts[best] || n == counts[best] && to < best {
-					best = to
-				}
-			}
-			out[from] = best
+			out[from] = mostOf(counts)
 		}
 	}
 	where(went, m.to, stayed)
@@ -161,6 +156,45 @@ func (r *Repo) movesTo(ref Reference, d *Diff) (*moves, error) {
 	}
 	d.moves = m
 	return m, nil
+}
+
+// toLinted returns m.to without what went where golyze does not lint, such as a copy in
+// testdata: every rule can be off there, and then the rest of the package would have had
+// no findings before the change.
+func (m *moves) toLinted(lints func(name string) bool) map[string]string {
+	went := map[string]map[string]int{}
+	for name, f := range m.diff.files {
+		from, to := path.Dir(f.old), path.Dir(name)
+		if f.old == "" || from == to || path.Ext(name) != ".go" || m.to[from] == "" {
+			continue
+		}
+		if went[from] == nil {
+			went[from] = map[string]int{}
+		}
+		if lints(name) {
+			went[from][to]++
+		}
+	}
+	out := maps.Clone(m.to) // also those of which git takes no file for moved
+	for from, counts := range went {
+		if to := mostOf(counts); to != "" {
+			out[from] = to
+		} else {
+			delete(out, from)
+		}
+	}
+	return out
+}
+
+// mostOf returns the directory with the most files, the first by name of several, or "".
+func mostOf(counts map[string]int) string {
+	best := ""
+	for dir, n := range counts {
+		if best == "" || n > counts[best] || n == counts[best] && dir < best {
+			best = dir
+		}
+	}
+	return best
 }
 
 // module returns the directory that a module of the working tree had before
@@ -190,11 +224,16 @@ type Places struct {
 }
 
 // PlacesNow returns the directories that the change moved. d is the difference
-// between ref and the working tree.
-func (r *Repo) PlacesNow(ref Reference, d *Diff) (*Places, error) {
+// between ref and the working tree. With lints, which takes a name in the working tree,
+// a package is where most of those of its Go files went that golyze lints there.
+func (r *Repo) PlacesNow(ref Reference, d *Diff, lints func(name string) bool) (*Places, error) {
 	m, err := r.movesTo(ref, d)
 	if err != nil {
 		return nil, err
+	}
+	to := m.to
+	if lints != nil {
+		to = m.toLinted(lints)
 	}
 	abs := func(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }
 	all := func(moved map[string]string) map[string]string {
@@ -222,7 +261,7 @@ func (r *Repo) PlacesNow(ref Reference, d *Diff) (*Places, error) {
 			modules[from] = dir
 		}
 	}
-	return &Places{Packages: all(m.to), Modules: all(modules)}, nil
+	return &Places{Packages: all(to), Modules: all(modules)}, nil
 }
 
 // before returns the name that an ignored file had at the reference: its own,

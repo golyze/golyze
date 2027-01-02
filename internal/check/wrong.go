@@ -26,7 +26,9 @@ func (u *Unit) TypeErrorPassedOn() string {
 		return ""
 	}
 	// go builds a file for a newer Go than golyze's.
-	errs := slices.DeleteFunc(slices.Clone(u.TypeErrors), ForNewerGo)
+	errs := slices.DeleteFunc(slices.Clone(u.TypeErrors), func(e types.Error) bool {
+		return ForNewerGo(e) || continues(e)
+	})
 	if len(errs) == 0 {
 		return ""
 	}

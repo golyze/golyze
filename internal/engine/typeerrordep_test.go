@@ -45,6 +45,8 @@ func TestTypeErrorOutsideTargets(t *testing.T) {
 		{sound + "\nvar V no\n", "./...", []string{finding, inB(undefined)}},
 		{sound + "\n\nvar V no\n", "./a", []string{inA("6:7: undefined: no"), finding}},
 		{sound, "./a", []string{finding}},
+		// go/types says after the error, at a line above, where the other declaration is.
+		{sound + "\ntype T int\n", "./a", []string{inA("5:6: T redeclared in this block"), finding}},
 		// Nothing tells, as golyze does not read the function bodies of a dependency.
 		{sound + "\nfunc f() { no() }\n", "./a", []string{finding}},
 		{sound, "./...", []string{finding}},

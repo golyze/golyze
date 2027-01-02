@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -362,7 +363,7 @@ type comparing struct {
 	failed  []string
 
 	added, existing []report.Issue
-	// unanalyzed are the packages of which cgo failed, which are in neither.
+	// unanalyzed are the errors that are aboutTheMachine, which are in neither.
 	unanalyzed []report.Issue
 	// untyped are the files, by their name in the repository, whose package did not
 	// type-check before.
@@ -386,9 +387,9 @@ func (r *changedRun) compare() error {
 	}
 	// These are often about the machine, so the reference has them too. The
 	// packages would stay unchecked in every run without a word.
-	p.unanalyzed = slices.DeleteFunc(slices.Clone(p.now.Issues), func(is report.Issue) bool { return !is.CgoFailed })
-	p.added = slices.DeleteFunc(p.added, func(is report.Issue) bool { return is.CgoFailed })
-	p.existing = slices.DeleteFunc(p.existing, func(is report.Issue) bool { return is.CgoFailed })
+	p.unanalyzed = slices.DeleteFunc(slices.Clone(p.now.Issues), func(is report.Issue) bool { return !aboutTheMachine(is) })
+	p.added = slices.DeleteFunc(p.added, aboutTheMachine)
+	p.existing = slices.DeleteFunc(p.existing, aboutTheMachine)
 	p.tellBefore()
 	if !p.since.base {
 		if err := p.explainExisting(); err != nil {
@@ -423,7 +424,7 @@ func (r *changedRun) lintThen() (*comparing, error) {
 			then.Patterns[i] = filepath.ToSlash(from) + rest
 		}
 	}
-	places, err := repo.PlacesNow(c.reference, diff)
+	places, err := repo.PlacesNow(c.reference, diff, c.lints)
 	if err != nil {
 		return nil, err
 	}
@@ -519,9 +520,14 @@ func (p *comparing) leaveOutUntyped() error {
 	for _, m := range p.tree.Now(p.diff, unparsed(p.before.Untyped, p.added)) {
 		unread[m.File] = true
 	}
+	p.lackBefore()
+	lackNow := p.lackNow()
 	p.untyped = map[string]bool{}
 	for _, m := range p.tree.Now(p.diff, p.before.Untyped) {
 		p.untyped[m.File] = true
+		if lackNow[path.Dir(m.File)] {
+			continue
+		}
 		file := filepath.Join(repo.Root, filepath.FromSlash(m.File))
 		ok, err := p.targets.CoversFile(file)
 		if err == nil && !ok {
@@ -624,6 +630,7 @@ func (p *comparing) divide() error {
 	p.added = append(added, p.unanalyzed...)
 	c.added, c.existing = append(c.added, p.toShow(p.added)...), p.toShow(p.existing)
 	report.Sort(c.added)
+	c.added = oncePerModule(c.added)
 	offered := map[report.Issue]bool{}
 	for _, is := range p.added {
 		offered[is] = p.covered[is]
@@ -632,7 +639,7 @@ func (p *comparing) divide() error {
 	c.stillAdded = func(edits map[string]changed.Edit, now []report.Issue) ([]report.Issue, error) {
 		var out []report.Issue
 		for _, is := range report.OnlyRules(changed.Unknown(edits, now, known), p.o.Rules) {
-			if name, ok := p.repo.Rel(is.Pos.Filename); ok && p.untyped[name] && !is.CgoFailed {
+			if name, ok := p.repo.Rel(is.Pos.Filename); ok && p.untyped[name] && !aboutTheMachine(is) {
 				continue
 			}
 			ok, err := p.targets.Covers(is)
@@ -643,7 +650,7 @@ func (p *comparing) divide() error {
 				out = append(out, is)
 			}
 		}
-		out = report.Finish(out)
+		out = oncePerModule(report.Finish(out))
 		return out, p.targets.KeepFixes(out)
 	}
 	return p.targets.KeepFixes(c.added)

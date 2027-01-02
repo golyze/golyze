@@ -143,7 +143,8 @@ func (u *nowUnrecorded) pending(existing []report.Issue) []report.Issue {
 }
 
 // recordsBefore returns the records of the modules that had one, by the directory in the
-// tree, and which module of now each directory is.
+// tree, and where each of these modules is now. Before a directory got a go.mod of its own,
+// its code was in the record of a module that the run of now does not lint.
 func (u *nowUnrecorded) recordsBefore() (recorded map[string]baseline.Counts, modules map[string]string, err error) {
 	recorded, modules = map[string]baseline.Counts{}, map[string]string{}
 	for _, module := range u.c.now.ModuleDirs {
@@ -158,6 +159,16 @@ func (u *nowUnrecorded) recordsBefore() (recorded map[string]baseline.Counts, mo
 			continue
 		}
 		if had := u.c.edits.RecordBefore(module); len(had) > 0 {
+			recorded[dir] = had
+		}
+	}
+	for _, dir := range u.was.ModuleDirs {
+		if _, known := modules[dir]; known || !config.Exists(baseline.Path(dir)) {
+			continue
+		}
+		module := u.tree.tree.Original(dir)
+		modules[dir] = module
+		if had := u.c.edits.RecordIn(u.c.reference.Commit, module); len(had) > 0 {
 			recorded[dir] = had
 		}
 	}
