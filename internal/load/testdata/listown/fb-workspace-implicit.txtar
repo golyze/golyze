@@ -1,0 +1,43 @@
+In a workspace, a module imports a package of a module that only its dependency
+requires. go build refuses it as well.
+want: fallback: implicitly required module example.com/indirect
+gowork: on
+envs: linux/amd64/0
+-- go.work --
+go 1.22
+
+use .
+
+replace (
+	example.com/direct => ./direct
+	example.com/indirect => ./indirect
+)
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/direct v1.0.0
+-- m.go --
+package m
+
+import (
+	_ "example.com/direct"
+	_ "example.com/indirect"
+)
+-- direct/go.mod --
+module example.com/direct
+
+go 1.22
+
+require example.com/indirect v1.0.0
+-- direct/d.go --
+package direct
+
+import _ "example.com/indirect"
+-- indirect/go.mod --
+module example.com/indirect
+
+go 1.22
+-- indirect/i.go --
+package indirect

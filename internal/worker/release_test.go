@@ -96,6 +96,9 @@ var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "o
 		t.Fatal(err)
 	}
 	env := append(os.Environ(), "GOLYZE_CACHE="+t.TempDir(), "GOMODCACHE="+modcache, "GONOSUMDB="+modulePath, "GOWORK=", "GOFLAGS=", "TMPDIR="+filepath.Join(mod, "tmp", "t"),
+		// In GOCACHE, which CI keeps, go has an index of the files of each module in the module
+		// cache by its directory alone. That of golyze holds another source in every run.
+		"GODEBUG=goindex=0",
 		// As where a release cannot be reached. Nobody asked for it, so golyze does not say so.
 		urlEnv+"=file://"+filepath.ToSlash(proxy)+"/none")
 	// The files in the module cache are read-only.
