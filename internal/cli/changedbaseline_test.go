@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -179,6 +180,37 @@ func TestBaselineUpdateOfMovedCode(t *testing.T) {
 	updates(t, 0, "govet/unusedresult: 2 moved\nstaticcheck/SA1019: 1 more, 1 fewer\nunused/unused-object: 1 moved\n"+matches, entries)
 	wantRun(t, "moved", 0, "0 findings (5 in the baseline not shown)\n")
 	wantSinceHead(t, 0, "0 new since HEAD (5 existing not shown)\n")
+}
+
+// An entry that stayed would allow a new finding later.
+func TestBaselineUpdateOfMovedCodeThroughALink(t *testing.T) {
+	for name, tc := range map[string]struct {
+		links map[string]string
+		dir   string
+		work  string
+	}{
+		"to a module":                            {map[string]string{"../linked": "work/svc"}, "../linked", ""},
+		"that go.work names, below another link": {map[string]string{"linked": "svc", "../up": "work"}, "../up/linked", "go 1.25\n\nuse ./linked\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{"svc/go.mod": "module example.com/svc\n\ngo 1.25\n", "svc/a.go": "package svc\n\nimport \"errors\"\n" + remove("Old", "a")})
+			if tc.work != "" {
+				put(t, map[string]string{"go.work": tc.work})
+			}
+			link(t, tc.links)
+			t.Chdir(filepath.Join(workingDir(t), tc.dir)) // absolute, so that the link stays in its name
+			record(t, 0, "recorded 1 finding in FILE\n")
+			commitAll(t)
+			if err := os.Rename("a.go", "b.go"); err != nil {
+				t.Fatal(err)
+			}
+			updates(t, 0, "govet/unusedresult: 1 moved\n"+matches, ".:Old@b.go:govet/unusedresult 1\n")
+			commitAll(t)
+			edit(t, "b.go", "Old", "New")
+			updates(t, 0, "govet/unusedresult: 1 moved\n"+matches, ".:New@b.go:govet/unusedresult 1\n")
+		})
+	}
 }
 
 // The name of a method has its receiver, which can become a pointer.

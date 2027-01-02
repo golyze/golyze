@@ -187,6 +187,27 @@ func TestExtendsAboveALink(t *testing.T) {
 	}
 }
 
+// The rules of a directory that two files reach by different paths are there once.
+func TestRulesBesideFilesOfTwoPaths(t *testing.T) {
+	top := pathname.Real(t.TempDir())
+	write(t, top, "tools/lint/.golyze/rules/go.mod", "module example.com/rules\n")
+	write(t, top, "tools/lint/a.yaml", "rules: {}\n")
+	beside := write(t, top, "tools/lint/b.yaml", "extends: [../../lint/a.yaml]\n")
+	both := write(t, top, FileName, "extends: [./lint/a.yaml, ./tools/lint/b.yaml]\n")
+	if err := os.Symlink("tools/lint", filepath.Join(top, "lint")); err != nil {
+		t.Skip(err)
+	}
+	for path, want := range map[string]string{beside: "tools/lint", both: "lint"} {
+		c, err := Load(path, presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{filepath.Join(top, want, ".golyze", "rules")}; !slices.Equal(c.RuleDirs, want) {
+			t.Errorf("%s: rules in %q, want %q", path, c.RuleDirs, want)
+		}
+	}
+}
+
 func TestViews(t *testing.T) {
 	top := pathname.Real(t.TempDir())
 	base := write(t, top, "repo/shared/base.yaml", "ignores: [\"../gen/**\"]\n")

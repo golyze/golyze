@@ -1,0 +1,14 @@
+The import of a package that the standard library and the main module have.
+want: fallback: ambiguous import log/slog
+envs: linux/amd64/0
+patterns: ./other
+-- go.mod --
+module log
+
+go 1.22
+-- other/o.go --
+package other
+
+import _ "log/slog"
+-- slog/s.go --
+package slog

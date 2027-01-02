@@ -68,9 +68,8 @@ func (p *builtPackage) notGo() []string {
 }
 
 // contentOf asks the go command what it builds in dir, the generated workspace. The
-// key of readInputs would not do: what it misses, such as a file for a later Go than
-// golyze's, can differ between two checkouts at the same time. An error means that
-// the build cannot be compared with others.
+// key of readInputs would not do: it has the paths of the checkout, and files that this
+// Go leaves out. An error means that the build cannot be compared with others.
 func contentOf(o Options, dir string, src source, mods []string, goLine string, golyze *modfile.File, env []string) (content, error) {
 	goIn, goEnv := gocmd.In{Dir: dir, Env: env}, map[string]string{}
 	out, err := goIn.Output(context.Background(), "env", "-json")

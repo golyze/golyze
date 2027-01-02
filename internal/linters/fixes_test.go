@@ -21,6 +21,7 @@ var setsFixes = regexp.MustCompile(`SuggestedFixes: |SuggestedFixes = |report\.F
 // fixSources names the linter of each package, or directory of packages, that
 // sets fixes. An empty linter is one whose fixes golyze never reports.
 var fixSources = map[string]string{
+	"github.com/golyze/golyze/internal/linters":                   "", // takes fixes away
 	"github.com/golyze/golyze/internal/third_party/staticcheck":   "staticcheck",
 	"github.com/golyze/golyze/internal/third_party/xtools/printf": "govet",
 	"github.com/ldez/exptostd":                                    "exptostd",

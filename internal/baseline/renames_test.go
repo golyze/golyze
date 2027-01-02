@@ -19,7 +19,7 @@ func TestRenamesWithMore(t *testing.T) {
 		more Renames
 		both bool
 	}{
-		{Renames{"local/x": "local/y"}, true},
+		{Renames{"local/x": "local/y", "local/a": "local/b"}, true},
 		{Renames{".golyze.yaml:local/b": "local/c"}, true},
 		{Renames{"local/a": "local/c"}, false},
 		{Renames{".golyze.yaml:local/b": "local/a"}, false},
@@ -43,6 +43,11 @@ func TestScopedRenames(t *testing.T) {
 	}
 	if got := rs.For("a/b", "local/x"); got != "local/y" {
 		t.Errorf("above the module it is %s", got)
+	}
+	for dir, want := range map[string]string{".": "local/b", "sub": "local/a"} {
+		if got := rs.Old(dir, "local/c"); got != want {
+			t.Errorf("in %s it was %s, want %s", dir, got, want)
+		}
 	}
 	for file, want := range map[string]string{".golyze.yaml": "local/a", "sub/.golyze.yaml": "local/c", "ci.yaml": "local/d", "gone.yaml": "local/a"} {
 		if got := rs.In(file, "local/a"); got != want {

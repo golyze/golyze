@@ -2,11 +2,14 @@ package changed
 
 import (
 	"errors"
+	"fmt"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +24,9 @@ type testRepo struct {
 	*Repo
 	t   *testing.T
 	ref Reference
+	// commits counts them for their messages: two with the same files and parent within a
+	// second would be one commit.
+	commits int
 }
 
 func newRepo(t *testing.T, files map[string]string) *testRepo {
@@ -58,7 +64,8 @@ func (r *testRepo) run(args ...string) string {
 func (r *testRepo) commit() {
 	r.t.Helper()
 	r.run("add", "-A")
-	r.run("commit", "-q", "--allow-empty", "-m", "c")
+	r.commits++
+	r.run("commit", "-q", "--allow-empty", "-m", fmt.Sprint("commit ", r.commits))
 }
 
 func (r *testRepo) write(files map[string]string) {
@@ -769,6 +776,38 @@ func TestSettingsDoNotChangeTheDiff(t *testing.T) {
 	}
 }
 
+// Which lines a change edited is the same for everyone who runs golyze on it.
+func TestSettingsDoNotChangeTheEditedLines(t *testing.T) {
+	const (
+		calls = "func A() {\n\tp()\n\tp()\n\tp()\n\tp()\n}\n"
+		loop  = "\tfor {\n\t\tp()\n\t}\n"
+	)
+	r := newRepo(t, map[string]string{"swap.go": "func F() {\n\tx := 1\n\tq(x)\n}\n" + calls, "loop.go": loop})
+	r.write(map[string]string{"swap.go": calls + "func F() {\n\tx := 2\n\tq(x)\n}\n", "loop.go": "\tfor {\n\t\tq()\n\t}\n\n" + loop})
+	files := func() map[string]*fileDiff {
+		t.Helper()
+		d, err := r.Diff(r.ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.files
+	}
+	want := files()
+	for _, set := range [][2]string{{"diff.algorithm", "patience"}, {"diff.indentHeuristic", "false"}, {"diff.context", "3"}, {"GIT_DIFF_OPTS", "-u3"}} {
+		t.Run(set[0], func(t *testing.T) {
+			if strings.HasPrefix(set[0], "GIT_") {
+				t.Setenv(set[0], set[1])
+			} else {
+				r.run("config", set[0], set[1])
+				defer r.run("config", "--unset", set[0])
+			}
+			if got := files(); !reflect.DeepEqual(got, want) {
+				t.Errorf("swap.go %v, loop.go %v, want %v and %v", got["swap.go"], got["loop.go"], want["swap.go"], want["loop.go"])
+			}
+		})
+	}
+}
+
 func TestTreeIsMadeAgainWhenFilesAreMissing(t *testing.T) {
 	r := newRepo(t, map[string]string{".gitignore": "x.go\n", "a.go": "1\n", "d/b.go": "1\n"})
 	r.write(map[string]string{"x.go": "x\n"})
@@ -1054,28 +1093,40 @@ func TestMovedBackWithWhatIsAround(t *testing.T) {
 		files map[string]string
 		moves [][2]string
 		want  map[string]string
+		// packages are where those of before are now, by directory.
+		packages map[string]string
 	}{
 		{"a parent", map[string]string{"internal/svc/s.go": file("svc", "s"), "internal/api/api.proto": "x\n"},
-			[][2]string{{"internal", "pkg"}}, map[string]string{"pkg/api/a.pb.go": "internal/api/a.pb.go"}},
+			[][2]string{{"internal", "pkg"}}, map[string]string{"pkg/api/a.pb.go": "internal/api/a.pb.go"}, map[string]string{"internal/svc": "pkg/svc"}},
 		{"a module to the top", map[string]string{"back/go.mod": "module m\n// 1\n// 2\n", "back/svc/s.go": file("svc", "s"), "back/api/api.proto": "x\n", "gen/README": "x\n"},
 			[][2]string{{"back/go.mod", "go.mod"}, {"back/svc", "svc"}, {"back/api", "api"}},
-			map[string]string{"api/a.pb.go": "back/api/a.pb.go", "gen/g.go": "gen/g.go", "go.work": "back/go.work"}},
+			map[string]string{"api/a.pb.go": "back/api/a.pb.go", "gen/g.go": "gen/g.go", "go.work": "back/go.work"}, map[string]string{"back/svc": "svc"}},
 		{"one after the other", map[string]string{"v1/a.go": file("v1", "a"), "v2/b.go": file("v2", "b")},
-			[][2]string{{"v2", "v3"}, {"v1", "v2"}}, map[string]string{"v2/x.go": "v1/x.go", "v3/x.go": "v2/x.go"}},
+			[][2]string{{"v2", "v3"}, {"v1", "v2"}}, map[string]string{"v2/x.go": "v1/x.go", "v3/x.go": "v2/x.go"}, map[string]string{"v1": "v2", "v2": "v3"}},
 		{"a file into a package", map[string]string{"app/a.go": file("app", "a"), "lib/b.go": file("lib", "b")},
-			[][2]string{{"lib/b.go", "app/b.go"}}, map[string]string{"app/x.go": "app/x.go"}},
+			[][2]string{{"lib/b.go", "app/b.go"}}, map[string]string{"app/x.go": "app/x.go"}, map[string]string{"lib": "app"}},
 		{"two into one", map[string]string{"a/a.go": file("a", "a"), "b/b.go": file("b", "b")},
-			[][2]string{{"a/a.go", "c/a.go"}, {"b/b.go", "c/b.go"}}, map[string]string{"c/x.go": "a/x.go"}},
+			[][2]string{{"a/a.go", "c/a.go"}, {"b/b.go", "c/b.go"}}, map[string]string{"c/x.go": "a/x.go"}, map[string]string{"a": "c", "b": "c"}},
 		{"a subpackage into a directory without Go files of git", map[string]string{"api/api.proto": "x\n", "internal/util/u.go": file("util", "u")},
-			[][2]string{{"internal/util", "api/util"}}, map[string]string{"api/a.pb.go": "api/a.pb.go", "api/util/x.go": "internal/util/x.go"}},
+			[][2]string{{"internal/util", "api/util"}}, map[string]string{"api/a.pb.go": "api/a.pb.go", "api/util/x.go": "internal/util/x.go"}, map[string]string{"internal/util": "api/util"}},
 		{"into a package that lost a file and renamed one", map[string]string{"app/a.go": file("app", "a"), "app/b.go": file("app", "b"), "lib/l.go": file("lib", "l")},
-			[][2]string{{"app/a.go", "core/a.go"}, {"app/b.go", "app/app.go"}, {"lib/l.go", "app/l.go"}}, map[string]string{"app/x.go": "app/x.go"}},
+			[][2]string{{"app/a.go", "core/a.go"}, {"app/b.go", "app/app.go"}, {"lib/l.go", "app/l.go"}}, map[string]string{"app/x.go": "app/x.go"}, map[string]string{"lib": "app"}},
 		{"a workspace", map[string]string{"ws/a/go.mod": "module a\n// 1\n// 2\n", "ws/a/a.go": file("a", "a")},
-			[][2]string{{"ws", "srv"}}, map[string]string{"srv/go.work": "ws/go.work"}},
+			[][2]string{{"ws", "srv"}}, map[string]string{"srv/go.work": "ws/go.work"}, map[string]string{"ws/a": "srv/a"}},
+		{"into the place of a removed package", map[string]string{"lib/l.go": file("lib", "l"), "other/o.go": file("other", "o")},
+			[][2]string{{"lib/l.go", ""}, {"other/o.go", "lib/o.go"}}, map[string]string{"lib/x.go": "lib/x.go"}, map[string]string{"other": "lib"}},
+		{"most files to one of two", map[string]string{"a/1.go": file("a", "1"), "a/2.go": file("a", "2"), "a/3.go": file("a", "3")},
+			[][2]string{{"a/1.go", "b/1.go"}, {"a/2.go", "c/2.go"}, {"a/3.go", "c/3.go"}}, map[string]string{"c/x.go": "a/x.go"}, map[string]string{"a": "c"}},
+		{"a file out of a package that stays", map[string]string{"a/1.go": file("a", "1"), "a/2.go": file("a", "2")},
+			[][2]string{{"a/1.go", "b/1.go"}}, map[string]string{"b/x.go": "b/x.go"}, map[string]string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRepo(t, tc.files)
 			for _, m := range tc.moves {
+				if m[1] == "" {
+					r.run("rm", "-q", m[0])
+					continue
+				}
 				if err := os.MkdirAll(filepath.Join(r.Root, filepath.Dir(m[1])), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -1093,6 +1144,18 @@ func TestMovedBackWithWhatIsAround(t *testing.T) {
 				if got := moves.before(name); got != want {
 					t.Errorf("%s goes to %s, want %s", name, got, want)
 				}
+			}
+			places, err := r.PlacesNow(r.ref, d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			packages := map[string]string{}
+			for from, to := range places.Packages {
+				was, _ := r.Rel(from)
+				packages[was], _ = r.Rel(to)
+			}
+			if !maps.Equal(packages, tc.packages) {
+				t.Errorf("packages went to %v, want %v", packages, tc.packages)
 			}
 		})
 	}

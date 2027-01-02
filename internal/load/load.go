@@ -455,6 +455,7 @@ func Load(o Options) (*Graph, error) {
 		return nil, noPort
 	}
 	dropEndless(all, ModCacheOf(env))
+	refuseDenied(all, o, env)
 	g := build(all, o.Tests, o.Edited)
 	g.placeErrors(o)
 	g.Unmatched = unmatched(listing.Stderr)
