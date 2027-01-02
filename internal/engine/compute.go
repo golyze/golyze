@@ -233,6 +233,10 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 		case ready && (c.holds(p) || c.bringBack(p)):
 			st.decided = true
 			st.surface, st.facts, st.outcome = st.entry.Surface, st.entry.Facts, st.entry.outcome
+			// The entry can be from before a module that only its bodies use had this version.
+			if k, ok := c.cut.frozen.key(p); ok {
+				st.surface = surface{API: k}
+			}
 			c.configs.relevel(st.outcome.Issues, p)
 			c.configs.relevel(st.outcome.Suppressed, p)
 			if st.rewrite && c.store != nil {

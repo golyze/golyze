@@ -138,6 +138,33 @@ func TestNewVersionTakesOneWave(t *testing.T) {
 	}
 }
 
+// TestNewVersionBelowBody changes the version of a module that another one refers to only in
+// the body of a function. What is found in the main module depends on that body.
+func TestNewVersionBelowBody(t *testing.T) {
+	root := t.TempDir()
+	modcache := filepath.Join(root, "modcache")
+	intoModuleCache(t, modcache, "leaf", "v1.0.0", "import \"os\"\n\nfunc Stop() { os.Exit(1) }\n")
+	intoModuleCache(t, modcache, "leaf", "v1.1.0", "func Stop() {}\n")
+	intoModuleCache(t, modcache, "mid", "v1.0.0", "import \"example.com/leaf\"\n\nfunc Stop() { leaf.Stop() }\n")
+	t.Setenv("GOMODCACHE", modcache)
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOSUMDB", "off")
+	dir := filepath.Join(root, "m")
+	writeTree(t, dir, map[string]string{
+		".golyze.yaml": "rules:\n  govet/lostcancel: error\n",
+		"a/a.go":       "package a\n\nimport (\n\t\"context\"\n\n\t\"example.com/mid\"\n)\n\nfunc A(ctx context.Context) {\n\tctx, cancel := context.WithCancel(ctx)\n\tif ctx == nil {\n\t\tcancel()\n\t}\n\tmid.Stop()\n}\n",
+	})
+	cache, run := t.TempDir(), loggedRun(t, dir)
+	for _, v := range []string{"v1.0.0", "v1.1.0", "v1.0.0"} {
+		writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n\nrequire (\n\texample.com/leaf " + v + "\n\texample.com/mid v1.0.0\n)\n"})
+		found, _ := cachetest.Check(t, "with leaf "+v, cache, run)
+		if got := len(found) > 0; got != (v == "v1.1.0") {
+			t.Errorf("with leaf %s: found %v", v, found)
+		}
+	}
+}
+
 // intoModuleCache writes a version of example.com/name as go keeps it once downloaded.
 func intoModuleCache(t *testing.T, modcache, name, version, src string) {
 	t.Helper()
