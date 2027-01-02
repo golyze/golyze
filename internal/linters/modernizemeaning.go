@@ -28,10 +28,17 @@ var changesMeaning = map[string]func(rewrite) bool{
 	"stringscutprefix": rewrite.cutsOther,
 }
 
+// mixesNames tells, by rule of modernize, the findings that are right, but whose fix
+// has a name that means something else there.
+var mixesNames = map[string]func(rewrite) bool{
+	"stditerators": rewrite.hidesVariable,
+	"stringscut":   rewrite.setsSeen,
+}
+
 func init() {
 	for _, a := range modernize.Suite {
-		run, changes := a.Run, changesMeaning[a.Name]
-		if changes == nil && a != modernize.StringsCutAnalyzer {
+		run, changes, mixes := a.Run, changesMeaning[a.Name], mixesNames[a.Name]
+		if changes == nil && mixes == nil {
 			continue
 		}
 		a.Run = func(pass *analysis.Pass) (any, error) {
@@ -41,8 +48,7 @@ func init() {
 				switch {
 				case ok && changes != nil && changes(r):
 					return
-				case ok && changes == nil && r.setsSeen():
-					// Cut is right here, but not under the names of the fix.
+				case ok && mixes != nil && mixes(r):
 					d.SuggestedFixes = nil
 				}
 				pass.Report(d)
@@ -87,7 +93,19 @@ func (r rewrite) readsOldOperand() bool {
 		return false
 	}
 	assign, ok := branch.Body.List[0].(*ast.AssignStmt)
-	return ok && reads(assign.Rhs[0], assign.Lhs[0])
+	if !ok {
+		return false
+	}
+	d := assign.Lhs[0]
+	if cond, ok := branch.Cond.(*ast.BinaryExpr); ok {
+		// In `i = next[i]; if next[i] > 5 { i = 5 }`, next[i] is no longer what i is.
+		for _, operand := range []ast.Expr{cond.X, cond.Y} {
+			if types.ExprString(operand) != types.ExprString(d) && reads(operand, d) {
+				return true
+			}
+		}
+	}
+	return reads(assign.Rhs[0], d)
 }
 
 func (r rewrite) calledWithConstants(fn *ast.FuncDecl) bool {
@@ -127,7 +145,7 @@ func (r rewrite) isIntConstant(e ast.Expr) bool {
 // cutsOther: `if strings.HasPrefix(s, p) { for … { s = strings.TrimPrefix(s, p) } }`
 // trims what is left of s each time, and the variable of CutPrefix does not change.
 // And TrimPrefix leaves s as it is when the prefix is empty, for which CutPrefix
-// says that it found it.
+// says that it found it. What a closure trims is what s is when the closure runs.
 func (r rewrite) cutsOther() bool {
 	branch, ok := find[*ast.IfStmt](r.path)
 	if !ok {
@@ -148,7 +166,11 @@ func (r rewrite) cutsOther() bool {
 		}
 		first, again := branch.Body.List[0], false
 		var own ast.Node // the statement with the call
+		within := ast.Node(first)
 		for _, n := range path {
+			if _, ok := n.(*ast.FuncLit); ok {
+				within = r.path[max(0, len(r.path)-2)] // the declaration of the function
+			}
 			if n == ast.Node(branch.Body) {
 				break
 			}
@@ -157,15 +179,47 @@ func (r rewrite) cutsOther() bool {
 			}
 			again = again || repeats(n)
 		}
-		for _, arg := range call.Args {
-			if has(first, func(n ast.Node) bool {
-				return writes(n, arg) && (again || n.Pos() < call.Pos() && n != own)
+		cond, _ := branch.Cond.(*ast.CallExpr)
+		for i, arg := range call.Args {
+			if cond != nil && !r.sameNames(cond.Args[i], arg) {
+				return true
+			}
+			if has(within, func(n ast.Node) bool {
+				if n.Pos() < branch.Pos() {
+					return false
+				}
+				return r.assigns(n, arg) && (again || n.Pos() < call.Pos() && n != own) ||
+					n.End() <= call.Pos() && r.isCall(n) && r.givesPointer(n, arg)
 			}) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// givesPointer reports whether a call has the pointer x of an expression x.f, and so can
+// change what that reads.
+func (r rewrite) givesPointer(call ast.Node, e ast.Expr) bool {
+	sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	t := r.info.TypeOf(sel.X)
+	if t == nil {
+		return false
+	}
+	_, pointer := t.Underlying().(*types.Pointer)
+	return pointer && has(call, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			if method, ok := ast.Unparen(n.Fun).(*ast.SelectorExpr); ok && r.isCall(n) && types.ExprString(method.X) == types.ExprString(sel.X) {
+				return true
+			}
+			return slices.ContainsFunc(n.Args, func(arg ast.Expr) bool { return types.ExprString(arg) == types.ExprString(sel.X) })
+		}
+		return false
+	})
 }
 
 // isNotEmpty reports whether a string or []byte is known to have something in it.
@@ -184,12 +238,15 @@ func (r rewrite) isNotEmpty(e ast.Expr) bool {
 
 // setsSeen: in a function with the result ok, `before, _, ok := strings.Cut(…)` assigns
 // to that result, which a return without values then returns. So it does for a variable
-// that a deferred closure has.
+// that a deferred closure has. And a use of i can be where another ok is declared.
 func (r rewrite) setsSeen() bool {
 	for _, e := range r.edits() {
 		scope := r.pkg.Scope().Innermost(e.Pos)
 		if scope == nil {
 			continue
+		}
+		if _, other := scope.LookupParent(strings.TrimPrefix(string(e.NewText), "!"), e.Pos); other != nil && other.Pos() > r.d.Pos {
+			return true
 		}
 		for name := range strings.SplitSeq(string(e.NewText), ", ") {
 			v, ok := scope.Lookup(name).(*types.Var)
@@ -202,7 +259,8 @@ func (r rewrite) setsSeen() bool {
 }
 
 // reordersCalls: `for k, v := range load() { entries()[k] = v }` calls entries after load,
-// for each key, and maps.Copy(entries(), load()) before it, once.
+// for each key, and maps.Copy(entries(), load()) before it, once. And `m = maps.Collect(seq)`
+// goes over seq before m is the new map.
 func (r rewrite) reordersCalls() bool {
 	loop, ok := find[*ast.RangeStmt](r.path)
 	if !ok {
@@ -210,7 +268,23 @@ func (r rewrite) reordersCalls() bool {
 	}
 	_, isMap := r.info.TypeOf(loop.X).Underlying().(*types.Map)
 	target := loop.Body.List[0].(*ast.AssignStmt).Lhs[0].(*ast.IndexExpr).X
+	if slices.ContainsFunc(r.edits(), func(e analysis.TextEdit) bool { return e.Pos < loop.Pos() && e.End == loop.X.Pos() }) {
+		return reads(loop.X, target) || r.isSeen(loop.X, target)
+	}
 	return r.calls(target) && (!isMap || r.calls(loop.X))
+}
+
+// isSeen reports whether the function that returned an iterator had the pointer x of a
+// map x.m, and so the iterator can read the map.
+func (r rewrite) isSeen(seq, m ast.Expr) bool {
+	id, ok := ast.Unparen(seq).(*ast.Ident)
+	if !ok {
+		return r.givesPointer(seq, m)
+	}
+	return has(r.file, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		return ok && len(assign.Lhs) == 1 && len(assign.Rhs) == 1 && assign.Pos() == r.info.ObjectOf(id).Pos() && r.givesPointer(assign.Rhs[0], m)
+	})
 }
 
 // dropsCall: `next().pointer(7)` calls next, and new(7) does not.
@@ -242,12 +316,32 @@ func (r rewrite) movesIntoLiteral() bool {
 		last = max(last, e.Pos)
 	}
 	return has(r.file, func(n ast.Node) bool {
-		return n.Pos() >= assign.End() && n.Pos() < last && r.isCall(n)
+		return n.Pos() >= assign.End() && n.Pos() < last && (r.isCall(n) || r.leadsTo(n, v))
 	})
 }
 
+// leadsTo reports whether a node is x.f or *x with a pointer to what has the type of v.
+func (r rewrite) leadsTo(n ast.Node, v types.Object) bool {
+	var x ast.Expr
+	switch n := n.(type) {
+	case *ast.SelectorExpr:
+		x = n.X
+	case *ast.StarExpr:
+		x = n.X
+	default:
+		return false
+	}
+	t := r.info.TypeOf(x)
+	if t == nil {
+		return false
+	}
+	p, ok := t.Underlying().(*types.Pointer)
+	return ok && types.Identical(p.Elem(), v.Type())
+}
+
 // forgetsLastError: a variable that is declared before a loop still has the error of an
-// earlier round where errors.As finds none, and that of AsType is new each time.
+// earlier round where errors.As finds none, and that of AsType is new each time. Also
+// closures have the one variable, with the error of the last round.
 func (r rewrite) forgetsLastError() bool {
 	branch, ok := find[*ast.IfStmt](r.path)
 	if !ok {
@@ -273,16 +367,17 @@ func (r rewrite) forgetsLastError() bool {
 		}
 		again = again || repeats(n)
 	}
-	without := branch.Else
+	found, without := ast.Stmt(branch.Body), branch.Else
 	if _, negated := branch.Cond.(*ast.UnaryExpr); negated {
-		without = branch.Body
+		found, without = without, found
 	}
-	return again && without != nil && r.uses(without, v)
+	return again && (without != nil && r.uses(without, v) ||
+		found != nil && has(found, func(n ast.Node) bool { return r.shares(n, v) }))
 }
 
 // joinsVariables: after `name := name`, a later `name, err := clean(name)` in the body
 // assigns to the copy, which a closure or pointer from before then sees. Without the
-// copy it declares another variable.
+// copy it declares another variable, which can have another type.
 func (r rewrite) joinsVariables() bool {
 	loop, ok := find[*ast.RangeStmt](r.path)
 	if !ok {
@@ -291,9 +386,13 @@ func (r rewrite) joinsVariables() bool {
 	shared := map[types.Object]bool{}
 	for _, stmt := range loop.Body.List {
 		if assign, ok := stmt.(*ast.AssignStmt); ok && assign.Tok == token.DEFINE {
-			for _, lhs := range assign.Lhs {
+			for i, lhs := range assign.Lhs {
 				id, ok := lhs.(*ast.Ident)
-				if ok && shared[r.info.Uses[id]] {
+				if !ok || r.info.Uses[id] == nil {
+					continue
+				}
+				v := r.info.Uses[id]
+				if shared[v] || r.declaredBy(v) && !types.Identical(r.assigned(assign, i), v.Type()) {
 					return true
 				}
 			}
@@ -311,6 +410,17 @@ func (r rewrite) joinsVariables() bool {
 		})
 	}
 	return false
+}
+
+// assigned returns the type that a new variable i of an assignment would have.
+func (r rewrite) assigned(assign *ast.AssignStmt, i int) types.Type {
+	if len(assign.Lhs) == len(assign.Rhs) {
+		return types.Default(r.info.TypeOf(assign.Rhs[i]))
+	}
+	if t, ok := r.info.TypeOf(assign.Rhs[0]).(*types.Tuple); ok {
+		return t.At(i).Type()
+	}
+	return r.info.TypeOf(assign.Lhs[i]) // such as v, ok := m[k]
 }
 
 // declaredBy reports whether the finding is about the declaration of v.
@@ -348,42 +458,127 @@ func (r rewrite) losesLastIndex() bool {
 }
 
 // sharesElement: in `f := v.Field(i); f = f.Elem(); use(f, v.Field(i))`, the rule writes
-// f for each v.Field(i), also where f is something else by then.
+// f for each v.Field(i), also where f is something else by then. And it takes each
+// v.Field(i) for one of the v that the loop goes over, also where v is another variable
+// or has changed.
 func (r rewrite) sharesElement() bool {
-	var body *ast.BlockStmt
+	over, body := r.elements()
+	if over == nil || len(body.List) == 0 {
+		return false
+	}
+	if has(body, func(n ast.Node) bool { return r.assigns(n, over) }) {
+		return true
+	}
+	calls := r.replacedCalls(body)
+	if slices.ContainsFunc(calls, func(call *ast.CallExpr) bool {
+		of := receiver(call)
+		return of != nil && !r.sameNames(over, of)
+	}) {
+		return true
+	}
+	id := elementOf(body)
+	return id != nil && len(calls) > 1 && has(body, func(n ast.Node) bool { return r.assigns(n, id) })
+}
+
+// hidesVariable: in `if f := v.Field(i); f.IsZero() { … }; use(f)`, the last f is another
+// variable, and the fix gives the name to the element for all of the loop.
+func (r rewrite) hidesVariable() bool {
+	over, body := r.elements()
+	if over == nil || len(body.List) == 0 {
+		return false
+	}
+	id, calls := elementOf(body), r.replacedCalls(body)
+	for _, e := range r.edits() {
+		if e.Pos < body.Pos() {
+			continue
+		}
+		scope := r.pkg.Scope().Innermost(e.Pos)
+		if scope == nil {
+			continue
+		}
+		_, other := scope.LookupParent(string(e.NewText), e.Pos)
+		if other != nil && other.Pos() > body.Pos() && (id == nil || other != r.info.Defs[id]) {
+			return true
+		}
+	}
+	return id != nil && has(body, func(n ast.Node) bool {
+		use, ok := n.(*ast.Ident)
+		if !ok || use.Name != id.Name || slices.ContainsFunc(calls, func(call *ast.CallExpr) bool { return call.Pos() <= use.Pos() && use.Pos() < call.End() }) {
+			return false
+		}
+		// Fields and methods have no scope of names.
+		obj := r.info.Uses[use]
+		return obj != nil && obj.Parent() != nil && obj.Pos() < body.Pos()
+	})
+}
+
+// elements returns v and the body of a loop up to v.NumField().
+func (r rewrite) elements() (ast.Expr, *ast.BlockStmt) {
 	for _, n := range r.path {
 		switch n := n.(type) {
 		case *ast.ForStmt:
-			body = n.Body
+			if cond, ok := n.Cond.(*ast.BinaryExpr); ok {
+				return receiver(cond.Y), n.Body
+			}
+			return nil, nil
 		case *ast.RangeStmt:
-			body = n.Body
-		default:
-			continue
+			return receiver(n.X), n.Body
 		}
-		break
 	}
-	if body == nil || len(body.List) == 0 {
-		return false
-	}
+	return nil, nil
+}
+
+// elementOf returns the variable that a loop starts with, as in `f := v.Field(i)`.
+func elementOf(body *ast.BlockStmt) *ast.Ident {
 	first := body.List[0]
 	if branch, ok := first.(*ast.IfStmt); ok && branch.Init != nil {
 		first = branch.Init
 	}
 	assign, ok := first.(*ast.AssignStmt)
 	if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 {
-		return false
+		return nil
 	}
-	id, ok := assign.Lhs[0].(*ast.Ident)
-	if !ok {
-		return false
-	}
-	calls := 0
-	for _, e := range r.edits() {
-		if e.Pos >= body.Pos() && string(e.NewText) == id.Name {
-			calls++
+	id, _ := assign.Lhs[0].(*ast.Ident)
+	return id
+}
+
+// replacedCalls returns the calls that the fix has another text for.
+func (r rewrite) replacedCalls(root ast.Node) []*ast.CallExpr {
+	var calls []*ast.CallExpr
+	ast.Inspect(root, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if ok && slices.ContainsFunc(r.edits(), func(e analysis.TextEdit) bool { return e.Pos == call.Pos() && e.End == call.End() }) {
+			calls = append(calls, call)
+		}
+		return true
+	})
+	return calls
+}
+
+// receiver returns x of a call x.f().
+func receiver(e ast.Expr) ast.Expr {
+	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok {
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+			return sel.X
 		}
 	}
-	return calls > 1 && has(body, func(n ast.Node) bool { return n != ast.Node(assign) && writes(n, id) })
+	return nil
+}
+
+// sameNames reports whether the names in two expressions, which are written alike, mean
+// the same.
+func (r rewrite) sameNames(a, b ast.Expr) bool {
+	objects := func(e ast.Expr) []types.Object {
+		var all []types.Object
+		ast.Inspect(e, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				all = append(all, r.info.ObjectOf(id))
+			}
+			return true
+		})
+		return all
+	}
+	return slices.Equal(objects(a), objects(b))
 }
 
 // find returns the first node of a type.
@@ -445,12 +640,29 @@ func (r rewrite) shares(n ast.Node, v types.Object) bool {
 	return false
 }
 
-// reads reports whether an expression has another one in it, as it is written.
+// reads reports whether an expression has another one in it, as it is written. The
+// field of opts.limit is not the variable limit.
 func reads(e, other ast.Expr) bool {
 	text := types.ExprString(other)
+	fields := map[ast.Node]bool{}
 	return has(e, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			fields[sel.Sel] = true
+		}
 		x, ok := n.(ast.Expr)
-		return ok && types.ExprString(x) == text
+		return ok && !fields[n] && types.ExprString(x) == text
+	})
+}
+
+// assigns is writes without the variables that a statement declares.
+func (r rewrite) assigns(n ast.Node, e ast.Expr) bool {
+	assign, ok := n.(*ast.AssignStmt)
+	if !ok || assign.Tok != token.DEFINE {
+		return writes(n, e)
+	}
+	return slices.ContainsFunc(assign.Lhs, func(x ast.Expr) bool {
+		id, ok := x.(*ast.Ident)
+		return ok && r.info.Uses[id] != nil && reads(e, x)
 	})
 }
 
