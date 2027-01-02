@@ -1,5 +1,5 @@
-// Command lastrun prints a GitHub Actions warning for each scheduled check that
-// stopped running. It never fails, because a pull request cannot repair one.
+// Command lastrun prints a GitHub Actions warning for each scheduled workflow
+// whose last run failed or that stopped running. It never fails, because a pull request cannot repair one.
 package main
 
 import (

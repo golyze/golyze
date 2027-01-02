@@ -24,7 +24,8 @@ type fakeGitHub struct {
 	issues   []map[string]any // by number - 1
 	comments []string
 	workflow string
-	runs     string
+	runs     string // those that succeeded
+	done     string // the last one that ended; empty means that it succeeded
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +62,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.comments = append(f.comments, fmt.Sprintf("#%d %s", n, sent["body"]))
 		reply(sent)
 	case strings.HasSuffix(path, "/runs"):
+		if r.URL.Query().Get("status") == "completed" {
+			fmt.Fprint(w, cmp.Or(f.done, `{"workflow_runs": [{"conclusion": "success"}]}`))
+			return
+		}
 		fmt.Fprint(w, f.runs)
 	case strings.HasPrefix(path, "/actions/workflows/") && f.workflow != "":
 		fmt.Fprint(w, f.workflow)
@@ -297,20 +302,22 @@ func TestLastRun(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	const active = `{"state": "active", "created_at": "2026-12-01T00:00:00Z"}`
 	for _, tt := range []struct {
-		name, workflow, runs, want string
-		maxAge                     time.Duration
+		name, workflow, runs, done, want string
+		maxAge                           time.Duration
 	}{
 		{name: "recent", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-22T01:00:00Z"}]}`},
+		{name: "failed since", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-23T01:00:00Z"}]}`, done: `{"workflow_runs": [{"created_at": "2026-12-24T01:00:00Z", "conclusion": "failure", "html_url": "https://x/1"}]}`, want: "on 2026-12-24, ended with failure: https://x/1"},
+		{name: "new and failed", workflow: `{"state": "active", "created_at": "2026-12-23T00:00:00Z"}`, runs: `{"workflow_runs": []}`, done: `{"workflow_runs": [{"created_at": "2026-12-24T01:00:00Z", "conclusion": "timed_out"}]}`, want: "ended with timed_out"},
 		{name: "weekly", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-17T01:00:00Z"}]}`, maxAge: 10 * day},
 		{name: "weekly and old", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-10T01:00:00Z"}]}`, maxAge: 10 * day, want: "more than 10 days ago"},
 		{name: "old", workflow: active, runs: `{"workflow_runs": [{"created_at": "2026-12-20T01:00:00Z"}]}`, want: "last successful scheduled run was on 2026-12-20"},
 		{name: "never", workflow: active, runs: `{"workflow_runs": []}`, want: "no successful scheduled run since it was added on 2026-12-01"},
-		{name: "new", workflow: `{"state": "active", "created_at": "2026-12-23T00:00:00Z"}`, runs: `{"workflow_runs": []}`},
+		{name: "new", workflow: `{"state": "active", "created_at": "2026-12-23T00:00:00Z"}`, runs: `{"workflow_runs": []}`, done: `{"workflow_runs": []}`},
 		{name: "turned off", workflow: `{"state": "disabled_inactivity", "created_at": "2026-12-01T00:00:00Z"}`, want: "disabled_inactivity"},
 		{name: "not on main yet"},
 	} {
 		f, g := start(t)
-		f.workflow, f.runs = tt.workflow, tt.runs
+		f.workflow, f.runs, f.done = tt.workflow, tt.runs, tt.done
 		got, err := g.LastRun(Check{"w.yaml", cmp.Or(tt.maxAge, 3*day)}, now)
 		if err != nil || (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
 			t.Errorf("%s: got %q, %v; want %q", tt.name, got, err, tt.want)
@@ -323,28 +330,24 @@ func TestLastRun(t *testing.T) {
 	}
 }
 
-// Every workflow with the check's issues has a schedule, and is watched.
 func TestChecks(t *testing.T) {
 	const dir = "../../.github/workflows"
 	checks, err := Checks(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var files []string
-	for _, c := range checks {
-		files = append(files, c.File)
-	}
-	if !slices.Contains(checks, Check{"upstream-copies.yaml", 3 * day}) || !slices.Contains(checks, Check{"benchmarks-page.yaml", 10 * day}) || slices.Contains(files, IssuesWorkflow) {
-		t.Errorf("found the checks %v", checks)
-	}
-	for _, f := range append(files, IssuesWorkflow) {
-		data, err := os.ReadFile(filepath.Join(dir, f))
-		if err != nil {
-			t.Fatal(err)
+	for _, want := range []Check{{"bench.yaml", 3 * day}, {"stdfacts.yaml", 3 * day}, {"upstream-copies.yaml", 3 * day}, {"benchmarks-page.yaml", 10 * day}} {
+		if !slices.Contains(checks, want) {
+			t.Errorf("%v is not among the checks %v", want, checks)
 		}
-		if f != IssuesWorkflow && !strings.Contains(string(data), "\n  schedule:\n") {
-			t.Errorf("%s calls %s and has no schedule", f, IssuesWorkflow)
-		}
+	}
+	// No run writes the issues of a workflow that has no schedule.
+	dir2 := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir2, "w.yaml"), []byte("jobs:\n  issues:\n    uses: $/.github/workflows/"+IssuesWorkflow+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Checks(dir2); err == nil {
+		t.Error("issues without a schedule: no error")
 	}
 }
 
