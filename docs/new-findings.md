@@ -93,6 +93,7 @@ A finding is not new when the code before the change had:
 | A declaration or import with a finding in the [baseline](cli-run.md#with-a-baseline) was written or edited | The finding, although the baseline has it, unless the change [brings back](#reverts-of-a-fix) code that had it |
 | The change caused a finding elsewhere, such as in a caller of a function that is deprecated now | The finding, until it is fixed or [recorded](cli-baseline-update.md) |
 | [cgo fails](cli-run.md#packages-that-use-cgo) on a package in the current code | That failure, also when it failed before the change. The reason is often the machine, such as a header that is not installed, and golyze would otherwise leave the package unchecked in every run without failing |
+| go cannot download a module that the current code needs, as without network or without access to a private module, or `replace` takes it from a directory where it is not checked out | That error, for the same reason, once for each module and with the number of packages that need it |
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.

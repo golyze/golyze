@@ -99,6 +99,40 @@ func golyzeProcess(args ...string) (string, error) {
 	return summarized(string(out)), err
 }
 
+// What goes where golyze does not lint says nothing of the configuration of the rest.
+func TestRunChangedWithPartOfAPackageMovedOutOfTheRun(t *testing.T) {
+	const rules = "rules:\n  govet/unusedresult: error\nignores: [\"**/testdata/**\", \"gen/**\"]\n"
+	const other = "\n\n// C is\n// not\n// like\n// the\n// other.\nvar C = 1\n"
+	for _, test := range []struct {
+		name   string
+		before map[string]string
+		moves  [][2]string
+		after  map[string]string
+	}{
+		{"a copy in testdata", map[string]string{"p/b.go": "package p" + badF}, [][2]string{{"p/b.go", "p/testdata/b.go"}}, map[string]string{"u/b.go": "package u" + badF}},
+		{"a file in an ignored directory", map[string]string{"p/b.go": "package p" + badF, "p/c.go": "package p" + other}, [][2]string{{"p/b.go", "u/b.go"}, {"p/c.go", "gen/c.go"}}, nil},
+		{"most files in an ignored directory", map[string]string{"p/b.go": "package p" + badF, "p/c.go": "package p" + other, "p/d.go": "package p\n\n// D is\n// alone.\nfunc D() {}\n"}, [][2]string{{"p/b.go", "u/b.go"}, {"p/c.go", "gen/c.go"}, {"p/d.go", "gen/d.go"}}, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			changedRepo(t)
+			git(t, "rm", "-q", "-r", ".")
+			put(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": rules})
+			put(t, test.before)
+			commitAll(t)
+			for _, m := range test.moves {
+				if err := os.MkdirAll(filepath.Dir(m[1]), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(m[0], m[1]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			put(t, test.after)
+			wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+		})
+	}
+}
+
 // A package that moved is linted, as it was, with what applies to it now: the
 // .golyze.yaml nearest to its new place, and the globs that name that place.
 func TestRunChangedFollowsAMovedPackage(t *testing.T) {

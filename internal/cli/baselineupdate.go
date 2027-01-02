@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -399,7 +400,12 @@ func (u *moduleUpdate) numbers() error {
 			}
 			if ok, err := u.covers(e); err != nil {
 				return err
-			} else if ok && !committed(e, is) {
+			} else if !ok {
+				continue
+			}
+			if ok, err := committed(e, is); err != nil {
+				return err
+			} else if !ok {
 				u.refused = append(u.refused, is)
 			}
 		}
@@ -579,22 +585,32 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 // committed returns a function that reports whether the commits of the change have
 // recorded a finding that the change wrote, as on a release branch. In a merge that is not
 // committed yet, those of each side count: the merge commit will have them all.
-func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, error) {
+func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) (bool, error), error) {
 	heads, err := u.change.repo.Heads()
 	if err != nil {
 		return nil, err
 	}
-	var sides []func(baseline.Entry, report.Issue) bool
+	var sides []func(baseline.Entry, report.Issue) (bool, error)
 	for _, head := range heads {
-		sides = append(sides, u.committedIn(head))
+		parted := ""
+		if len(heads) > 1 {
+			if parted, err = u.change.repo.MergeBase(head, u.change.reference.Commit); err != nil {
+				return nil, err
+			}
+		}
+		sides = append(sides, u.committedIn(head, parted))
 	}
-	return func(e baseline.Entry, is report.Issue) bool {
+	return func(e baseline.Entry, is report.Issue) (bool, error) {
 		in := false
 		for _, side := range sides {
 			// All count it, since the same finding can be in several.
-			in = side(e, is) || in
+			ok, err := side(e, is)
+			if err != nil {
+				return false, err
+			}
+			in = in || ok
 		}
-		return in
+		return in, nil
 	}, nil
 }
 
@@ -602,14 +618,14 @@ func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, err
 // with a number that neither the code before the change nor the old findings of the entry
 // account for, and the code is as it was in the last of them that changed the record of
 // the rule. When its declaration was renamed or moved since then, that is the entry from
-// before. It takes one from the number for each finding.
-func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) bool {
+// before. It takes one from the number for each finding. parted is for recordedBefore.
+func (u *moduleUpdate) committedIn(head, parted string) func(baseline.Entry, report.Issue) (bool, error) {
 	type numbers struct {
 		before, record, old, taken baseline.Counts
 		raised                     map[string]bool // the rules with a higher number
 	}
 	all := sync.OnceValue(func() numbers {
-		n := numbers{before: u.change.edits.RecordBefore(u.dir), record: u.change.edits.RecordIn(head, u.dir), old: u.oldFindings(), taken: baseline.Counts{}, raised: map[string]bool{}}
+		n := numbers{before: u.recordedBefore(parted), record: u.change.edits.RecordIn(head, u.dir), old: u.oldFindings(), taken: baseline.Counts{}, raised: map[string]bool{}}
 		for e := range n.record {
 			if n.before != nil && n.record[e] > n.before[e] {
 				n.raised[e.Rule] = true
@@ -617,19 +633,22 @@ func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issu
 		}
 		return n
 	})
-	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
-	return func(e baseline.Entry, is report.Issue) bool {
+	since := map[string]*changed.Edits{} // by rule, nil without such a commit
+	return func(e baseline.Entry, is report.Issue) (bool, error) {
 		n := all()
 		if !n.raised[e.Rule] {
-			return false
+			return false, nil
 		}
 		edits, ok := since[e.Rule]
 		if !ok {
-			edits = u.change.repo.EditsSinceLast(u.change.reference, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			var err error
+			if edits, err = u.change.repo.EditsSinceLast(u.change.reference, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml")); err != nil {
+				return false, err
+			}
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {
-			return false
+			return false, nil
 		}
 		in := e
 		if was, ok := edits.MovedFrom(u.dir, e); ok && n.record[e] <= n.before[e] {
@@ -639,11 +658,31 @@ func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issu
 		// beside them, as of a rule that the change turned on. Without them, the higher
 		// number would be taken for that of the refused one.
 		if n.record[in]-max(n.before[in], n.old[e])-n.taken[in] <= 0 {
-			return false
+			return false, nil
 		}
 		n.taken[in]++
-		return true
+		return true, nil
 	}
+}
+
+// recordedBefore returns the numbers that the commits of the change started from, or nil
+// when they cannot be read. In a merge, parted is where a side left the default branch, if
+// that is one commit. It can be before the reference, and the side still has the numbers of
+// what the default branch fixed since. Its commits did not record these.
+func (u *moduleUpdate) recordedBefore(parted string) baseline.Counts {
+	before := u.change.edits.RecordBefore(u.dir)
+	if before == nil || parted == "" {
+		return before
+	}
+	then := u.change.edits.RecordIn(parted, u.dir)
+	if then == nil {
+		return nil
+	}
+	before = maps.Clone(before)
+	for e, n := range then {
+		before[e] = max(before[e], n)
+	}
+	return before
 }
 
 // oldFindings counts, by entry, the findings in the code that the change did not write.
@@ -738,6 +777,7 @@ func (c *comparison) undecided(module string, above baseline.Counts) []baseline.
 func (u *recordUpdate) allowed(rel func(string) string) error {
 	n := 0
 	var dirs []string // of the packages that were not compared
+	lacked := ""      // a module that one of them needs
 	for _, m := range u.modules {
 		above := m.record.Above(m.want)
 		if u.noBase != nil {
@@ -746,7 +786,9 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 		}
 		for _, e := range u.change.undecided(m.dir, above) {
 			n += above[e]
-			dirs = append(dirs, escape.Text(rel(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))))
+			dir := filepath.Join(m.dir, filepath.FromSlash(e.Dir))
+			dirs = append(dirs, escape.Text(rel(dir)))
+			lacked = cmp.Or(lacked, u.change.lackedBefore(dir))
 		}
 	}
 	if n == 0 {
@@ -757,6 +799,9 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 		are = "is"
 	}
 	why := u.noBase
+	if why == nil && lacked != "" {
+		why = fmt.Errorf("go could not download %s, which the code at %s needs; run %s, and this command again", escape.Text(lacked), u.change.reference.Name, downloadOf(lacked))
+	}
 	if why == nil {
 		slices.Sort(dirs)
 		dirs = slices.Compact(dirs)
@@ -854,8 +899,11 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	for i, is := range refused {
 		why := "since the code is new or edited since " + escape.Text(u.change.reference.Name)
 		next := "fix the code, or add a //golyze:ignore comment with a reason"
-		if report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression {
+		switch {
+		case report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression:
 			next = "fix the code"
+		case !report.CanIgnore(is.Pos.Filename):
+			next = "fix the code, or turn the rule off for the file under overrides in .golyze.yaml, since no comment suppresses there"
 		}
 		if l, ok := lost[is]; ok {
 			why += ", but the record had it for the same code until " + l.until
@@ -1264,7 +1312,13 @@ func openForBase(dir, rev string) (*changed.Repo, changed.Reference, error) {
 		return nil, changed.Reference{}, err
 	}
 	// The branch that a commit is picked for has numbers of its own.
-	if rev == "" && repo.CherryPicking() {
+	picking := false
+	if rev == "" {
+		if picking, err = repo.CherryPicking(); err != nil {
+			return nil, changed.Reference{}, err
+		}
+	}
+	if picking {
 		rev = "HEAD"
 	}
 	ref, err := repo.Reference(rev)

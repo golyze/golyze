@@ -148,6 +148,20 @@ func stopWith(ctx context.Context) { panic("x") }
 func Generic() { generic(1) }
 func generic[E any](e E) { Direct() }
 
+func Gen[E any](e E)     { Direct() }
+func GenNone[E any](e E) { Plain() }
+func GenDeep[E any](e E) { Gen([]E{e}) }
+func GenSelf[E any](n int, e E) { if n > 0 { GenSelf(n-1, e); GenOther(n, e) } }
+func GenOther[E any](n int, e E) { GenSelf(n, e); Direct() }
+
+type Box[E any] struct{ e E }
+
+func (b Box[E]) Method()       { Direct() }
+func (b Box[E]) Deep()         { b.hidden() }
+func (b *Box[E]) hidden()      { Gen(b.e) }
+func (b *Box[E]) Plain()       { Plain() }
+type Ints = Box[int]
+
 func Closure() { func() { Direct() }() }
 
 func Hides(url *url.URL, T T) { Direct() }
@@ -193,6 +207,9 @@ func Method(t low.T) { t.Method() }
 func (e Embeds) Own() { e.Method() }
 func NotImported()   { plain.Direct() }
 func Both()          { low.Hides(nil, low.T{}); low.CallsSkipped() }
+func Generic()       { low.Gen(1); low.Box[string]{}.Method() }
+
+type EmbedsBox[E any] struct{ low.Box[E] }
 `,
 }
 
@@ -218,6 +235,9 @@ func f(t *low.T, e mid.Embeds) {
 func stops()     { low.Stops() }
 func stopsWith() { low.StopsWith() }
 func cycle()     { low.Third(1); low.First(1) }
+func generic()   { low.Gen(1); low.Gen(""); low.GenNone(1); low.GenDeep(1); low.Gen(context.Background()); mid.Generic() }
+func itself()    { low.GenSelf(1, 1); low.GenOther(1, 1) }
+func box(b low.Box[string], i *low.Ints, e mid.EmbedsBox[int]) { b.Method(); b.Deep(); i.Method(); i.Plain(); e.Method() }
 `
 
 // runReach loads the module at dir and returns what reach was told in the package asker and
@@ -291,7 +311,7 @@ func TestFactsByCall(t *testing.T) {
 	want, _ := runReach(t, asker, false, false, false)
 	got, found := runReach(t, asker, false, true, false)
 	compareReach(t, got, want)
-	if yes := strings.Count(fmt.Sprint(slices.Collect(maps.Values(want))), "true"); len(want) < 18 || yes < 10 {
+	if yes := strings.Count(fmt.Sprint(slices.Collect(maps.Values(want))), "true"); len(want) < 28 || yes < 18 {
 		t.Errorf("too little was compared: %d of these are true: %v", yes, want)
 	}
 	if _, ok := found["example.com/m/low"]["example.com/m/low.Unused"]; ok {

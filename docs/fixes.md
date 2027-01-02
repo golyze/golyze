@@ -53,9 +53,9 @@ With `--recorded`, `--fix` and `--fix-suggestions` also fix what the [baseline](
 ```console
 $ golyze run --fix --recorded --rules modernize/any ./api/...
 api/api.go:6:15: fixed: any: interface{} can be replaced by any (modernize/any)
-to take what was fixed out of the record, run: golyze baseline update './api/...'
+to take what was fixed out of the record, run: golyze baseline update --rules modernize/any './api/...'
 golyze: pass: 0 findings in 1 package; only modernize/any
-$ golyze baseline update './api/...'
+$ golyze baseline update --rules modernize/any './api/...'
 modernize/any: 1 fewer
 golyze: pass: the record matches the code
 ```

@@ -103,7 +103,7 @@ func (r *Repo) BroughtBack(ref Reference, edits *Edits, sought []Sought) (found 
 			}
 		}
 	}
-	return found, !blobs.missing && r.ask("rev-parse", "--is-shallow-repository") == "false"
+	return found, !blobs.missing && r.tryAsk("rev-parse", "--is-shallow-repository") == "false"
 }
 
 // recordIn returns the numbers in the file of a rule, none when it cannot be read.

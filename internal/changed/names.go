@@ -25,7 +25,7 @@ type gitNames struct {
 // macOS can list decomposed.
 func (r *Repo) spelled(name string) string {
 	r.namesOnce.Do(func() {
-		if r.ask("config", "--type=bool", "core.ignorecase") != "true" && r.ask("config", "--type=bool", "core.precomposeunicode") != "true" {
+		if r.tryAsk("config", "--type=bool", "core.ignorecase") != "true" && r.tryAsk("config", "--type=bool", "core.precomposeunicode") != "true" {
 			return
 		}
 		out, err := r.git(call{}, "ls-files", "-z")

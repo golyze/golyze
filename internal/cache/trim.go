@@ -239,6 +239,10 @@ func MkdirTemp(root string) (string, error) {
 	return os.MkdirTemp(root, tmpName) //golyze:ignore local/tempdir Trim removes it
 }
 
+// TempName returns a name as MkdirTemp gives it, for an entry that no other run is to
+// find: KeepLast and Trim remove it once nothing holds it.
+func TempName() string { return tmpName + strconv.FormatUint(rand.Uint64(), 10) }
+
 // MkdirHeld is MkdirTemp for a kind that KeepLast is called for, which removes the
 // directory once held is closed. held is nil where files cannot be locked.
 func MkdirHeld(root string) (dir string, held *os.File, err error) {
