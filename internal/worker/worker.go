@@ -206,6 +206,8 @@ type builder struct {
 	goLine string // of go.mod and go.work
 	// tmp is the directory of the build, and real the same without links.
 	tmp, real string
+
+	exits []string // see rulescan.Result
 }
 
 // identified returns a builder with the keys for what the rules are now.
@@ -486,6 +488,9 @@ func (b *builder) compile() (key string, err error) {
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(b.o.RuleDirs, ", "), strings.TrimSpace(said), ownCopy(b.golyze, b.files, said))
 	}
 	<-scanned
+	if len(b.exits) > 0 {
+		return "", fmt.Errorf("the Go rules of %s can end the run as if it had passed:\n%s\nreturn an error from Run instead, which is reported with the rule and the package", strings.Join(b.o.RuleDirs, ", "), strings.Join(b.exits, "\n"))
+	}
 	return key, nil
 }
 
@@ -498,6 +503,7 @@ func (b *builder) scan(env []string) {
 		b.info.Alone = why
 	}
 	b.info.Follows, b.info.Held, b.info.Stateful, b.info.Opening = res.Follows, res.Held, res.Stateful, res.Opening
+	b.exits = res.Exits
 	if len(res.Located) > 0 {
 		b.info.Alone = res.Located[0]
 	}
