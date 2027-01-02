@@ -424,7 +424,7 @@ func (r *changedRun) lintThen() (*comparing, error) {
 			then.Patterns[i] = filepath.ToSlash(from) + rest
 		}
 	}
-	places, err := repo.PlacesNow(c.reference, diff)
+	places, err := repo.PlacesNow(c.reference, diff, c.lints)
 	if err != nil {
 		return nil, err
 	}
