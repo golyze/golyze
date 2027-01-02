@@ -389,12 +389,35 @@ func (s *bodySyntax) checksEven(f *function) (yes bool) {
 	if len(slicesOf) == 0 {
 		return false
 	}
+	isSlice := func(e ast.Expr) bool {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		return ok && slicesOf[id.Name]
+	}
+	// A variable that a parameter is assigned to is the parameter in the IR.
+	assign := func(to ast.Expr, value ast.Expr) {
+		if id, ok := ast.Unparen(to).(*ast.Ident); ok && isSlice(value) {
+			slicesOf[id.Name] = true
+		}
+	}
 	ast.Inspect(f.decl.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
 			return false
 		case *ast.BinaryExpr:
 			yes = yes || n.Op == token.REM
+		case *ast.AssignStmt:
+			yes = yes || n.Tok == token.REM_ASSIGN
+			if len(n.Lhs) == len(n.Rhs) {
+				for i, v := range n.Rhs {
+					assign(n.Lhs[i], v)
+				}
+			}
+		case *ast.ValueSpec:
+			if len(n.Names) == len(n.Values) {
+				for i, v := range n.Values {
+					assign(n.Names[i], v)
+				}
+			}
 		case *ast.CallExpr:
 			switch fun := n.Fun.(type) {
 			case *ast.Ident:
@@ -408,10 +431,7 @@ func (s *bodySyntax) checksEven(f *function) (yes bool) {
 					}
 				}
 			}
-			for _, a := range n.Args {
-				id, ok := a.(*ast.Ident)
-				yes = yes || ok && slicesOf[id.Name]
-			}
+			yes = yes || slices.ContainsFunc(n.Args, isSlice)
 		}
 		return !yes
 	})

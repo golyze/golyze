@@ -6,7 +6,6 @@ package buildir
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"reflect"
 	"slices"
@@ -163,24 +162,40 @@ func Pkg(pass *analysis.Pass) *ir.Package {
 // function with a pointer-like result, purity that of a function whose
 // results exist and whose receiver and parameters are all basic, and a
 // generic function's instances are built from its declaration. Everything
-// else both read only after deciding from the signature alone.
+// else both read only after deciding from the signature alone. Some checks
+// report a call for what the function does that it calls (see ReadsCallees).
 // The initializers of package-level variables in these files are left out
 // of the package's init function: no fact is computed from it, and the
 // checks on it report where the initializer is.
 func skipGenerated(pass *analysis.Pass, irpkg *ir.Package) {
-	gen := map[*token.File]bool{}
+	decls, values := map[*ast.FuncDecl]bool{}, map[ast.Expr]bool{}
 	for _, f := range pass.Files {
-		if ast.IsGenerated(f) && !hasLineDirective(f) {
-			gen[pass.Fset.File(f.Pos())] = true
+		if !ast.IsGenerated(f) || hasLineDirective(f) {
+			continue
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				decls[d] = true
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					if spec, ok := spec.(*ast.ValueSpec); ok {
+						for _, v := range spec.Values {
+							values[v] = true
+						}
+					}
+				}
+			}
 		}
 	}
-	if len(gen) == 0 {
+	if len(decls) == 0 && len(values) == 0 {
 		return
 	}
-	irpkg.SkipInit = func(rhs ast.Expr) bool { return gen[pass.Fset.File(rhs.Pos())] }
+	irpkg.SkipInit = func(rhs ast.Expr) bool { return values[rhs] }
+	read := readAsCallee(pass)
 	for _, fn := range irpkg.Functions {
 		fd, ok := fn.Syntax().(*ast.FuncDecl)
-		if !ok || fd.Body == nil || !gen[pass.Fset.File(fd.Pos())] || needsBody(fn.Signature) {
+		if !ok || fd.Body == nil || !decls[fd] || needsBody(fn.Signature) || read(fd) {
 			continue
 		}
 		dropBody(fn, fd)

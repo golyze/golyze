@@ -269,6 +269,10 @@ func PairsNamed(kv List) { pairs(kv) }
 func PairsGeneric[S ~[]string](kv S) { if len(kv)%2 == 1 { panic("odd") } }
 func (T) PairsMethod(kv ...any) { if len(kv)%2 != 0 { panic("odd") } }
 func pairs(kv []string) { if len(kv)%2 != 0 { panic("odd") } }
+func PairsRemainder(kv ...string) { n := len(kv); n %= 2; if n != 0 { panic("odd") } }
+func PairsAssigned(kv ...string) { all := kv; Pairs(all...) }
+func PairsDeclared(kv ...string) { var all = kv; Pairs(all...) }
+func PairsParens(kv ...string) { Pairs((kv)...) }
 
 type List []string
 `
@@ -470,5 +474,5 @@ func readFact(pkg *types.Package, gf gobFact) string {
 		}
 		value = strings.Join(wrong, " ")
 	}
-	return fmt.Sprintf("%s: %s: %s", gf.Analyzer, obj, value)
+	return fmt.Sprintf("%s: %s (%s): %s", gf.Analyzer, obj, gf.Object, value)
 }

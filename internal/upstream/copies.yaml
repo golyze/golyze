@@ -259,7 +259,8 @@ copies:
       testdata/sa5012/go1.0/Statements/statements.go: Test data for SA5012 on which upstream panics.
       nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
       buildir/needs.go: Leaves out the bodies of the functions that no check of the run needs.
-      needs.go: Tells buildir which functions the checks of golyze:recommended need.
+      generated_test.go: Compares the findings with and without other functions in generated files.
+      needs.go: Tells buildir which functions the checks of golyze:recommended need, and which functions of generated files SA2002 and SA5012 do.
       needs_test.go: Compares the findings on the IR of all functions with what needs.go leaves out.
       testdata/needs/needs.go: Test data for it.
       buildir/parallel_test.go: Compares the IR that several goroutines build with that of one.
