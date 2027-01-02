@@ -149,6 +149,14 @@ func TestImports(t *testing.T) {
 			"package a\n\nimport (\"fmt\"; \"os\")\n\nvar _, _, _ = errors.New, fmt.Sprint, os.Args\n",
 			"package a\n\nimport (\n\t\"errors\"\n\t\"fmt\"; \"os\")\n\nvar _, _, _ = errors.New, fmt.Sprint, os.Args\n",
 		},
+		"an unused one on the line of another": {
+			"package a\n\nimport \"fmt\"; import \"os\"\n\nvar _ = os.Args\n",
+			"package a\n\nimport \"fmt\"; import \"os\"\n\nvar _ = os.Args\n",
+		},
+		"the last one above a blank line": {
+			"package a\n\nimport (\n\t\"os\"\n\t\"strings\"\n\n\t\"io\"\n)\n\nvar _, _ = os.Args, io.EOF\n",
+			"package a\n\nimport (\n\t\"os\"\n\n\t\"io\"\n)\n\nvar _, _ = os.Args, io.EOF\n",
+		},
 		"one that is imported under another name": {
 			"package a\n\nimport x \"errors\"\n\nvar _, _ = x.New, errors.New\n",
 			"package a\n\nimport x \"errors\"\n\nvar _, _ = x.New, errors.New\n",

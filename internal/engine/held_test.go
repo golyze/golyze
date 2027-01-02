@@ -55,21 +55,30 @@ func TestHeldOptions(t *testing.T) {
 				files["lint/base.yaml"], tc.want = tc.base, filepath.Join(dir, tc.want)
 			}
 			writeTree(t, dir, files)
-			lookup := config.Nearest(Presets)
-			res, err := Run(Options{Dir: dir, Configs: lookup, Compare: true, Held: true, Rules: []string{"local/says", linters.InvalidSuppression}})
-			if err != nil {
-				t.Fatal(err)
+			lookups := []*config.Lookup{config.Nearest(Presets)}
+			if tc.sub == "" { // --config says the same
+				c, err := config.Load(filepath.Join(dir, config.FileName), Presets)
+				if err != nil {
+					t.Fatal(err)
+				}
+				lookups = append(lookups, config.Every(c))
 			}
-			held, others, err := res.HeldBack(lookup, "local/says")
-			if err != nil || len(held) != tc.held || len(held)+len(others) != 2 {
-				t.Fatalf("holds back %v, and not %v: %v", held, others, err)
-			}
-			for _, h := range held {
-				others = append(others, h.Issue)
-			}
-			for _, is := range others {
-				if is.Text != tc.want {
-					t.Errorf("%s: %q, want %q", is.Pos.Filename, is.Text, tc.want)
+			for _, lookup := range lookups {
+				res, err := Run(Options{Dir: dir, Config: lookup.Every(), Configs: lookup, Compare: true, Held: true, Rules: []string{"local/says", linters.InvalidSuppression}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				held, others, err := res.HeldBack(lookup, "local/says")
+				if err != nil || len(held) != tc.held || len(held)+len(others) != 2 {
+					t.Fatalf("holds back %v, and not %v: %v", held, others, err)
+				}
+				for _, h := range held {
+					others = append(others, h.Issue)
+				}
+				for _, is := range others {
+					if is.Text != tc.want {
+						t.Errorf("%s: %q, want %q", is.Pos.Filename, is.Text, tc.want)
+					}
 				}
 			}
 		})

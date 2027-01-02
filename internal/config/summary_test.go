@@ -3,6 +3,7 @@ package config
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -80,6 +81,21 @@ func TestWeaker(t *testing.T) {
 		{"an empty exception in an override", base, base + "overrides:\n  - files: [\"**\", \"!\"]\n    rules: {a/x: off}\n", []string{`a/x in ** !"" error>off`}},
 		{"lowered, and raised for the empty glob", base, "rules:\n  a/x: off\n  a/y: warning\noverrides:\n  - files: [\"\"]\n    rules: {a/x: error}\n", []string{"a/x error>off"}},
 		{"a glob with a space", base, base + "ignores: [\"a b\"]\n", []string{`ignores "a b" error>off`}},
+		{
+			"lower, and off for two globs", base, "rules:\n  a/x: warning\n  a/y: warning\noverrides:\n  - files: [\"a/**\", \"b/**\"]\n    rules: {a/x: off}\n",
+			[]string{"a/x error>warning", "a/x in a/** error>off", "a/x in b/** error>off"},
+		},
+		{
+			"off for a glob, where files had several levels",
+			base + "overrides:\n  - files: [\"b/**\"]\n    rules: {a/y: error}\n",
+			base + "overrides:\n  - files: [\"b/**\"]\n    rules: {a/y: error}\n  - files: [\"a/**\"]\n    rules: {a/y: off}\n",
+			[]string{"a/y in a/** error>off"},
+		},
+		{
+			"higher for an override with an exception",
+			base + "overrides:\n  - files: [\"a/**\", \"!a/b.go\"]\n    rules: {a/x: off}\n",
+			base + "overrides:\n  - files: [\"a/**\", \"!a/b.go\"]\n    rules: {a/x: warning}\n", nil,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -87,7 +103,41 @@ func TestWeaker(t *testing.T) {
 			if got := keysOf(now.Weaker(was.Summary(), allKnown)); !slices.Equal(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
+
+			// In a file of another directory that both extend, only the names of the globs change.
+			shared := func(body string) *Config {
+				write(t, dir, "shared/base.yaml", body)
+				return parsed(t, dir, "extends: [./shared/base.yaml]\n")
+			}
+			was, now = shared(tc.was), shared(tc.now)
+			var want []string
+			for _, w := range tc.want {
+				if at := strings.LastIndex(w, " "); strings.Contains(w[:at], " ") {
+					w = w[:at] + " from shared" + w[at:]
+				}
+				want = append(want, w)
+			}
+			if got := keysOf(now.Weaker(was.Summary(), allKnown)); !slices.Equal(got, want) {
+				t.Errorf("extended: got %q, want %q", got, want)
+			}
 		})
+	}
+}
+
+// The same glob in another directory is about other files.
+func TestWeakerInAnotherDirectory(t *testing.T) {
+	for body, want := range map[string]string{
+		"ignores: [\"gen/**\"]\n":                                 "ignores gen/** from b error>off",
+		"overrides: [{files: [\"gen/**\"], rules: {a/x: off}}]\n": "a/x in gen/** from b error>off",
+	} {
+		dir := t.TempDir()
+		write(t, dir, "a/base.yaml", body)
+		write(t, dir, "b/base.yaml", body)
+		was := parsed(t, dir, "extends: [./a/base.yaml]\nrules: {a/x: error}\n")
+		now := parsed(t, dir, "extends: [./b/base.yaml]\nrules: {a/x: error}\n")
+		if got := keysOf(now.Weaker(was.Summary(), allKnown)); !slices.Equal(got, []string{want}) {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 
@@ -154,9 +204,9 @@ func TestWeakerLeavesOutAnUnknownRule(t *testing.T) {
 
 func TestWeakerNamesTheLine(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "shared/.golyze.yaml", "rules:\n  a/x: error\noverrides:\n  - files: [\"gen/**\"]\n    rules:\n      a/x: off\n")
+	write(t, dir, "shared/.golyze.yaml", "rules:\n  a/x: error\noverrides:\n  - files: [\"x/**\"]\n    rules: {a/y: error}\n  - files: [\"gen/**\"]\n    rules:\n      a/x: off\n")
 	was := parsed(t, dir, "rules:\n  a/x: error\n  a/y: error\n").Summary()
-	now := parsed(t, dir, "extends: [./shared/.golyze.yaml]\nrules:\n  a/y: off\nignores:\n  - \"b/**\"\n")
+	now := parsed(t, dir, "extends: [./shared/.golyze.yaml]\nrules:\n  a/y: off\nignores:\n  - \"b/**\"\n  - \"c/**\"\n")
 	got := now.Weaker(was, allKnown)
 	type place struct {
 		key, file string
@@ -167,7 +217,7 @@ func TestWeakerNamesTheLine(t *testing.T) {
 		rel, _ := filepath.Rel(dir, w.Source)
 		places = append(places, place{w.Key, filepath.ToSlash(rel), w.Line})
 	}
-	want := []place{{"a/x in gen/** from shared", "shared/.golyze.yaml", 6}, {"a/y", ".golyze.yaml", 3}, {"ignores b/**", ".golyze.yaml", 5}}
+	want := []place{{"a/x in gen/** from shared", "shared/.golyze.yaml", 8}, {"a/y", ".golyze.yaml", 3}, {"ignores b/**", ".golyze.yaml", 5}, {"ignores c/**", ".golyze.yaml", 6}}
 	if !slices.Equal(places, want) {
 		t.Errorf("got %v, want %v", places, want)
 	}

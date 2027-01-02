@@ -97,13 +97,14 @@ const old = "old"
 
 var (
 	one   = &a.Analyzer{Doc: "old", Name: "old", Requires: []*a.Analyzer{{Name: ` + "`old`" + `}, &a.Analyzer{Name: "two"}}}
+	last  = &a.Analyzer{Requires: []*a.Analyzer{{Name: "old"}}, Name: "old"}
 	by    = map[string]*a.Analyzer{"old": {Name: "old"}}
 	not   = Analyzer{Name: "old"}
 	named = a.Analyzer{Name: old}
 	err   = errors.New("old")
 )
 `
-	want := strings.NewReplacer(`"old", Name: "old"`, `"old", Name: "new"`, "`old`", "`new`", `{"old": {Name: "old"}}`, `{"old": {Name: "new"}}`).Replace(text)
+	want := strings.NewReplacer(`"old", Name: "old"`, `"old", Name: "new"`, "`old`", "`new`", `{"old": {Name: "old"}}`, `{"old": {Name: "new"}}`, `{{Name: "old"}}, Name: "old"`, `{{Name: "new"}}, Name: "new"`).Replace(text)
 	if got := string(Analyzer([]byte(text), "old", "new")); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
