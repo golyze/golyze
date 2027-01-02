@@ -487,7 +487,7 @@ func (b *builder) compile() (key string, err error) {
 	}
 	<-scanned
 	if len(b.exits) > 0 {
-		return "", fmt.Errorf("the Go rules of %s can end golyze before it reports anything:\n%s\nreturn an error from Run instead, which golyze reports with the rule and the package", strings.Join(b.o.RuleDirs, ", "), strings.Join(b.exits, "\n"))
+		return "", fmt.Errorf("the Go rules of %s can end the run before anything is reported:\n%s\nreturn an error from Run instead, which is reported with the rule and the package", strings.Join(b.o.RuleDirs, ", "), strings.Join(b.exits, "\n"))
 	}
 	return key, nil
 }
