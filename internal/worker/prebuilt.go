@@ -483,18 +483,24 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 			dirs[l.Module.Path] = l.Module.Dir
 		}
 	}
+	// Where the copies are that are compiled: this -trimpath takes the place of the go
+	// command's own, which has the originals for them.
+	copies := filepath.Join(dir, snapshotDir)
+	if !trimmable(copies) {
+		return nil, nil, fmt.Errorf("the compiler cannot be given the directory %q", copies)
+	}
 	// The last pattern that matches a package counts, and one module can be below another.
 	for _, mod := range slices.Sorted(maps.Keys(dirs)) {
 		// A rule can look for its files where runtime.Caller says that its source is, so
 		// -trimpath must not apply. Empty, it would do for the compiler, but the go
 		// command would then take a package that it compiled in another checkout.
 		at := dirs[mod]
-		if at == "" || strings.ContainsAny(at, `"';`) || strings.Contains(at, "=>") {
+		if at == "" || !trimmable(at) {
 			return nil, nil, fmt.Errorf("the compiler cannot be given the directory %q", at)
 		}
 		// One pattern for the module: one for each of 100 packages takes the go
 		// command 1.5 seconds.
-		flags = append(flags, "-gcflags="+mod+`/...=-dwarf=false "-trimpath=`+at+"=>"+at+`"`)
+		flags = append(flags, "-gcflags="+mod+`/...=-dwarf=false "-trimpath=`+copies+at+"=>"+at+";"+at+"=>"+at+`"`)
 	}
 	// -trimpath leaves runtime.GOROOT empty, which go/build and the importers of the
 	// standard library go by.
@@ -510,6 +516,11 @@ func (p *prebuilt) flags(dir string, mods []string, golyze *modfile.File, env []
 		flagEnv = append(flagEnv, "CGO_ENABLED=0")
 	}
 	return flags, flagEnv, nil
+}
+
+// trimmable reports whether dir can be in the compiler's -trimpath.
+func trimmable(dir string) bool {
+	return !strings.ContainsAny(dir, `"';`) && !strings.Contains(dir, "=>")
 }
 
 // listWithCgo lists the packages outside the standard library that pkgs need, and
