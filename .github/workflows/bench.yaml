@@ -1,443 +1,60 @@
 name: Bench
-
-# Times golyze at a head commit against golyze at a base commit and fails when
-# it got slower. One job does all of it for a pull request. A larger run has
-# parts, each measured in a job of its own, with the samples of the two builds
-# interleaved on that one runner: runners differ in CPU model from job to job,
-# so absolute times are never compared across jobs or runs. ubuntu-24.04 only:
-# on macos-15 the noise of the same A/A runs was about ten times larger (see
-# bench/README.md, "CI").
 on:
-  # pull-request.yaml runs this on pull requests, and benchmarks-page.yaml with a
-  # base of its own.
-  workflow_call:
-    inputs:
-      base:
-        description: Base commit; empty means the one that the event has.
-        type: string
-        default: ""
-      group:
-        type: string
-        default: ""
-      repos:
-        type: string
-        default: ""
-      scenarios:
-        type: string
-        default: ""
-      compare_only:
-        description: Measure for the benchmarks page and leave the verdict to the caller, which reads the artifact compare. Do not time the build.
-        type: boolean
-        default: false
-  schedule:
-    - cron: "17 18 * * *"
   workflow_dispatch:
-    inputs:
-      base:
-        description: Base commit; empty means the head itself (an A/A run).
-        type: string
-        default: ""
-      head:
-        description: Head commit; empty means the commit the workflow runs on.
-        type: string
-        default: ""
-      group:
-        description: Corpus group.
-        type: string
-        default: speed-short
-      repos:
-        description: Comma-separated repositories of the group; empty means all.
-        type: string
-        default: ""
-      scenarios:
-        description: Comma-separated scenarios.
-        type: string
-        default: dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold
-      least:
-        description: Samples per build that every scenario gets at least. Those that look slower get up to 128 anyway.
-        type: number
-        default: 0
-      head_delay:
-        description: Fraction of each head run's wall time added to it by sleeping (0.03 is 3%), to see how small a slowdown the gate detects; empty adds none.
-        type: string
-        default: ""
-
 permissions:
   contents: read
-
-# A new push supersedes a pull request's run; manual and nightly runs on
-# main each compare their own commits, so one must not cancel another. In a
-# call, github.workflow is the calling workflow, which others share. Two callers
-# can run on one pull request, and only one of them gives a base.
-concurrency:
-  group: bench-${{ inputs.base }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: true
-
 jobs:
-  # Builds golyze at both commits. A run of one part, as every pull request is,
-  # also measures here: one runner takes less time than several, which each wait
-  # for a free one and prepare themselves.
-  bench:
-    runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 300 }}
-    permissions:
-      contents: read
-      pull-requests: read # the label bench-accept
-    outputs:
-      parts: ${{ steps.plan.outputs.parts }}
-      several: ${{ steps.plan.outputs.several }}
-      head: ${{ steps.plan.outputs.head }}
-      base: ${{ steps.plan.outputs.base }}
-    steps:
-      # The label accepts what the attempt before measured, if it was added after
-      # the run was created, a time that re-runs keep: an older label accepted
-      # another commit. The first attempt never accepts, because the label may
-      # have been meant for the commit before a push that came just ahead of it;
-      # re-running the failed jobs names the commit.
-      - name: Look for the label bench-accept
-        id: label
-        if: github.event_name == 'pull_request' && github.run_attempt > 1 && !inputs.compare_only
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/events" \
-            --jq '.[] | select(.label.name == "bench-accept") | "\(.event) \(.created_at)"' | tail -n 1)
-          echo "last change of the label: ${last:-none}; the run was created $created"
-          if [[ "$last" == "labeled "* && "${last#labeled }" > "$created" ]]; then
-            echo "accepted=true" >> "$GITHUB_OUTPUT"
-          fi
-      # Only a complete measurement has this name. The label accepts slower rows,
-      # not missing ones, so without it the job measures.
-      - name: Find the measurement of the attempt before
-        id: earlier
-        if: steps.label.outputs.accepted == 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: compare
-          path: ${{ runner.temp }}/earlier
-      - name: Accept the slower rows
-        if: steps.earlier.outcome == 'success'
-        run: |
-          echo "bench-accept was added after this run was created: the slower rows in the summary of the attempt before are accepted." | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/checkout@v6.0.2
-        if: steps.earlier.outcome != 'success'
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: plan
-        if: steps.earlier.outcome != 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          GROUP: ${{ inputs.group || (github.event_name == 'schedule' && 'speed') || 'speed-short' }}
-          REPOS: ${{ inputs.repos }}
-          HEAD_INPUT: ${{ inputs.head }}
-          BASE_INPUT: ${{ inputs.base }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          # Cold runs with published analyzers take too long for a pull request. It
-          # also leaves out ci-cold and published-edit-shift, which nearly repeat
-          # dev-cold and published-edit-append (see bench/README.md, "CI").
-          SCENARIOS: ${{ inputs.scenarios || (github.event_name == 'schedule' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold,published-dev-cold') || (github.event_name == 'pull_request' && inputs.base == '' && 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-api') || 'dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-shift,published-edit-api,ci-cold' }}
-          # The repositories that share a job: first those of speed-short, then
-          # the rest of speed in jobs of up to about 20 minutes. Those in one
-          # string also share a cache. A repository that is not here gets its
-          # own job.
-          JOBS: |
-            [
-              ["text,lazygit,go-sqlite3,sys,protobuf-go,lo,cobra,zap,wireguard-go"],
-              ["tailscale"],
-              ["prometheus"],
-              ["fyne", "containerd", "ebiten"],
-              ["golangci-lint", "opentelemetry-go", "tools", "sentry-go", "ent"]
-            ]
-        run: |
-          head=${HEAD_INPUT:-$GITHUB_SHA}
-          case "$BASE_INPUT/$EVENT" in
-            /pull_request) base=$PR_BASE ;;
-            # Nightly: main against main at the last night that measured
-            # everything, an A/A run on a quiet day, which keeps measuring the
-            # noise. Main a day earlier would leave out what was merged between
-            # two nights more than a day apart, and could be a golyze that
-            # crashes. It stands in after a week without such a night.
-            /schedule)
-              nightly=true
-              runs="repos/$GITHUB_REPOSITORY/actions/workflows/bench.yaml/runs?event=schedule&branch=main&status=completed&per_page=20&created=>$(date -u -d '7 days ago' +%F)"
-              base=
-              for run in $(gh api "$runs" --jq '.workflow_runs[] | "\(.id)/\(.head_sha)"'); do
-                if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%/*}/artifacts?name=compare" --jq '.total_count > 0')" = true ]; then
-                  base=${run#*/}
-                  break
-                fi
-              done
-              if [ -z "$base" ]; then base=$(git rev-list -1 --before='24 hours ago' "$head"); base=${base:-$head}; fi
-              ;;
-            *) base=${BASE_INPUT:-$head} ;;
-          esac
-          repos=$(jq -c --arg g "$GROUP" --arg only "$REPOS" '
-            ($only | split(",") | map(select(. != ""))) as $o
-            | [.repos[] | select(.groups | index($g)) | .name | select(($o | length) == 0 or (. as $n | $o | index($n)))]
-          ' bench/corpus.json)
-          if [ "$repos" = "[]" ]; then echo "no repository in group $GROUP matches '$REPOS'" >&2; exit 1; fi
-          stretch=$(jq -c '[.repos[] | select(.groups | index("stretch")) | .name]' bench/corpus.json)
-          parts=$(jq -cn --argjson nightly "${nightly:-false}" --argjson stretch "$stretch" --argjson repos "$repos" --argjson jobs "$JOBS" --arg scenarios "$SCENARIOS" '
-            def names: map(split(",")[]);
-            [($jobs + [($repos - ($jobs | add | names))[] | [.]])[]
-              | {fetch: map(split(",") | map(select(IN($repos[]))) | select(length > 0) | join(",")), scenarios: $scenarios}
-              | select(.fetch | length > 0)]
-            # kubernetes, too large for the other scenarios.
-            | . + (if $nightly then [{fetch: $stretch, scenarios: "dev-cold,published-dev-cold"}] else [] end)
-            | map(.repos = (.fetch | names))
-            | if ([.[] | .repos[]] | sort) != ($repos + (if $nightly then $stretch else [] end) | sort)
-              then error("JOBS does not measure every repository once: \(.)") else . end
-            | map(.recommended = any(.repos[]; IN($stretch[])))
-            | map(.name = (.repos | join("-")))
-          ')
-          if [ "$EVENT" = pull_request ] && [ -z "$BASE_INPUT" ] && [ "$(jq length <<< "$parts")" != 1 ]; then
-            echo "::error::JOBS has to measure all of $GROUP in one job: bench-accept works only there." >&2
-            exit 1
-          fi
-          {
-            echo "parts=$parts"
-            echo "several=$(jq 'length > 1' <<< "$parts")"
-            echo "scenarios=$SCENARIOS"
-            echo "head=$(git rev-parse "$head")"
-            echo "base=$(git rev-parse "$base")"
-          } | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@v7.1.0
-        if: steps.earlier.outcome != 'success'
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: $/.github/actions/go-cache
-        if: steps.earlier.outcome != 'success'
-        with:
-          name: lint
-      # A golyze that is the same file cannot be slower, so a pull request that
-      # leaves it alone skips the measurement. One that changes how it is
-      # measured does not, or nothing would run the change before the merge.
-      # bench builds at the same time, because linking golyze keeps one core
-      # busy and everything after waits for this step.
-      - name: Build golyze at the head and at the base, and bench
-        id: build
-        if: steps.earlier.outcome != 'success'
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_INPUT: ${{ inputs.base }}
-          HEAD_REV: ${{ steps.plan.outputs.head }}
-          BASE_REV: ${{ steps.plan.outputs.base }}
-          SCENARIOS: ${{ steps.plan.outputs.scenarios }}
-          SEVERAL: ${{ steps.plan.outputs.several }}
-        run: |
-          bin="$RUNNER_TEMP/bin" src="$RUNNER_TEMP/src"
-          mkdir "$bin"
-          go build -o "$bin/bench" ./bench &
-          bench=$!
-          git worktree add --detach "$src" "$HEAD_REV"
-          # A binary holds the directory it was built in and, by default, its
-          # commit, so either would make every two builds differ. Without cgo, as in
-          # a release, it shares what is compiled with the build of bench published.
-          build() {
-            git -C "$src" checkout --quiet --detach "$2"
-            (cd "$src" && CGO_ENABLED=0 go build -buildvcs=false -o "$bin/golyze-$1" ./cmd/golyze)
-            if [ -n "$bench" ]; then wait "$bench"; bench=; fi
-            # golyze builds itself again from the source it was built from, so
-            # this comes before the next checkout.
-            case "$SCENARIOS" in
-              *published-*) GOLYZE_BENCH_GOLYZE="$bin/golyze-$1" "$bin/bench" published -tools golyze -out "$bin/published/$1" ;;
-            esac
-          }
-          build head "$HEAD_REV"
-          build base "$BASE_REV"
-          if [ "$EVENT" = pull_request ] && [ -z "$BASE_INPUT" ] && cmp "$bin/golyze-head" "$bin/golyze-base" &&
-            git diff --quiet "$BASE_REV" "$HEAD_REV" -- .github/workflows/bench.yaml .github/actions/bench-gate .github/actions/bench-corpus bench ':!bench/*.md'; then
-            echo "golyze is the same file at the head \`$HEAD_REV\` and at the base \`$BASE_REV\`, so nothing was measured." | tee -a "$GITHUB_STEP_SUMMARY"
-          elif [ "$SEVERAL" = false ]; then
-            echo "measure=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/upload-artifact@v7.0.2
-        if: steps.plan.outputs.several == 'true'
-        with:
-          name: binaries
-          overwrite: true
-          path: ${{ runner.temp }}/bin
-          compression-level: 1
-          if-no-files-found: error
-      - name: Measure
-        id: measure
-        if: steps.build.outputs.measure == 'true'
-        uses: $/.github/actions/bench-gate
-        with:
-          part: ${{ toJSON(fromJSON(steps.plan.outputs.parts)[0]) }}
-          page: ${{ inputs.compare_only }}
-          least: ${{ inputs.least }}
-          head-delay: ${{ inputs.head_delay }}
-      # Under another name when it is incomplete: see "Find the measurement of
-      # the attempt before". The caller of compare_only checks that itself.
-      - uses: actions/upload-artifact@v7.0.2
-        if: always() && steps.build.outputs.measure == 'true'
-        with:
-          name: ${{ (steps.measure.outcome == 'success' || inputs.compare_only) && 'compare' || 'incomplete' }}
-          overwrite: true
-          path: ${{ runner.temp }}/run
-          if-no-files-found: warn
-      - name: Judge
-        if: steps.measure.outcome == 'success'
-        env:
-          HEAD_REV: ${{ steps.plan.outputs.head }}
-          BASE_REV: ${{ steps.plan.outputs.base }}
-          COMPARE_ONLY: ${{ inputs.compare_only }}
-          ACCEPTED: ${{ steps.label.outputs.accepted }}
-        run: |
-          set -o pipefail
-          run="$RUNNER_TEMP/run" bench="$RUNNER_TEMP/bin/bench"
-          {
-            echo "## golyze against golyze-base"
-            echo
-            echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`, on $(jq -r .host.cpu "$run/meta.json")."
-            echo
-            "$bench" cold -run "$run"
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$COMPARE_ONLY" = true ] || "$bench" judge -run "$run" | tee -a "$GITHUB_STEP_SUMMARY"; then
-            exit 0
-          fi
-          if [ "$ACCEPTED" = true ]; then
-            echo "bench-accept was added after this run was created: the slower rows are accepted." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "::error::golyze got slower in wall time; see the verdict in the summary. To accept it, a maintainer adds the bench-accept label, or removes and adds it again if it is older than this run, and then re-runs the failed jobs."
-          exit 1
-
-  measure:
-    name: measure (${{ join(matrix.repos, ', ') }}, ${{ matrix.scenarios }})
-    needs: bench
-    if: needs.bench.outputs.several == 'true'
+  probe:
     strategy:
       fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.bench.outputs.parts) }}
+      matrix: { n: [1, 2, 3] }
     runs-on: ubuntu-24.04
-    timeout-minutes: 360 # kubernetes needs up to 290 when it got slower
-    steps:
-      - uses: actions/checkout@v6.0.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: binaries
-          path: ${{ runner.temp }}/bin
-      # An artifact does not keep the executable bit.
-      - run: chmod -R +x "$RUNNER_TEMP/bin"
-      - uses: $/.github/actions/bench-gate
-        with:
-          part: ${{ toJSON(matrix) }}
-          page: ${{ inputs.compare_only }}
-          least: ${{ inputs.least }}
-          head-delay: ${{ inputs.head_delay }}
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: bench-${{ matrix.name }}
-          overwrite: true
-          path: ${{ runner.temp }}/run
-          if-no-files-found: warn
-
-  # How long the first run with Go rules waits for golyze to build itself with
-  # them. It is no part of the time to lint, and does not hold a pull request.
-  build-time:
-    needs: bench
-    if: github.event_name != 'pull_request' && !inputs.compare_only
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 50
     env:
-      HEAD_REV: ${{ needs.bench.outputs.head }}
-      BASE_REV: ${{ needs.bench.outputs.base }}
+      REV: 22db4741
     steps:
       - uses: actions/checkout@v6.0.2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-go@v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+        with: { go-version-file: go.mod, cache: false }
       - uses: $/.github/actions/go-cache
-        with:
-          name: lint
-      - name: Time the builds
+        with: { name: lint }
+      - name: Build
         run: |
-          set -o pipefail
+          grep -m1 'model name' /proc/cpuinfo
+          bin="$RUNNER_TEMP/bin" src="$RUNNER_TEMP/src"; mkdir "$bin"
+          go build -o "$bin/bench" ./bench
+          git worktree add --detach "$src" "$REV"
+          (cd "$src" && go build -o "$bin/bench-old" ./bench)
           for side in head base; do
-            rev=$HEAD_REV; if [ "$side" = base ]; then rev=$BASE_REV; fi
-            git worktree add --detach "$RUNNER_TEMP/src-$side" "$rev"
-            (cd "$RUNNER_TEMP/src-$side" && go build -buildvcs=false -o "$RUNNER_TEMP/golyze-$side" ./cmd/golyze)
+            (cd "$src" && CGO_ENABLED=0 go build -buildvcs=false -o "$bin/golyze-$side" ./cmd/golyze)
+            GOLYZE_BENCH_GOLYZE="$bin/golyze-$side" "$bin/bench" published -tools golyze -out "$bin/published/$side"
           done
-          export GOLYZE_BENCH_GOLYZE="$RUNNER_TEMP/golyze-head" GOLYZE_BENCH_GOLYZE_BASE="$RUNNER_TEMP/golyze-base"
-          {
-            echo "## Building golyze with Go rules"
-            echo
-            go run ./bench buildtime -samples 3
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-
-  compare:
-    needs: [bench, measure]
-    if: always() && needs.bench.outputs.several == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      HEAD_REV: ${{ needs.bench.outputs.head }}
-      BASE_REV: ${{ needs.bench.outputs.base }}
-    steps:
-      - uses: actions/download-artifact@v8.0.2
+      - uses: $/.github/actions/bench-corpus
         with:
-          name: binaries
-          path: ${{ runner.temp }}/bin
-      - uses: actions/checkout@v6.0.2
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: bench-*
-          path: ${{ runner.temp }}/runs
-      - name: Put the parts together
+          repo: text,lazygit,go-sqlite3,sys,protobuf-go,lo,cobra,zap,wireguard-go
+          build-cache: true
+      - name: Measure
+        env:
+          GOLYZE_BENCH_MIN_FREE_GB: "5"
+          N: ${{ matrix.n }}
         run: |
-          chmod +x "$RUNNER_TEMP/bin/bench"
-          mkdir "$RUNNER_TEMP/all"
-          # With one artifact, download-artifact unpacks it without its
-          # directory, so the files are found wherever they landed.
-          find "$RUNNER_TEMP/runs" -name samples.jsonl -exec cat {} + > "$RUNNER_TEMP/all/samples.jsonl"
-          {
-            echo "## golyze against golyze-base"
-            echo
-            echo "Head \`$HEAD_REV\`, base \`$BASE_REV\`. Each line ran on its own runner:"
-            echo
-            find "$RUNNER_TEMP/runs" -name meta.json | while read -r m; do
-              echo "- $(jq -r .repo "$(dirname "$m")/samples.jsonl" | sort -u | paste -sd, -) ($(jq -r '.scenarios | join(", ")' "$m")): $(jq -r .host.cpu "$m")"
-            done
-            echo
-            "$RUNNER_TEMP/bin/bench" cold -run "$RUNNER_TEMP/all"
-          } >> "$GITHUB_STEP_SUMMARY"
-      # Under another name when it is incomplete: the next night compares with
-      # the last run that has this one.
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: ${{ (needs.measure.result == 'success' || inputs.compare_only) && 'compare' || 'incomplete' }}
-          overwrite: true
-          path: ${{ runner.temp }}/all
-      - name: Judge
-        if: ${{ !inputs.compare_only }}
-        run: |
-          set -o pipefail
-          "$RUNNER_TEMP/bin/bench" judge -run "$RUNNER_TEMP/all" | tee -a "$GITHUB_STEP_SUMMARY"
-      # Last, so that the summary still compares what was measured.
-      - name: Require every measurement
-        if: always() && needs.measure.result != 'success'
-        run: |
-          echo "::error::A measure job did not succeed, so the comparison is incomplete. Re-run the failed jobs."
-          exit 1
+          export GOLYZE_BENCH_GOLYZE="$RUNNER_TEMP/bin/golyze-head" GOLYZE_BENCH_GOLYZE_BASE="$RUNNER_TEMP/bin/golyze-base"
+          export GOLYZE_BENCH_GOLYZE_PUBLISHED="$RUNNER_TEMP/bin/published/head" GOLYZE_BENCH_GOLYZE_BASE_PUBLISHED="$RUNNER_TEMP/bin/published/base"
+          mkdir "$RUNNER_TEMP/out"
+          one() { # <bench> <name>
+            rm -rf .bench/toolcache; s=$(date +%s.%N); rc=0
+            "$RUNNER_TEMP/bin/$1" gate -repo text,lazygit,go-sqlite3,sys,protobuf-go,lo,cobra,zap,wireguard-go \
+              -scenario dev-cold,warm,edit-append,edit-api,published-warm,published-edit-append,published-edit-api -run "$RUNNER_TEMP/out/$2" > "$RUNNER_TEMP/out/$2.txt" 2>&1 || rc=$?
+            echo "RESULT $2 $(echo "$(date +%s.%N) - $s" | bc) rc=$rc"; grep -E 'look slower|slower after' "$RUNNER_TEMP/out/$2.txt" | cut -c1-90
+            "$RUNNER_TEMP/bin/bench" judge -run "$RUNNER_TEMP/out/$2" | grep -E 'got slower|geomean'
+            git -C .bench/repos/text status --porcelain; git -C .bench/repos/lo status --porcelain
+          }
+          for i in 1 2 3; do
+            if [ $(((i + N) % 2)) = 0 ]; then one bench new$i; one bench-old old$i; else one bench-old old$i; one bench new$i; fi
+          done
+          export GOLYZE_BENCH_HEAD_DELAY=0.03
+          one bench delay-new; one bench-old delay-old
+      - if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with: { name: "probe-${{ matrix.n }}", overwrite: true, path: "${{ runner.temp }}/out" }
