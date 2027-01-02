@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/format"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"maps"
@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/golyze/golyze/internal/fix"
 )
 
 const emptyRules = `// Package rules has the golyze rules of this repository that are written in Go.
@@ -280,14 +282,22 @@ type insertion struct {
 }
 
 // insert returns the file with the changes. It changes the text and does not
-// print the syntax again, which would move comments.
+// print the syntax again, which would move comments, and keeps the line ends and
+// what gofmt would change besides.
 func (s *source) insert(changes []insertion) ([]byte, error) {
 	slices.SortFunc(changes, func(a, b insertion) int { return b.at - a.at })
+	eol := "\n"
+	if bytes.Contains(s.content, []byte("\r\n")) {
+		eol = "\r\n"
+	}
 	out := slices.Clone(s.content)
 	for _, c := range changes {
-		out = slices.Insert(out, c.at, []byte(c.text)...)
+		out = slices.Insert(out, c.at, []byte(strings.ReplaceAll(c.text, "\n", eol))...)
 	}
-	return format.Source(out)
+	if _, err := parser.ParseFile(token.NewFileSet(), s.file, out, parser.SkipObjectResolution); err != nil {
+		return nil, err
+	}
+	return fix.Formatted(s.content, out), nil
 }
 
 func importSpec(pkgPath, name string) string {
@@ -306,31 +316,53 @@ func (s *source) importOf(spec string) insertion {
 // add returns the file with one more element in Analyzers, and with an import
 // of pkgPath as name unless that is empty.
 func (s *source) add(element, pkgPath, name string) ([]byte, error) {
-	var changes []insertion
-	end := s.offset(s.list.Rbrace)
-	line := func(p token.Pos) int { return s.fset.PositionFor(p, false).Line }
-	switch n := len(s.list.Elts); {
-	case line(s.list.Lbrace) == line(s.list.Rbrace) && n > 0:
-		sep := ", "
-		if strings.HasSuffix(strings.TrimSpace(string(s.content[:end])), ",") {
-			sep = " "
-		}
-		changes = append(changes, insertion{end, sep + element})
-	case n > 0 && line(s.list.Elts[n-1].End()) == line(s.list.Rbrace):
-		changes = append(changes, insertion{end, ", " + element})
-	default:
-		start := end
-		if n := bytes.LastIndexByte(s.content[:end], '\n'); line(s.list.Lbrace) != line(s.list.Rbrace) {
-			start = n + 1
-		} else {
-			element = "\n" + element
-		}
-		changes = append(changes, insertion{start, element + ",\n"})
-	}
+	changes := s.inList(element)
 	if pkgPath != "" {
 		changes = append(changes, s.importOf(importSpec(pkgPath, name)))
 	}
 	return s.insert(changes)
+}
+
+// inList returns what puts one more element at the end of Analyzers.
+func (s *source) inList(element string) []insertion {
+	first, end := s.offset(s.list.Lbrace)+1, s.offset(s.list.Rbrace)
+	n := len(s.list.Elts)
+	if n > 0 {
+		first = s.offset(s.list.Elts[n-1].End())
+	}
+	// Between the last element and the brace are only a comma and comments, which can
+	// have commas and line ends of their own.
+	comma, commented := n == 0, first
+	var sc scanner.Scanner
+	rest := token.NewFileSet().AddFile("", 1, end-first)
+	sc.Init(rest, s.content[first:end], nil, scanner.ScanComments)
+	for {
+		pos, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			break
+		}
+		comma = comma || tok == token.COMMA
+		if tok == token.COMMENT {
+			commented = first + rest.Offset(pos) + len(lit)
+			if strings.HasPrefix(lit, "/*") {
+				// lit lacks each \r of the source.
+				start := first + rest.Offset(pos) + len("/*")
+				commented = start + bytes.Index(s.content[start:], []byte("*/")) + len("*/")
+			}
+		}
+	}
+	line := bytes.LastIndexByte(s.content[:end], '\n') + 1
+	switch {
+	case comma && line > commented:
+		return []insertion{{line, "\t" + element + ",\n"}}
+	case n == 0:
+		return []insertion{{end, "\n\t" + element + ",\n"}}
+	case comma:
+		return []insertion{{end, " " + element}}
+	case commented == first:
+		return []insertion{{first, ", " + element}}
+	}
+	return []insertion{{first, ","}, {end, " " + element}}
 }
 
 // importPlace returns where an import goes: before the last one in
@@ -348,7 +380,7 @@ func (s *source) importPlace(spec string) (int, string) {
 			if last.Doc != nil {
 				pos = last.Doc.Pos()
 			}
-			return s.offset(pos), spec + "\n"
+			return s.offset(pos), spec + "\n\t"
 		}
 		if !d.Lparen.IsValid() {
 			single = d
