@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -41,16 +42,19 @@ func readMessage(r *bufio.Reader) (*message, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, err := strconv.Atoi(header.Get("Content-Length"))
+	// Below 2 GiB, as gopls has it: the server would wait without a word for the
+	// rest of a message whose length is wrong.
+	n, err := strconv.ParseInt(header.Get("Content-Length"), 10, 32)
 	if err != nil || n < 0 {
 		return nil, fmt.Errorf("a message has the Content-Length %q", header.Get("Content-Length"))
 	}
-	body := make([]byte, n)
-	if _, err := io.ReadFull(r, body); err != nil {
+	// A buffer of n bytes would take the memory before any of them arrives.
+	var body bytes.Buffer
+	if _, err := io.CopyN(&body, r, n); err != nil {
 		return nil, err
 	}
 	var m message
-	if err := json.Unmarshal(body, &m); err != nil {
+	if err := json.Unmarshal(body.Bytes(), &m); err != nil {
 		return nil, fmt.Errorf("a message is not one of JSON-RPC: %w", err)
 	}
 	return &m, nil
