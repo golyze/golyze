@@ -96,7 +96,7 @@ A finding is not new when the code before the change had:
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
-- **Files that git ignores** are not compared either, since git does not have them as they were. [A line](run-messages.md#a-file-that-git-ignores) names those with findings, unless they are generated.
+- **Files that git ignores**, or that belong to another repository inside this one, are not compared either, since git does not have them as they were. [A line](run-messages.md#a-file-that-git-ignores) names those with findings, unless they are generated.
 
 ## Reverts of a fix
 

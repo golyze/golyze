@@ -63,6 +63,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
 ```
 
 - **What to do:** run the command at the end of the line, which lists the findings. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
+- **Another repository:** the same goes for a file of a git repository inside this one that is no submodule, such as a clone. git would not add its files either, and the line names that repository in place of the pattern.
 - **Not named:** a file without a finding that `golyze run` reports, and generated files, also in assembly.
 - **More than four files:** the text format names the first three and has the number of the others.
 

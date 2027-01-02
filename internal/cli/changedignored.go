@@ -34,6 +34,9 @@ func (f ignoredFile) reason(rel func(string) string) string {
 	if f.recorded {
 		which = "the " + count(f.findings, "finding") + " recorded in it now"
 	}
+	if f.Repository != "" {
+		return fmt.Sprintf("it is in another git repository, %s, which is no submodule of this one, so %s can be new", rel(f.Repository), which)
+	}
 	return fmt.Sprintf("git ignores it, by the pattern %s in %s:%d, so %s can be new", f.Pattern, rel(f.Source), f.Line, which)
 }
 
@@ -144,7 +147,11 @@ func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string
 			for _, f := range files[i:] {
 				more += f.findings
 			}
-			fmt.Fprintf(w, "not compared: %d more files that git ignores, with %s: %s lists them\n", len(files)-i, count(more, "finding"), f.lists())
+			which := "git ignores"
+			if slices.ContainsFunc(files[i:], func(f ignoredFile) bool { return f.Repository != "" }) {
+				which = "git leaves out"
+			}
+			fmt.Fprintf(w, "not compared: %d more files that %s, with %s: %s lists them\n", len(files)-i, which, count(more, "finding"), f.lists())
 			return
 		}
 		name := rel(f.Path)
