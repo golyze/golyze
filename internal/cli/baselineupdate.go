@@ -536,8 +536,8 @@ func (u *moduleUpdate) findUnprintable() error {
 	return nil
 }
 
-// takenOut returns, by rule, how many of the refused violations the record had and the
-// one in the last commit, or in those of a merge in progress, does not, as after golyze
+// takenOut returns, by rule, how many of the refused violations the record had and the one
+// in the last commit, or in those of a merge or rebase in progress, does not, as after golyze
 // baseline update --base on a release branch. Once committed, they would have been kept.
 func (u *moduleUpdate) takenOut(refused baseline.Counts) (map[string]int, error) {
 	out := baseline.Counts{}
@@ -548,7 +548,7 @@ func (u *moduleUpdate) takenOut(refused baseline.Counts) (map[string]int, error)
 			continue
 		}
 		if commits == nil {
-			heads, err := u.change.repo.Heads()
+			heads, err := u.change.repo.Sides()
 			if err != nil {
 				return nil, err
 			}
@@ -587,9 +587,10 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 
 // committed returns a function that reports whether the commits of the change have
 // recorded a finding that the change wrote, as on a release branch. In a merge that is not
-// committed yet, those of each side count: the merge commit will have them all.
+// committed yet, those of each side count: the merge commit will have them all. In a
+// rebase, so do those up to the one that it stopped at.
 func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) (bool, error), error) {
-	heads, err := u.change.repo.Heads()
+	heads, err := u.change.repo.Sides()
 	if err != nil {
 		return nil, err
 	}

@@ -239,6 +239,8 @@ func TestRunsShareACache(t *testing.T) {
 		{name: "CGO_ENABLED", env: map[string]string{"CGO_ENABLED": "0"}},
 		{name: "GOEXPERIMENT", env: map[string]string{"GOEXPERIMENT": "arenas"}},
 		{name: "GOWORK", env: map[string]string{"GOWORK": filepath.Join(root, "go.work")}},
+		// The modules beside m are not in the go.work.
+		{name: "workspace", from: "GOWORK", env: map[string]string{"GOWORK": filepath.Join(root, "go.work")}, set: func(o *Options) { o.Workspace = true }},
 	}
 	// Each narrows the levels of the rules to other files.
 	for _, w := range []struct{ pattern, from string }{
@@ -324,14 +326,15 @@ func TestRunsShareACache(t *testing.T) {
 // in the key of the run, or to have no effect on the result.
 func everyOption(t *testing.T, base Options, runs []sharedRun) {
 	without := map[string]string{
-		"Golyzes":  "their results are parts, which TestEditDuringPart is about",
-		"Procs":    "speed",
-		"Log":      "where to write",
-		"Warn":     "where to write",
-		"Progress": "what is on Warn",
-		"Labels":   "profiles",
-		"CacheDir": "what the test compares",
-		"TempDir":  "where Edited is written",
+		"Golyzes":   "their results are parts, which TestEditDuringPart is about",
+		"Procs":     "speed",
+		"Log":       "where to write",
+		"Warn":      "where to write",
+		"Progress":  "what is on Warn",
+		"Labels":    "profiles",
+		"CacheDir":  "what the test compares",
+		"TempDir":   "where Edited is written",
+		"CopyBelow": "which entries of other checkouts it uses",
 	}
 	set := map[string]bool{}
 	for _, r := range runs {

@@ -5,9 +5,10 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // StrayTest is a test file for which go refuses the package, since it has the package
@@ -18,7 +19,7 @@ type StrayTest struct {
 }
 
 // foundPackages is go's error for a directory with several package names.
-var foundPackages = regexp.MustCompile(`^found packages \S+ \((.+)\) and \S+ \((.+)\) in `)
+var foundPackages = lazyregexp.New(`^found packages \S+ \((.+)\) and \S+ \((.+)\) in `)
 
 // withoutTests sets Untested and StrayTest. Where the tests are linted, the error is
 // one at the file.
@@ -27,7 +28,7 @@ func (p *Package) withoutTests(edited map[string]string) {
 	if !p.Untested || len(p.Errors) == 0 || len(p.Sources) == 0 {
 		return
 	}
-	names := foundPackages.FindStringSubmatch(p.Errors[0])
+	names := foundPackages.Get().FindStringSubmatch(p.Errors[0])
 	if names == nil {
 		return
 	}

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"go/version"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
@@ -42,7 +42,7 @@ const withoutGoLine = "1.16"
 
 // Spaces separate the bounds: without the last group, "<v2<v3" would read as
 // two.
-var oneBound = regexp.MustCompile(`^\s*(<=|>=|<|>|=)\s*([^\s<>=]+)(\s|$)`)
+var oneBound = lazyregexp.New(`^\s*(<=|>=|<|>|=)\s*([^\s<>=]+)(\s|$)`)
 
 // Error is a mistake in a premise, at its line of the file it is written in.
 type Error struct {
@@ -59,7 +59,7 @@ func errorAt(n *yaml.Node, format string, args ...any) error {
 func parseRange(s string, valid func(string) bool) (*versionRange, error) {
 	out := &versionRange{text: strings.TrimSpace(s)}
 	for rest := s; strings.TrimSpace(rest) != ""; {
-		m := oneBound.FindStringSubmatch(rest)
+		m := oneBound.Get().FindStringSubmatch(rest)
 		if m == nil || !valid(m[2]) {
 			return nil, fmt.Errorf("cannot read %q as a version range", s)
 		}

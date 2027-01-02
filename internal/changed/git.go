@@ -13,12 +13,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/tempdir"
 )
 
@@ -239,6 +240,25 @@ func (r *Repo) empty() bool {
 
 const fetchHistory = "fetch the history first (in GitHub Actions, set fetch-depth: 0 for actions/checkout)"
 
+// fetchOthers returns the command that brings all branches of a remote into a clone that is
+// set to fetch only some, as git clone --depth 1 sets it, and "" in any other clone. No
+// other git fetch brings the default branch there, and git remote set-head needs it.
+func (r *Repo) fetchOthers(remote string) string {
+	refspecs := strings.Fields(r.tryAsk("config", "--get-all", "remote."+remote+".fetch"))
+	all := func(refspec string) bool {
+		from, _, _ := strings.Cut(strings.TrimPrefix(refspec, "+"), ":")
+		return from == "refs/heads/*" || from == "refs/*"
+	}
+	if len(refspecs) == 0 || slices.ContainsFunc(refspecs, all) {
+		return ""
+	}
+	fetch := escape.NewCommand("git", "fetch")
+	if r.tryAsk("rev-parse", "--is-shallow-repository") == "true" {
+		fetch = fetch.Words("--unshallow") // an error in a clone with all of its history
+	}
+	return escape.NewCommand("git", "remote", "set-branches", remote, "*").Raw() + " && " + fetch.Words(remote).Raw()
+}
+
 // resolve is Reference for a repository that can have commits.
 func (r *Repo) resolve(rev string) (Reference, error) {
 	if rev != "" {
@@ -255,6 +275,11 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 	name, err := r.defaultBranch(remote)
 	if err != nil {
 		return Reference{}, err
+	}
+	if name == "" {
+		if fetch := r.fetchOthers(remote); fetch != "" {
+			return Reference{}, refErrorf("%s cannot find the default branch of the remote %q, since this clone does not fetch all of its branches: run %s, or pass %[1]s=REV", r.flag, remote, fetch)
+		}
 	}
 	if name == "" && r.hasOther(remote) {
 		return Reference{}, refErrorf("%s cannot tell which branch of the remote %q is its default branch: run git remote set-head %s --auto, or pass %[1]s=%[2]s/<branch>", r.flag, remote, remote)
@@ -279,15 +304,19 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 
 // unknown says what to do about a revision that names no commit here.
 func (r *Repo) unknown(rev string) error {
-	if !fullID.MatchString(rev) {
-		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetchHistory)
-	}
-	if strings.Trim(rev, "0") == "" {
+	id := fullID.Get().MatchString(rev)
+	if id && strings.Trim(rev, "0") == "" {
 		return refErrorf("%s=%s: the all-zero ID names no commit, as there is none before the first push of a branch: %s", r.flag, rev, r.withoutRevision())
 	}
 	remote, err := r.remote()
-	if err != nil || r.tryAsk("rev-parse", "--is-shallow-repository") != "false" {
-		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetchHistory)
+	if !id || err != nil || r.tryAsk("rev-parse", "--is-shallow-repository") != "false" {
+		how := fetchHistory
+		if err == nil {
+			if fetch := r.fetchOthers(remote); fetch != "" {
+				how = "run " + fetch
+			}
+		}
+		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, how)
 	}
 	// No branch has the commit before a force push, so fetching the whole history does
 	// not bring it.
@@ -295,7 +324,7 @@ func (r *Repo) unknown(rev string) error {
 }
 
 // fullID matches the whole name of an object, in either of git's hash functions.
-var fullID = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
+var fullID = lazyregexp.New("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // withoutRevision says what to do when there is no revision to pass.
 func (r *Repo) withoutRevision() string {
@@ -351,18 +380,23 @@ func (r *Repo) CherryPicking() (bool, error) {
 	if err != nil || picked == "" {
 		return false, err
 	}
+	rebasing, err := r.rebasing()
+	return err == nil && !rebasing, err
+}
+
+func (r *Repo) rebasing() (bool, error) {
 	for _, name := range []string{"rebase-merge", "rebase-apply"} {
 		file, err := r.gitPath(name)
 		if err != nil {
 			return false, err
 		}
 		if _, err = os.Stat(file); err == nil {
-			return false, nil
+			return true, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
 	}
-	return true, nil
+	return false, nil
 }
 
 // gitPath returns where git keeps name for this working tree.

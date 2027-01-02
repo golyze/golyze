@@ -133,6 +133,12 @@ CI runs every test on every pull request, and most of its time goes to `internal
 
 **Compare what the test is about.** The whole output is right where an extra line would be a defect. Elsewhere, compare the part, so that a better message breaks the one test of that message.
 
+**Fuzz targets** are for what reads the text of a user. `go test` runs their seeds like any test, and this looks for more inputs. CI does not do it, so run it after a change to such a reader, and add what it finds to the seeds:
+
+```sh
+go test ./internal/config -run '^$' -fuzz '^FuzzReader$' -fuzztime 1m -fuzzminimizetime 1s
+```
+
 Each test job of CI ends with the ten tests that took longest.
 
 ## The cache

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/lsp"
 	"github.com/golyze/golyze/internal/report"
@@ -69,10 +71,11 @@ func fixForEditor(r lsp.FixRequest, lint func(map[string][]byte) (*passResult, e
 
 // brokenBy says what does not type-check after a fix.
 func brokenBy(a *attempt) string {
-	why := escape.Text(a.broken[0].Path) + " does not type-check with it"
 	e := a.firstError(func(string) bool { return true })
 	if e == nil {
-		return why
+		return escape.Text(a.broken[0].Path) + " does not type-check with it"
 	}
-	return fmt.Sprintf("%s: %s", why, escape.Text(e.Message))
+	// The others can have no error but that they import this one.
+	i := slices.IndexFunc(a.broken, func(p engine.Package) bool { return p.Dir == filepath.Dir(e.File) })
+	return fmt.Sprintf("%s does not type-check with it: %s", escape.Text(a.broken[i].Path), escape.Text(e.Message))
 }

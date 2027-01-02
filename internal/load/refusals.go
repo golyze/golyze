@@ -5,11 +5,12 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // Refusal is an error that go list has for a package with Go files.
@@ -32,7 +33,7 @@ func reportedApart(p *Package, text string) bool {
 }
 
 // placeInText is what follows the name of the file in an error of go/build.
-var placeInText = regexp.MustCompile(`(?s)^(?::(\d+):(\d+))?: (.*)$`)
+var placeInText = lazyregexp.New(`(?s)^(?::(\d+):(\d+))?: (.*)$`)
 
 // placeErrors sets Package.Refusals. env is go env of the listing.
 func (g *Graph) placeErrors(o Options, env map[string]string) {
@@ -75,7 +76,7 @@ func (g *Graph) place(p *Package, at, text, cwd string) map[*Package]Refusal {
 	text = strings.TrimPrefix(text, p.Dir+string(filepath.Separator))
 	for _, f := range p.Sources {
 		rest, ok := strings.CutPrefix(text, filepath.Base(f))
-		if m := placeInText.FindStringSubmatch(rest); ok && m != nil {
+		if m := placeInText.Get().FindStringSubmatch(rest); ok && m != nil {
 			r := Refusal{token.Position{Filename: f}, m[3]}
 			r.At.Line, _ = strconv.Atoi(m[1])
 			r.At.Column, _ = strconv.Atoi(m[2])

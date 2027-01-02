@@ -9,7 +9,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/gocmd"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/rename"
 	"github.com/golyze/golyze/internal/rulemod"
@@ -48,7 +48,7 @@ var ruleAddCommand = command{
 
 // ruleNamePattern is a Go identifier, as analysis.Validate asks of the name of
 // an analyzer, in lower case.
-var ruleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var ruleNamePattern = lazyregexp.New(`^[a-z][a-z0-9_]*$`)
 
 // ruleNew writes a Go rule to start from, and prints what to do with it.
 // .golyze.yaml stays as it is.
@@ -58,9 +58,9 @@ func ruleNew(inv invocation) int {
 		printError(inv.stderr, err)
 		return 2
 	}
-	if !ruleNamePattern.MatchString(name) {
+	if !ruleNamePattern.Get().MatchString(name) {
 		instead := strings.ReplaceAll(strings.ToLower(name), "-", "_")
-		if instead != name && ruleNamePattern.MatchString(instead) {
+		if instead != name && ruleNamePattern.Get().MatchString(instead) {
 			return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and _, as in %s", name, instead))
 		}
 		return fail(fmt.Errorf("%q cannot name a rule: use lower-case letters, digits and _, and start with a letter", name))

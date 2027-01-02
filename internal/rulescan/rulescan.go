@@ -27,11 +27,11 @@ import (
 	"go/types"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -384,14 +384,14 @@ func (s *scan) region(r region) {
 
 // goModName matches the name of go.mod, and a part of it such as "%s.mod". Other
 // words with these letters, such as "mode", are common in rules.
-var goModName = regexp.MustCompile(`(?i)mod(?:file|[^a-z]|$)`)
+var goModName = lazyregexp.New(`(?i)mod(?:file|[^a-z]|$)`)
 
 // namesGoMod reports whether e is a string that can be a part of the name of
 // go.mod, one from an embedded file, or analysis.Module.GoMod, which has the name. A rule cannot list a directory, so without
 // such a string it opens go.mod only when an option or a file that it reads says so.
 func (s *scan) namesGoMod(info *types.Info, e ast.Expr) bool {
 	if v := info.Types[e].Value; v != nil && v.Kind() == constant.String {
-		return goModName.MatchString(constant.StringVal(v))
+		return goModName.Get().MatchString(constant.StringVal(v))
 	}
 	id, ok := e.(*ast.Ident)
 	if !ok || info.Uses[id] == nil {

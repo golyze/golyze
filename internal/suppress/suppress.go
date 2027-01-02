@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // Prefix starts every suppression comment.
@@ -89,13 +90,13 @@ func Parse(fset *token.FileSet, f *ast.File) []*Comment {
 }
 
 // written is a //golyze:ignore with rule IDs, behind the text of another comment.
-var written = regexp.MustCompile(`[^/]//golyze:ignore(?:-file)?[ \t]+[\w.-]+/[\w.-]+(?:[\s,]|$)`)
+var written = lazyregexp.New(`[^/]//golyze:ignore(?:-file)?[ \t]+[\w.-]+/[\w.-]+(?:[\s,]|$)`)
 
 // behind returns the //golyze:ignore that stands behind other text in a comment at
 // the end of a line of code, where it is only more text, with that as its problem.
 // Elsewhere such a text is taken for prose about golyze.
 func behind(fset *token.FileSet, f *ast.File, c *ast.Comment) *Comment {
-	at := written.FindStringIndex(c.Text)
+	at := written.Get().FindStringIndex(c.Text)
 	if at == nil || !strings.HasPrefix(c.Text, "//") || !FollowsCode(fset, f, c) {
 		return nil
 	}
@@ -117,7 +118,7 @@ func InGoMod(name string, src []byte) []*Comment {
 		}
 		pos := token.Position{Filename: name, Line: n}
 		if Read(pos, strings.TrimRight(line[at:], "\r\n")) == nil {
-			behind := written.FindStringIndex(line[at:])
+			behind := written.Get().FindStringIndex(line[at:])
 			if behind == nil {
 				continue
 			}
@@ -246,10 +247,9 @@ func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, a
 		c.Covered = []Lines{{own, own}}
 		return
 	}
-	// The End of a /* */ comment counts no \r, and can be on an earlier line.
-	end := g.List[len(g.List)-1]
-	last := line(end.Pos()) + strings.Count(end.Text, "\n")
-	nodes := startingIn(f, g.End(), lineStart(last+1)) // after a /* */ comment
+	end := GroupEnd(tf, g)
+	last := line(end)
+	nodes := startingIn(f, end, lineStart(last+1)) // after a /* */ comment
 	if len(nodes) == 0 {
 		nodes = startingIn(f, lineStart(last+1), lineStart(last+2))
 	}

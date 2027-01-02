@@ -69,6 +69,14 @@ func (w *wave) done(f driver.Finished) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.reported[p] = reported{own, w.c.report(p, own)}
+	// What p asked about can be in no import of p that the wave knows of.
+	_, below := fromOthers(f.Asked)
+	for _, d := range below {
+		if w.waiting[d] > 0 {
+			w.waiting[p]++
+			w.importers[d] = append(w.importers[d], p)
+		}
+	}
 	w.release(p)
 }
 

@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"syscall"
@@ -20,6 +19,7 @@ import (
 	"golang.org/x/mod/module"
 
 	"github.com/golyze/golyze/internal/cache"
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // Outcome is how a finding ended.
@@ -128,7 +128,7 @@ func (m Module) Read(now time.Time) (map[string]*Totals, []Open, error) {
 	}
 	var open []Open
 	for _, e := range entries {
-		if !openName.MatchString(e.Name()) || !e.Type().IsRegular() {
+		if !openName.Get().MatchString(e.Name()) || !e.Type().IsRegular() {
 			continue
 		}
 		var some []Open
@@ -141,7 +141,7 @@ func (m Module) Read(now time.Time) (map[string]*Totals, []Open, error) {
 }
 
 // openName matches the names that open gives.
-var openName = regexp.MustCompile(`^` + openPrefix + `[0-9a-f]{8}\.json$`)
+var openName = lazyregexp.New(`^` + openPrefix + `[0-9a-f]{8}\.json$`)
 
 // DefaultDir is GOLYZE_STATE, or golyze's directory among those where programs
 // keep their state. It is empty when there is none.
@@ -263,7 +263,7 @@ func (m Module) removeOld(own string) {
 	entries, _ := os.ReadDir(m.dir)
 	for _, e := range entries {
 		name := filepath.Join(m.dir, e.Name())
-		if name == own || !openName.MatchString(e.Name()) {
+		if name == own || !openName.Get().MatchString(e.Name()) {
 			continue
 		}
 		fi, err := e.Info()

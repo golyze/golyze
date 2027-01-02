@@ -83,6 +83,9 @@ func TestCherryPicking(t *testing.T) {
 			want(false)
 			stopped("rebase", "other")
 			want(false)
+			if sides, err := r.Sides(); err != nil || len(sides) != 2 || sides[1] != strings.TrimSpace(r.run("rev-parse", "main")) {
+				t.Errorf("Sides: %v, %v, want HEAD and the commit of main", sides, err)
+			}
 			r.run("rebase", "--abort")
 			// A merge has a file of its own in both formats, and is no cherry-pick.
 			stopped("merge", "other")

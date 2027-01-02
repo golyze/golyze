@@ -139,6 +139,9 @@ type Options struct {
 	// among them of which the build has no Go file is a usage error. Patterns
 	// can also have the directory of a named file, which is none.
 	Named []string
+	// Workspace: Patterns are the modules of the workspace with code, one by one, and
+	// Result.NotLinted is that of the target `work`.
+	Workspace bool
 	// KeepAtImports keeps the issues with report.Issue.ReportedIn, as Within
 	// does: for the code before a change, which is compared with a run that has
 	// them. It also has Result.ImportsUntyped set.
@@ -630,9 +633,11 @@ func byCheck(name string, ids []string) string {
 }
 
 func nearest(id string, ids []string) string {
-	best, bestD := "", 4
+	best, bestD := "", [2]int{4}
 	for _, other := range ids {
-		if d := distance(id, other); d < bestD {
+		// Of names that differ in case alone, the one with the same case is nearer.
+		d := [2]int{distance(strings.ToLower(id), strings.ToLower(other)), distance(id, other)}
+		if slices.Compare(d[:], bestD[:]) < 0 {
 			best, bestD = other, d
 		}
 	}

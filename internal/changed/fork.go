@@ -22,6 +22,23 @@ func (r *Repo) Heads() ([]string, error) {
 	return append([]string{"HEAD"}, merged...), err
 }
 
+// Sides returns Heads and, in a rebase, the commit that it stopped at, which has what
+// the commits before it recorded also when a conflict kept that from getting to HEAD.
+func (r *Repo) Sides() ([]string, error) {
+	sides, err := r.Heads()
+	if err != nil {
+		return nil, err
+	}
+	if rebasing, err := r.rebasing(); err != nil || !rebasing {
+		return sides, err
+	}
+	stopped, err := r.ask("rev-parse", "--verify", "--quiet", "REBASE_HEAD")
+	if err != nil || stopped == "" {
+		return sides, err
+	}
+	return append(sides, stopped), nil
+}
+
 // MergeBase returns the commit where two others parted, or "" when there is none or several.
 func (r *Repo) MergeBase(a, b string) (string, error) {
 	found, err := r.ask("merge-base", "--all", a, b)

@@ -33,7 +33,9 @@ var notForPart = map[string]string{
 	"Files":         "as RaiseGo",
 	"Within":        "the run narrows",
 	"Named":         "the run has looked at its arguments",
+	"Workspace":     "the run says what it does not lint",
 	"KeepAtImports": "a part returns every finding",
+	"CopyBelow":     "as RaiseGo",
 }
 
 // An option that a part of the run does not get makes its findings differ from those that
