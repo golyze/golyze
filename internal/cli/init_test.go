@@ -116,6 +116,36 @@ To record what you do not fix now, run:
 	wantRefused(t, 2, ".golyze.yaml already exists", "nothing was written")
 }
 
+// An agent that goes on with the setup runs golyze init again for the modules and the
+// commands, of which golyze run in the root tells only a part.
+func TestInitAgainPrintsTheCommands(t *testing.T) {
+	const code = "package p\n"
+	for name, tc := range map[string]map[string]string{
+		"a module":          {"go.mod": goMod, "a.go": code},
+		"modules below":     {"a/go.mod": goMod, "a/a.go": code, "b/go.mod": goMod, "b/b.go": code},
+		"a module and more": {"go.mod": goMod, "a.go": code, "b/go.mod": goMod, "b/b.go": code},
+		"outside a workspace": {
+			"go.work": workspaceOf(".", "./a"), "go.mod": goMod, "a.go": code,
+			"a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/a.go": code, "b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": code,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			initRepo(t, tc)
+			first := wantInit(t, 0, "Wrote .golyze.yaml, which applies to ")
+			want := strings.Replace(strings.TrimSuffix(first, initSkills), "Wrote .golyze.yaml, which", ".golyze.yaml", 1)
+			put(t, map[string]string{".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/printf: error\n"})
+			wantRefused(t, 2, want, ".golyze.yaml already exists")
+		})
+	}
+	t.Run("no module left", func(t *testing.T) {
+		own := initConfig
+		initRepo(t, map[string]string{".golyze.yaml": own, "a/go.mod": goMod, "a/a.go": code, "a/.golyze.yaml": own})
+		if out := wantInit(t, 2, ".golyze.yaml already exists"); strings.Contains(out, "applies to") {
+			t.Errorf("golyze init printed\n%s", out)
+		}
+	})
+}
+
 func TestInitFromASubdirectory(t *testing.T) {
 	initRepo(t, map[string]string{"go.mod": goMod, "sub/s.go": "package sub\n"})
 	t.Chdir("sub")

@@ -854,8 +854,11 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	for i, is := range refused {
 		why := "since the code is new or edited since " + escape.Text(u.change.reference.Name)
 		next := "fix the code, or add a //golyze:ignore comment with a reason"
-		if report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression {
+		switch {
+		case report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression:
 			next = "fix the code"
+		case !report.CanIgnore(is.Pos.Filename):
+			next = "fix the code, or turn the rule off for the file under overrides in .golyze.yaml, since no comment suppresses there"
 		}
 		if l, ok := lost[is]; ok {
 			why += ", but the record had it for the same code until " + l.until

@@ -13,7 +13,7 @@ The user decides what golyze does in the repository. Write `.golyze.yaml`, look 
 golyze init
 ```
 
-Run it at the root of the repository. Its first line names every module that the file applies to. Below it are the commands to use in the next steps, since some modules need a `cd`, the target `work` or `GOWORK=off`. It prints them for the first modules only: `and the same for the other 2 modules` means that you run them for the rest of the first line too. When it exits with 2 because a `.golyze.yaml` applies already, keep that one and go on.
+Run it at the root of the repository. Its first line names every module that the file applies to. Below it are the commands to use in the next steps, since some modules need a `cd`, the target `work` or `GOWORK=off`. It prints them for the first modules only: `and the same for the other 2 modules` means that you run them for the rest of the first line too. When it exits with 2 because the `.golyze.yaml` already exists, it prints the same modules and commands: keep the file and go on.
 
 ## 2. Look at the repository
 
