@@ -186,10 +186,13 @@ func outside(file string, test bool) baseline.Entry {
 // still has the code of a finding of the reference: its declaration, or outside of
 // all declarations, its line in the same file. A declaration that another file had
 // too, as one for another platform has, does not count there.
-func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte) bool {
+func (e *Edits) kept(unchecked func(name string) bool) func(file string, at place, line []byte) bool {
 	decls := map[place][]string{} // the old names of the files, by what they declare
 	lines := map[string]map[string]bool{}
-	for _, name := range unchecked {
+	for _, name := range e.diff.Changed() {
+		if !unchecked(name) {
+			continue
+		}
 		old := e.diff.Old(name)
 		for _, u := range e.now[name] {
 			was, renamed := e.was[u.old]
@@ -205,7 +208,17 @@ func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte
 			}
 		}
 	}
+	whole := map[string]bool{} // whether a file is as it was, and not checked now
 	return func(file string, at place, line []byte) bool {
+		is, known := whole[file]
+		if !known {
+			// As of a directory that became a module of its own.
+			is = e.diff.same(file) && unchecked(file)
+			whole[file] = is
+		}
+		if is {
+			return true
+		}
 		if strings.HasPrefix(at.decl, baseline.FileMark) {
 			return lines[file][string(bytes.TrimSpace(line))]
 		}

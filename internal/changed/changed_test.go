@@ -543,7 +543,7 @@ func TestMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, existing, err := Match(diff, edits, tree, issues(r.Root, now), before, nil, same)
+	added, existing, err := Match(diff, edits, tree, issues(r.Root, now), before, func(string) bool { return false }, same)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -37,8 +37,8 @@ import (
 //     what the rule makes of a name, such as the one that it suggests.
 //
 // So a finding whose numbers got worse is not an added one, and neither is
-// one that the change moved. unchecked names the changed files that are
-// generated or that the build leaves out: a finding whose code one of them still
+// one that the change moved. unchecked reports whether now has nothing of a file
+// because the run does not check it: a finding whose code such a file still
 // has did not move, so step 5 does not try it. In another declaration, the text of the line has to be
 // the same: otherwise one violation that was fixed would make up for another one that
 // was added. That also holds for a declaration or package that was renamed or moved,
@@ -54,7 +54,7 @@ import (
 //
 // text returns a file of the reference as its lines are to be compared: with the new
 // IDs of the rules that a comment on the line of a finding names.
-func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unchecked []string, text func(name string, data []byte) []byte) (added, existing []report.Issue, err error) {
+func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unchecked func(name string) bool, text func(name string, data []byte) []byte) (added, existing []report.Issue, err error) {
 	texts, kept := lineTexts{}, edits.kept(unchecked)
 	message := func(text string) string { return withoutNumbers(string(edits.text([]byte(text)))) }
 	olds := make([]*finding, 0, len(before))
