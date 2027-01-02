@@ -77,9 +77,9 @@ func TestWeaker(t *testing.T) {
 			".golyze.yaml:2: govet/assign went from error to warning\n.golyze.yaml:2: govet/assign went from error to warning in x/**\npay/.golyze.yaml:2: govet/assign went from error to warning in x/** from ..\n",
 		},
 		{
-			"a file that is not extended any more", map[string]string{".golyze.yaml": "extends: [./base.yaml]\nrules:\n  govet/nilfunc: error\n", "base.yaml": plain},
-			map[string]string{".golyze.yaml": "rules:\n  govet/nilfunc: warning\n  govet/assign: warning\n"},
-			".golyze.yaml:1: ./base.yaml is no longer extended: 1 rule is off\n.golyze.yaml:2: govet/nilfunc went from error to warning\n.golyze.yaml:3: govet/assign went from error to warning\n",
+			"a file that is not extended any more", map[string]string{".golyze.yaml": "extends: [./base.yaml, ./more.yaml]\n", "base.yaml": plain, "more.yaml": "rules: {govet/nilfunc: error}\n"},
+			map[string]string{".golyze.yaml": "extends: [./more.yaml]\nrules:\n  govet/nilfunc: off\n  govet/assign: warning\n"},
+			".golyze.yaml:1: ./base.yaml is no longer extended: 1 rule is off\n.golyze.yaml:3: govet/nilfunc went from error to off\n.golyze.yaml:4: govet/assign went from error to warning\n",
 		},
 		{
 			"a file replaced by its rules", map[string]string{".golyze.yaml": "extends: [./base.yaml]\n", "base.yaml": plain},

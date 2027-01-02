@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 
@@ -106,18 +107,24 @@ func cutPattern(target string) (start, rest string) {
 	return target[:i], target[i:]
 }
 
-// targetPath returns an argument that names files, for a command in dir, by the path
+// targetPaths returns arguments that name files, for a command in dir, by the paths
 // that git, the globs of a configuration and the baseline know them by: without a
-// symbolic link inside the repository, and as the disk spells it.
-func targetPath(dir, arg string) string {
-	if linked := linkedImport(dir, arg); linked != "" {
-		to := withoutLinks(dir, linked)
-		if to == linked {
-			return arg // out of the repository
+// symbolic link inside the repository, and as the disk spells them.
+func targetPaths(dir string, args []string) []string {
+	links := linksFrom(dir)
+	out := make([]string, len(args))
+	for i, arg := range args {
+		if linked := linkedImport(dir, arg); linked != "" {
+			to := links.without(linked)
+			if to == linked {
+				out[i] = arg // out of the repository
+				continue
+			}
+			arg = to
 		}
-		arg = to
+		out[i] = lettercase.Target(dir, links.without(arg))
 	}
-	return lettercase.Target(dir, withoutLinks(dir, arg))
+	return out
 }
 
 // linkedImport returns an import path that goes through a symbolic link inside a module
@@ -169,11 +176,37 @@ func packageIn(modules []string, name string) (root, below string) {
 	return "", ""
 }
 
-// withoutLinks returns an argument that goes through a link to a directory of the
+// links are the symbolic links that matter to the arguments of a command in dir. They are
+// looked up once for all arguments, as each takes following the paths of other directories.
+type links struct {
+	dir     string
+	repo    func() string
+	above   func() []spelledDir
+	modules func() []changed.LinkedModule // those that the go.work for dir names by a link
+}
+
+// spelledDir is dir or a directory above it.
+type spelledDir struct {
+	at   string // as dir has it
+	real string // without links
+}
+
+func linksFrom(dir string) links {
+	repo := sync.OnceValue(func() string { return config.Repository(dir) })
+	return links{
+		dir:     dir,
+		repo:    repo,
+		above:   sync.OnceValue(func() []spelledDir { return spelledAbove(dir, repo()) }),
+		modules: sync.OnceValue(func() []changed.LinkedModule { return changed.LinkedModules(dir) }),
+	}
+}
+
+// without returns an argument that goes through a link to a directory of the
 // repository with the path of that directory. go takes the link for a package of its
 // own. Out of the repository, the directory has no other name than that of the link, and
 // in a module that go.work names by a link, go refuses any other.
-func withoutLinks(dir, arg string) string {
+func (l links) without(arg string) string {
+	dir := l.dir
 	if arg == "" || strings.HasPrefix(arg, "...") {
 		return arg // the latter is about import paths
 	}
@@ -194,11 +227,11 @@ func withoutLinks(dir, arg string) string {
 	if err != nil {
 		return arg
 	}
-	to := cmp.Or(byLinkOfWork(dir, real), spelledFrom(dir, real))
+	to := cmp.Or(byLinkOfWork(l.modules(), dir, real), spelledFrom(l.above(), real))
 	if to == written {
 		return arg
 	}
-	if !pathname.Within(config.Repository(dir), real) {
+	if !pathname.Within(l.repo(), real) {
 		return arg
 	}
 	rel, err := filepath.Rel(dir, to)
@@ -220,11 +253,11 @@ func withoutLinks(dir, arg string) string {
 }
 
 // byLinkOfWork returns the path by which go knows real, a directory without symbolic
-// links, when the go.work that go uses in dir names its module by a link, and else "". In
-// the module's own directory, go refuses the link too.
-func byLinkOfWork(dir, real string) string {
+// links, when its module is one of modules, those that the go.work for dir names by a
+// link, and else "". In the module's own directory, go refuses the link too.
+func byLinkOfWork(modules []changed.LinkedModule, dir, real string) string {
 	module := load.ModuleRoot(real)
-	for _, m := range changed.LinkedModules(dir) {
+	for _, m := range modules {
 		if in, ok := pathname.Below(m.Dir, real); ok && module == m.Dir && load.ModuleRoot(dir) != m.Dir {
 			return filepath.Join(m.Link, in)
 		}
@@ -232,23 +265,30 @@ func byLinkOfWork(dir, real string) string {
 	return ""
 }
 
+// spelledAbove returns the directories from the top of the repository to the root of the
+// file system, the top being the highest one above dir that leads into it.
+func spelledAbove(dir, repo string) []spelledDir {
+	var out []spelledDir
+	top := 0
+	for at := dir; ; at = filepath.Dir(at) {
+		out = append(out, spelledDir{at, pathname.Real(at)})
+		if at == filepath.Dir(at) {
+			return out[top:]
+		}
+		if pathname.Within(repo, out[len(out)-1].real) {
+			top = len(out) - 1
+		}
+	}
+}
+
 // spelledFrom returns real, a directory without symbolic links, with the links that
 // dir was entered through: go refuses a path that does not start as its own does. That
 // leaves out a link inside the repository, which has no name of its own.
-func spelledFrom(dir, real string) string {
-	repo := config.Repository(dir)
-	top := dir
-	for at := dir; at != filepath.Dir(at); at = filepath.Dir(at) {
-		if pathname.Within(repo, pathname.Real(at)) {
-			top = at
+func spelledFrom(above []spelledDir, real string) string {
+	for _, d := range above {
+		if rel, ok := pathname.Below(d.real, real); ok {
+			return filepath.Join(d.at, rel)
 		}
 	}
-	for at := top; ; at = filepath.Dir(at) {
-		if rel, ok := pathname.Below(pathname.Real(at), real); ok {
-			return filepath.Join(at, rel)
-		}
-		if at == filepath.Dir(at) {
-			return real
-		}
-	}
+	return real
 }

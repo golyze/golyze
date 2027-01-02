@@ -79,10 +79,30 @@ func TestLoadErrors(t *testing.T) {
 		"key":     "rulez: {}\n",
 		"extends": "extends: [github.com/acme/cfg@v1]\n",
 		"files":   "overrides:\n  - rules: {a/x: off}\n",
+		"itself":  "extends: [./itself.yaml]\n",
 	} {
 		p := write(t, dir, name+".yaml", body)
 		if _, err := Load(p, presets); err == nil {
 			t.Errorf("%s: want an error", name)
+		}
+	}
+}
+
+func TestBuildTagsReplaceThoseExtended(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod") // no tags, and go need not be asked
+	dir := t.TempDir()
+	write(t, dir, "base.yaml", "builds: { default: { tags: [e2e] } }\n")
+	for own, want := range map[string]string{
+		"": "e2e",
+		"builds: { default: { tags: [slow] } }\n": "slow",
+		"builds: { default: {} }\n":               "",
+	} {
+		c, err := Load(write(t, dir, ".golyze.yaml", "extends: [./base.yaml]\n"+own), presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(c.BuildTags(), ","); got != want {
+			t.Errorf("%q: tags %q, want %q", own, got, want)
 		}
 	}
 }

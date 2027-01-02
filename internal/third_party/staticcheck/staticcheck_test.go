@@ -23,8 +23,9 @@ import (
 
 // ownData has the directories in testdata with what upstream's data of a check lacks:
 // a generic instantiation that only the declared type completes, a call with "...", calls in
-// defer and go statements, and calls of generic functions that are not exported.
-var ownData = map[string]string{"QF1011": "redundanttype", "ST1023": "redundanttype", "QF1012": "qf1012", "SA4023": "sa4023", "SA5012": "sa5012"}
+// defer and go statements, calls of generic functions that are not exported, and golyze's
+// own comments.
+var ownData = map[string]string{"QF1011": "redundanttype", "ST1023": "redundanttype", "QF1012": "qf1012", "S1008": "s1008", "SA4023": "sa4023", "SA5012": "sa5012"}
 
 // TestUpstream runs the upstream test data of every check: the copies,
 // the checks on the IR, and the others, which golyze's copy of the module

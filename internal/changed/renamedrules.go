@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"cmp"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/rename"
 )
 
@@ -62,7 +62,7 @@ func (r *Repo) RenamedRules(ref Reference, d *Diff) ([]RenamedRule, error) {
 	}
 	was, now := map[string][]byte{}, map[string][]byte{}
 	for i, name := range names {
-		data, err := os.ReadFile(r.path(name))
+		data, err := r.read(name)
 		if err != nil {
 			return nil, err
 		}
@@ -137,6 +137,9 @@ func (r *Repo) movedWhole(ref Reference, d *Diff, was, dir string) (bool, error)
 }
 
 func (r *Repo) path(name string) string { return filepath.Join(r.Root, filepath.FromSlash(name)) }
+
+// read returns the content of a file in the working tree.
+func (r *Repo) read(name string) ([]byte, error) { return load.ReadFile(r.path(name)) }
 
 // rulesOf returns the directory of rules that a file is in, or "".
 func rulesOf(name string) string {

@@ -76,15 +76,16 @@ jobs:
             exit 1
           fi
           git worktree add --detach .base "$base"
-      # The key of the cache that CI saves on main has the hash of go.mod, which
-      # the pull request changes.
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-          # A commit that is not on main can have written that cache, and the nightly
-          # report rests on what is built here.
-          cache: ${{ !inputs.artifacts_only }}
-          cache-dependency-path: .base/go.mod
+          cache: false
+      # A commit that is not on main can have written that cache, and the nightly
+      # report rests on what is built here.
+      - if: ${{ !inputs.artifacts_only }}
+        uses: $/.github/actions/go-cache
+        with:
+          name: lint
       - id: plan
         name: Find the linters that changed
         env:

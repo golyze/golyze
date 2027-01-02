@@ -41,6 +41,10 @@ func (d *Diff) Old(file string) string {
 	return file
 }
 
+// same reports whether a file at the reference is in the working tree as it was, by the
+// same name.
+func (d *Diff) same(old string) bool { return !d.gone[old] && d.files[old] == nil }
+
 // hidden reports whether a file at the reference is still there, but not in
 // the working tree, as in a sparse checkout. Findings in it say nothing about
 // the change, and would stand for new ones elsewhere.
@@ -109,7 +113,7 @@ func (d *Diff) keeps(old string, line int) bool {
 		}
 	}
 	if f == nil {
-		return !d.gone[old] && d.files[old] == nil
+		return d.same(old)
 	}
 	shift := 0
 	for _, h := range f.hunks {

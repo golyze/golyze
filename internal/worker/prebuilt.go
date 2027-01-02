@@ -601,7 +601,7 @@ func (p *prebuilt) spared(dir string, golyze *modfile.File, env, flags []string)
 	// the packages that have some for stale.
 	const format = "{{.Stale}} {{.Standard}} {{with .Module}}{{.Path}} {{with .Replace}}replaced{{end}}{{end}}"
 	args := slices.Concat([]string{"list", "-e", "-deps", "-f", format}, flags, []string{"."})
-	out, err := gocmd.In{Dir: dir, Env: env}.Output(context.Background(), args...)
+	listed, err := gocmd.In{Dir: dir, Env: env}.RunClean(args...) // it makes the directory of a build
 	if err != nil {
 		return 0, err
 	}
@@ -610,7 +610,7 @@ func (p *prebuilt) spared(dir string, golyze *modfile.File, env, flags []string)
 	for _, r := range golyze.Replace {
 		own[r.Old.Path] = true
 	}
-	for line := range strings.Lines(string(out)) {
+	for line := range strings.Lines(string(listed.Stdout)) {
 		f := strings.Fields(line)
 		stale := f[0] == "true"
 		inRelease := f[1] == "true" || len(f) > 2 && shared[f[2]] && (len(f) == 3 || own[f[2]])
