@@ -1,0 +1,10 @@
+A module with the name of a package of the standard library.
+want: fallback: ambiguous import log/slog
+envs: linux/amd64/0
+patterns: ./slog
+-- go.mod --
+module log
+
+go 1.22
+-- slog/s.go --
+package slog

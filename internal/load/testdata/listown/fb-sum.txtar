@@ -1,0 +1,20 @@
+A module whose files go.sum has no hash of.
+want: fallback: go.sum lacks example.com/lib v1.0.0
+envs: linux/amd64/0
+nosum: example.com/lib v1.0.0
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/lib v1.0.0
+-- m.go --
+package m
+
+import _ "example.com/lib"
+-- modcache/example.com/lib@v1.0.0/go.mod --
+module example.com/lib
+
+go 1.21
+-- modcache/example.com/lib@v1.0.0/lib.go --
+package lib
