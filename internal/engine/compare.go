@@ -81,7 +81,7 @@ func (t *Targets) Covers(is report.Issue) (bool, error) {
 	if filepath.Base(name) == "go.mod" {
 		mod := t.realDir(filepath.Dir(name))
 		for dir := range t.dirs {
-			if moduleDir(dir) == mod {
+			if load.ModuleRoot(dir) == mod {
 				return true, nil
 			}
 		}
@@ -113,20 +113,6 @@ func (t *Targets) realDir(dir string) string {
 		t.real[dir] = r
 	}
 	return r
-}
-
-// moduleDir returns the nearest directory with a go.mod, from dir upwards.
-func moduleDir(dir string) string {
-	for {
-		if load.IsModuleRoot(dir) {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
 }
 
 // NotLinted are the directories that the targets reach into and no run lints,
@@ -247,13 +233,13 @@ func (t *Targets) matches(pattern, dir string) bool {
 		}
 		from := startOf(pattern)
 		// As go has it, a directory pattern stops at another module.
-		if mod := moduleDir(t.realDir(from)); mod != "" && moduleDir(dir) != mod {
+		if mod := load.ModuleRoot(t.realDir(from)); mod != "" && load.ModuleRoot(dir) != mod {
 			return false
 		}
 		// dir has no symbolic links, so the pattern must have none.
 		pattern = filepath.ToSlash(t.realDir(from) + pattern[len(from):])
 	} else {
-		mod := moduleDir(dir)
+		mod := load.ModuleRoot(dir)
 		data, err := os.ReadFile(filepath.Join(mod, "go.mod"))
 		rel, relErr := filepath.Rel(mod, dir)
 		if mod == "" || err != nil || relErr != nil {
@@ -278,7 +264,7 @@ func (t *Targets) inWorkspace(dir string) bool {
 			}
 		}
 	}
-	mod := moduleDir(dir)
+	mod := load.ModuleRoot(dir)
 	return mod != "" && t.work[t.realDir(mod)]
 }
 
