@@ -254,7 +254,10 @@ func TestRunNamesBaselineUpdateAboveModules(t *testing.T) {
 	commitAll(t)
 	put(t, map[string]string{"api/a.go": "package api\n\nfunc A() {}\n"})
 	const gone = "2 recorded findings are gone; run: (cd 'api' && golyze baseline update)\n"
-	wantRun(t, "both", 0, gone+"0 findings (2 in the baseline not shown)\n", "./api/...", "./server/...")
+	for _, targets := range [][]string{{"./api/...", "./server/..."}, {"api/...", "server/..."}, {filepath.Join(workingDir(t), "api") + "/...", "server/..."}} {
+		wantRun(t, strings.Join(targets, " "), 0, gone+"0 findings (2 in the baseline not shown)\n", targets...)
+	}
+	wantRun(t, "by import path", 0, strings.Replace(gone, "update)", "update example.com/...)", 1)+"0 findings (2 in the baseline not shown)\n", "example.com/...")
 	wantRun(t, "the other", 0, "0 findings (2 in the baseline not shown)\n", "./server/...")
 }
 
