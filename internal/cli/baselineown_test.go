@@ -37,6 +37,61 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	}
 }
 
+// While a merge is in progress, what either side committed is committed.
+func TestBaselineUpdateKeepsWhatAMergedBranchCommitted(t *testing.T) {
+	const (
+		old     = "lib:Old@lib.go:govet/unusedresult 1\n"
+		release = "lib:Release@release.go:govet/unusedresult 1\n"
+		topic   = "lib:Topic@topic.go:govet/unusedresult 1\n"
+		still   = "lib:Still@still.go:govet/unusedresult 1\n"
+	)
+	file := func(name, fn string, args ...string) map[string]string {
+		return map[string]string{"lib/" + name + ".go": relHead + remove(fn, args...)}
+	}
+	recorded := func(files map[string]string) {
+		t.Helper()
+		put(t, files)
+		commitAll(t)
+		succeed(t, "baseline", "update", "--base=HEAD")
+		commitAll(t)
+	}
+	releaseRepo(t)
+	git(t, "branch", "-f", "release")
+	git(t, "switch", "-q", "-c", "topic")
+	recorded(file("topic", "Topic", "x"))
+	git(t, "switch", "-q", "release")
+	put(t, map[string]string{"app/more.go": "package app\n"})
+	commitAll(t)
+
+	git(t, "merge", "-q", "--no-ff", "--no-commit", "topic")
+	wantUpdated(t, 0, matches, old+release+topic)
+	wantUpdated(t, 0, matches, old+release+topic, "--base=HEAD")
+	// Both sides have the finding of the release branch, which makes no room for a second one.
+	put(t, file("release", "Release", "x", "y"))
+	refused := "lib/release.go:6 govet/unusedresult\n" + refusedSince("origin/main") + "lib/release.go:7 govet/unusedresult\n" + refusedSince("origin/main")
+	wantUpdated(t, 1, refused+lowered+"1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(2), old+topic)
+	put(t, file("release", "Release", "x"))
+	// What the merge itself edits is in no commit, and its entry was in one.
+	put(t, file("topic", "Topic", "z"))
+	wantUpdated(t, 1, "lib/topic.go:6 govet/unusedresult\n"+refusedSince("origin/main")+lowered+"1 more, 1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(1), old+release)
+	git(t, "checkout", "-q", ".")
+	git(t, "merge", "--abort")
+
+	recorded(file("still", "Still", "x"))
+	if err := gitFails("merge", "-q", "topic"); err == nil {
+		t.Fatal("no conflict")
+	}
+	code, stdout, stderr := run("baseline", "update")
+	if code != 0 || !strings.HasPrefix(stdout, lowered+"3 more\nresolved the conflict in the record: ") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got, want := written(loadRecord(t).Violations), old+release+still+topic; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
+	commitAll(t)
+	wantUpdated(t, 0, matches, old+release+still+topic)
+}
+
 // git log prints what it found out about a signature before the commit that it was asked for.
 func TestBaselineUpdateWithSignedCommits(t *testing.T) {
 	releaseRepo(t)
