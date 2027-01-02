@@ -224,6 +224,38 @@ func TestDiffSeesAnEditRightAfterTheIndexWasWritten(t *testing.T) {
 	}
 }
 
+// golyze lints the file as it is, whatever git was told of it.
+func TestDiffSeesAnEditThatGitWasToldToIgnore(t *testing.T) {
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			r := newRepo(t, map[string]string{"a.go": "1\n2\n", "same.go": "1\n", "left out.go": "1\n"})
+			r.run("update-index", "--"+flag, "a.go", "same.go", "left out.go")
+			r.write(map[string]string{"a.go": "1\n3\n", "new.go": "1\n"})
+			if err := os.Remove(filepath.Join(r.Root, "left out.go")); err != nil {
+				t.Fatal(err)
+			}
+			was := r.run("ls-files", "-v")
+			d, err := r.Diff(r.ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Changed(); !slices.Equal(got, []string{"a.go", "new.go"}) {
+				t.Errorf("changed %q", got)
+			}
+			if one, two := d.OldLine("a.go", 1), d.OldLine("a.go", 2); one != 1 || two != 0 {
+				t.Errorf("the lines were %d and %d, want 1 and 0", one, two)
+			}
+			// As of a sparse checkout.
+			if !d.hidden(r.Repo, "left out.go") {
+				t.Error("the file that is not there counts as removed")
+			}
+			if now := r.run("ls-files", "-v"); now != was {
+				t.Errorf("the index has\n%swant\n%s", now, was)
+			}
+		})
+	}
+}
+
 // git writes an index whose times are out of date when it reads it.
 func TestDiffLeavesTheIndex(t *testing.T) {
 	r := newRepo(t, map[string]string{"a.go": "1\n"})

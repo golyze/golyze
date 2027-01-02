@@ -393,7 +393,7 @@ func (r *Repo) Diff(ref Reference) (*Diff, error) {
 
 // diffTree is Diff with every rename that git finds.
 func (r *Repo) diffTree(ref Reference) (*Diff, error) {
-	untracked, err := r.git(call{}, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, goFiles...)...)
+	files, err := r.git(call{}, append([]string{"ls-files", "-v", "-z", "--cached", "--others", "--exclude-standard", "--"}, goFiles...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -402,20 +402,50 @@ func (r *Repo) diffTree(ref Reference) (*Diff, error) {
 		return nil, err
 	}
 	defer remove()
-	if len(untracked) > 0 {
-		// git diff sees a new file, and what was renamed to it, only when the
-		// index names it.
-		// git add --intent-to-add would write an object to the repository.
-		var entries bytes.Buffer
-		for name := range strings.SplitSeq(strings.TrimSuffix(string(untracked), "\x00"), "\x00") {
+	// git diff sees a new file, and what was renamed to it, only when the
+	// index names it.
+	// git add --intent-to-add would write an object to the repository.
+	var untracked bytes.Buffer
+	var hidden []string
+	for entry := range strings.SplitSeq(string(files), "\x00") {
+		tag, name, _ := strings.Cut(entry, " ")
+		switch {
+		case tag == "?":
 			// In a directory that git has under another spelling, it is with the others.
-			fmt.Fprintf(&entries, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), r.spelled(name))
+			fmt.Fprintf(&untracked, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), r.spelled(name))
+		case tag == "S" || tag != strings.ToUpper(tag):
+			hidden = append(hidden, name)
 		}
-		if _, err := r.git(call{env: c.env, stdin: &entries}, "update-index", "-z", "--index-info"); err != nil {
+	}
+	if untracked.Len() > 0 {
+		if _, err := r.git(call{env: c.env, stdin: &untracked}, "update-index", "-z", "--index-info"); err != nil {
 			return nil, err
 		}
 	}
+	if err := r.unhide(c, hidden); err != nil {
+		return nil, err
+	}
 	return r.diff(c, ref.Commit)
+}
+
+// unhide makes git look at files of the index of a call that the user told it to take for
+// unchanged, by --assume-unchanged or --skip-worktree. The run lints them as they are. One
+// that is not there is left out of a sparse checkout.
+func (r *Repo) unhide(c call, names []string) error {
+	names = slices.DeleteFunc(names, func(name string) bool {
+		_, err := os.Lstat(r.path(name))
+		return err != nil
+	})
+	if len(names) == 0 {
+		return nil
+	}
+	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} { // git takes one at a time
+		list := strings.NewReader(strings.Join(names, "\x00") + "\x00")
+		if _, err := r.git(call{env: c.env, stdin: list}, "update-index", flag, "-z", "--stdin"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // diff compares a commit with the working tree, or with another commit.
