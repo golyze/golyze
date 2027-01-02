@@ -27,6 +27,9 @@ type Targets struct {
 	// symbolic links resolved.
 	dirs map[string]bool
 	real map[string]string // directory → without symbolic links
+	// work are the modules that workspaceTarget names, with symbolic links resolved,
+	// once something asked for them.
+	work map[string]bool
 	// Tags are the build tags of the run; see Result.Tags.
 	Tags []string
 }
@@ -219,8 +222,11 @@ func startOf(pattern string) string {
 
 // matches reports whether a package pattern matches a directory.
 func (t *Targets) matches(pattern, dir string) bool {
-	if pattern == "all" {
+	switch pattern {
+	case "all":
 		return true
+	case workspaceTarget:
+		return t.inWorkspace(dir)
 	}
 	name := filepath.ToSlash(dir)
 	if isDirPattern(pattern) {
@@ -244,6 +250,21 @@ func (t *Targets) matches(pattern, dir string) bool {
 		name = path.Join(modfile.ModulePath(data), filepath.ToSlash(rel))
 	}
 	return patternRegexp(pattern).MatchString(name)
+}
+
+// inWorkspace reports whether a directory is in a module that workspaceTarget names.
+func (t *Targets) inWorkspace(dir string) bool {
+	if t.work == nil {
+		t.work = map[string]bool{}
+		o := load.Options{Dir: t.o.Dir}
+		for _, m := range load.ReadModuleInputs(o, load.ReadGoEnv(o)).Modules {
+			if m.Main {
+				t.work[t.realDir(m.Dir)] = true
+			}
+		}
+	}
+	mod := moduleDir(dir)
+	return mod != "" && t.work[t.realDir(mod)]
 }
 
 // patternRegexp matches what go has a package pattern match.

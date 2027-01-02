@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/golyze/golyze/internal/config"
@@ -67,5 +68,42 @@ func TestUnmatchedPatternsAreNamed(t *testing.T) {
 	slices.Sort(ue.Patterns)
 	if want := []string{"./no", "./no/..."}; !slices.Equal(ue.Patterns, want) {
 		t.Errorf("unmatched %q, want %q", ue.Patterns, want)
+	}
+}
+
+// A file that the build leaves out is covered by the patterns alone, since go lists no
+// package for a directory without any other.
+func TestCoversFileOfAWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	const left = "//go:build never\n\npackage p\n"
+	writeTree(t, dir, map[string]string{
+		"go.work": "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n", "a/go.mod": "module example.com/a\n\ngo 1.25\n", "a/a.go": "package a\n", "a/sub/s.go": left,
+		"b/go.mod": "module example.com/b\n\ngo 1.25\n", "b/b.go": left, "other/go.mod": "module example.com/other\n\ngo 1.25\n", "other/o.go": left,
+	})
+	files := []string{"a/a.go", "a/sub/s.go", "a/gone/g.go", "b/b.go", "other/o.go"}
+	for _, tc := range []struct{ in, gowork, pattern, want string }{
+		{".", "", "work", "a/a.go a/sub/s.go a/gone/g.go b/b.go"},
+		{"b", "", "work", "a/a.go a/sub/s.go a/gone/g.go b/b.go"},
+		{"a", "off", "work", "a/a.go a/sub/s.go a/gone/g.go"},
+		{".", "", "./a/...", "a/a.go a/sub/s.go a/gone/g.go"},
+	} {
+		t.Setenv("GOWORK", tc.gowork)
+		targets, err := ResolveTargets(Options{Dir: filepath.Join(dir, tc.in), Patterns: []string{tc.pattern}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range files {
+			ok, err := targets.CoversFile(filepath.Join(targets.realDir(dir), filepath.FromSlash(f)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok {
+				got = append(got, f)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s in %s with GOWORK=%s covers %q, want %q", tc.pattern, tc.in, tc.gowork, got, tc.want)
+		}
 	}
 }

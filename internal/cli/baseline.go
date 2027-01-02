@@ -125,13 +125,10 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		writeMisnamed(inv.stderr, lookup, packageDirs(res), relativeTo(dir))
 		absent := changed.NewLeftOutFiles()
 		var lefts []*baselineLeft
-		for _, m := range res.ModuleDirs {
+		for _, m := range modulesOfRun(dir, inv.args, res) {
 			reached := slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, m) })
-			for _, p := range res.Packages[m] {
-				if reached || len(inv.args) == 0 {
-					break
-				}
-				if reached, err = targets.CoversPackage(p); err != nil {
+			if !reached && len(inv.args) > 0 {
+				if reached, err = reaches(targets, res, m); err != nil {
 					return fail(err)
 				}
 			}
@@ -183,7 +180,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		records := map[string]*baseline.Record{}
 		for _, l := range lefts {
-			whole := slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, l.module) })
+			whole := slices.Contains(targets.Patterns(), "work") || slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, l.module) })
 			records[l.module] = l.comparable(only, whole)
 		}
 		o.Absent = absent
@@ -193,6 +190,11 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		var gone strings.Builder
 		if len(res.OfBaseline.Fewer) > 0 {
 			updates := &updateCommands{dir: dir, config: *cfgPath, rules: only, tags: res.Tags}
+			for _, l := range lefts {
+				if len(res.Packages[l.module]) == 0 {
+					updates.unbuilt = append(updates.unbuilt, l.module)
+				}
+			}
 			writeFewer(&gone, res.OfBaseline, updates, renamedFiles(res), true)
 		}
 		switch {
@@ -319,7 +321,7 @@ func (l *baselineLeft) counts() (baseline.Counts, error) {
 			ok := true
 			if l.targets != nil {
 				var err error
-				if ok, err = l.targets.CoversPackage(filepath.Join(l.module, filepath.FromSlash(e.Dir))); err != nil {
+				if ok, err = l.coversEntry(e); err != nil {
 					return nil, err
 				}
 			}

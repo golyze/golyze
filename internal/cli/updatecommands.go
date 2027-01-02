@@ -2,6 +2,7 @@ package cli
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -19,8 +20,10 @@ type updateCommands struct {
 	dir, config string // where golyze runs, and --config
 	// targets and rules are those of the run, and tags those that it built with.
 	targets, rules, tags []string
-	c                    *comparison // nil without --new
-	modules              map[string]*moduleRecording
+	// unbuilt are the modules without a package in the build of the run.
+	unbuilt []string
+	c       *comparison // nil without --new
+	modules map[string]*moduleRecording
 }
 
 // in returns the command for a module.
@@ -152,7 +155,11 @@ func (m *moduleRecording) command(files []string) string {
 		}
 		command += " --config " + shellArg(at)
 	}
-	return baseline.CommandIn(from, to, command+sameScope(from, to, m.u.targets, m.u.rules))
+	command += sameScope(from, to, m.u.targets, m.u.rules)
+	if slices.Contains(m.u.unbuilt, m.module) {
+		command += " work" // the only target that passes over such a module
+	}
+	return baseline.CommandIn(from, to, command)
 }
 
 // updateFor returns a golyze baseline update that sees the same in some files as a run with
