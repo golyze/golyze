@@ -53,7 +53,7 @@ golyze run --new="origin/$GITHUB_BASE_REF"
 | Check the first push of a branch, where `github.event.before` is all zeros and names no commit | `golyze run --new` |
 | Fail on every finding at the `error` level that is not in the baseline | `golyze run`, or `golyze run work` for all modules of a workspace whose root is a module too |
 
-In other CI systems, fetch the whole history and pass the commit where the change left its target branch, such as `golyze run --new="$(git merge-base origin/release-1.0 HEAD)"`. Most have a variable with the name of that branch, such as `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` in GitLab. To make later runs faster, save the directory of the [cache](cli.md#cache) between them.
+In other CI systems, fetch the whole history and pass the commit where the change left its target branch, such as `golyze run --new="$(git merge-base origin/release-1.0 HEAD)"`. Most have a variable with the name of that branch, such as `CI_MERGE_REQUEST_TARGET_BRANCH_NAME` in GitLab. To make later runs faster, save the directory of the [cache](cli.md#cache) between them, but not from a job that runs the code of others, such as for a pull request from a fork: with Go rules, golyze runs a binary that it finds there.
 
 ## Which branch a change is compared with
 
