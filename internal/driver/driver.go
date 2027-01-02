@@ -275,6 +275,7 @@ type node struct {
 	againOnce sync.Once
 	checked   *node
 	again     bool
+	late      bool // see execution.lateTypes
 	unit      *check.Unit
 	root      bool
 	listsPure bool // see listsPure

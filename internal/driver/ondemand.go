@@ -109,10 +109,13 @@ type asking struct {
 	got   map[askKey]*answer // of the stack
 }
 
+// eligible reports whether the facts of a about on are computed on demand. Of the main
+// module, these are the packages that the run left out because only the bodies of another
+// module refer to them, and that no earlier run knows.
 func (d *onDemand) eligible(a *analysis.Analyzer, on *node) bool {
 	p := on.unit.Pkg
 	return d != nil && !p.Standard && !on.root && on.source == nil && len(a.FactTypes) > 0 &&
-		d.exact.origOf[a] == nil && depTiers[factType(a)] == depSkip && !inMainModule(p) && !slices.Contains(on.run, a)
+		d.exact.origOf[a] == nil && depTiers[factType(a)] == depSkip && (!inMainModule(p) || on.late && !on.hasGiven) && !slices.Contains(on.run, a)
 }
 
 // fact answers a question of an analyzer about obj, which on declares. want is the fact

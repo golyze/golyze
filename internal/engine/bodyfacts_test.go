@@ -203,6 +203,37 @@ func otherModule(files map[string]string, vendored bool) map[string]string {
 	return out
 }
 
+// betweenModules returns files with w alone in a module of its own, which imports x of the
+// main one.
+func betweenModules(files map[string]string) map[string]string {
+	out := map[string]string{"dep/go.mod": "module example.com/dep\n\ngo 1.27\n\nrequire example.com/m v1.0.0\n"}
+	for name, src := range files {
+		if strings.HasPrefix(name, "w/") {
+			name = "dep/" + name
+		}
+		out[name] = strings.ReplaceAll(src, "example.com/m/w", "example.com/dep/w")
+	}
+	out["go.mod"] += "\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./dep\n"
+	return out
+}
+
+// TestKnownFactsBelowAnotherModule edits w, so that golyze asks again about x, which only
+// the bodies of w refer to. Quit and again call each other, and for such functions the
+// facts of the whole package are not those on demand.
+func TestKnownFactsBelowAnotherModule(t *testing.T) {
+	files := betweenModules(bodyTree)
+	files["x/x.go"] += "\nfunc again(n int) {\n\tif n > 0 {\n\t\tQuit()\n\t}\n\tos.Exit(2)\n}\n"
+	files["x/x.go"] = strings.Replace(files["x/x.go"], "os.Exit(1)", "again(0); os.Exit(1)", 1)
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	run := func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, "./...") }
+	run(cacheDir)
+	writeTree(t, dir, map[string]string{"dep/w/w.go": files["dep/w/w.go"] + "\nfunc added() {}\n"})
+	if got, _ := cachetest.Check(t, "edit of w", cacheDir, run); !slices.Equal(got, bodyFindings) {
+		t.Errorf("got %q, want %q", got, bodyFindings)
+	}
+}
+
 // TestBodyFactsMatchUncached edits only function bodies, in a package that a
 // imports and in one that it does not, and alternates between a and the whole
 // module. Each run through the cache must report as one without.
@@ -217,6 +248,7 @@ func TestBodyFactsMatchUncached(t *testing.T) {
 		},
 		"in another module": func(files map[string]string) map[string]string { return otherModule(files, false) },
 		"vendored":          func(files map[string]string) map[string]string { return otherModule(files, true) },
+		"in another module that imports this one": betweenModules,
 	} {
 		dir, cacheDir := t.TempDir(), t.TempDir()
 		for i, step := range []struct {
