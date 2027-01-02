@@ -15,15 +15,21 @@ type Fork struct {
 	change []string
 }
 
+// Heads returns the commits that the next one will have as its parents: the current one
+// and those of a merge in progress.
+func (r *Repo) Heads() ([]string, error) {
+	merged, err := r.merging()
+	return append([]string{"HEAD"}, merged...), err
+}
+
 // Fork returns the merge base of ref with the current commit and with those of a merge in
 // progress. It returns nil when the change has all of ref, and when there is no merge base
 // or several: from one of several, what the other had would look like the change's own.
 func (r *Repo) Fork(ref Reference) (*Fork, error) {
-	merged, err := r.merging()
+	change, err := r.Heads()
 	if err != nil {
 		return nil, err
 	}
-	change := append([]string{"HEAD"}, merged...)
 	bases := strings.Fields(r.ask(append([]string{"merge-base", "--all", ref.Commit}, change...)...))
 	if len(bases) != 1 || bases[0] == ref.Commit {
 		return nil, nil

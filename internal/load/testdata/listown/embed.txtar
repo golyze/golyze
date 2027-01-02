@@ -40,6 +40,8 @@ t
 a
 -- static/.hidden --
 h
+-- static/.dir/c.txt --
+c
 -- static/_under --
 u
 -- static/sub/b.txt --

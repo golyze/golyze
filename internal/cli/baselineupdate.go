@@ -87,7 +87,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		named := targetModules(start, u.targets)
 		records := map[string]*baseline.Record{}
 		for _, module := range named {
-			if records[module], err = loadToUpdate(module, len(inv.args) == 0 && only == nil); err != nil {
+			if records[module], err = loadToUpdate(dir, module, len(inv.args) == 0 && only == nil); err != nil {
 				return fail(err)
 			}
 		}
@@ -113,7 +113,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stderr, "golyze: the record is as it was, because findings can be missing")
 			return 2
 		}
-		if err := u.findModules(records, modulesOfRun(start, inv.args, u.now), len(inv.args) == 0); err != nil {
+		if err := u.findModules(dir, records, modulesOfRun(start, inv.args, u.now), len(inv.args) == 0); err != nil {
 			return fail(err)
 		}
 		if err := u.checkRules(dir); err != nil {
@@ -160,10 +160,13 @@ func moduleDirs(modules []*moduleUpdate) []string {
 
 // loadToUpdate reads the record of a module, also one with files in the conflict of a
 // merge when all of the module is updated: with targets or --rules, the numbers that
-// the change lowered elsewhere would be lost.
-func loadToUpdate(module string, whole bool) (*baseline.Record, error) {
+// the change lowered elsewhere would be lost. dir is where golyze runs.
+func loadToUpdate(dir, module string, whole bool) (*baseline.Record, error) {
 	var unmerged []string
 	if repo, err := changed.OpenForBase(module); err == nil { // or there is no git
+		if err := recordCheckedOut(repo, dir, module); err != nil {
+			return nil, err
+		}
 		if unmerged, err = repo.Unmerged(baseline.Path(module)); err != nil {
 			return nil, err
 		}
@@ -314,8 +317,8 @@ func (u *recordUpdate) writeUnmatched(rel func(string) string) error {
 }
 
 // findModules finds which of modules to update, and their numbers. records are those
-// that were read already, and all of them are updated with every.
-func (u *recordUpdate) findModules(records map[string]*baseline.Record, modules []string, every bool) error {
+// that were read already, and all of them are updated with every. from is where golyze runs.
+func (u *recordUpdate) findModules(from string, records map[string]*baseline.Record, modules []string, every bool) error {
 	for _, dir := range modules {
 		var record *baseline.Record
 		for named, r := range records {
@@ -335,7 +338,7 @@ func (u *recordUpdate) findModules(records map[string]*baseline.Record, modules 
 			if !in {
 				continue
 			}
-			if record, err = baseline.Load(dir); err != nil {
+			if record, err = loadToUpdate(from, dir, false); err != nil {
 				return err
 			}
 		}
@@ -383,7 +386,10 @@ func (u *recordUpdate) checkRules(dir string) error {
 // numbers finds what to record, and what not.
 func (u *moduleUpdate) numbers() error {
 	if u.change != nil {
-		committed := u.committed()
+		committed, err := u.committed()
+		if err != nil {
+			return err
+		}
 		for _, is := range u.change.wrote {
 			module, e, ok := u.now.EntryOf(is)
 			if !ok || module != u.dir {
@@ -492,26 +498,43 @@ func (u *moduleUpdate) numbers() error {
 		}
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
-	u.uncommitted = u.takenOut(refused)
-	return nil
+	var err error
+	u.uncommitted, err = u.takenOut(refused)
+	return err
 }
 
 // takenOut returns, by rule, how many of the refused violations the record had and the
-// one in the last commit does not, as after golyze baseline update --base on a release
-// branch. Once committed, they would have been kept.
-func (u *moduleUpdate) takenOut(refused baseline.Counts) map[string]int {
+// one in the last commit, or in those of a merge in progress, does not, as after golyze
+// baseline update --base on a release branch. Once committed, they would have been kept.
+func (u *moduleUpdate) takenOut(refused baseline.Counts) (map[string]int, error) {
 	out := baseline.Counts{}
-	head := sync.OnceValue(func() baseline.Counts { return u.change.edits.RecordIn("HEAD", u.dir) })
+	var commits []baseline.Counts
 	for e, n := range refused {
 		had := u.record.Violations[e]
-		if had <= u.want[e] || head() == nil {
+		if had <= u.want[e] {
 			continue
 		}
-		if n = min(n, had-max(u.want[e], head()[e])); n > 0 {
+		if commits == nil {
+			heads, err := u.change.repo.Heads()
+			if err != nil {
+				return nil, err
+			}
+			for _, head := range heads {
+				commits = append(commits, u.change.edits.RecordIn(head, u.dir))
+			}
+		}
+		if slices.ContainsFunc(commits, func(c baseline.Counts) bool { return c == nil }) {
+			break // it cannot be told
+		}
+		kept := u.want[e]
+		for _, in := range commits {
+			kept = max(kept, in[e])
+		}
+		if n = min(n, had-kept); n > 0 {
 			out[e] = n
 		}
 	}
-	return out.Totals()
+	return out.Totals(), nil
 }
 
 // resolvable returns an error when a file in the conflict of a merge is of a rule that
@@ -530,23 +553,44 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 }
 
 // committed returns a function that reports whether the commits of the change have
-// recorded a finding that the change wrote, as on a release branch: its entry got a
+// recorded a finding that the change wrote, as on a release branch. In a merge that is not
+// committed yet, those of each side count: the merge commit will have them all.
+func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, error) {
+	heads, err := u.change.repo.Heads()
+	if err != nil {
+		return nil, err
+	}
+	var sides []func(baseline.Entry, report.Issue) bool
+	for _, head := range heads {
+		sides = append(sides, u.committedIn(head))
+	}
+	return func(e baseline.Entry, is report.Issue) bool {
+		in := false
+		for _, side := range sides {
+			// All count it, since the same finding can be in several.
+			in = side(e, is) || in
+		}
+		return in
+	}, nil
+}
+
+// committedIn is committed for the commits up to head: the entry of a finding got a
 // higher number in them, and its code is as it was in the last one that changed the
 // record of its rule. When its declaration was renamed or moved since then, that is the
 // entry from before. It takes one from the number for each finding.
-func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
+func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) bool {
 	repo, ref := u.change.repo, u.change.reference
 	own := sync.OnceValue(func() baseline.Counts {
-		before, head := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn("HEAD", u.dir)
+		before, record := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn(head, u.dir)
 		if before == nil {
 			return nil
 		}
-		for e := range head {
-			if head[e] -= before[e]; head[e] <= 0 {
-				delete(head, e)
+		for e := range record {
+			if record[e] -= before[e]; record[e] <= 0 {
+				delete(record, e)
 			}
 		}
-		return head
+		return record
 	})
 	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
 	return func(e baseline.Entry, is report.Issue) bool {
@@ -555,7 +599,7 @@ func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
 		}
 		edits, ok := since[e.Rule]
 		if !ok {
-			edits = repo.EditsSinceLast(ref, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			edits = repo.EditsSinceLast(ref, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {
@@ -1145,38 +1189,20 @@ func writeOlder(w io.Writer, n int, command escape.Command) {
 }
 
 // coversRecord reports whether a run with these targets lints a whole module that has
-// a record: the one that dir is in, or one that a target names.
-func coversRecord(dir string, targets []string) bool {
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
+// a record.
+func coversRecord(o engine.Options, targets []string) bool {
+	_, modules := changed.Workspace(o.Dir)
+	if module, err := baseline.ModuleRoot(o.Dir); err == nil {
+		modules = append(modules, module)
+	}
+	modules = slices.DeleteFunc(modules, func(module string) bool { return !config.Exists(baseline.Path(module)) })
+	if len(modules) == 0 {
 		return false
 	}
-	recorded := func(module string) bool {
-		_, err := os.Stat(baseline.Path(module))
-		return err == nil
-	}
-	module, err := baseline.ModuleRoot(real)
-	inModule := err == nil && recorded(module)
-	if len(targets) == 0 {
-		return inModule && module == real
-	}
-	return slices.ContainsFunc(targets, func(p string) bool {
-		if p == "work" {
-			// golyze takes the word for a path when there is one.
-			if _, err := os.Stat(filepath.Join(real, p)); err == nil {
-				return false
-			}
-			if root, modules := changed.Workspace(real); root != "" {
-				return slices.ContainsFunc(modules, recorded)
-			}
-			return inModule
-		}
-		from, rest := splitPattern(real, p)
-		if rest != "/..." {
-			return false
-		}
-		return inModule && pathname.Within(from, module) || load.IsModuleRoot(from) && recorded(from)
-	})
+	o.Patterns = targets
+	// The run says what is wrong with the targets.
+	named, err := engine.ResolveTargets(o)
+	return err == nil && slices.ContainsFunc(modules, named.CoversAllOf)
 }
 
 // openForBase finds the code before the change for the record. A repository without a

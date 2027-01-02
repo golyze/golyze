@@ -63,6 +63,7 @@ func ReadModuleInputs(o Options, env map[string]string) ModuleInputs {
 			}
 		}
 	}
+	in.Files = append(in.Files, overlayIn(in.Dir, env["GOFLAGS"]).files()...)
 	// By go.work's directives, which win over those of the modules.
 	replaced := map[string]bool{}
 	if gowork == "" || gowork == "off" {

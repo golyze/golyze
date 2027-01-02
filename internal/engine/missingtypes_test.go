@@ -114,6 +114,7 @@ var V X
 			switch {
 			case is.Rule == typecheckRule && strings.HasPrefix(is.Text, notAnalyzed):
 				skipped = append(skipped, pkg)
+			case strings.HasSuffix(is.Text, "(type error in example.com/m/b: b.go:4:5: undefined: X)") && pattern != "./...":
 			case (is.Rule == typecheckRule || is.Rule == syntaxRule) && pkg != "b":
 				t.Errorf("%s does not compile: %s", rel, is.Text)
 			}
@@ -207,7 +208,7 @@ var V X
 				if err != nil {
 					t.Fatal(err)
 				}
-				res, err := Run(Options{Dir: dir, Patterns: []string{"./c"}, Config: cfg})
+				res, err := Run(Options{Dir: dir, Patterns: []string{"./..."}, Config: cfg})
 				if err != nil || len(res.Errors) > 0 {
 					t.Fatal(err, res.Errors)
 				}

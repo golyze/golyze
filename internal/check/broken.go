@@ -23,7 +23,7 @@ type unreported struct {
 }
 
 // ImportError is an issue at an import that leads to a package that does not
-// parse or that go cannot build.
+// parse, that has a type error, or that go cannot build.
 type ImportError struct {
 	types.Error
 	ReportedIn string
@@ -51,21 +51,26 @@ func (u *Unit) unreported() unreported {
 	return out
 }
 
-// describeParseError names the file without its directory: the text is in the
-// cache, which checkouts share.
+// describeParseError is the text of a syntax error for a finding at an import.
 func describeParseError(err error) string {
 	var list scanner.ErrorList
 	if !errors.As(err, &list) || len(list) == 0 {
 		return err.Error()
 	}
-	e := list[0]
-	return fmt.Sprintf("%s:%d:%d: %s", filepath.Base(e.Pos.Filename), e.Pos.Line, e.Pos.Column, e.Msg)
+	return shortError(list[0].Pos, list[0].Msg)
+}
+
+// shortError names the file without its directory: the text is in the cache, which
+// checkouts share.
+func shortError(at token.Position, msg string) string {
+	return fmt.Sprintf("%s:%d:%d: %s", filepath.Base(at.Filename), at.Line, at.Column, msg)
 }
 
 // addBrokenImports makes the issues at the imports that lead to a package with
-// syntax errors, or to one that go cannot build.
+// syntax errors, to one that go cannot build, or to a type error that no target
+// reports.
 func (u *Unit) addBrokenImports(fset *token.FileSet) {
-	if len(u.broken) == 0 && !u.Pkg.ImportsBroken() {
+	if len(u.broken)+len(u.wrong) == 0 && !u.Pkg.ImportsBroken() {
 		return
 	}
 	for _, f := range u.Files {
@@ -82,6 +87,9 @@ func (u *Unit) addBrokenImports(fset *token.FileSet) {
 			if !ok {
 				stated := u.Pkg.Stated(path)
 				msg, in = stated.Broken, stated.ReportedIn
+				if why := u.wrong[id]; msg == "" && why != "" {
+					msg = "could not import " + path + " (" + why + ")"
+				}
 			}
 			if msg == "" || slices.ContainsFunc(u.TypeErrors, said) {
 				continue

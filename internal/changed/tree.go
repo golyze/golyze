@@ -875,7 +875,7 @@ func (t *Tree) usable(run Run, work string, data []byte, moved bool) ([]byte, er
 			}
 		}
 	}
-	for _, rep := range slices.Clone(f.Replace) {
+	for _, rep := range f.Replace {
 		if rep.New.Version != "" {
 			continue
 		}
@@ -883,10 +883,10 @@ func (t *Tree) usable(run Run, work string, data []byte, moved bool) ([]byte, er
 		if err != nil {
 			return nil, err
 		}
-		if to != "" && to != rep.New.Path {
-			if err := f.AddReplace(rep.Old.Path, rep.Old.Version, to, ""); err != nil {
-				return nil, err
-			}
+		if to != "" {
+			// Not by AddReplace: given no version of the module, it takes out the
+			// replacements of single versions too. The path ends the line.
+			rep.Syntax.Token[len(rep.Syntax.Token)-1] = modfile.AutoQuote(to)
 		}
 	}
 	f.Cleanup()

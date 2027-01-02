@@ -1,0 +1,12 @@
+A go.work without a go line.
+want: fallback: go.work has
+gowork: on
+envs: linux/amd64/0
+-- go.work --
+use .
+-- go.mod --
+module example.com/m
+
+go 1.18
+-- m.go --
+package m

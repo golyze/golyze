@@ -3,6 +3,7 @@ package buildir
 import (
 	"go/ast"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/ctrlflow"
@@ -43,6 +44,31 @@ func Needs(a *analysis.Analyzer, need Need) { needs[a] = need }
 // NeedsCallers is Needs for an analyzer that looks only at functions that call one of
 // those named, or have it as a value.
 func NeedsCallers(a *analysis.Analyzer, names ...string) { calls[a] = append(calls[a], names...) }
+
+// callees has the analyzers of ReadsCallees.
+var callees = map[*analysis.Analyzer]func(*analysis.Pass) func(*ast.FuncDecl) bool{}
+
+// ReadsCallees tells that a reports calls for what is in the body of the function that is
+// called, which can be in a generated file. need is called once for a package, and what
+// it returns says whether a may find something in the body of a function. An analyzer
+// that does not call this can lose findings.
+func ReadsCallees(a *analysis.Analyzer, need func(*analysis.Pass) func(*ast.FuncDecl) bool) {
+	callees[a] = need
+}
+
+// readAsCallee returns what the readers of the IR said with ReadsCallees, together.
+func readAsCallee(pass *analysis.Pass) func(*ast.FuncDecl) bool {
+	l, known := readers.Of(pass)
+	var needs []func(*ast.FuncDecl) bool
+	for a, need := range callees {
+		if !known || slices.Contains(l, a) {
+			needs = append(needs, need(pass))
+		}
+	}
+	return func(fd *ast.FuncDecl) bool {
+		return slices.ContainsFunc(needs, func(need func(*ast.FuncDecl) bool) bool { return need(fd) })
+	}
+}
 
 // Told reports whether a said which functions it needs.
 func Told(a *analysis.Analyzer) bool { return needs[a] != nil || calls[a] != nil }

@@ -49,6 +49,9 @@ type Issue struct {
 	// Related: it only adds to a finding on the same line, whose rule, a Go rule,
 	// names it as related information. The baseline counts it, and Finish leaves it out.
 	Related bool
+	// Suppressed: a //golyze:ignore comment covers it. Only a comparison has such an
+	// issue, to know what became of an old one: nothing counts or shows it.
+	Suppressed bool `json:",omitempty"`
 	// Note has the lines that the text format prints below the finding: the
 	// related information of a built-in rule, and what the run has to say about it.
 	Note string
@@ -133,7 +136,8 @@ type Processor struct {
 
 // Process filters and sorts issues.
 func (p *Processor) Process(issues []Issue) []Issue {
-	return Finish(p.Filter(issues))
+	shown, _ := p.Filter(issues)
+	return Finish(shown)
 }
 
 // ShowsIn reports whether golyze shows issues in a file: a Go file, an
@@ -149,9 +153,9 @@ func IsAssembly(filename string) bool { return strings.HasSuffix(filename, ".s")
 // Filter drops issues in other files than ShowsIn names, in generated Go files,
 // and under suppression comments. Assembly never counts as generated: the rules
 // that report there look for mistakes, and go vet shows them in all of it. It works per issue, so the issues of one package can be
-// filtered alone and kept.
-func (p *Processor) Filter(issues []Issue) []Issue {
-	out := issues[:0]
+// filtered alone and kept. Those under a comment it returns apart, without their fixes.
+func (p *Processor) Filter(issues []Issue) (shown, suppressed []Issue) {
+	shown = issues[:0]
 	for _, is := range issues {
 		if !ShowsIn(is.Pos.Filename) {
 			continue
@@ -160,11 +164,13 @@ func (p *Processor) Filter(issues []Issue) []Issue {
 			continue
 		}
 		if p.ignored(is) {
+			is.Suppressed, is.fix = true, nil
+			suppressed = append(suppressed, p.keep(is))
 			continue
 		}
-		out = append(out, p.keep(is))
+		shown = append(shown, p.keep(is))
 	}
-	return out
+	return shown, suppressed
 }
 
 // keep turns what only a file as written tells into what the cache holds.

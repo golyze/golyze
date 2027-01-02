@@ -146,7 +146,8 @@ func (c *refCutoff) records(p *load.Package) bool {
 type unsettled struct {
 	// typed: it has types that can change, and all that follows.
 	typed bool
-	// typeErrors: it has type errors or missing types.
+	// typeErrors: it has type errors or missing types, or reports those of a package
+	// that it imports.
 	typeErrors bool
 	// ownAPI is the hash of the package alone, and foreignTypes the types of
 	// other packages that its API names.
@@ -172,10 +173,11 @@ func (c *refCutoff) finish(p *load.Package, f driver.Finished) unsettled {
 	// imports one that did, skips the analyzers that need sound
 	// dependencies: that counts as API.
 	c.state[p].broken = u.Types == nil || len(u.ParseErrors) > 0 || u.DepErrors
+	c.state[p].wrong = u.TypeErrorPassedOn()
 	if u.Types == nil {
 		return unsettled{}
 	}
-	out := unsettled{typed: true, typeErrors: len(u.TypeErrors)+len(u.MissingTypes) > 0, used: f.Refers, dot: f.DotImports, reused: f.Reused, imports: u.Types.Imports()}
+	out := unsettled{typed: true, typeErrors: len(u.TypeErrors)+len(u.MissingTypes) > 0 || u.ImportsTypeError(), used: f.Refers, dot: f.DotImports, reused: f.Reused, imports: u.Types.Imports()}
 	out.ownAPI, out.foreignTypes = apiHash(u.Types, c.objects, c.wide)
 	for _, tn := range out.foreignTypes {
 		c.objects.prepare(tn)
@@ -220,6 +222,9 @@ func (c *refCutoff) settle(p *load.Package, f driver.Finished, own unsettled) su
 	}
 	if st.broken {
 		out.API = cache.NewHasher("broken").Key(out.API).Sum()
+	}
+	if st.wrong != "" {
+		out.API = cache.NewHasher("type error").Key(out.API).String(st.wrong).Sum()
 	}
 	if c.wide {
 		out.API = c.widen(p, out.API)
@@ -582,7 +587,7 @@ func (c *refCutoff) validThroughRefs(p *load.Package) bool {
 			return false
 		}
 		ds := c.state[d]
-		if ds.broken {
+		if ds.broken || ds.wrong != "" {
 			return false
 		}
 		k, ok := r.hashUnder(ds.surface.API)

@@ -7,12 +7,13 @@
 // selection combines their requirements, as go.work does), and keeps the
 // binary by a key over golyze's build, the user's Go with its settings, and the
 // files of each rule module and of what it uses outside the module cache (see
-// hashInputs). The rules then
+// readInputs). The rules then
 // run in the same process, driver and cache as built-in rules.
 package worker
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
@@ -66,6 +68,8 @@ type Info struct {
 	Version   string
 	Published Published
 	Release   Release
+	// Once says why no later run finds the binary, and is empty for others.
+	Once string
 	// Compiled are the packages that a build from the packages of Release compiled. It
 	// is nil for a full build, and InFull says why it was one.
 	Compiled []string
@@ -95,6 +99,9 @@ func (i Info) Build() string {
 	case i.Alone != "":
 		how += "; not for other directories with the same rules: " + i.Alone
 	}
+	if i.Once != "" {
+		how += "; for this run alone: " + i.Once
+	}
 	return how
 }
 
@@ -118,14 +125,19 @@ type Options struct {
 // time, when it stores one more than Kept; see Hold. The binary of other directories
 // with the same rules is taken from there where that makes no difference to them.
 func Build(o Options) (string, error) {
-	b := &builder{o: o, info: Info{RuleDirs: o.RuleDirs, SourceDir: o.SourceDir, BuildID: o.BuildID, Version: o.Version, Published: o.Published, Release: o.Release}}
-	if err := b.identify(); err != nil {
+	b, err := identified(o, nil)
+	if err != nil {
 		return "", err
 	}
-	for _, key := range b.keys {
-		if dir := filepath.Join(b.root, key); cache.UseDir(dir, binFile) {
-			return filepath.Join(dir, binFile), nil
-		}
+	if bin := b.cached(); bin != "" {
+		return bin, nil
+	}
+	// The stamps cost a run that finds its binary more than they are worth.
+	if b, err = settled(o); err != nil {
+		return "", err
+	}
+	if bin := b.cached(); bin != "" {
+		return bin, nil
 	}
 	// Only now: a binary in the cache needs neither the source nor the network.
 	defer sayIfSlow(o)()
@@ -180,6 +192,10 @@ type builder struct {
 	env   []string        // for the go command
 	info  Info
 
+	inputs *inputs
+	// seen are the stamps of the inputs, from before they were read.
+	seen *stamps
+
 	// root has the binaries, each in the directory of its key. keys are those of the
 	// binaries that will do: fullKey is that of a build from source, and preKey that of
 	// one with the packages of the release.
@@ -194,6 +210,48 @@ type builder struct {
 	tmp, real string
 }
 
+// identified returns a builder with the keys for what the rules are now.
+func identified(o Options, seen *stamps) (*builder, error) {
+	b := &builder{o: o, seen: seen, info: Info{RuleDirs: o.RuleDirs, SourceDir: o.SourceDir, BuildID: o.BuildID, Version: o.Version, Published: o.Published, Release: o.Release}}
+	return b, b.identify()
+}
+
+// settled is identified with stamps that tell of every later change, where the file
+// system can.
+func settled(o Options) (*builder, error) {
+	b, err := identified(o, newStamps())
+	if err == nil && b.seen.wait > 0 {
+		time.Sleep(b.seen.wait)
+		b, err = identified(o, newStamps())
+	}
+	return b, err
+}
+
+// edited says what has changed since b was identified, and is empty when nothing has.
+func (b *builder) edited() string {
+	now, err := identified(b.o, newStamps())
+	if err != nil {
+		return err.Error()
+	}
+	if why := now.seen.changed(b.seen); why != "" {
+		return why
+	}
+	if now.fullKey != b.fullKey {
+		return "the rules or a setting of the go command changed during the build"
+	}
+	return ""
+}
+
+// cached is the path of a binary that will do, or "" when the cache has none.
+func (b *builder) cached() string {
+	for _, key := range b.keys {
+		if dir := filepath.Join(b.root, key); cache.UseDir(dir, binFile) {
+			return filepath.Join(dir, binFile)
+		}
+	}
+	return ""
+}
+
 // identify reads the rule modules and sets the keys.
 func (b *builder) identify() error {
 	h := sha256.New()
@@ -201,6 +259,9 @@ func (b *builder) identify() error {
 	var rules []ruleModule
 	replaced := map[string]string{}
 	for _, dir := range b.o.RuleDirs {
+		if b.seen != nil {
+			b.seen.add(filepath.Join(dir, "go.mod"))
+		}
 		mf, err := readMod(dir)
 		if err != nil {
 			return err
@@ -210,15 +271,17 @@ func (b *builder) identify() error {
 		rules = append(rules, ruleModule{path: mf.Module.Mod.Path, dir: dir})
 		maps.Copy(replaced, replacedDirs(mf, dir))
 	}
-	// The binary numbers the modules in this order, which hashInputs does
+	// The binary numbers the modules in this order, which readInputs does
 	// not tell apart.
 	fmt.Fprintf(h, "modules\x00%q\x00", b.mods)
 	// The binary runs here, whatever system the run is about.
 	b.env = append(envOrCurrent(b.o.Env), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
 	settings := settingsOf(b.env)
-	if err := hashInputs(h, rules, replaced, settings); err != nil {
+	var err error
+	if b.inputs, err = readInputs(rules, replaced, settings, b.seen); err != nil {
 		return err
 	}
+	b.inputs.hash(h)
 	fmt.Fprintf(h, "go\x00%q\x00%q\x00", userGo(b.env), settings.ofBuild())
 	b.root = cache.Worker.In(b.o.CacheDir)
 	b.fullKey = hex.EncodeToString(h.Sum(nil))[:32]
@@ -297,6 +360,9 @@ func main() {
 			return err
 		}
 	}
+	if err := b.inputs.writeSnapshot(b.real); err != nil {
+		return err
+	}
 	// The worker module requires nothing itself: the workspace provides
 	// golyze and the rule modules, whose own go.sum files pin the rest.
 	b.env = append(b.env, "GOWORK="+filepath.Join(b.real, "go.work"), "GOFLAGS=-mod=readonly")
@@ -312,7 +378,7 @@ func (b *builder) content() (content, error) {
 // otherwise have the go command ask git for a revision that says nothing about golyze,
 // and git refuses a checkout of another user.
 func (b *builder) flags() []string {
-	return []string{"-buildvcs=false", "-pgo=" + filepath.Join(b.src.dir, "cmd", "golyze", "default.pgo")}
+	return []string{"-buildvcs=false", "-overlay=" + filepath.Join(b.real, overlayFile), "-pgo=" + filepath.Join(b.src.dir, "cmd", "golyze", "default.pgo")}
 }
 
 // withoutCgo is env for a build that needs no C library. That of macOS is part of the
@@ -344,7 +410,7 @@ func (b *builder) goBuild(env []string, flags ...string) (string, error) {
 	if failed, ok := errors.AsType[*gocmd.Error](err); ok {
 		err = failed.Err // the caller shows what go said
 	}
-	return r.Stderr, err
+	return b.inputs.originals(r.Stderr, b.real), err
 }
 
 // prebuilt returns the packages of the release, or why the build does not use them. The
@@ -460,6 +526,17 @@ func (b *builder) compare(before content, incomparable error, prebuilt bool) {
 
 // store puts the binary into the cache.
 func (b *builder) store(info Info, key string) (string, error) {
+	// The key is that of the rules from before the build, which another run would take
+	// the binary for after the edit is undone.
+	if info.Once = b.edited(); info.Once != "" {
+		key = rand.Text()
+		if info.Origin == nil {
+			info.Same, info.Alone = "", info.Once
+		}
+	}
+	if err := errors.Join(os.RemoveAll(filepath.Join(b.real, snapshotDir)), os.RemoveAll(filepath.Join(b.real, overlayFile))); err != nil {
+		return "", err
+	}
 	encoded, err := json.Marshal(info)
 	if err != nil {
 		return "", err
@@ -618,7 +695,9 @@ func replaceLines(dirs map[string]string) string {
 //
 // The names start with dir also when it is a symbolic link: a binary knows the
 // rule directories it was built for, so two links to one directory need two.
-func ruleFiles(dir string) ([]string, error) {
+//
+// Unless seen is nil, it gets the stamps of the directories.
+func ruleFiles(dir string, seen *stamps) ([]string, error) {
 	var names []string
 	// WalkDir does not go into a root that is a symbolic link.
 	real := pathname.Real(dir)
@@ -629,6 +708,9 @@ func ruleFiles(dir string) ([]string, error) {
 		if d.IsDir() {
 			if path != real && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata") {
 				return filepath.SkipDir
+			}
+			if seen != nil {
+				seen.add(path)
 			}
 			return nil
 		}

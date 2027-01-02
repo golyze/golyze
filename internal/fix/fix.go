@@ -146,8 +146,12 @@ type edits []report.Edit
 // them meets an edit of another fix. Two that only touch meet too: whether
 // text belongs before or after another insertion at the same place, or inside
 // or outside a replacement next to it, is not known.
+//
+// A bracket that two fixes add at one place is no shared edit: each has its
+// other half elsewhere, as in F(F(x, 1), 2) for x.F(1).F(2).
 func take(taken map[string]edits, fix []report.Edit) bool {
 	var add []report.Edit
+	half := false
 	for _, e := range fix {
 		same, meets := taken[e.File].find(e)
 		if meets && !same {
@@ -155,7 +159,13 @@ func take(taken map[string]edits, fix []report.Edit) bool {
 		}
 		if !same {
 			add = append(add, e)
+		} else if e.Start == e.End && !balanced(e.Text) {
+			half = true
 		}
+	}
+	// The variants of a package report one fix twice, which has both halves.
+	if half && len(add) > 0 {
+		return false
 	}
 	for _, e := range add {
 		at := taken[e.File]
@@ -164,6 +174,14 @@ func take(taken map[string]edits, fix []report.Edit) bool {
 		taken[e.File] = slices.Insert(at, i, e)
 	}
 	return true
+}
+
+// balanced reports whether text has as many closing brackets as opening ones. One
+// in a string counts too, which only leaves a fix to the next pass.
+func balanced(text string) bool {
+	return strings.Count(text, "(") == strings.Count(text, ")") &&
+		strings.Count(text, "[") == strings.Count(text, "]") &&
+		strings.Count(text, "{") == strings.Count(text, "}")
 }
 
 // find reports whether e is one of the edits, and whether it touches one.

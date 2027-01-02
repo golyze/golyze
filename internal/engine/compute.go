@@ -231,6 +231,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 			st.decided = true
 			st.surface, st.facts, st.outcome = st.entry.Surface, st.entry.Facts, st.entry.outcome
 			c.configs.relevel(st.outcome.Issues, p)
+			c.configs.relevel(st.outcome.Suppressed, p)
 			if st.rewrite && c.store != nil {
 				e := st.entry.pkgEntry
 				e.Deps, e.Refs = depRefs(p, c.state), st.refs
@@ -507,12 +508,15 @@ func (c *computation) report(p *load.Package, f finished) outcome {
 	}
 	issues, unshown, atShadow := c.configs.unitIssues(f.Unit, c.fset, f.Diagnostics, sup, c.again, c.proc.IsGenerated)
 	c.state[p].unshown = unshown
-	out.Issues, out.Unshown = c.proc.Filter(issues), atShadow
+	out.Issues, out.Suppressed = c.proc.Filter(issues)
+	out.Unshown = atShadow
 	for _, is := range c.reasons(f.Unit, sup, out.Issues) {
 		is.Place = decls.at(is.Written())
 		out.Issues = append(out.Issues, is)
 	}
-	out.Foreign = sup.reportedForeign(decls)
+	var suppressed []report.Issue
+	out.Foreign, suppressed = sup.reportedForeign(decls)
+	out.Suppressed = append(out.Suppressed, suppressed...)
 	out.Uses = sup.uses(decls)
 	if f.Unit.TestMain.IsValid() {
 		out.TestMain = sup.reported(f.Unit.TestMain)
@@ -565,7 +569,7 @@ func (c *computation) settle(p *load.Package, f finished, out outcome) {
 	if e.Bodies, read = c.cut.bodies(f.Asked); !read {
 		return
 	}
-	e.Shown = c.cut.shown(p, f.Unit, out.Issues, out.Unshown)
+	e.Shown = c.cut.shown(p, f.Unit, slices.Concat(out.Issues, out.Suppressed), out.Unshown)
 	// A finding that golyze cannot show is an error at another level.
 	if _, outside := c.configs.outside.Load(p); outside || len(out.Unshown) > 0 {
 		e.Config = c.configs.wholeKey(p)
@@ -584,6 +588,11 @@ func (c *computation) keeps(p *load.Package, f finished, out outcome) bool {
 	// package that golyze could not read, or that imports one, would
 	// spare the next run the check that fails.
 	if c.cannot.err() != nil || c.store == nil || c.placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || unparsed || st.key == (cache.Key{}) {
+		return false
+	}
+	// Whether a package outside the lint passes a type error on depends on the
+	// targets, except for one in the module cache, which is never a target.
+	if _, fixed := c.cut.frozen.key(p); !fixed && !c.roots[p] && (len(f.Unit.TypeErrors) > 0 || f.Unit.ImportsTypeError()) {
 		return false
 	}
 	// What cgo needs can appear where no key looks, such as a header
