@@ -76,4 +76,20 @@ func TestFork(t *testing.T) {
 		t.Fatalf("merge bases: %v", got)
 	}
 	fork("with two merge bases", "", 0)
+
+	r.run("checkout", "-q", "--orphan", "other")
+	r.run("commit", "-q", "-m", "other")
+	for _, tc := range []struct{ what, a, b, want string }{
+		{"two that parted", main, topic, base},
+		{"one before the other", base, topic, base},
+		{"two merge bases", "main", "topic", ""},
+		{"no merge base", "main", "other", ""},
+	} {
+		if got, err := r.MergeBase(tc.a, tc.b); err != nil || got != tc.want {
+			t.Errorf("%s: %q, %v, want %q", tc.what, got, err, tc.want)
+		}
+	}
+	if got, err := r.MergeBase("main", strings.Repeat("1", 40)); err == nil {
+		t.Errorf("a commit that is not there: %q", got)
+	}
 }

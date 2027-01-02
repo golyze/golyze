@@ -22,6 +22,15 @@ func (r *Repo) Heads() ([]string, error) {
 	return append([]string{"HEAD"}, merged...), err
 }
 
+// MergeBase returns the commit where two others parted, or "" when there is none or several.
+func (r *Repo) MergeBase(a, b string) (string, error) {
+	found, err := r.ask("merge-base", "--all", a, b)
+	if bases := strings.Fields(found); len(bases) == 1 {
+		return bases[0], nil
+	}
+	return "", err
+}
+
 // Fork returns the merge base of ref with the current commit and with those of a merge in
 // progress. It returns nil when the change has all of ref, and when there is no merge base
 // or several: from one of several, what the other had would look like the change's own.

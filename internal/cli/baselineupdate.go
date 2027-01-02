@@ -592,7 +592,13 @@ func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) (bool, er
 	}
 	var sides []func(baseline.Entry, report.Issue) (bool, error)
 	for _, head := range heads {
-		sides = append(sides, u.committedIn(head))
+		parted := ""
+		if len(heads) > 1 {
+			if parted, err = u.change.repo.MergeBase(head, u.change.reference.Commit); err != nil {
+				return nil, err
+			}
+		}
+		sides = append(sides, u.committedIn(head, parted))
 	}
 	return func(e baseline.Entry, is report.Issue) (bool, error) {
 		in := false
@@ -612,14 +618,14 @@ func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) (bool, er
 // with a number that neither the code before the change nor the old findings of the entry
 // account for, and the code is as it was in the last of them that changed the record of
 // the rule. When its declaration was renamed or moved since then, that is the entry from
-// before. It takes one from the number for each finding.
-func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) (bool, error) {
+// before. It takes one from the number for each finding. parted is for recordedBefore.
+func (u *moduleUpdate) committedIn(head, parted string) func(baseline.Entry, report.Issue) (bool, error) {
 	type numbers struct {
 		before, record, old, taken baseline.Counts
 		raised                     map[string]bool // the rules with a higher number
 	}
 	all := sync.OnceValue(func() numbers {
-		n := numbers{before: u.change.edits.RecordBefore(u.dir), record: u.change.edits.RecordIn(head, u.dir), old: u.oldFindings(), taken: baseline.Counts{}, raised: map[string]bool{}}
+		n := numbers{before: u.recordedBefore(parted), record: u.change.edits.RecordIn(head, u.dir), old: u.oldFindings(), taken: baseline.Counts{}, raised: map[string]bool{}}
 		for e := range n.record {
 			if n.before != nil && n.record[e] > n.before[e] {
 				n.raised[e.Rule] = true
@@ -657,6 +663,26 @@ func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issu
 		n.taken[in]++
 		return true, nil
 	}
+}
+
+// recordedBefore returns the numbers that the commits of the change started from, or nil
+// when they cannot be read. In a merge, parted is where a side left the default branch, if
+// that is one commit. It can be before the reference, and the side still has the numbers of
+// what the default branch fixed since. Its commits did not record these.
+func (u *moduleUpdate) recordedBefore(parted string) baseline.Counts {
+	before := u.change.edits.RecordBefore(u.dir)
+	if before == nil || parted == "" {
+		return before
+	}
+	then := u.change.edits.RecordIn(parted, u.dir)
+	if then == nil {
+		return nil
+	}
+	before = maps.Clone(before)
+	for e, n := range then {
+		before[e] = max(before[e], n)
+	}
+	return before
 }
 
 // oldFindings counts, by entry, the findings in the code that the change did not write.

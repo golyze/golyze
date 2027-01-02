@@ -37,6 +37,33 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	}
 }
 
+// A merge that brings back what the default branch fixed adds the finding again: the side
+// that still has it did not record it, also when its commits changed the record.
+func TestBaselineUpdateRefusesWhatAMergeBringsBack(t *testing.T) {
+	releaseRepo(t)
+	git(t, "switch", "-q", "-c", "fix", "origin/main")
+	put(t, map[string]string{"lib/lib.go": libHead + remove("Old")})
+	succeed(t, "baseline", "update")
+	commitAll(t)
+	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	git(t, "switch", "-q", "feature")
+	if err := gitFails("merge", "-q", "fix"); err == nil {
+		t.Fatal("no conflict")
+	}
+	put(t, map[string]string{"lib/lib.go": libHead + remove("Old", "a")})
+	for _, when := range []string{"in the merge", "after it"} {
+		code, stdout, stderr := run("baseline", "update")
+		if code != 1 || !strings.HasPrefix(stdout, "lib/lib.go:8:") || !strings.HasSuffix(stdout, refusedFindings(1)) {
+			t.Errorf("%s: exit %d\n%s%s", when, code, stdout, stderr)
+		}
+		if got, want := written(loadRecord(t).Violations), "lib:Release@release.go:govet/unusedresult 1\n"; got != want {
+			t.Errorf("%s: record\n%swant\n%s", when, got, want)
+		}
+		git(t, "add", "-A")
+		git(t, "commit", "-q", "--allow-empty", "-m", "merged")
+	}
+}
+
 // A number that the branch raised for an old finding is not one for a new finding beside
 // it, which the same update refused. Once committed, the record alone does not tell.
 func TestBaselineUpdateRefusesAgainAfterTheCommit(t *testing.T) {
