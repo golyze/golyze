@@ -61,3 +61,17 @@ func TestSparseCheckoutInAnotherUnicodeForm(t *testing.T) {
 	}
 	wantRun(t, "without the file", 0, "")
 }
+
+// git composes the names of files that it does not track, which the disk lists as they
+// were written.
+func TestChangedNewFileInAnotherUnicodeForm(t *testing.T) {
+	const file = "lib/cafe\u0301.go"
+	repository(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules:\n  govet/unusedresult: error\n", "lib/lib.go": libHead})
+	put(t, map[string]string{file: relHead + remove("F", "a")})
+	if code, stdout, stderr := run("run", "--new=HEAD"); code != 1 || !strings.Contains(stdout, file+":") {
+		t.Errorf("run --new: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := run("baseline", "update"); code != 1 {
+		t.Errorf("baseline update: exit %d\n%s%s", code, stdout, stderr)
+	}
+}

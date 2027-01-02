@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // gitNames are the names of the index as a tree, for a file system that finds a
@@ -17,22 +19,25 @@ type gitNames struct {
 	files map[string]bool
 	in    map[string]map[string]bool // the names in each directory
 	is    sync.Map                   // what find returned, by its argument
+	// composes reports whether git composes the letters of names that are not in the index.
+	composes func() bool
 }
 
 // spelled returns a name relative to the working tree's top as git spells it. A
 // file system that ignores letter case can have another spelling than the index,
 // which git does not take for a change, and git composes the letters of names that
-// macOS can list decomposed.
+// macOS can list decomposed, also of files that it does not track yet.
 func (r *Repo) spelled(name string) string {
 	r.namesOnce.Do(func() {
-		if r.tryAsk("config", "--type=bool", "core.ignorecase") != "true" && r.tryAsk("config", "--type=bool", "core.precomposeunicode") != "true" {
+		composes := sync.OnceValue(func() bool { return r.tryAsk("config", "--type=bool", "core.precomposeunicode") == "true" })
+		if r.tryAsk("config", "--type=bool", "core.ignorecase") != "true" && !composes() {
 			return
 		}
 		out, err := r.git(call{}, "ls-files", "-z")
 		if err != nil {
 			return
 		}
-		r.names = &gitNames{files: map[string]bool{}, in: map[string]map[string]bool{}}
+		r.names = &gitNames{files: map[string]bool{}, in: map[string]map[string]bool{}, composes: composes}
 		for file := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 			r.names.files[file] = true
 			for at := file; at != "."; at = path.Dir(at) {
@@ -64,7 +69,11 @@ func (g *gitNames) find(root, name string) string {
 		if !g.in[at][part] {
 			other := g.otherName(root, at, part)
 			if other == "" {
-				return path.Join(at, path.Join(parts[i:]...))
+				rest := path.Join(parts[i:]...)
+				if !isASCII(rest) && g.composes() {
+					rest = norm.NFC.String(rest)
+				}
+				return path.Join(at, rest)
 			}
 			part = other
 		}
