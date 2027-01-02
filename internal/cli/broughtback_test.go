@@ -122,6 +122,17 @@ func TestRunNewWithCodeThatTheChangeBringsBack(t *testing.T) {
 			commitAll(t)
 			revert(t, "HEAD")
 		}, 0, backIn("s.go:5") + oneRecorded + oneExisting},
+		{"a fix that was merged, where git log shows merges in another form", func(t *testing.T) {
+			git(t, "config", "log.diffMerges", "dense-combined")
+			put(t, map[string]string{"s.go": strings.Replace(wrongPrintf, "G()", "S()", 1), printfRecord: "\".:S@s.go\": 1\n"})
+			commitAll(t)
+			git(t, "checkout", "-q", "-b", "topic")
+			git(t, "rm", "-q", "s.go", printfRecord)
+			commitAll(t)
+			git(t, "checkout", "-q", "main")
+			git(t, "merge", "-q", "--no-ff", "-m", "merge", "topic")
+			git(t, "revert", "--no-commit", "-m", "1", "HEAD")
+		}, 0, backIn("s.go:5") + oneRecorded + oneExisting},
 		{"the merge commit of a pull request", func(t *testing.T) {
 			git(t, "checkout", "-q", "-b", "topic")
 			revert(t, "HEAD")

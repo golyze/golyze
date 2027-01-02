@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -33,6 +35,24 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	if code, _, _ := run("baseline", "update"); code != 1 {
 		t.Errorf("one more, committed: exit %d, want 1", code)
 	}
+}
+
+// git log prints what it found out about a signature before the commit that it was asked for.
+func TestBaselineUpdateWithSignedCommits(t *testing.T) {
+	releaseRepo(t)
+	gpg := filepath.Join(t.TempDir(), "gpg")
+	const script = "#!/bin/sh\ncase \"$*\" in\n*--verify*) echo 'gpg: Good signature' >&2 ;;\n" +
+		"*) cat >/dev/null; printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n'; printf '\\n[GNUPG:] SIG_CREATED \\n' >&2 ;;\nesac\n"
+	if err := os.WriteFile(gpg, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, "config", "gpg.program", gpg)
+	git(t, "config", "log.showSignature", "true")
+	git(t, "commit", "-q", "--amend", "--no-edit", "--gpg-sign=key")
+	if out, err := exec.Command("git", "log", "-1", "--format=%H").Output(); err != nil || !strings.HasPrefix(string(out), "gpg: Good signature\n") {
+		t.Fatalf("git log shows no signature: %q, %v", out, err)
+	}
+	wantUpdated(t, 0, matches, "lib:Old@lib.go:govet/unusedresult 1\nlib:Release@release.go:govet/unusedresult 1\n")
 }
 
 // What --base recorded is gone after an update without it, unless it was committed, and
