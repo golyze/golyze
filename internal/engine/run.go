@@ -214,6 +214,9 @@ func run(o Options) (*Result, error) {
 	if configs != full || o.Part {
 		configs.retire(own.roots)
 	}
+	if !slices.ContainsFunc(configs.checks, isGoRule) { // one can read other files of its checkout
+		o.checkout = checkoutOf(o)
+	}
 	if o.Sole && (o.Held || !configs.mostlyCached(o, store, g, own.roots, ft, lopts.Tags)) {
 		logf("only %s runs", strings.Join(o.Rules, ", "))
 		configs.keep(o.Rules)
@@ -247,7 +250,7 @@ func run(o Options) (*Result, error) {
 	}
 	res := &Result{Kept: Kept{NotNeeded: notNeeded, ModuleConfigs: compared}, LeftOut: leftOutEdits}
 	c := &computation{
-		o: o, logf: logf, far: far, g: g, fset: l.fset, pre: l.pre, build: buildKey(g, lopts.Tags), sizes: types.SizesFor("gc", goarchOf(g)),
+		o: o, logf: logf, far: far, g: g, fset: l.fset, pre: l.pre, build: buildKey(g, lopts.Tags, o.checkout), sizes: types.SizesFor("gc", goarchOf(g)),
 		ft: ft, store: store, ed: ed, placed: placed, configs: configs, linted: own.roots, analyzers: analyzers, std: std, res: res,
 	}
 	c.prepare()

@@ -51,6 +51,8 @@ type scope struct {
 	// retired are the rules that a root reports nothing of, as their premise
 	// does not hold in its module.
 	retired map[*load.Package]map[*linters.Check]bool
+	// checkout is Options.checkout.
+	checkout checkout
 	// oldGo is Options.OldGo.
 	oldGo bool
 	// premiseFiles are the go.mod files that premises were read from or looked
@@ -272,12 +274,13 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 		h.String(w)
 	}
 	facts = h.Sum()
+	s.checkout = o.checkout
 	return facts, func(p *load.Package) cache.Key {
 		module := ""
 		if s.goMods[p] != nil {
 			module = p.Module.Dir
 		}
-		h := cache.NewHasher("root").Key(facts).String(s.lookup.PlaceKey(p.Dir, module)).Int(boolInt(s.sole != nil)).Int(boolInt(o.Held))
+		h := cache.NewHasher("root").Key(facts).String(s.placeKey(p.Dir, module)).Int(boolInt(s.sole != nil)).Int(boolInt(o.Held))
 		for _, id := range s.sole {
 			h.String(id)
 		}
@@ -291,6 +294,26 @@ func (s *scope) keys(o Options) (facts cache.Key, root func(*load.Package) cache
 	}
 }
 
+// placeKey is config.Lookup.PlaceKey, for the names that keys have.
+func (s *scope) placeKey(dir, module string) string {
+	at := s.lookup.PlaceKey(dir, module)
+	if at == "" {
+		return ""
+	}
+	same := s.checkout.name(dir)
+	if module != "" {
+		same += "\n" + s.checkout.name(module)
+	}
+	var names []string
+	for name := range strings.SplitSeq(at, "\n") {
+		names = append(names, s.checkout.name(name))
+	}
+	if at = strings.Join(names, "\n"); at == same {
+		return ""
+	}
+	return at
+}
+
 // keyAt covers what a configuration sets at a place, and not how or where it is
 // written. Levels count only as far as they are off: a finding is kept with the
 // rules at any other, and gets its level from relevel. With goMod, the place is a
@@ -301,7 +324,7 @@ func (s *scope) keyAt(at place, goMod bool) cache.Key {
 		return k.(cache.Key)
 	}
 	c := at.config
-	h := cache.NewHasher("config").String(c.Path)
+	h := cache.NewHasher("config").String(s.checkout.name(c.Path))
 	for _, id := range c.IDs() {
 		chk, _ := s.find(c, id)
 		if goMod && chk != nil && chk.IgnoresGoMod {
@@ -336,7 +359,7 @@ func (s *scope) keyAt(at place, goMod bool) cache.Key {
 	// They decide whether a local rule ID in a comment is a mistake.
 	h.Int(boolInt(s.unbuilt[c]))
 	for _, dir := range c.RuleDirs {
-		h.String("rules").String(dir)
+		h.String("rules").String(s.checkout.name(dir))
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.local.byConfig[c])) {
 		h.String(name)

@@ -127,7 +127,7 @@ func inputOfPart(o engine.Options, tree *treeInput) findingsInput {
 func (in findingsInput) options() engine.Options {
 	o := engine.Options{CacheDir: in.CacheDir, Procs: in.Procs, Edited: in.Edited, TempDir: in.Temp, SkipUnread: true}
 	if t := in.Tree; t != nil {
-		o.RaiseGo, o.Files, o.OldGo = t.RaiseGo, t.Files, t.OldGo
+		o.RaiseGo, o.Files, o.OldGo, o.CopyBelow = t.RaiseGo, t.Files, t.OldGo, t.Root
 	}
 	if p := in.Part; p != nil {
 		o.Part, o.Fresh, o.Timing, o.LeaveOutUnbuilt, o.Listed = true, p.Fresh, p.Timing, p.LeaveOutUnbuilt, p.Listed

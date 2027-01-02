@@ -54,6 +54,10 @@ type pkgEntry struct {
 	Config cache.Key
 	// Headers are load.Built.Headers, without which the entry does not hold.
 	Headers []load.Header
+	// Checkout is the repository that the files which the outcome names were in.
+	Checkout string
+	// Own: it holds only in Checkout (see pkgEntry.shareable), and has a key for that.
+	Own bool
 }
 
 // cachedPackage is an entry that was read, with its outcome restored.
@@ -165,12 +169,12 @@ func (s *scope) mostlyCached(o Options, store *cache.Store, g *load.Graph, roots
 	}
 	const looks = 50
 	_, rootKey := s.keys(o)
-	build, goMod := buildKey(g, tags), readsGoMod(s.checks)
+	build, goMod := buildKey(g, tags, o.checkout), readsGoMod(s.checks)
 	looked, found := 0, 0
 	for i := 0; i < len(roots); i += 1 + len(roots)/looks {
 		p := roots[i]
 		looked++
-		if src, ok := sourceHash(p, g, ft, goMod); ok {
+		if src, ok := sourceHash(p, g, ft, goMod, o.checkout); ok {
 			if _, ok := store.Get(cache.Package, pkgKey(p, rootKey(p), build, src, true, false)); ok {
 				found++
 			}
@@ -640,7 +644,7 @@ func goModsOf(p *load.Package) []string {
 // imports that the source refers to by name, and none that is refused, so an
 // edit that gives one of the others its name back, or ends an import cycle,
 // would not be compared.
-func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key, bool) {
+func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool, at checkout) (cache.Key, bool) {
 	// The name of an external test package comes from a file that is not its own.
 	h := cache.NewHasher("src").String(p.ID).String(p.Name)
 	// Go puts some of them here for another package, which is not in this hash.
@@ -664,6 +668,9 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 			h.String(kv)
 		}
 	}
+	if p.Cgo && !p.Standard {
+		h.String(at.dir) // cgo, the compiler and the headers are told where the files are
+	}
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
 	switch {
 	case p.Standard:
@@ -680,7 +687,7 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 		for _, l := range lists {
 			h.Int(int64(len(l)))
 			for _, name := range l {
-				h.String(name).Key(keys[0])
+				h.String(at.name(name)).Key(keys[0])
 				keys = keys[1:]
 			}
 		}

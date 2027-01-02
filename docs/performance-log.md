@@ -632,6 +632,31 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2027-01-02: checkouts of a repository share what golyze found
+
+The keys of cached packages had absolute file names, so a new `git worktree` started without
+a cache, and `golyze run --new` computed each package for the working tree and again for the
+copy of the code before the change. Keys now have the names below the repository, and an
+entry from another checkout gets the names of this one. Runs with Go rules share nothing, as
+before.
+
+4 CPUs on darwin/arm64, recommended rules, medians of 5 interleaved runs of each binary on a
+machine with other work:
+
+| Repository | situation | wall | CPU | packages | memory |
+|---|---|---|---|---|---|
+| zap | first run in a second checkout | 0.32 to 0.16s | 0.39 to 0.24s | 39 to 0 | 175 to 82 MB |
+| lazygit | first run in a second checkout | 1.08 to 0.38s | 1.63 to 0.66s | 198 to 0 | 907 to 219 MB |
+| caddy | first run in a second checkout | 1.38 to 0.66s | 1.94 to 0.78s | 432 to 0 | 897 to 261 MB |
+| lazygit | `--new` without a cache | 4.91 to 4.52s | 4.99 to 4.03s | 396 to 200 | the same |
+| caddy | `--new` without a cache | 3.84 to 3.81s | 4.67 to 3.81s | 864 to 434 | the same |
+
+Runs without a cache and after an edit cost the same as before, within 2%.
+
+Rejected: sharing with Go rules too. On lazygit with published analyzers, the first run in a
+second checkout took 0.70 instead of 4.31s of CPU time. But a rule may read files that no key
+has, or decide by the directories above the repository.
+
 ### 2026-12-30: an edit reads the types of other modules from the cache
 
 A run after an edit parsed and checked again the packages of other modules that the edited
