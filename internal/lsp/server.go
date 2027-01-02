@@ -39,7 +39,7 @@ type Options struct {
 
 // Request is one check of a module.
 type Request struct {
-	Dir string // the root of the module, without symbolic links
+	Dir string // the root of the module, without symbolic links and as the disk spells it
 	// Edited has the text of the Go files that differ from the disk.
 	Edited map[string][]byte
 	// Allowed returns why no golyze may start in Dir any more with this text. It is

@@ -795,14 +795,18 @@ func depRefs(p *load.Package, state map[*load.Package]*pkgState) []depRef {
 	ds := state[p].depList(p)
 	out := make([]depRef, len(ds))
 	for i, d := range ds {
-		st := state[d]
-		out[i] = depRef{d.ID, st.surface.API, st.facts.Digest}
-		if st.surface.Beyond != nil {
-			out[i].FactsDigest = st.surface.FactsBeyond
-		}
+		out[i] = depRefOf(d, state[d])
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+func depRefOf(d *load.Package, st *pkgState) depRef {
+	r := depRef{d.ID, st.surface.API, st.facts.Digest}
+	if st.surface.Beyond != nil {
+		r.FactsDigest = st.surface.FactsBeyond
+	}
+	return r
 }
 
 func valid(e *cachedPackage, refs []depRef) bool {

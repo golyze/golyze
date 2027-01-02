@@ -341,24 +341,27 @@ func TestGoModEdit(t *testing.T) {
 			"\tfor _, x := range xs {\n\t\tgo func() { println(x) }()\n\t}\n}\n",
 	}
 	for _, tc := range []struct {
-		name, config, goMod string
-		changes, keeps      bool
+		name, goMod    string
+		reads          rulescan.Follows // what a Go rule reads, if one is on
+		changes, keeps bool
 	}{
 		{name: "comment", goMod: head + v1 + "// edited\n", keeps: true},
-		{name: "comment, with a check that reads go.mod", config: "  local/gomod: error\n", goMod: head + v1 + "// edited\n"},
+		{name: "comment, with a rule that reads go.mod", reads: rulescan.Follows{Files: true, GoMod: true}, goMod: head + v1 + "// edited\n"},
+		{name: "comment, with a rule that reads other files", reads: rulescan.Follows{Files: true}, goMod: head + v1 + "// edited\n", keeps: true},
 		{name: "go line", goMod: strings.Replace(head, "go 1.27", "go 1.21", 1) + v1, changes: true},
 		{name: "dependency", goMod: head + "replace example.com/d => ./d2\n", changes: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// A Go rule that reads files can read go.mod.
-			if tc.config != "" {
+			cfgText := files[".golyze.yaml"]
+			if tc.reads.Files {
+				cfgText += "  local/gomod: error\n"
 				GoRules, IsWorker = []*analysis.Analyzer{identRule("gomod", "none", func(*analysis.Pass) bool { return true })}, true
-				GoRulesFollow = rulescan.Follows{Files: true}
+				GoRulesFollow = tc.reads
 				t.Cleanup(func() { GoRules, GoRulesFollow, IsWorker = nil, rulescan.Follows{}, false })
 			}
 			dir := t.TempDir()
 			writeTree(t, dir, files)
-			writeTree(t, dir, map[string]string{".golyze.yaml": files[".golyze.yaml"] + tc.config})
+			writeTree(t, dir, map[string]string{".golyze.yaml": cfgText})
 			cacheDir := t.TempDir()
 			run := func(cacheDir string) (issues []string, log string) {
 				t.Helper()

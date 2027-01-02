@@ -34,6 +34,7 @@ It writes all files or none, and nothing outside the repository or through a sym
 - a configuration has both IDs, or another rule has the new one;
 - no configuration has the new ID, and a comment or a baseline of the repository has it, as from a rule that is gone;
 - a configuration cannot be read, or names the rule in a way that golyze cannot edit, such as a YAML alias;
+- the working tree leaves out a file with the old ID, as in a sparse checkout: the message has the command that checks it out;
 - the directory is in no git repository.
 
 When a file cannot be written or changed in between, it exits with code 2 and puts back what it wrote.

@@ -9,7 +9,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"time"
 )
+
+// tempName returns a name for a file that is renamed into place, which tempNames
+// matches. go and golyze skip names that start with a dot.
+func tempName() string { return ".golyze-fix-" + rand.Text() }
+
+var tempNames = regexp.MustCompile(`^\.golyze-fix-[A-Z2-7]{26}$`)
+
+// leftAfter is how old such a file is that no golyze still needs.
+const leftAfter = time.Hour
 
 // ExistsError says that something has the name of a new file.
 type ExistsError struct{ Name string }
@@ -185,8 +196,7 @@ func unchanged(root *os.Root, rel string, file File) (fs.FileInfo, error) {
 // write writes the file that takes the name. Without keep it has the mode of any
 // new file, which the umask narrows.
 func (r *replacement) write(text []byte, keep fs.FileInfo) error {
-	// go and golyze skip names that start with a dot.
-	name := filepath.Join(filepath.Dir(r.name), ".golyze-fix-"+rand.Text())
+	name := filepath.Join(filepath.Dir(r.name), tempName())
 	perm := fs.FileMode(0o644)
 	if keep != nil {
 		perm = 0o600
@@ -201,6 +211,26 @@ func (r *replacement) write(text []byte, keep fs.FileInfo) error {
 		err = errors.Join(err, temp.Chmod(keep.Mode().Perm()))
 	}
 	return errors.Join(err, temp.Close())
+}
+
+// removeLeft removes what a golyze that was killed while it wrote left in a directory.
+// The files of one that still writes are far younger: without one of them, it would put
+// everything back and fail.
+func removeLeft(root *os.Root, dir string) {
+	d, err := root.Open(dir)
+	if err != nil {
+		return
+	}
+	entries, _ := d.ReadDir(-1)
+	_ = d.Close()
+	for _, e := range entries {
+		if !tempNames.MatchString(e.Name()) || !e.Type().IsRegular() {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > leftAfter {
+			_ = root.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 }
 
 // named returns an error of a system call with the name that the user has for

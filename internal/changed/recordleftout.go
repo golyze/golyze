@@ -62,3 +62,33 @@ func MayLeaveOut(dir string) bool {
 		dir = parent
 	}
 }
+
+// LeftOutNaming returns the files that the working tree leaves out, as in a sparse
+// checkout, and that a rename of a rule would have to change, relative to the working
+// tree's top: those that have its ID, and its file in a record, which has it in the name.
+func (r *Repo) LeftOutNaming(id string) ([]string, error) {
+	named, err := r.ask("grep", "--cached", "-l", "-z", "--full-name", "-F", "-e", id, "--", ":/")
+	if err != nil {
+		return nil, err
+	}
+	with := map[string]bool{}
+	for name := range strings.SplitSeq(named, "\x00") {
+		with[name] = true
+	}
+	list, err := r.git(call{}, "ls-files", "-t", "-z", "--full-name", "--", ":/")
+	if err != nil {
+		return nil, err
+	}
+	record := "/" + filepath.ToSlash(filepath.Join(baseline.Path(""), filepath.FromSlash(id)+".yaml"))
+	var out []string
+	for entry := range strings.SplitSeq(string(list), "\x00") {
+		name, ok := strings.CutPrefix(entry, "S ")
+		if !ok || !with[name] && !strings.HasSuffix("/"+name, record) {
+			continue
+		}
+		if _, err := os.Lstat(r.path(name)); err != nil {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
