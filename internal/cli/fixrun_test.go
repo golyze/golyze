@@ -1097,18 +1097,30 @@ var Analyzers = []*analysis.Analyzer{{Name: "is", Doc: "is", Run: is}}
 	wantFiles(t, map[string]string{"main.go": strings.NewReplacer("(v error) bool { return v == io.EOF", "(v error) bool { return is(v, io.EOF)", "io.EOF == v", "is(io.EOF, v)").Replace(src)})
 }
 
-// The finding is about the comment that its fix deletes.
-func TestRunFixDeletesTheCommentItIsAbout(t *testing.T) {
-	const code = "\npackage m\n"
-	for name, head := range map[string]string{"one": "// +build !never\n", "two": "// +build !never\n// +build !no\n"} {
+// The finding is about the comments that its fix deletes. Of two lines, go fix proposes
+// to delete the first, which formatting puts back.
+func TestRunFixDeletesPlusBuildLines(t *testing.T) {
+	const build, code = "//go:build !never && (!no || !nope)\n", "\npackage m\n"
+	const first, second = "// +build !never\n", "// +build !no !nope\n"
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	for name, tc := range map[string]struct{ in, want string }{
+		"one line":                 {"//go:build !never\n" + first + code, "//go:build !never\n" + code},
+		"two lines":                {build + first + second + code, build + code},
+		"not formatted":            {"//go:build  !never && (!no || !nope)\n" + first + second + code, "//go:build  !never && (!no || !nope)\n" + code},
+		"CRLF":                     {crlf(build + first + second + code), crlf(build + code)},
+		"below another comment":    {"// Copyright\n\n" + build + first + second + code, "// Copyright\n\n" + build + code},
+		"a comment between them":   {build + first + "// why\n" + second + code, build + "// why\n" + code},
+		"a blank line between":     {build + first + "\n" + second + code, build + "\n\n" + code},
+		"one in the documentation": {build + first + second + "\n// +build is the old form.\npackage m\n", build + "\n// +build is the old form.\npackage m\n"},
+	} {
 		textModule(t, map[string]string{
-			"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  modernize/plusbuild: error\n",
-			"a.go": "//go:build !never && !no\n" + head + code,
+			"go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  modernize/plusbuild: error\n", "a.go": tc.in,
 		})
 		code, stdout, stderr := run("run", "--fix")
 		if code != 0 || !strings.Contains(stdout, ": fixed: ") || stderr != "" {
 			t.Errorf("%s: exit %d\n%sstderr: %s", name, code, stdout, stderr)
 		}
+		wantFiles(t, map[string]string{"a.go": tc.want})
 	}
 }
 
