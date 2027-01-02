@@ -175,8 +175,8 @@ func (l *Lookup) WithOldIDs(ids map[string]map[string]string) *Lookup {
 
 // Everywhere returns the lookup with the rule id on in every file that has it in its
 // configuration, at error, and with nothing ignored. An override that has it off
-// without options gets those of the configuration, as many rules cannot have others in
-// some files.
+// without options gets those of the configuration. For a rule that cannot have others in
+// some files, the engine, which sees all configurations of a run, chooses them.
 func (l *Lookup) Everywhere(id string) *Lookup {
 	on := func(rules map[string]Rule, options map[string]any) map[string]Rule {
 		r, ok := rules[id]
@@ -187,7 +187,7 @@ func (l *Lookup) Everywhere(id string) *Lookup {
 			r.Options = options
 		}
 		rules = maps.Clone(rules)
-		r.Level = Error
+		r.Level, r.TurnedOn = Error, r.Level == Off
 		rules[id] = r
 		return rules
 	}
