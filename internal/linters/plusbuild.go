@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/build/constraint"
 	"go/token"
+	"slices"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/modernize"
@@ -20,10 +21,10 @@ func init() {
 		p := *pass
 		p.Report = func(d analysis.Diagnostic) {
 			if r, ok := rewriteOf(pass, d); ok {
-				fix := d.SuggestedFixes[0]
-				fix.TextEdits = withoutPlusBuild(pass.Fset.File(r.file.FileStart), r.file, d.Pos)
-				d.SuggestedFixes = []analysis.SuggestedFix{fix}
-				d.End = fix.TextEdits[len(fix.TextEdits)-1].End
+				if edits := withoutPlusBuild(pass.Fset.File(r.file.FileStart), r.file, d.Pos); len(edits) > 0 {
+					d.SuggestedFixes = []analysis.SuggestedFix{{Message: d.SuggestedFixes[0].Message, TextEdits: edits}}
+					d.End = edits[len(edits)-1].End
+				}
 			}
 			pass.Report(d)
 		}
@@ -31,12 +32,14 @@ func init() {
 	}
 }
 
-// withoutPlusBuild deletes the +build lines of a file from that at a position on.
+// withoutPlusBuild deletes the +build lines of a file from that at a position on: those
+// of its group of comments, and below it the others that are constraints.
 func withoutPlusBuild(file *token.File, f *ast.File, from token.Pos) []analysis.TextEdit {
 	var edits []analysis.TextEdit
 	for _, g := range f.Comments {
-		if g.Pos() > f.Package || g == f.Doc { // there it is no constraint
-			break
+		found := slices.ContainsFunc(g.List, func(c *ast.Comment) bool { return c.Pos() == from })
+		if !found && (g.Pos() > f.Package || g == f.Doc) {
+			continue
 		}
 		for i, c := range g.List {
 			if c.Pos() < from || !constraint.IsPlusBuild(c.Text) {
