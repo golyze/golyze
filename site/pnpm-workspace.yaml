@@ -4,6 +4,8 @@ ignoreScripts: true
 # 3 days, as in renovate.json5. This holds for the packages that others need too.
 minimumReleaseAge: 4320
 
-# VitePress 1 works with Vite 5, which has a vulnerability without a fix.
 overrides:
+  # VitePress 1 works with Vite 5, which has a vulnerability without a fix.
   vite: 6.4.6
+  # The newest Wrangler pins 8.23.1, which has vulnerabilities fixed in 8.23.4.
+  ws: 8.23.4
