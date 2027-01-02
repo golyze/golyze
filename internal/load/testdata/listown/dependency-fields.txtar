@@ -1,0 +1,45 @@
+A dependency with files of every kind, flags for cgo and an embedded file. A later
+listing takes them from the one before.
+want: same
+envs: linux/amd64/1 linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require example.com/dep v1.0.0
+
+replace example.com/dep => ./dep
+-- m.go --
+package m
+
+import _ "example.com/dep"
+-- dep/go.mod --
+module example.com/dep
+
+go 1.22
+-- dep/d.go --
+package dep
+
+import _ "embed"
+
+//go:embed a.txt
+var a string
+-- dep/a.txt --
+a
+-- dep/c.go --
+package dep
+
+// #cgo CFLAGS: -DA=1
+// #cgo CPPFLAGS: -DB=1
+// #cgo pkg-config: zlib
+import "C"
+-- dep/c.c --
+-- dep/cc.cc --
+-- dep/m.m --
+-- dep/h.h --
+-- dep/s.S --
+-- dep/o.syso --
+-- dep/other_plan9.go --
+package dep
+-- dep/other_plan9.s --
