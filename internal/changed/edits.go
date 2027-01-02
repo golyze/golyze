@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"go/parser"
 	"go/token"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -127,7 +126,7 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 		if !isGo(name) {
 			continue
 		}
-		data, err := os.ReadFile(r.path(name))
+		data, err := r.read(name)
 		if err != nil {
 			continue // such as a link to nothing, which has no finding
 		}
@@ -201,7 +200,7 @@ func (e *Edits) kept(unchecked func(name string) bool) func(file string, at plac
 			}
 			decls[was] = append(decls[was], old)
 		}
-		if data, err := os.ReadFile(e.repo.path(name)); err == nil && old != "" {
+		if data, err := e.repo.read(name); err == nil && old != "" {
 			lines[old] = map[string]bool{}
 			for line := range strings.SplitSeq(string(e.text(data)), "\n") {
 				lines[old][strings.TrimSpace(line)] = true
