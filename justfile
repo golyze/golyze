@@ -229,8 +229,8 @@ test-neovim *args:
 build:
     go build ./...
 
-# Compiles golyze for the platforms of a release besides Linux on amd64, with the
-# flags of release/build.sh. CI runs it on pull requests, and the script on main.
+# Compiles golyze for the platforms of a release besides Linux on amd64. CI runs it
+# on pull requests, and release/build.sh on main.
 build-platforms:
     #!/usr/bin/env bash
     set -euo pipefail
