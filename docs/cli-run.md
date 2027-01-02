@@ -283,6 +283,7 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - a wrong `//go:linkname` directive;
   - a `//go:debug` line that has no `key=value`, comes twice, or names a setting that the installed Go does not have, or not any more with this value;
   - a function without a body in a package with only Go files;
+  - a file in Go's assembly language in a package that uses cgo;
   - a test, benchmark, fuzz test or `TestMain` with a wrong signature, or a second `TestMain` in the external test package.
 
 A use of a missing type in a generated file or a file in `ignores` is reported only when the package has no other, so that the package is not left out silently. Nothing is reported when `ignores` matches all of its files.
