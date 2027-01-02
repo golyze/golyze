@@ -1,0 +1,23 @@
+A module that provides a package has a newer go line than go.mod, which go
+treats like a newer requirement: it fails (goline_order).
+golist: error
+want: fallback: example.com/lib needs go 1.25.0, newer than go.mod's 1.24.0
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.24.0
+
+require example.com/lib v1.0.0
+
+replace example.com/lib => ./lib
+-- m.go --
+package m
+
+import _ "example.com/lib"
+-- lib/go.mod --
+module example.com/lib
+
+go 1.25.0
+-- lib/lib.go --
+package lib

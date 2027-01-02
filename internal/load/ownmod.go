@@ -641,6 +641,10 @@ func (ms *moduleSet) spotCheck(m *Module) error {
 	if ms.workspace {
 		return nil
 	}
+	// For the go command, the go line is a requirement like the others.
+	if main := ms.mains[0].GoVersion; f.Go != nil && version.Compare("go"+f.Go.Version, "go"+main) > 0 {
+		return decline("%s needs go %s, newer than go.mod's %s", m.Path, f.Go.Version, main)
+	}
 	for _, r := range f.Require {
 		if v, ok := ms.selected[r.Mod.Path]; ok && semver.Compare(v, r.Mod.Version) < 0 {
 			return decline("%s requires %s %s, newer than go.mod's %s", m.Path, r.Mod.Path, r.Mod.Version, v)
