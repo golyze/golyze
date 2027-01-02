@@ -146,7 +146,7 @@ func TestMatchOnABranchBehindTheRevision(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			added, _, err := Match(diff, edits, tree, badIn(t, r.Root), badIn(t, tree.Path(r.Root)), nil, same)
+			added, _, err := Match(diff, edits, tree, badIn(t, r.Root), badIn(t, tree.Path(r.Root)), func(string) bool { return false }, same)
 			if err != nil {
 				t.Fatal(err)
 			}
