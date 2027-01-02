@@ -130,6 +130,7 @@ jobs:
       - id: plan
         if: steps.earlier.outcome != 'success'
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           GROUP: ${{ inputs.group || (github.event_name == 'schedule' && 'speed') || 'speed-short' }}
           REPOS: ${{ inputs.repos }}
@@ -156,9 +157,23 @@ jobs:
           head=${HEAD_INPUT:-$GITHUB_SHA}
           case "$BASE_INPUT/$EVENT" in
             /pull_request) base=$PR_BASE ;;
-            # Nightly: main against main a day earlier, an A/A run on a
-            # quiet day, which keeps measuring the noise.
-            /schedule) nightly=true base=$(git rev-list -1 --before='24 hours ago' "$head"); base=${base:-$head} ;;
+            # Nightly: main against main at the last night that measured
+            # everything, an A/A run on a quiet day, which keeps measuring the
+            # noise. Main a day earlier would leave out what was merged between
+            # two nights more than a day apart, and could be a golyze that
+            # crashes. It stands in after a week without such a night.
+            /schedule)
+              nightly=true
+              runs="repos/$GITHUB_REPOSITORY/actions/workflows/bench.yaml/runs?event=schedule&branch=main&status=completed&per_page=20&created=>$(date -u -d '7 days ago' +%F)"
+              base=
+              for run in $(gh api "$runs" --jq '.workflow_runs[] | "\(.id)/\(.head_sha)"'); do
+                if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%/*}/artifacts?name=compare" --jq '.total_count > 0')" = true ]; then
+                  base=${run#*/}
+                  break
+                fi
+              done
+              if [ -z "$base" ]; then base=$(git rev-list -1 --before='24 hours ago' "$head"); base=${base:-$head}; fi
+              ;;
             *) base=${BASE_INPUT:-$head} ;;
           esac
           repos=$(jq -c --arg g "$GROUP" --arg only "$REPOS" '
@@ -402,9 +417,11 @@ jobs:
             echo
             "$RUNNER_TEMP/bin/bench" cold -run "$RUNNER_TEMP/all"
           } >> "$GITHUB_STEP_SUMMARY"
+      # Under another name when it is incomplete: the next night compares with
+      # the last run that has this one.
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: compare
+          name: ${{ (needs.measure.result == 'success' || inputs.compare_only) && 'compare' || 'incomplete' }}
           overwrite: true
           path: ${{ runner.temp }}/all
       - name: Judge

@@ -1,10 +1,9 @@
 name: Scheduled issues
 
 # Opens, updates and closes the issues of a scheduled check. A check calls this
-# workflow with the report it uploaded, and is then watched by the job
-# scheduled-checks of CI. The only job here has the only permission to write
-# issues, so it runs nothing but internal/scheduled, which imports the standard
-# library alone.
+# workflow with the report it uploaded. The only job here has the only permission
+# to write issues, so it runs nothing but internal/scheduled, which imports the
+# standard library alone.
 on:
   workflow_call:
     inputs:

@@ -139,7 +139,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
 | Trigger | Group | Head and base |
 |---|---|---|
 | Pull request | `speed-short` | the merge commit against the base branch |
-| Nightly | `speed`, and `stretch` cold with `golyze:recommended` | main against main a day earlier (an A/A run when nothing merged) |
+| Nightly | `speed`, and `stretch` cold with `golyze:recommended` | main against main at the last night that measured everything (an A/A run when nothing merged) |
 | Weekly, by [`benchmarks-page.yaml`](../.github/workflows/benchmarks-page.yaml) | `speed` | main against the release on [the benchmarks page](#update-the-benchmarks-page), without a verdict |
 | Manual | any, or chosen repositories | any two commits |
 
@@ -156,6 +156,7 @@ The Bench workflow ([`.github/workflows/bench.yaml`](../.github/workflows/bench.
   | The run fails at once with this many rows left | 60 | 32 | 16 | 6 | 4 | |
 
   The slowdown is that of the median over all samples of the row so far. A row fails the run when it is still slower after 128 samples (64 in the cold scenarios, which take longest and have half the noise), or by 12% or more after 32. Then nothing further is measured. CPU time is only reported: some changes spend it to cut wall time.
+- When golyze fails on a repository, the run fails, and the scenarios that it does not fail in are measured all the same. So are the other repositories.
 - An edit scenario edits the file again for every sample, on top of the edit before, so a sample needs no run on the original file in between, as `bench measure` makes one.
 - Why it is done this way (pull request runs of 2026-12-25 to 2026-12-30, their samples judged again):
   - Until 2026-12-30 every row got 10 samples, and one that was significantly slower 10 more. Of 336 runs that hardly changed golyze (the median of all rows moved by under 0.5%, and none by 12%), 28 failed, or 8%, nearly all on a single row. At least one of those had a real slowdown.
