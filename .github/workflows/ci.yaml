@@ -153,7 +153,7 @@ jobs:
       - uses: $/.github/actions/setup
       - uses: $/.github/actions/go-cache
         with:
-          name: test-cli
+          name: lint
       # Side by side, because the tests mostly wait for Neovim.
       - name: Test with the oldest and the current Neovim
         env:
