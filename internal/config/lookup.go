@@ -1,12 +1,14 @@
 package config
 
 import (
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"syscall"
 
 	"github.com/golyze/golyze/internal/pathname"
 )
@@ -262,7 +264,16 @@ func newLookup(load func(string) (*Config, error)) *Lookup {
 // configuration above would apply without a word.
 func Exists(path string) bool {
 	_, err := os.Lstat(path)
-	return err == nil
+	return !absent(err)
+}
+
+// absent reports whether err, of looking for a file, says that there is none. A disk or
+// network that failed does not: reading the file then tells of it, where a run without
+// the configuration could pass. Without permission for a directory above the code, as in
+// a sandbox, there is nothing to read, and golyze works without.
+func absent(err error) bool {
+	failed := errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ESTALE) || errors.Is(err, syscall.ETIMEDOUT)
+	return err != nil && !failed
 }
 
 // Every returns the configuration that applies to every file, or nil when

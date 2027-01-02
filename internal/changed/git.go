@@ -191,7 +191,12 @@ func (r *Repo) tryAsk(args ...string) string {
 
 // commit returns the commit that rev names, or "".
 func (r *Repo) commit(rev string) (string, error) {
-	c, err := r.ask("rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
+	// After ":/", git takes all that follows as the text of a commit message to search
+	// for, and it finds only commits.
+	if !strings.HasPrefix(rev, ":/") {
+		rev += "^{commit}"
+	}
+	c, err := r.ask("rev-parse", "--verify", "--quiet", "--end-of-options", rev)
 	if strings.HasPrefix(c, "^") {
 		return "", nil // rev excludes a commit
 	}

@@ -171,30 +171,37 @@ func needsPackages(t *testing.T) (out []*packages.Package) {
 	if err := os.CopyFS(filepath.Join(tmp, "go1.27", "needs"), os.DirFS(filepath.Join("testdata", "needs"))); err != nil {
 		t.Fatal(err)
 	}
+	// One load of a workspace has the standard library once for all versions, which takes
+	// most of the time of a load and of the checks.
+	work, patterns := "go 1.27\n", []string{}
 	for _, version := range slices.Sorted(maps.Keys(versions)) {
-		dir := filepath.Join(tmp, version)
-		mod := "module example.com\n\ngo " + strings.TrimPrefix(version, "go") + "\n"
-		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
+		mod := "module example.com/" + version + "\n\ngo " + strings.TrimPrefix(version, "go") + "\n"
+		if err := os.WriteFile(filepath.Join(tmp, version, "go.mod"), []byte(mod), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		pkgs, err := packages.Load(&packages.Config{
-			Dir:  dir,
-			Mode: packages.LoadAllSyntax | packages.NeedModule,
-			Env:  append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=mod", "GOWORK=off"),
-		}, "./...")
-		if err != nil {
-			t.Fatal(err)
-		}
-		n := 0
-		for _, p := range pkgs {
-			if len(p.Errors) == 0 && !p.IllTyped {
-				out = append(out, p)
-				n++
-			} else if strings.HasSuffix(p.PkgPath, "/needs") {
-				t.Fatal(p.Errors)
-			}
-		}
-		t.Logf("%s: %d of %d packages", version, n, len(pkgs))
+		work += "\nuse ./" + version
+		patterns = append(patterns, "./"+version+"/...")
 	}
+	if err := os.WriteFile(filepath.Join(tmp, "go.work"), []byte(work+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := packages.Load(&packages.Config{
+		Dir:  tmp,
+		Mode: packages.LoadAllSyntax | packages.NeedModule,
+		Env:  append(os.Environ(), "GOPROXY=off", "GOFLAGS=", "GOWORK="+filepath.Join(tmp, "go.work")),
+	}, patterns...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := map[string]int{}
+	for _, p := range pkgs {
+		if len(p.Errors) == 0 && !p.IllTyped {
+			out = append(out, p)
+			loaded["go"+p.Module.GoVersion]++
+		} else if strings.HasSuffix(p.PkgPath, "/needs") {
+			t.Fatal(p.Errors)
+		}
+	}
+	t.Logf("%d of %d packages: %v", len(out), len(pkgs), loaded)
 	return out
 }

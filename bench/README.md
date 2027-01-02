@@ -93,6 +93,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 - `go run ./bench cold -run <dir>` compares `published-dev-cold` with `dev-cold` in a run: the ratio, which has a target in the same place, and the peak memory. Only the nightly run of the Bench workflow measures it, not pull requests.
 - `measure -recommended` takes `golyze:recommended` in place of the fixed rule set, with and without the analyzers.
 - `cachecheck` and `replay` take `-published` to compare cached results with uncached ones under these rules.
+- `diff -published` compares what they find in golyze with what the same analyzers find as a `go vet` tool. See [below](#comparison-with-go-vet-and-staticcheck).
 - `go run ./bench buildtime` times the build itself for golyze and golyze-base, with an empty Go build cache and again with a warm one. It fails when golyze takes over 1.25 times as long. The Bench workflow runs it every night and by hand, not on pull requests: the wait comes once, not after every edit.
 
 ## Replaying history
@@ -120,6 +121,8 @@ A finding has to agree in rule, file, line and text. The comparison knows how th
 - **`QF` rules:** the `staticcheck` command runs them only with `-debug.run-quickfix-analyzers`, a flag for its developers. `diff` sets it.
 - **Related information:** `diff` takes a place that a finding refers to, such as the other import of `ST1019`, for a finding of its own. One in another file gets the line of the finding, and one on the line of its finding is left out, since golyze does not show it.
 - **Comments:** staticcheck honors `//lint:ignore` and golyze does not. `diff` changes these comments in the clone while the tools run, since staticcheck has no option that shows all they hide.
+
+With `-published`, `diff` compares the [published analyzers](#published-analyzers) instead: as Go rules in golyze, and built into a tool for `go vet`. This is for use by hand, before a change of how golyze computes the facts of Go rules. One difference is known: `go vet` has no facts about a package that the checked one does not import itself. So exhaustive misses there a `switch` over an alias of an enum from such a package, and golyze reports it. `differences.yaml` is not read.
 
 Any other difference is a bug, or needs a reason in [`differences.yaml`](differences.yaml). The [nightly comparison](../CONTRIBUTING.md#the-comparison-with-go-vet-and-staticcheck) runs `diff` on the groups `speed` and `diag`.
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,13 +34,6 @@ func TestSpellingsOfTheSameCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"a", "b", "dirs/c"} {
-		t.Chdir(filepath.Join(root, name))
-		if code, stdout, stderr := run("baseline", "update"); code != 0 && code != 2 {
-			t.Fatalf("exit %d\n%s%s", code, stdout, stderr)
-		}
-	}
-	t.Chdir(root)
 	commitAll(t)
 	for _, name := range []string{"a", "b", "c"} {
 		t.Chdir(filepath.Join(root, name))
@@ -85,8 +79,8 @@ func TestSpellingsOfTheSameCode(t *testing.T) {
 			var want string
 			for i, s := range same.spellings {
 				t.Chdir(s.dir)
-				_, stdout, stderr := run(append(strings.Fields(command), strings.Fields(s.targets)...)...)
-				got := updateTarget.ReplaceAllString(stdout+stderr, "$1")
+				code, stdout, stderr := run(append(strings.Fields(command), strings.Fields(s.targets)...)...)
+				got := fmt.Sprintf("%sexit %d\n", updateTarget.ReplaceAllString(stdout+stderr, "$1"), code)
 				t.Chdir(root)
 				if command == update {
 					for _, name := range []string{"a", "b", "dirs/c"} {

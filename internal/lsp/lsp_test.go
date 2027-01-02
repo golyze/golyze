@@ -235,6 +235,10 @@ use (
 		// The replace directive of a module that is not the main one does not count.
 		"i/go.mod": "module example.com/i\n\nrequire example.com/j v0.0.0\n\nrequire example.com/d v0.0.0\n\nreplace example.com/d => ../d\n",
 		"j/go.mod": "module example.com/j\n",
+		// One directory for a version, and another one for the rest.
+		"k/go.mod": "module example.com/k\n\nrequire example.org/two v1.0.0\n\nreplace example.org/two v1.0.0 => ../c\n\nreplace example.org/two => ../j\n",
+		"l/go.mod": "module example.com/l\n\nrequire example.org/two v1.0.0\n\nrequire example.org/x v1.0.0\n\nreplace example.org/two => ../j\n\nreplace example.org/x v1.0.0 => ../c\n",
+		"all.work": "go 1.27\n\nuse ./l\n\nreplace example.org/two v1.0.0 => ./i\n\nreplace example.org/x => ./e\n",
 	} {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -272,10 +276,16 @@ use (
 		"d": nil,
 		"f": {filepath.Join(root, "c")},
 		"h": {filepath.Join(root, "i"), filepath.Join(root, "j")},
+		"k": {filepath.Join(root, "c"), filepath.Join(root, "j")},
 	} {
 		if got := slices.Sorted(maps.Keys(dependencies(filepath.Join(root, module), nil, map[string][]string{}))); !slices.Equal(got, want) {
 			t.Errorf("without a workspace, %s depends on %v, want %v", module, got, want)
 		}
+	}
+	// go.work wins over go.mod: for one version, or without a version for all.
+	t.Setenv("GOWORK", filepath.Join(root, "all.work"))
+	if got, want := slices.Sorted(maps.Keys(dependencies(filepath.Join(root, "l"), nil, map[string][]string{}))), []string{filepath.Join(root, "e"), filepath.Join(root, "i"), filepath.Join(root, "j")}; !slices.Equal(got, want) {
+		t.Errorf("with replaces in go.work, l depends on %v, want %v", got, want)
 	}
 	// A module of the workspace takes one from outside of it.
 	if err := os.WriteFile(filepath.Join(root, "go.work"), []byte("go 1.27\n\nuse ./h\n"), 0o600); err != nil {

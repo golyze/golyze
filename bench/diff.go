@@ -45,8 +45,13 @@ type difference struct {
 	findings.Finding
 }
 
-// diffTools are the programs that a comparison runs.
-type diffTools struct{ golyze, staticcheck, vettool linter }
+// diffTools are the programs that a comparison runs. With rules, which are Go rules in
+// golyze and the analyzers of vettool, it is about these alone, without staticcheck.
+type diffTools struct {
+	golyze, staticcheck, vettool linter
+	config                       string
+	rules                        []string
+}
 
 // diffRepos compares golyze with go vet and staticcheck on each repository, with
 // every rule that they share, and writes a repoDiff for each to dir. What keeps
@@ -100,32 +105,42 @@ func diffRepo(c *Corpus, w Workdir, r Repo, t diffTools) (d repoDiff, err error)
 	}
 	run := func(exit int, args ...string) ([]byte, error) { return runTool(c, w, r, cache, exit, args...) }
 
-	out, err := run(0, t.golyze.bin, "lint", "-rules", comparedLinters)
-	if err != nil {
-		return repoDiff{}, err
-	}
 	var golyze findings.Output
-	if err := json.Unmarshal(out, &golyze); err != nil {
-		return repoDiff{}, fmt.Errorf("golyze: unreadable JSON: %w", err)
+	others := map[string][]findings.Finding{}
+	if len(t.rules) > 0 {
+		out, err := run(1, t.golyze.bin, "run", "--no-cache", "--config", t.config, "--rules", strings.Join(t.rules, ","), "--format", "json")
+		if err != nil {
+			return repoDiff{}, err
+		}
+		if golyze, err = readRun(dir, out, t.rules); err != nil {
+			return repoDiff{}, err
+		}
+	} else {
+		out, err := run(0, t.golyze.bin, "lint", "-rules", comparedLinters)
+		if err != nil {
+			return repoDiff{}, err
+		}
+		if err := json.Unmarshal(out, &golyze); err != nil {
+			return repoDiff{}, fmt.Errorf("golyze: unreadable JSON: %w", err)
+		}
+		if out, err = run(1, append([]string{t.staticcheck.bin}, staticcheckAll...)...); err != nil {
+			return repoDiff{}, err
+		}
+		if others["staticcheck"], err = readStaticcheck(out); err != nil {
+			return repoDiff{}, err
+		}
 	}
 	if len(golyze.Untyped) > 0 {
 		return repoDiff{}, fmt.Errorf("golyze could not type-check the packages of %d files, such as %s", len(golyze.Untyped), golyze.Untyped[0])
 	}
-	if out, err = run(1, append([]string{t.staticcheck.bin}, staticcheckAll...)...); err != nil {
-		return repoDiff{}, err
-	}
-	sc, err := readStaticcheck(out)
+	out, err := run(0, "go", "vet", "-vettool="+t.vettool.bin, "-json")
 	if err != nil {
 		return repoDiff{}, err
 	}
-	if out, err = run(0, "go", "vet", "-vettool="+t.vettool.bin, "-json"); err != nil {
+	if others["go vet"], err = readVet(out); err != nil {
 		return repoDiff{}, err
 	}
-	vet, err := readVet(out)
-	if err != nil {
-		return repoDiff{}, err
-	}
-	return compare(dir, golyze, map[string][]findings.Finding{"go vet": vet, "staticcheck": sc}), nil
+	return compare(dir, golyze, others), nil
 }
 
 // staticcheckAll are the arguments for every check. staticcheck runs its quick

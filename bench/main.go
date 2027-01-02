@@ -84,7 +84,7 @@ func run(args []string) error {
 	to := fs.String("to", "", "versions: the version of the module that may find something else")
 	out := fs.String("out", "", "versions, differences, page, stale: the JSON file to write; published: the directory to write")
 	runURL := fs.String("url", "", "page: the URL of the workflow run")
-	withPublished := fs.Bool("published", false, "cachecheck, replay: run golyze with the analyzers of bench/published as Go rules")
+	withPublished := fs.Bool("published", false, "cachecheck, replay, diff: run golyze with the analyzers of bench/published as Go rules")
 	baseBin := fs.String("base", "", "findings: internal/upstream/compare built from the base commit")
 	headBin := fs.String("head", "", "findings: internal/upstream/compare built from the head commit")
 	planDir := fs.String("plan", "", "findings: what compare plan wrote, to lint its upstream test code too")
@@ -242,11 +242,20 @@ func run(args []string) error {
 			dir = filepath.Join(w.results(), "diff")
 		}
 		if cmd == "diff" {
-			ts, err := linters(c, w, []string{compareTool, staticcheckTool, vetTool})
-			if err != nil {
-				return err
+			var tools diffTools
+			if *withPublished {
+				known = nil // it is about the built-in rules
+				if tools, err = publishedDiffTools(c, w, corpusDir); err != nil {
+					return err
+				}
+			} else {
+				ts, err := linters(c, w, []string{compareTool, staticcheckTool, vetTool})
+				if err != nil {
+					return err
+				}
+				tools = diffTools{golyze: ts[0], staticcheck: ts[1], vettool: ts[2]}
 			}
-			all, err := diffRepos(c, w, repos, diffTools{golyze: ts[0], staticcheck: ts[1], vettool: ts[2]}, dir)
+			all, err := diffRepos(c, w, repos, tools, dir)
 			if err != nil {
 				return err
 			}
