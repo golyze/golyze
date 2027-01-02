@@ -39,9 +39,9 @@ func describeOtherBuilds(first, others []load.OtherBuild, rel func(string) strin
 	const most = 3
 	var settings []string
 	for _, b := range load.DistinctBuilds(slices.Concat(first, others)) {
-		settings = append(settings, buildSetting(b.Env, b.Tags))
+		settings = append(settings, buildSetting(b.Env, b.Tags).String())
 	}
-	at := func(o load.OtherBuild) int { return slices.Index(settings, buildSetting(o.Env, o.Tags)) }
+	at := func(o load.OtherBuild) int { return slices.Index(settings, buildSetting(o.Env, o.Tags).String()) }
 	others = slices.SortedStableFunc(slices.Values(others), func(a, b load.OtherBuild) int { return cmp.Compare(at(a), at(b)) })
 	var names []string
 	for _, o := range slices.Concat(first, others) {
@@ -88,18 +88,15 @@ func list(words []string, last string) string {
 
 // buildSetting is what goes before a command for a build with these settings of go and
 // tags, which stay as they are when nil.
-func buildSetting(env, tags []string) string {
-	if tags != nil {
-		env = append(slices.Clone(env), goFlagsSetting(tags))
+func buildSetting(env, tags []string) escape.Command {
+	var c escape.Command
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		c = c.Set(name, value)
 	}
-	return strings.Join(env, " ")
+	if tags != nil {
+		// The other flags of GOFLAGS stay.
+		c = c.Set("GOFLAGS", load.GoFlagsWithTags(tags))
+	}
+	return c
 }
-
-// goFlagsSetting is what goes before a command that is to build with these tags. The
-// other flags of GOFLAGS stay.
-func goFlagsSetting(tags []string) string {
-	return envSetting("GOFLAGS", load.GoFlagsWithTags(tags))
-}
-
-// envSetting sets a variable for the command behind it in a POSIX shell.
-func envSetting(name, value string) string { return escape.Setting(name, value) }

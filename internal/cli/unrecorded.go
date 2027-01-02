@@ -26,7 +26,7 @@ type unrecordedLine struct {
 	// lost: the baseline had them before the change. The others are of rules that the
 	// change turned on or made stricter.
 	lost    bool
-	command string // the one in Text, if there is one
+	command escape.Command // the one in Text, if there is one
 }
 
 // nowUnrecorded finds the old findings that golyze run reports only since the change, but

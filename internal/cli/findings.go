@@ -57,7 +57,7 @@ func (f *findings) checked(tree *changed.Tree) func(file string) bool {
 		untyped[name] = true
 	}
 	return func(file string) bool {
-		at := tree.Path(file)
+		at := tree.PathForGo(file)
 		return !untyped[at] && slices.ContainsFunc(f.ModuleDirs, func(module string) bool {
 			dir, ok := pathname.Below(module, filepath.Dir(at))
 			return ok && baseline.InModule(module, filepath.ToSlash(dir))

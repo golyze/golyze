@@ -1,6 +1,8 @@
 package changed
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,13 +18,48 @@ type LeftOut struct {
 	repo *Repo
 	dirs map[string][]string // the names of the files, by their directory
 	read map[string][]baseline.SourceFile
+	// unknown says why git did not tell them, which is not the same as none.
+	unknown error
 }
 
-// LeftOut finds them. Without git's answer there are none.
+// LeftOutOf finds those of the repository that dir is in. Without one there are none.
+func LeftOutOf(dir string) *LeftOut {
+	repo, err := open(dir, "%v", "%v")
+	switch {
+	case err == nil:
+		return repo.LeftOut()
+	case hasRepository(dir):
+		return &LeftOut{unknown: err}
+	}
+	return &LeftOut{}
+}
+
+// hasRepository reports whether dir looks like a part of a repository, for when git does
+// not say: it is not installed, or refuses one that belongs to another user.
+func hasRepository(dir string) bool {
+	if os.Getenv("GIT_DIR") != "" {
+		return true
+	}
+	for {
+		// git passes over a directory without HEAD. In a linked working tree .git is a
+		// file, for which the error is another one.
+		if _, err := os.Lstat(filepath.Join(dir, ".git", "HEAD")); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
+// LeftOut finds them.
 func (r *Repo) LeftOut() *LeftOut {
 	l := &LeftOut{repo: r, dirs: map[string][]string{}, read: map[string][]baseline.SourceFile{}}
 	out, err := r.git(call{}, "ls-files", "-t", "-z")
 	if err != nil {
+		l.unknown = err
 		return l
 	}
 	for entry := range strings.SplitSeq(string(out), "\x00") {
@@ -51,7 +88,8 @@ func NewLeftOutFiles() *LeftOutFiles {
 	return &LeftOutFiles{of: map[string]*LeftOut{}, by: map[string]*LeftOut{}}
 }
 
-// Absent reports whether the file of an entry is such a file.
+// Absent reports whether the file of an entry is such a file, or can be one as git does
+// not tell.
 func (f *LeftOutFiles) Absent(module string, e baseline.Entry) bool {
 	if e.Older() {
 		return false
@@ -61,7 +99,9 @@ func (f *LeftOutFiles) Absent(module string, e baseline.Entry) bool {
 	}
 	l, known := f.of[module]
 	if !known {
-		if repo, err := OpenForBase(module); err == nil {
+		if repo, err := OpenForBase(module); err != nil {
+			l = LeftOutOf(module)
+		} else {
 			if f.by[repo.Root] == nil {
 				f.stampIndex(repo)
 				f.by[repo.Root] = repo.LeftOut()
@@ -70,8 +110,8 @@ func (f *LeftOutFiles) Absent(module string, e baseline.Entry) bool {
 		}
 		f.of[module] = l
 	}
-	if l == nil {
-		return false
+	if l.unknown != nil {
+		return true
 	}
 	dir, ok := l.dirOf(module, e)
 	return ok && slices.ContainsFunc(l.dirs[dir], func(name string) bool { return baseline.FileName(name) == e.FileName() })
@@ -104,16 +144,23 @@ func (l *LeftOut) dirOf(module string, e baseline.Entry) (string, bool) {
 }
 
 // Has reports whether one of the files has the declaration of an entry in the
-// baseline of a module, or can have it.
-func (l *LeftOut) Has(module string, e baseline.Entry) bool {
+// baseline of a module, or can have it. The error is that git does not tell whether the
+// file of the entry, which is not there, is one of them.
+func (l *LeftOut) Has(module string, e baseline.Entry) (bool, error) {
+	if l.unknown != nil {
+		if _, err := os.Lstat(e.PathIn(module)); err == nil || e.Older() {
+			return false, nil
+		}
+		return false, l.unknown
+	}
 	dir, ok := l.dirOf(module, e)
 	if !ok {
-		return false
+		return false, nil
 	}
 	var names []string
 	for _, name := range l.dirs[dir] {
 		if e.Decl == baseline.OfFile(name) {
-			return true
+			return true, nil
 		}
 		if path.Ext(name) == ".go" {
 			names = append(names, name)
@@ -124,7 +171,7 @@ func (l *LeftOut) Has(module string, e baseline.Entry) bool {
 		// The index has them, whatever commit is compared with.
 		contents, err := l.repo.contents(Reference{}, names)
 		if err != nil {
-			return len(names) > 0
+			return len(names) > 0, nil
 		}
 		for i, name := range names {
 			files = append(files, baseline.ParseSource(l.repo.path(name), append([]byte{}, contents[i]...)))
@@ -133,8 +180,8 @@ func (l *LeftOut) Has(module string, e baseline.Entry) bool {
 	}
 	for _, f := range files {
 		if f.CanHave(e) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // configBelow is a .golyze.yaml below the current directory, whose rules a run
@@ -82,24 +83,16 @@ func noteRuleBelow(w io.Writer, dir string, cfg *config.Config, id, home string)
 		known = append(known, homes)
 		dirs = append(dirs, b.dir)
 	}
-	printBelow(w, "configurations below have their own rule with this ID:", dir, dirs, "golyze explain "+shellWord(id))
+	printBelow(w, "configurations below have their own rule with this ID:", dir, dirs, escape.NewCommand("golyze", "explain", id))
 }
 
 // printBelow prints the command to run in each of dirs, seen from dir.
-func printBelow(w io.Writer, what, dir string, dirs []string, command string) {
+func printBelow(w io.Writer, what, dir string, dirs []string, command escape.Command) {
 	if len(dirs) == 0 {
 		return
 	}
 	for _, d := range dirs {
-		what += "\n" + baseline.CommandAt(dir, d, command)
+		what += "\n" + baseline.CommandAt(dir, d, command).Raw()
 	}
 	printError(w, errors.New(what))
-}
-
-// shellWord is a string as an argument for a POSIX shell, quoted only when it has to be.
-func shellWord(id string) string {
-	if plainWord.MatchString(id) {
-		return id
-	}
-	return baseline.ShellQuote(id)
 }

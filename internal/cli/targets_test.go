@@ -299,3 +299,21 @@ func TestModuleThatGoWorkNamesByALink(t *testing.T) {
 		t.Errorf("the command: exit %d\n%s%s", code, stdout, stderr)
 	}
 }
+
+// A finding that only the new name of its function causes is one of the change.
+func TestRenamedFunctionInAModuleThatGoWorkNamesByALink(t *testing.T) {
+	const getter = "package m\n\nfunc GetX() int { return 1 }\n"
+	repository(t, map[string]string{
+		"go.work": workspaceOf("./l"), ".golyze.yaml": "rules:\n  staticcheck/ST1003: error\n",
+		"w/go.mod": "module example.com/w\n\ngo 1.27\n", "w/r.go": getter,
+	})
+	link(t, map[string]string{"l": "w"})
+	commitAll(t)
+	put(t, map[string]string{"w/r.go": strings.Replace(getter, "GetX", "Get_X", 1)})
+	if code, stdout, stderr := run("run", "--new=HEAD", "work"); code != 1 || !strings.Contains(stdout, "l/r.go:3:6") || strings.Contains(stdout, "did not edit") {
+		t.Errorf("run: exit %d\n%s%s", code, stdout, stderr)
+	}
+	if code, stdout, stderr := run("baseline", "update", "work"); code != 1 || !strings.Contains(stdout, "not recorded, since the code is new or edited") {
+		t.Errorf("baseline update: exit %d\n%s%s", code, stdout, stderr)
+	}
+}

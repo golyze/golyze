@@ -249,6 +249,10 @@ type moduleUpdate struct {
 	// uncommitted are the numbers of refused violations that only the working tree had
 	// recorded, by rule.
 	uncommitted map[string]int
+	// untold are the numbers of entries whose file is not there and may only be left out
+	// of the working tree, which git does not tell for the reason in whyUntold.
+	untold    baseline.Counts
+	whyUntold error
 	// gone is how many violations the record keeps that the run saw are gone, since
 	// the change did not touch their code.
 	gone int
@@ -408,14 +412,16 @@ func (u *moduleUpdate) numbers() error {
 		return err
 	}
 	u.unknown = map[string]int{}
-	hidden := u.hidden()
+	leftOut := u.leftOut()
 	gone := baseline.Counts{}
 	for e, n := range u.record.Violations {
 		left := there[e] - refused[e]
 		if !whole && totals[e.Rule] > 0 && left < n {
 			lower := u.change.edits.Left(u.dir, e, n, left)
-			if !unknown[e.Rule] && !missing(e) && !hidden(e) {
-				gone[e] = lower - left
+			if !unknown[e.Rule] && !missing(e) {
+				if hidden, err := leftOut().Has(u.dir, e); !hidden && err == nil {
+					gone[e] = lower - left
+				}
 			}
 			left = lower
 		}
@@ -432,7 +438,7 @@ func (u *moduleUpdate) numbers() error {
 		case unknown[e.Rule] && baseline.IsLocal(e.Rule):
 			delete(u.want, e)
 		case unknown[e.Rule]:
-		case left >= n, missing(e), hidden(e):
+		case left >= n, missing(e), u.hides(leftOut(), e):
 		case left == 0:
 			delete(u.want, e)
 		default:
@@ -443,12 +449,12 @@ func (u *moduleUpdate) numbers() error {
 	if u.dropOff {
 		reach := u.now.Reach(u.dir)
 		for e := range u.record.Violations {
-			if u.want[e] == 0 || there[e] > 0 || unknown[e.Rule] || reach(e) != engine.RuleOff || hidden(e) {
+			if u.want[e] == 0 || there[e] > 0 || unknown[e.Rule] || reach(e) != engine.RuleOff {
 				continue
 			}
 			if ok, err := u.covers(e); err != nil {
 				return err
-			} else if ok {
+			} else if ok && !u.hides(leftOut(), e) {
 				u.dropped[e.Rule] += u.want[e]
 				delete(u.want, e)
 			}
@@ -476,6 +482,13 @@ func (u *moduleUpdate) numbers() error {
 			} else if !ok {
 				u.want[e] = n
 			}
+		}
+	}
+	for e := range maps.Keys(maps.Clone(u.untold)) {
+		if ok, err := u.covers(e); err != nil {
+			return err
+		} else if !ok {
+			delete(u.untold, e)
 		}
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
@@ -559,17 +572,46 @@ func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
 	}
 }
 
-// hidden returns a function that reports whether the code of an entry is in a file
-// that git tracks and the working tree does not have, as in a sparse checkout.
-func (u *moduleUpdate) hidden() func(baseline.Entry) bool {
-	var repo *changed.Repo
+// leftOut returns the files that git tracks and the working tree does not have, as in
+// a sparse checkout.
+func (u *moduleUpdate) leftOut() func() *changed.LeftOut {
 	if u.change != nil {
-		repo = u.change.repo
-	} else if repo, _ = changed.OpenForBase(u.dir); repo == nil {
-		return func(baseline.Entry) bool { return false }
+		return sync.OnceValue(u.change.repo.LeftOut)
 	}
-	left := sync.OnceValue(repo.LeftOut)
-	return func(e baseline.Entry) bool { return left().Has(u.dir, e) }
+	return sync.OnceValue(func() *changed.LeftOut { return changed.LeftOutOf(u.dir) })
+}
+
+// hides reports whether an entry that would go stays, since its code is in one of the
+// files that the working tree leaves out, or git does not tell.
+func (u *moduleUpdate) hides(leftOut *changed.LeftOut, e baseline.Entry) bool {
+	hidden, err := leftOut.Has(u.dir, e)
+	if err != nil {
+		if u.untold == nil {
+			u.untold = baseline.Counts{}
+		}
+		u.untold[e], u.whyUntold = u.record.Violations[e], err
+	}
+	return hidden || err != nil
+}
+
+// writeUntold says which numbers stay only because git does not answer.
+func (u *moduleUpdate) writeUntold(w io.Writer, rel func(string) string) {
+	if len(u.untold) == 0 {
+		return
+	}
+	var files []string
+	for e := range u.untold {
+		files = append(files, escape.Text(rel(e.PathIn(u.dir))))
+	}
+	slices.Sort(files)
+	files = slices.Compact(files)
+	const most = 3
+	more := ""
+	if n := len(files) - most; n > 0 {
+		files, more = files[:most], fmt.Sprintf(" and %d more", n)
+	}
+	fmt.Fprintf(w, "kept %s in files that are not there, since git does not tell whether a sparse checkout leaves them out: %s%s\n\t%s\nnext: make git work here, and run this command again\n",
+		count(u.untold.Total(), "recorded finding"), strings.Join(files, ", "), more, printableLines(u.whyUntold.Error(), "\t"))
 }
 
 // exists reports whether there is a rule, on or off. One of which golyze cannot tell
@@ -746,6 +788,9 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		}
 		m.writeRules(w, in, rel)
 	}
+	for _, m := range u.modules {
+		m.writeUntold(w, rel)
+	}
 	u.writeForeign(w)
 	writeIgnoredFiles(w, done.ignored, rel)
 	written := map[string][]string{}
@@ -916,7 +961,7 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	var files []string
 	for _, m := range u.modules {
 		for _, path := range m.record.Conflicts {
-			files = append(files, baseline.ShellQuote(escape.Operand(rel(path))))
+			files = append(files, rel(path))
 		}
 	}
 	if len(files) == 0 {
@@ -927,7 +972,7 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	if !strings.HasPrefix(ref.Commit, ref.Name) {
 		from += " (" + escape.Text(ref.Name) + ")"
 	}
-	fmt.Fprintf(w, "resolved the conflict in the record: took the numbers of %s, and applied what the change did\nnext: git add %s\n", from, escape.Text(strings.Join(files, " ")))
+	fmt.Fprintf(w, "resolved the conflict in the record: took the numbers of %s, and applied what the change did\nnext: %s\n", from, escape.NewCommand("git", "add").QuotedPaths(files...))
 }
 
 // writeRules prints how the numbers of each rule changed. in names the module when
@@ -1064,7 +1109,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 			if kept == 1 {
 				are, them = "is", "it"
 			}
-			fmt.Fprintf(w, "%s %s gone from code that this change did not edit, so %s keeps %s; there is nothing to do\n", count(kept, "recorded finding"), are, baseline.UpdateCommand, them)
+			fmt.Fprintf(w, "%s %s gone from code that this change did not edit, so %s keeps %s; there is nothing to do\n", count(kept, "recorded finding"), are, baseline.UpdateCommand(), them)
 		}
 		if older == 0 && n == 0 {
 			continue
@@ -1091,7 +1136,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 
 // writeOlder says how many findings are in entries that allow nothing, and what command
 // records them.
-func writeOlder(w io.Writer, n int, command string) {
+func writeOlder(w io.Writer, n int, command escape.Command) {
 	are := "are"
 	if n == 1 {
 		are = "is"

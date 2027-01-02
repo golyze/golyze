@@ -55,16 +55,16 @@ func wholeModule(dir string, targets []string) []string {
 // sameScope returns the arguments with which a golyze baseline update for a module
 // covers no more of it than a run in dir with these targets and rules did. The command
 // runs in dir when that is in the module, and else at the root of the module.
-func sameScope(dir, module string, targets, rules []string) string {
-	flags := ""
+func sameScope(dir, module string, targets, rules []string) escape.Command {
+	var flags escape.Command
 	if len(rules) > 0 {
-		flags = " --rules " + shellArg(strings.Join(rules, ","))
+		flags = flags.Flag("--rules", strings.Join(rules, ","))
 	}
 	from := dir
 	if !pathname.Same(load.ModuleRoot(dir), module) {
 		from = module
 	}
-	paths := ""
+	var paths []string
 	for _, t := range targets {
 		if t == "work" && !hidesWork(dir) {
 			return flags
@@ -90,9 +90,9 @@ func sameScope(dir, module string, targets, rules []string) string {
 				}
 			}
 		}
-		paths += " " + shellArg(escape.Operand(t))
+		paths = append(paths, t)
 	}
-	return flags + paths
+	return flags.Paths(paths...)
 }
 
 // cutPattern cuts a target before the "..." of a pattern, after the last directory that
