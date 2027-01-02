@@ -118,7 +118,7 @@ func (c *Text) findAbove() map[int]int {
 		if !found {
 			i-- // the comment is in the group before
 		}
-		start, end := c.offset(c.file.Comments[i].Pos()), c.offset(c.file.Comments[i].End())
+		start, end := c.offset(c.file.Comments[i].Pos()), c.offset(suppress.GroupEnd(c.pos, c.file.Comments[i]))
 		line, _ := lineOf(c.src, start, start)
 		next := c.next(end)
 		if len(bytes.TrimSpace(c.src[line:start])) == 0 && next < len(c.tokens) && c.tokens[next].line <= c.line(end)+1 {

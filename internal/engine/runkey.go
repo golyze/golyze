@@ -128,7 +128,7 @@ func runKey(o Options, t *targets) cache.Key {
 		h.String(a)
 	}
 	h.Int(boolInt(o.Within != nil || o.KeepAtImports))
-	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Absent != nil)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo))
+	h.Int(boolInt(o.Compare)).Int(boolInt(o.Baseline)).Int(boolInt(o.Fewer)).Int(boolInt(o.Absent != nil)).Int(boolInt(o.Part)).Int(boolInt(o.Sole)).Int(boolInt(o.Held)).Int(boolInt(o.OldGo)).Int(boolInt(o.Workspace))
 	h.String(o.Files).Int(int64(len(o.RaiseGo)))
 	for _, module := range slices.Sorted(maps.Keys(o.RaiseGo)) {
 		h.String(module).String(o.RaiseGo[module])

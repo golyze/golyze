@@ -249,6 +249,11 @@ func TestApply(t *testing.T) {
 			want:  "package a\n\nfunc f() {\n\tg()\n\th()\n\ti()\n\t//golyze:ignore r ok\n\tg()\n}\n",
 			fixes: [][]change{{{"ok\n", "", "\th()\n"}, {"ok\n\t", "", "i()\n\t"}}},
 		},
+		"lines below a suppression and a comment with CRLF": {
+			text:  "package a\r\n\r\nfunc f() {\r\n\t//golyze:ignore r ok\r\n\t/*\r\n\t\ta\r\n\t\tb\r\n\t\tc\r\n\t*/\r\n\tg()\r\n}\r\n",
+			want:  "package a\r\n\r\nfunc f() {\r\n\th()\r\n\t//golyze:ignore r ok\r\n\t/*\r\n\t\ta\r\n\t\tb\r\n\t\tc\r\n\t*/\r\n\tg()\r\n}\r\n",
+			fixes: [][]change{{{"\t*/\r\n\t", "", "h()\n\t"}}},
+		},
 		"text before suppressed code": {
 			text:  "package a\n\n//golyze:ignore r ok\nvar a = 1\n",
 			want:  "package a\n\n//golyze:ignore r ok\nvar b, a = 1, 1\n",

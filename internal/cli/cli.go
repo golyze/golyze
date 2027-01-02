@@ -44,6 +44,8 @@ type runFunc func(inv invocation) int
 type invocation struct {
 	// args are the arguments that are not flags.
 	args []string
+	// workspace: there were none, and args are all modules of the workspace.
+	workspace bool
 	// flags are the others, with their values.
 	flags []string
 	// line is everything after the command's name, flags included, for
@@ -198,15 +200,17 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
+	var workspace bool
 	if c.takesPaths {
 		if dir, err := os.Getwd(); err == nil {
 			targets = targetPaths(dir, targets)
 			if c.scoped && len(targets) == 0 {
 				targets = wholeWorkspace(dir)
+				workspace = len(targets) > 0
 			}
 		}
 	}
-	code := run(invocation{args: targets, flags: flags, line: args, stdout: stdout, stderr: stderr})
+	code := run(invocation{args: targets, workspace: workspace, flags: flags, line: args, stdout: stdout, stderr: stderr})
 	if !c.hidden && !c.server {
 		memory.Say(stderr)
 	}

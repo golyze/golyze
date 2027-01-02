@@ -33,8 +33,6 @@ type Spot struct {
 // ReadSpots returns nil for a file with a syntax error, and for one with a //line
 // directive, which can show a finding on another line than the one it is on.
 func ReadSpots(src []byte) *Spots {
-	// The ends in go/ast count no \r in a comment or string, and are too early.
-	src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
@@ -46,12 +44,12 @@ func ReadSpots(src []byte) *Spots {
 			if strings.HasPrefix(c.Text, "//line ") || strings.HasPrefix(c.Text, "/*line ") {
 				return nil
 			}
-			s.addSplit(c)
+			s.addSplit(c.Pos(), CommentEnd(s.pos, c))
 		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if n, ok := n.(*ast.BasicLit); ok {
-			s.addSplit(n)
+			s.addSplit(n.Pos(), n.End())
 		}
 		return true
 	})
@@ -64,9 +62,9 @@ func ReadSpots(src []byte) *Spots {
 	return s
 }
 
-func (s *Spots) addSplit(n ast.Node) {
-	if s.line(n.Pos()) < s.line(n.End()) {
-		s.split = append(s.split, span{n.Pos(), n.End()})
+func (s *Spots) addSplit(from, to token.Pos) {
+	if s.line(from) < s.line(to) {
+		s.split = append(s.split, span{from, to})
 	}
 }
 
@@ -114,7 +112,7 @@ func (s *Spots) endIsFree(line int) bool {
 	}
 	for _, g := range s.file.Comments {
 		for _, c := range g.List {
-			if start < c.End() && c.Pos() < next && !codeIn(s.file, c.End(), next) {
+			if end := CommentEnd(s.pos, c); start < end && c.Pos() < next && !codeIn(s.file, end, next) {
 				return false
 			}
 		}
@@ -153,12 +151,13 @@ func (s *Spots) above(line int) int {
 // aboveComment is above for a line of a comment that has code directly below it.
 func (s *Spots) aboveComment(line int) (at int, ok bool) {
 	for _, g := range s.file.Comments {
-		last := s.line(g.End())
+		end := GroupEnd(s.pos, g)
+		last := s.line(end)
 		if line < s.line(g.Pos()) || line > last || g.Pos() < s.file.Package || codeIn(s.file, s.start(s.line(g.Pos())), g.Pos()) {
 			continue
 		}
 		below := last
-		nodes := startingIn(s.file, g.End(), s.start(last+1)) // after a /* */ comment
+		nodes := startingIn(s.file, end, s.start(last+1)) // after a /* */ comment
 		if len(nodes) == 0 {
 			below++
 			nodes = startingIn(s.file, s.start(below), s.start(below+1))
@@ -172,7 +171,7 @@ func (s *Spots) aboveComment(line int) (at int, ok bool) {
 			return below, true // where gofmt puts it in a doc comment
 		}
 		for _, c := range g.List {
-			if line <= s.line(c.End()) {
+			if line <= s.line(CommentEnd(s.pos, c)) {
 				return s.line(c.Pos()), true
 			}
 		}

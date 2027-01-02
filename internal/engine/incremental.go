@@ -794,6 +794,7 @@ func depRefs(p *load.Package, state map[*load.Package]*pkgState) []depRef {
 	return out
 }
 
+// depRefOf returns what the entry of an importer records of d, whose state st is.
 func depRefOf(d *load.Package, st *pkgState) depRef {
 	r := depRef{d.ID, st.surface.API, st.facts.Digest}
 	if st.surface.Beyond != nil {

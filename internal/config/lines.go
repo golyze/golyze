@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"io"
@@ -9,6 +8,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 // lines is where the entries of one configuration file are written. The
@@ -34,13 +35,12 @@ type overrideLines struct {
 }
 
 func readLines(data []byte) (lines, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		return lines{}, err
-	}
 	var out lines
-	if len(doc.Content) == 0 {
+	doc, err := yamldoc.NewDecoder(data).Tree()
+	if errors.Is(err, io.EOF) {
 		return out, nil
+	} else if err != nil {
+		return out, err
 	}
 	top := mapping(doc.Content[0])
 	for _, e := range elements(top["extends"].value) {

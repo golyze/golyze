@@ -66,6 +66,7 @@ golyze does not ask the remote for its default branch. It takes the first of the
 A clone by `actions/checkout` has no record. With a default branch of another name, run `git remote set-head origin --auto` first. The remote is `origin`, the only one, or the one that the current branch follows.
 
 - **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. Fetch the history, or pass `--new=REV`. [Getting started](getting-started.md#run-it-in-ci) has a workflow that does.
+- **In a clone of one branch,** as `git clone --depth 1 --branch feature` makes it, `git fetch` brings no other branch. golyze exits with code 2 and names the command that brings all: `git remote set-branches origin '*' && git fetch --unshallow origin`.
 - **While a merge is in progress,** the change is compared with the revision that it will be compared with after the merge commit: the merge base of the default branch with the current commit and the commit that is being merged, taken together. What either of them has from the default branch is not part of the change.
 
 ## What counts as new

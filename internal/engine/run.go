@@ -154,7 +154,7 @@ func run(o Options) (*Result, error) {
 	if !o.Part && !o.Compare {
 		notLinted = make(chan report.NotLinted, 1)
 		mains := slices.Sorted(maps.Keys(rootModuleDirs(g.Roots)))
-		go func() { notLinted <- t.unlintedDirs(builds, o.Patterns, mains) }()
+		go func() { notLinted <- t.unlintedDirs(builds, o, mains) }()
 	}
 	placed, leftOutEdits, err := ed.place(g, o.LeaveOutUnbuilt)
 	if err != nil {

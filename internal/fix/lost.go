@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 // source is the text of a file and the places of its comments.
@@ -52,7 +53,7 @@ func (s *source) find() [][2]int {
 		file := fset.File(f.FileStart)
 		for _, g := range f.Comments {
 			for _, c := range g.List {
-				s.comments = append(s.comments, [2]int{file.Offset(c.Pos()), file.Offset(c.End())})
+				s.comments = append(s.comments, [2]int{file.Offset(c.Pos()), file.Offset(suppress.CommentEnd(file, c))})
 			}
 		}
 	}

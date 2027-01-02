@@ -170,6 +170,18 @@ func TestGlob(t *testing.T) {
 		{"a/**/", "a/b/c.go", true},
 		{"a/**/", "b.go", false},
 		{"a/..", "b.go", true},
+		{"gen**/*.go", "generic.go", false},
+		{"gen**/*.go", "gen/a.go", true},
+		{"gen**/*.go", "generated/a/b.go", true},
+		{"a/b**/c.go", "a/bc.go", false},
+		{"a/b**/c.go", "a/b/c.go", true},
+		{"a/b**/c.go", "a/bx/y/c.go", true},
+		{"{,gen}**/a.go", "gena.go", false},
+		{"{,gen}**/a.go", "a.go", true},
+		{"****/a.go", "ba.go", false},
+		{"**gen/a.go", "x/mygen/a.go", true},
+		{"gen**", "generated/a/b.go", true},
+		{"**.go", "a/b.go", true},
 	} {
 		gs, err := CompileGlobs([]string{tc.glob})
 		if err != nil {

@@ -251,6 +251,16 @@ func TestOutcomeNamesModulesThatAWorkspaceLeavesOut(t *testing.T) {
 		wantOutcome(t, 0, pass+"; not linted: 1 other module (../tools)", "work")
 		wantOutcome(t, 0, pass)
 	})
+	t.Run("a directory that the target work is the path of", func(t *testing.T) {
+		workspace(t, map[string]string{"work/notes.txt": ""})
+		git(t, "init", "-q")
+		commitAll(t)
+		for range 2 {
+			wantOutcome(t, 0, pass+tools)
+			wantOutcome(t, 0, pass, "./app/...")
+		}
+		wantOutcome(t, 0, pass+"; new since HEAD (0 existing not shown)"+tools, "--new=HEAD")
+	})
 	t.Run("root with a module", func(t *testing.T) {
 		workspace(t, map[string]string{"go.mod": goMod + "\nignore ./node_modules\n", "a.go": "package m\n"})
 		for range 2 {

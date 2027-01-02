@@ -37,6 +37,41 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	}
 }
 
+// A rebase that stops at the commit that recorded something has not committed it again yet.
+func TestBaselineUpdateKeepsWhatARebasedBranchCommitted(t *testing.T) {
+	const (
+		old     = "lib:Old@lib.go:govet/unusedresult 1\n"
+		release = "lib:Release@release.go:govet/unusedresult 1\n"
+		topic   = "lib:Topic@topic.go:govet/unusedresult 1\n"
+	)
+	releaseRepo(t)
+	git(t, "branch", "-f", "release")
+	git(t, "switch", "-q", "-c", "topic", "origin/main")
+	put(t, map[string]string{"lib/topic.go": relHead + remove("Topic", "x")})
+	commitAll(t)
+	succeed(t, "baseline", "update", "--base=HEAD")
+	commitAll(t)
+	if err := gitFails("rebase", "release"); err == nil {
+		t.Fatal("no conflict")
+	}
+	code, stdout, stderr := run("baseline", "update")
+	if code != 0 || !strings.HasPrefix(stdout, lowered+"2 more\nresolved the conflict in the record: ") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got, want := written(loadRecord(t).Violations), old+release+topic; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
+	git(t, "add", "-A")
+	// What is edited while the rebase waits is in no commit.
+	put(t, map[string]string{"lib/topic.go": relHead + remove("Topic", "z")})
+	wantUpdated(t, 1, "lib/topic.go:6 govet/unusedresult\n"+refusedSince("origin/main")+lowered+"1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(1), old+release)
+	put(t, map[string]string{"lib/topic.go": relHead + remove("Topic", "x")})
+	succeed(t, "baseline", "update")
+	git(t, "add", "-A")
+	git(t, "-c", "core.editor=true", "rebase", "--continue")
+	wantUpdated(t, 0, matches, old+release+topic)
+}
+
 // A merge that brings back what the default branch fixed adds the finding again: the side
 // that still has it did not record it, also when its commits changed the record.
 func TestBaselineUpdateRefusesWhatAMergeBringsBack(t *testing.T) {
