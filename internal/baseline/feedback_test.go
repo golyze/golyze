@@ -1,6 +1,7 @@
 package baseline
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,32 @@ func TestJudgmentWithAMistake(t *testing.T) {
 		data := strings.Replace(right, edit[0], edit[1], 1)
 		if _, err := parseJudgment([]byte(data)); err == nil {
 			t.Errorf("%q was read", data)
+		}
+	}
+}
+
+// A judgment that golyze left out without a word would change what the others say of a rule.
+func TestJudgmentsThatCannotBeRead(t *testing.T) {
+	const right = "rule: local/r\nuseful: true\nentry: \".:F:local/r\"\nat: a.go:1\ncode: x\n"
+	if all, err := Judgments(tree(t, map[string]string{"feedback/a.yaml": right, "feedback/.b.yaml": "of an editor"})); err != nil || len(all) != 1 {
+		t.Errorf("%v, %v", all, err)
+	}
+	if all, err := Judgments(tree(t, map[string]string{"feedback/a.yaml": right, "feedback/b.yaml": "rule: local/r\n"})); err == nil || !strings.Contains(err.Error(), "b.yaml: ") {
+		t.Errorf("one without an entry: %v, %v", all, err)
+	}
+	a, b := filepath.Join(FeedbackDir("m"), "a.yaml"), filepath.Join(FeedbackDir("m"), "b.yaml")
+	if read, failed := JudgmentsIn(map[string][]byte{a: []byte(right), b: []byte("rule: local/r\n")}); len(read["m"]) != 1 || len(failed) != 1 || failed[b] == nil {
+		t.Errorf("from a commit: %v, %v", read, failed)
+	}
+	other := tree(t, map[string]string{"feedback/a.yaml": right})
+	for _, name := range []string{".", "feedback"} {
+		root := tree(t, nil)
+		link := filepath.Join(root, dirName, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o755), os.Symlink(filepath.Join(other, dirName, name), link)); err != nil {
+			t.Fatal(err)
+		}
+		if all, err := Judgments(root); err == nil {
+			t.Errorf("%s is a link: read %v", name, all)
 		}
 	}
 }

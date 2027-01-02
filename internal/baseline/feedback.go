@@ -127,10 +127,6 @@ func ReadJudgment(path string) (Judgment, error) {
 // FeedbackDir is the directory of the judgments of the module in root.
 func FeedbackDir(root string) string { return filepath.Join(root, dirName, feedbackDir) }
 
-func isJudgment(name string) bool {
-	return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
-}
-
 // Within returns a judgment that the module in from recorded as one of the module in
 // root, which is the same or below it. ok is false when the code is in another module:
 // a directory can become one after its findings were judged.
@@ -168,7 +164,7 @@ func (j Judgment) Within(from, root string) (in Judgment, ok bool) {
 // judgment, and "" for any other file.
 func JudgedIn(path string) string {
 	module := filepath.Dir(filepath.Dir(filepath.Dir(path)))
-	if !isJudgment(filepath.Base(path)) || filepath.Dir(path) != FeedbackDir(module) {
+	if !isRead(filepath.Base(path)) || filepath.Dir(path) != FeedbackDir(module) {
 		return ""
 	}
 	return module
@@ -194,7 +190,7 @@ func JudgmentsIn(files map[string][]byte) (read map[string][]Judgment, failed ma
 func Judgments(root string) ([]Judgment, error) {
 	r := &Record{root: root}
 	var files []string
-	if err := r.list(FeedbackDir(root), false, isJudgment, &files); err != nil {
+	if err := r.list(FeedbackDir(root), false, isRead, &files); err != nil {
 		return nil, printable(err)
 	}
 	if len(files) > 0 {
