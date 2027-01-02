@@ -27,6 +27,11 @@ import (
 // own comments.
 var ownData = map[string]string{"QF1011": "redundanttype", "ST1023": "redundanttype", "QF1012": "qf1012", "S1008": "s1008", "SA4023": "sa4023", "SA5012": "sa5012"}
 
+// replacedData has the directories of upstream's data in whose place those in testdata
+// are, since golyze's copy leaves out some fixes: of SA1016, those that act on signals
+// which the call does not name, and of ST1018, those of raw strings.
+var replacedData = map[string]string{"SA1016": "CheckUntrappableSignal", "ST1018": "CheckInvisibleCharacters"}
+
 // TestUpstream runs the upstream test data of every check: the copies,
 // the checks on the IR, and the others, which golyze's copy of the module
 // (internal/third_party/honnef) changes through the pattern matcher. The
@@ -66,11 +71,9 @@ func TestUpstream(t *testing.T) {
 					// upstream's matcher fails there the same way.
 					_ = os.RemoveAll(filepath.Join(tmp, "testdata", "go1.0"))
 				}
-				if name == "SA1016" {
-					// golyze's copy leaves out some of upstream's fixes, which act on
-					// signals that the call does not name.
-					dir := filepath.Join(tmp, "testdata", "go1.0", "CheckUntrappableSignal")
-					if err := errors.Join(os.RemoveAll(dir), os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "sa1016")))); err != nil {
+				if instead := replacedData[name]; instead != "" {
+					dir := filepath.Join(tmp, "testdata", "go1.0", instead)
+					if err := errors.Join(os.RemoveAll(dir), os.CopyFS(dir, os.DirFS(filepath.Join("testdata", strings.ToLower(name))))); err != nil {
 						t.Fatal(err)
 					}
 				}

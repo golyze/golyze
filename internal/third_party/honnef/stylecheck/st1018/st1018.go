@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -79,6 +80,15 @@ func run(pass *analysis.Pass) (any, error) {
 			prev = r
 		}
 
+		// golyze: an escape sequence in a raw string is no such thing, but text. Without
+		// the one fix, the other would delete the character when all fixes are applied.
+		fixes := func(edit, delete analysis.SuggestedFix) []analysis.SuggestedFix {
+			if strings.HasPrefix(lit.Value, "`") {
+				return nil
+			}
+			return []analysis.SuggestedFix{edit, delete}
+		}
+
 		switch len(invalids) {
 		case 0:
 			return
@@ -112,7 +122,7 @@ func run(pass *analysis.Pass) (any, error) {
 					End: lit.Pos() + token.Pos(r.off) + token.Pos(utf8.RuneLen(r.r)),
 				}},
 			}
-			report.Report(pass, lit, msg, report.Fixes(edit, delete))
+			report.Report(pass, lit, msg, report.Fixes(fixes(edit, delete)...))
 		default:
 			var kind string
 			if hasFormat && hasControl {
@@ -149,7 +159,7 @@ func run(pass *analysis.Pass) (any, error) {
 				Message:   fmt.Sprintf("delete all %s characters", kind),
 				TextEdits: deletions,
 			}
-			report.Report(pass, lit, msg, report.Fixes(edit, delete))
+			report.Report(pass, lit, msg, report.Fixes(fixes(edit, delete)...))
 		}
 	}
 	code.Preorder(pass, fn, (*ast.BasicLit)(nil))

@@ -1,0 +1,120 @@
+-- replace control character U+0007 with '\a' --
+// Package pkg ...
+package pkg
+
+var (
+	a = "\a" //@ diag(`Unicode control character U+0007`)
+	b = "" //@ diag(`Unicode control characters`)
+	c = "Test	test"
+	d = `T
+est`
+	e = `Zero​Width` //@ diag(`Unicode format character U+200B`)
+	f = "\u200b"
+	g = "👩🏽‍🔬\a" //@ diag(`Unicode control character U+0007`)
+	h = "👩🏽‍🔬​" //@ diag(`Unicode format and control characters`)
+	i = "👨‍👩‍👦"
+	j = "🏳️‍🌈"
+	k = "🏴󠁧󠁢󠁷󠁬󠁳󠁿"
+	l = `Zero​Width​` //@ diag(`Unicode format characters`)
+)
+
+-- delete control character U+0007 --
+// Package pkg ...
+package pkg
+
+var (
+	a = ""   //@ diag(`Unicode control character U+0007`)
+	b = "" //@ diag(`Unicode control characters`)
+	c = "Test	test"
+	d = `T
+est`
+	e = `Zero​Width` //@ diag(`Unicode format character U+200B`)
+	f = "\u200b"
+	g = "👩🏽‍🔬"   //@ diag(`Unicode control character U+0007`)
+	h = "👩🏽‍🔬​" //@ diag(`Unicode format and control characters`)
+	i = "👨‍👩‍👦"
+	j = "🏳️‍🌈"
+	k = "🏴󠁧󠁢󠁷󠁬󠁳󠁿"
+	l = `Zero​Width​` //@ diag(`Unicode format characters`)
+)
+
+-- delete all control characters --
+// Package pkg ...
+package pkg
+
+var (
+	a = "" //@ diag(`Unicode control character U+0007`)
+	b = ""  //@ diag(`Unicode control characters`)
+	c = "Test	test"
+	d = `T
+est`
+	e = `Zero​Width` //@ diag(`Unicode format character U+200B`)
+	f = "\u200b"
+	g = "👩🏽‍🔬"  //@ diag(`Unicode control character U+0007`)
+	h = "👩🏽‍🔬​" //@ diag(`Unicode format and control characters`)
+	i = "👨‍👩‍👦"
+	j = "🏳️‍🌈"
+	k = "🏴󠁧󠁢󠁷󠁬󠁳󠁿"
+	l = `Zero​Width​` //@ diag(`Unicode format characters`)
+)
+
+-- replace all control characters with escape sequences --
+// Package pkg ...
+package pkg
+
+var (
+	a = ""      //@ diag(`Unicode control character U+0007`)
+	b = "\a\x1a" //@ diag(`Unicode control characters`)
+	c = "Test	test"
+	d = `T
+est`
+	e = `Zero​Width` //@ diag(`Unicode format character U+200B`)
+	f = "\u200b"
+	g = "👩🏽‍🔬"  //@ diag(`Unicode control character U+0007`)
+	h = "👩🏽‍🔬​" //@ diag(`Unicode format and control characters`)
+	i = "👨‍👩‍👦"
+	j = "🏳️‍🌈"
+	k = "🏴󠁧󠁢󠁷󠁬󠁳󠁿"
+	l = `Zero​Width​` //@ diag(`Unicode format characters`)
+)
+
+
+-- delete all format and control characters --
+// Package pkg ...
+package pkg
+
+var (
+	a = ""  //@ diag(`Unicode control character U+0007`)
+	b = "" //@ diag(`Unicode control characters`)
+	c = "Test	test"
+	d = `T
+est`
+	e = `Zero​Width` //@ diag(`Unicode format character U+200B`)
+	f = "\u200b"
+	g = "👩🏽‍🔬" //@ diag(`Unicode control character U+0007`)
+	h = "👩🏽‍🔬"  //@ diag(`Unicode format and control characters`)
+	i = "👨‍👩‍👦"
+	j = "🏳️‍🌈"
+	k = "🏴󠁧󠁢󠁷󠁬󠁳󠁿"
+	l = `Zero​Width​` //@ diag(`Unicode format characters`)
+)
+
+-- replace all format and control characters with escape sequences --
+// Package pkg ...
+package pkg
+
+var (
+	a = ""  //@ diag(`Unicode control character U+0007`)
+	b = "" //@ diag(`Unicode control characters`)
+	c = "Test	test"
+	d = `T
+est`
+	e = `Zero​Width` //@ diag(`Unicode format character U+200B`)
+	f = "\u200b"
+	g = "👩🏽‍🔬"        //@ diag(`Unicode control character U+0007`)
+	h = "👩🏽‍🔬\a\u200b" //@ diag(`Unicode format and control characters`)
+	i = "👨‍👩‍👦"
+	j = "🏳️‍🌈"
+	k = "🏴󠁧󠁢󠁷󠁬󠁳󠁿"
+	l = `Zero​Width​` //@ diag(`Unicode format characters`)
+)
