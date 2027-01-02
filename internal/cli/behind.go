@@ -29,16 +29,13 @@ type forkPoint struct {
 }
 
 // findFork returns nil when the change has all commits of the revision, or golyze cannot
-// tell where it started.
-func findFork(o engine.Options, repo *changed.Repo, ref changed.Reference, records *changedBaseline) (*forkPoint, error) {
-	fork, err := repo.Fork(ref)
+// tell where it started. since is what the tree differs in from the revision.
+func findFork(o engine.Options, repo *changed.Repo, since *changed.Diff, records *changedBaseline) (*forkPoint, error) {
+	fork, diff, err := since.Fork()
 	if fork == nil || err != nil {
 		return nil, err
 	}
-	p := &forkPoint{fork: *fork, repo: repo}
-	if p.diff, err = repo.Diff(fork.Reference); err != nil {
-		return nil, err
-	}
+	p := &forkPoint{fork: *fork, repo: repo, diff: diff}
 	if p.renamed, err = records.renamedSince(o, repo, fork.Reference, p.diff); err != nil {
 		return nil, err
 	}

@@ -11,6 +11,8 @@ type Fork struct {
 	Reference
 	// Lacks is how many commits of the revision the change does not have.
 	Lacks int
+	// change has the current commit and those of a merge in progress.
+	change []string
 }
 
 // Fork returns the merge base of ref with the current commit and with those of a merge in
@@ -34,5 +36,5 @@ func (r *Repo) Fork(ref Reference) (*Fork, error) {
 	if err != nil {
 		return nil, fmt.Errorf("git rev-list: unexpected output %q", out)
 	}
-	return &Fork{Reference{Commit: bases[0], Name: bases[0]}, n}, nil
+	return &Fork{Reference{Commit: bases[0], Name: bases[0]}, n, change}, nil
 }

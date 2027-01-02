@@ -132,7 +132,8 @@ golyze: pass: 0 findings in 1 package; new since main (1 existing not shown)
 
 - **Left out** are the lines `weaker:`, `recorded:`, `new suppression:` and `the change brings back code` about what only commits of `REV` did, such as a rule that they turned on. What the branch did itself is still listed: golyze compares with the merge base for it.
 - **Findings** are still compared with `REV`. One that a commit of `REV` fixed counts as new in a branch without that commit, and the line names such code: `1 finding is in code that only that commit changed (m.go:3)`.
-- **No line** when none of this applies, or when the two branches have no merge base or several. Then the other lines have all that differs from `REV`.
+- **The same mistake on both sides:** a finding that your branch added is new, also when a commit of `REV` that it lacks added one like it elsewhere.
+- **No line** when none of this applies, or when the two branches have no merge base or several. With none or several, the other lines have all that differs from `REV`, and a finding like one that `REV` added can count as existing. Fetch the history or merge the branch of `REV` to see it.
 
 ## `go went from 1.21 to 1.27, which shows`
 

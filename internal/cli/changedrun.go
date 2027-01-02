@@ -325,7 +325,7 @@ func (r *changedRun) describe() error {
 		if r.since.base || r.since.rev == "" {
 			return nil, nil
 		}
-		return findFork(r.o, repo, c.reference, r.records)
+		return findFork(r.o, repo, diff, r.records)
 	})
 	if len(c.weaker)+len(c.recorded)+len(c.suppressions) > 0 {
 		if c.fork, err = r.fork(); err == nil && c.fork != nil {
@@ -460,7 +460,7 @@ func (r *changedRun) lintThen() (*comparing, error) {
 }
 
 // pair divides the findings now by whether before has them.
-func (p *comparing) pair(now, before []report.Issue) (added, existing []report.Issue) {
+func (p *comparing) pair(now, before []report.Issue) (added, existing []report.Issue, err error) {
 	return changed.Match(p.diff, p.c.edits, p.tree, now, before, p.c.unchecked, p.text)
 }
 
@@ -480,7 +480,9 @@ func (p *comparing) match() error {
 		return err
 	}
 	c.edits.Checked = p.before.checked(p.tree)
-	p.added, p.existing = p.pair(now.Issues, p.before.Issues)
+	if p.added, p.existing, err = p.pair(now.Issues, p.before.Issues); err != nil {
+		return err
+	}
 	asBuilt, fewer := p.into.shownBefore(p.before, p.tree)
 	p.asBuilt = slices.DeleteFunc(asBuilt, typesOnly)
 	if p.before.OldGo != nil {
@@ -488,7 +490,10 @@ func (p *comparing) match() error {
 	}
 	if fewer {
 		// Of the old findings alone, so that a new one cannot take the place of one.
-		only, _ := p.pair(p.existing, p.asBuilt)
+		only, _, err := p.pair(p.existing, p.asBuilt)
+		if err != nil {
+			return err
+		}
 		only = slices.DeleteFunc(only, func(is report.Issue) bool { return !p.covered[is] })
 		only = p.records.unrecorded(only, p.existing)
 		c.intoBuild, only = p.into.shows(p.repo, only, p.raised, p.failed)

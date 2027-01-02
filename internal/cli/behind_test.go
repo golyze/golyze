@@ -69,6 +69,9 @@ func TestRunNewOnABranchBehindTheRevision(t *testing.T) {
 		{"the branch edited the code that main fixed", func(t *testing.T) {
 			put(t, map[string]string{"i.go": strings.Replace(wrongPrintf, "func G() {", "func G() { println();", 1)})
 		}, func(t *testing.T) { put(t, map[string]string{"i.go": fixedPrintf}) }, 1, isNew + "1 new since main (0 existing not shown)\n"},
+		{"both added a function with the same mistake", func(t *testing.T) {
+			put(t, map[string]string{"t.go": strings.Replace(wrongPrintf, "G()", "T()", 1)})
+		}, func(t *testing.T) { put(t, map[string]string{"u.go": strings.Replace(wrongPrintf, "G()", "U()", 1)}) }, 1, "t.go:5 govet/printf\n1 new since main (1 existing not shown)\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			diverge(t, test.onTopic, test.onMain)

@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/suppress"
 )
 
@@ -83,6 +84,7 @@ type Suppression struct {
 	// Of are the analyzers that read the comment by themselves. golyze does not know
 	// whether one runs and goes by it. Without any, it is a comment of golyze.
 	Of []string
+	in string // see finding
 }
 
 // NewSuppressions returns the suppression comments that the change added to
@@ -133,7 +135,10 @@ func (r *Repo) NewSuppressions(ref Reference, diff *Diff, changed, files, rules 
 			olds = append(olds, commentAt(s, texts[key], finding{file: name, line: s.Line, path: key}))
 		}
 	}
-	pair(news, olds, texts)
+	pair(news, olds, texts, diff.apart)
+	if err := diff.apart.failed(); err != nil {
+		return nil, err
+	}
 	var added []Suppression
 	for i, f := range news {
 		if !f.matched && slices.Contains(files, found[i].File) {
@@ -192,7 +197,7 @@ func (r *Repo) contents(ref Reference, names []string) ([][]byte, error) {
 // line of its own is known by the line it stands above too, and a moved copy
 // of it is not the same for being in the same file: it covers other code.
 func commentAt(s Suppression, lines [][]byte, f finding) *finding {
-	f.message, f.pathLine = withoutNumbers(s.Text), s.Line
+	f.message, f.pathLine, f.in = withoutNumbers(s.Text), s.Line, s.in
 	if s.Line <= len(lines) {
 		first, _, _ := strings.Cut(s.Text, "\n")
 		f.alone = bytes.HasPrefix(bytes.TrimSpace(lines[s.Line-1]), []byte(strings.TrimSpace(first)))
@@ -219,11 +224,12 @@ func suppressionsIn(name string, data []byte, rules []string) []Suppression {
 	for _, c := range suppress.ForeignComments(f) {
 		_, of[c.Comment], _ = c.Split(rules)
 	}
+	decls := baseline.DeclsOf(fset, f, name)
 	var out []Suppression
 	for _, g := range f.Comments {
 		for _, c := range g.List {
 			if p := fset.PositionFor(c.Pos(), false); valid[p.Offset] || len(of[c]) > 0 {
-				out = append(out, Suppression{File: name, Line: p.Line, Column: p.Column, Text: c.Text, Of: of[c]})
+				out = append(out, Suppression{File: name, Line: p.Line, Column: p.Column, Text: c.Text, Of: of[c], in: decls.At(p.Line, p.Column)})
 			}
 		}
 	}

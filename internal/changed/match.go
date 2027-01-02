@@ -48,9 +48,13 @@ import (
 // comment, as in NewSuppressions: its message follows the findings under it. One that
 // is left after these steps goes through pairEdited.
 //
+// When the change lacks commits of the reference, none of these steps takes a finding in
+// code that only they wrote for one in code that the change wrote; see
+// divergence.standsFor.
+//
 // text returns a file of the reference as its lines are to be compared: with the new
 // IDs of the rules that a comment on the line of a finding names.
-func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unchecked []string, text func(name string, data []byte) []byte) (added, existing []report.Issue) {
+func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unchecked []string, text func(name string, data []byte) []byte) (added, existing []report.Issue, err error) {
 	texts, kept := lineTexts{}, edits.kept(unchecked)
 	message := func(text string) string { return withoutNumbers(string(edits.text([]byte(text)))) }
 	olds := make([]*finding, 0, len(before))
@@ -63,7 +67,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 		if ok && diff.hidden(tree.repo, name) {
 			continue
 		}
-		olds = append(olds, &finding{rule: is.Rule, message: message(edits.paths.message(is.Text)), decl: declIn(name, is.Place), file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
+		olds = append(olds, &finding{rule: is.Rule, message: message(edits.paths.message(is.Text)), decl: declIn(name, is.Place), in: is.Place.Decl, file: name, line: is.Pos.Line, path: file, pathLine: is.Pos.Line})
 		if ok {
 			olds[len(olds)-1].edited = func(data []byte) []byte { return edits.oldText(text(name, data)) }
 		}
@@ -75,7 +79,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 	}
 	news, resolved := make([]*finding, 0, len(now)), tree.resolver()
 	for _, is := range now {
-		f := &finding{rule: is.Rule, message: message(resolved(is.Text)), path: is.Pos.Filename, pathLine: is.Pos.Line, edited: edits.text}
+		f := &finding{rule: is.Rule, message: message(resolved(is.Text)), in: is.Place.Decl, path: is.Pos.Filename, pathLine: is.Pos.Line, edited: edits.text}
 		if name, ok := tree.repo.Rel(is.Pos.Filename); ok {
 			f.file, f.line = diff.Old(name), diff.OldLine(name, is.Pos.Line)
 			if is.Place.Decl != "" {
@@ -88,9 +92,12 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 		texts.foreign(f, is)
 		news = append(news, f)
 	}
-	pair(news, olds, texts)
-	texts.pairEdited(news, olds)
-	texts.pairRenamed(news, olds, edits.names)
+	pair(news, olds, texts, diff.apart)
+	texts.pairEdited(news, olds, diff.apart)
+	texts.pairRenamed(news, olds, edits.names, diff.apart)
+	if err := diff.apart.failed(); err != nil {
+		return nil, nil, err
+	}
 	for i, f := range news {
 		if f.matched {
 			existing = append(existing, now[i])
@@ -98,7 +105,7 @@ func Match(diff *Diff, edits *Edits, tree *Tree, now, before []report.Issue, unc
 			added = append(added, now[i])
 		}
 	}
-	return added, existing
+	return added, existing, nil
 }
 
 // declIn names the declaration of a finding in a file, or is empty.
@@ -133,7 +140,7 @@ func (t *Tree) name(file string) (string, bool) {
 }
 
 // pair marks what each old finding or comment stands for among the new ones.
-func pair(news, olds []*finding, texts lineTexts) {
+func pair(news, olds []*finding, texts lineTexts, apart *divergence) {
 	type key struct {
 		rule, message, decl, file, text string
 		line                            int
@@ -181,18 +188,30 @@ func pair(news, olds []*finding, texts lineTexts) {
 			if f.matched {
 				continue
 			}
-			if k, ok := of(f); ok && len(left[k]) > 0 {
-				f.matched, left[k][0].matched = true, true
-				left[k] = left[k][1:]
+			if k, ok := of(f); ok {
+				left[k] = f.takeOne(left[k], apart)
 			}
 		}
 	}
+}
+
+// takeOne marks f and the first of the old ones that can stand for it, and returns the rest.
+func (f *finding) takeOne(olds []*finding, apart *divergence) []*finding {
+	for i, old := range olds {
+		if apart.standsFor(old, f) {
+			f.matched, old.matched = true, true
+			copy(olds[1:], olds[:i])
+			return olds[1:]
+		}
+	}
+	return olds
 }
 
 // finding is an issue placed where it is, or would be, at the reference.
 type finding struct {
 	rule, message string
 	decl          string // see declIn
+	in            string // the name that its declaration has where the finding is
 	unfiled       string // see place.unfiled
 	file          string // "" when the file was not there
 	line          int    // 0 when the line was not there
@@ -223,7 +242,7 @@ func (t lineTexts) foreign(f *finding, is report.Issue) {
 // than one did in the same declaration. The code at the comment has to be the same:
 // otherwise one that was removed would stand for one added elsewhere in the
 // declaration.
-func (t lineTexts) pairEdited(news, olds []*finding) {
+func (t lineTexts) pairEdited(news, olds []*finding, apart *divergence) {
 	type key struct{ decl, code string }
 	files := map[string]map[int][]foreignComment{}
 	find := func(f *finding) (k key, c foreignComment, ok bool) {
@@ -267,7 +286,7 @@ func (t lineTexts) pairEdited(news, olds []*finding) {
 	for _, f := range added {
 		k, c, _ := find(f)
 		for _, old := range left[k] {
-			if !old.matched && c.Within(old.comment.ForeignComment) {
+			if !old.matched && c.Within(old.comment.ForeignComment) && apart.standsFor(old.finding, f) {
 				f.matched, old.matched = true, true
 				break
 			}
@@ -277,7 +296,7 @@ func (t lineTexts) pairEdited(news, olds []*finding) {
 
 // pairRenamed marks the findings that pair left, by their line, in a declaration that the
 // change renamed or moved, and on a line on which it renamed something.
-func (t lineTexts) pairRenamed(news, olds []*finding, names names) {
+func (t lineTexts) pairRenamed(news, olds []*finding, names names, apart *divergence) {
 	type key struct{ rule, decl, text string }
 	keyOf := func(f *finding) key { return key{f.rule, f.decl, t.of(f)} }
 	standing := names.standing()
@@ -297,10 +316,8 @@ func (t lineTexts) pairRenamed(news, olds []*finding, names names) {
 		}
 	}
 	for _, f := range added {
-		if k := keyOf(f); len(left[k]) > 0 {
-			f.matched, left[k][0].matched = true, true
-			left[k] = left[k][1:]
-		}
+		k := keyOf(f)
+		left[k] = f.takeOne(left[k], apart)
 	}
 }
 

@@ -29,7 +29,7 @@ func TestAlikeWithCallsOfTheSameName(t *testing.T) {
 			decls := func(src string) []*unit {
 				return unitsOf("a.go", "a.go", []byte("package a\n\n"+src+"\n"))
 			}
-			got := alike(decls(tc.before), decls(tc.after))
+			got := alike(decls(tc.before), decls(tc.after), (*divergence)(nil).became)
 			if len(got) != 1 {
 				t.Errorf("got %d renames, want 1", len(got))
 			}
@@ -52,7 +52,7 @@ func TestAlikeAmongManyOfOneShape(t *testing.T) {
 		}
 		return unitsOf("a.go", "a.go", []byte(src))
 	}
-	got := alike(decls("Server", "Handle", "x"), decls("API", "Serve", "y"))
+	got := alike(decls("Server", "Handle", "x"), decls("API", "Serve", "y"), (*divergence)(nil).became)
 	if !slices.ContainsFunc(got, func(r renaming) bool {
 		return r.was.at.decl == "(*Server).Handle0" && r.now.at.decl == "(*API).Serve0"
 	}) {
