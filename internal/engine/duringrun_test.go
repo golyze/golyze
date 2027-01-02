@@ -34,6 +34,42 @@ func (l *onLog) Write(p []byte) (int, error) {
 	return l.Buffer.Write(p)
 }
 
+// The configuration is read before golyze builds itself with the Go rules, which takes
+// long enough to edit it.
+func TestConfigurationChangedBeforeTheRun(t *testing.T) {
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"go.mod": "module example.com/m\n\ngo 1.26\n", "m.go": "package m\n\nfunc F(s []int) []int {\n\treturn append(s)\n}\n",
+		".golyze.yaml": "extends: [./a.yaml, ./b.yaml]\n", "a.yaml": "rules: {govet/assign: error}\n", "b.yaml": "rules: {govet/appends: off}\n",
+	})
+	read := func() *config.Config {
+		c, err := config.Load(filepath.Join(dir, config.FileName), Presets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	lint := func(c *config.Config) int {
+		res, err := Run(Options{Dir: dir, CacheDir: cacheDir, Config: c, Configs: config.Every(c)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(res.Issues)
+	}
+	before := read()
+	writeTree(t, dir, map[string]string{"b.yaml": "rules: {govet/appends: error}\n"})
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "b.yaml"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := lint(before); got != 0 {
+		t.Errorf("%d findings with the configuration as it was read, want none", got)
+	}
+	if got := lint(read()); got != 1 {
+		t.Errorf("%d findings in the next run, want that of the rule which is on now", got)
+	}
+}
+
 func TestInputChangedDuringTheRun(t *testing.T) {
 	const appends = "package m\n\nfunc F(s []int) []int {\n\treturn append(s)\n}\n"
 	const on, off = "extends: [golyze:recommended]\n", "extends: [golyze:recommended]\nrules:\n  govet/appends: off\n"

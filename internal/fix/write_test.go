@@ -110,34 +110,71 @@ func TestWriteAllOrNothing(t *testing.T) {
 	}
 }
 
+// closeDir keeps new files out of a directory until the test ends.
+func closeDir(t *testing.T, dir string) {
+	t.Helper()
+	if os.Getuid() == 0 || runtime.GOOS == "windows" {
+		t.Skip("this user writes to any directory")
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
 // A file that is saved while golyze prepares the others keeps what was saved.
 func TestReplaceAfterAnEdit(t *testing.T) {
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "go.mod"), "module m\n")
-	file := filepath.Join(dir, "a.go")
-	write(t, file, "a")
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = root.Close() }()
-	r, err := prepare(root, "a.go", File{Name: file, Before: []byte("a"), After: []byte("A")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, file, "b")
-	later := time.Now().Add(time.Minute) // the clock of a file system can be coarse
-	if err := os.Chtimes(file, later, later); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.replace(); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
-		t.Errorf("error %v", err)
-	}
-	r.discard()
-	if got, err := os.ReadFile(file); err != nil || string(got) != "b" {
-		t.Errorf("%q, %v", got, err)
-	}
-	if got := names(t, dir); got != "a.go go.mod" {
-		t.Errorf("files: %s", got)
+	// The clock of a file system can be coarse, so that a file saved twice has
+	// one time.
+	for name, tc := range map[string]struct {
+		later, other bool // the time of the file, and whether it is another one
+		saved        string
+	}{
+		"at a later time": {later: true, saved: "b"},
+		"in another size": {saved: "bb"},
+		"as another file": {other: true, saved: "b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "a.go")
+			write(t, file, "a")
+			fi, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			r, err := prepare(root, "a.go", File{Name: file, Before: []byte("a"), After: []byte("A")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.other {
+				// The old one stays, or the new one can get its number.
+				if err := os.Rename(file, filepath.Join(dir, "old")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, file, tc.saved)
+			at := fi.ModTime()
+			if tc.later {
+				at = at.Add(time.Minute)
+			}
+			if err := os.Chtimes(file, at, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.replace(); err == nil || !strings.Contains(err.Error(), "changed while golyze ran") {
+				t.Errorf("error %v", err)
+			}
+			r.discard()
+			if got, err := os.ReadFile(file); err != nil || string(got) != tc.saved {
+				t.Errorf("%q, %v", got, err)
+			}
+			if got := names(t, dir); strings.Contains(got, "golyze-fix") {
+				t.Errorf("files: %s", got)
+			}
+		})
 	}
 }
