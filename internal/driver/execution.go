@@ -87,7 +87,7 @@ func newExecution(g *load.Graph, o Options) *execution {
 	}
 	e := &execution{
 		g: g, o: o,
-		copts:       check.Options{Fset: o.Fset, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers, ReadFile: g.Sources.ReadFile},
+		copts:       check.Options{Fset: o.Fset, GoRoot: g.GoEnv["GOROOT"], Toolchain: g.Toolchain, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers, ReadFile: g.Sources.ReadFile},
 		exact:       newExactCopies(nil),
 		owners:      map[factOwner]*analysis.Analyzer{},
 		enabled:     map[*analysis.Analyzer]bool{},
