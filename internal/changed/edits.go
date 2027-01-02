@@ -651,14 +651,9 @@ func (e *Edits) unitAt(name string, at token.Position) (*unit, bool) {
 // entry of the baseline of a module.
 func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 	entry.Rule = ""
-	dir, ok := e.repo.Rel(filepath.Join(module, filepath.FromSlash(entry.Dir)))
+	dir, ok := e.repo.RelDir(filepath.Join(module, filepath.FromSlash(entry.Dir)))
 	if !ok {
-		// Rel resolves the links above a name, which can be gone.
-		top, in := e.repo.Rel(module)
-		if !in {
-			return false
-		}
-		dir = path.Join(top, entry.Dir)
+		return false
 	}
 	at := entry
 	if at.Dir = dir; e.touched[at] {
@@ -669,7 +664,7 @@ func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 	if err != nil || from == "" {
 		return false
 	}
-	top, _ := e.repo.Rel(from)
+	top, _ := e.repo.RelDir(from)
 	at.Dir = path.Join(top, entry.Dir)
 	return e.touched[at]
 }
@@ -768,7 +763,7 @@ func (r *Repo) EditsSinceLast(ref Reference, head, file string) *Edits {
 // MovedFrom returns the entry that one of a module was before its declaration was
 // renamed or moved within the module.
 func (e *Edits) MovedFrom(module string, entry baseline.Entry) (baseline.Entry, bool) {
-	top, ok := e.repo.Rel(module)
+	top, ok := e.repo.RelDir(module)
 	if !ok {
 		return entry, false
 	}

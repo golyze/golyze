@@ -1,0 +1,22 @@
+A module that the standard library has a copy of: net/http imports the copy.
+want: same
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require golang.org/x/net v0.1.0
+-- m.go --
+package m
+
+import (
+	_ "golang.org/x/net/http/httpguts"
+	_ "net/http"
+)
+-- modcache/golang.org/x/net@v0.1.0/go.mod --
+module golang.org/x/net
+
+go 1.17
+-- modcache/golang.org/x/net@v0.1.0/http/httpguts/h.go --
+package httpguts

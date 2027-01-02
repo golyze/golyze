@@ -147,6 +147,8 @@ func (r *Repo) command(c call, args ...string) *exec.Cmd {
 		"-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.diffMerges=first-parent"}, slices.Concat(c.config, args)...)...)
 	cmd.Dir = r.Root
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
+		// It wins over --unified, and lines of context count as edited.
+		"GIT_DIFF_OPTS=",
 		"GIT_LITERAL_PATHSPECS=0", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
 	if r.gitDir != "" {
 		// A hook's environment can name both relative to its directory.
@@ -420,7 +422,10 @@ func (r *Repo) diffTree(ref Reference) (*Diff, error) {
 
 // diff compares a commit with the working tree, or with another commit.
 func (r *Repo) diff(c call, commits ...string) (*Diff, error) {
+	// The algorithm decides which of two swapped functions counts as edited, so that of
+	// the user's settings would let the same change pass here and fail in CI.
 	args := slices.Concat([]string{"diff", "--raw", "--patch", "-z", "--find-renames", "--unified=0", "--inter-hunk-context=0",
+		"--diff-algorithm=default", "--indent-heuristic",
 		"--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--no-relative", "--ignore-submodules=all"}, commits, []string{"--"}, goFiles)
 	out, err := r.git(c, args...)
 	if err != nil {

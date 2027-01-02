@@ -50,4 +50,11 @@ func TestWalkListed(t *testing.T) {
 			t.Errorf("from %s: %q, want %q", start, got, want)
 		}
 	}
+	// Modules that golyze only looks for can have a go.mod that go refuses.
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("modul example.com/m\n\nignore ./gen\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if Ignores(root)(filepath.Join(root, "gen")) {
+		t.Error("a go.mod with a syntax error has directories ignored")
+	}
 }
