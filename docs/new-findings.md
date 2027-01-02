@@ -202,4 +202,6 @@ $ cat ~/.local/state/golyze/example.com/shop/outcomes.json
 
 The second file holds no source code. The hash of a line has 16 bits. Many texts share one, but someone who can read the file can still check a short list of guesses at a password in the line.
 
+golyze follows symbolic links in this directory, so whoever can write there can have it write these files elsewhere. Inside a repository, a commit can bring such a link.
+
 When golyze cannot write there, the run goes on as if it could, and `-v` says why. To delete the numbers, remove the directory of the module or the whole `golyze` directory. The next run starts from nothing. To keep none, set `GOLYZE_STATE` to a path that is not a directory, such as `/dev/null`.

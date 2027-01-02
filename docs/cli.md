@@ -152,6 +152,14 @@ A stored result or output of cgo that is damaged, as by a fault of the disk, cou
 
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
 
+A directory in the cache can be a symbolic link, for example `changed` to another disk. golyze then uses what it leads to, and removes no old entries there.
+
+> [!WARNING]
+> Let only those write to the cache whom you would let run code as you. With [Go rules](custom-rules.md#analyzers), golyze runs the binary that it finds in the cache without checking it, also with `--no-cache`. It also writes through symbolic links in the cache, wherever they lead. This matters for:
+>
+> - **A cache that CI saves:** a job that runs the code of others, such as for a pull request from a fork, must not save a cache that other jobs restore. GitHub describes [which workflows can write to a cache](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
+> - **A cache inside a repository:** a commit can bring a binary or a link into it.
+
 `--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in, and a second one where an ignored file may have broken the old code. A copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code.
 
 > [!WARNING]
