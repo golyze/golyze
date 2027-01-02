@@ -88,6 +88,10 @@ func (e Entry) FileName() string {
 // Older reports whether an entry of a record names no file, as an older golyze wrote it.
 func (e Entry) Older() bool { return e.FileName() == "" }
 
+// Printable reports whether a record can have the entry. A file name can have characters
+// with which it cannot, such as a zero-width joiner.
+func (e Entry) Printable() bool { return !escape.Needed(e.String()) }
+
 // ParseEntry reads what String writes of an entry with a rule.
 func ParseEntry(s string) (Entry, error) {
 	first, last := strings.Index(s, ":"), strings.LastIndex(s, ":")
