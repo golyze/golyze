@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -367,6 +368,63 @@ func TestReference(t *testing.T) {
 	r.run("checkout", "-q", "--orphan", "alone")
 	r.run("commit", "-q", "--allow-empty", "-m", "alone")
 	fails("", "no merge base")
+}
+
+// A clone of one branch is set to fetch no other, so that a git fetch does not bring the
+// default branch.
+func TestReferenceInACloneOfOneBranch(t *testing.T) {
+	advice := regexp.MustCompile(`: run (.*), or pass --new=`)
+	for _, name := range []string{"main", "develop"} {
+		r := newRepo(t, map[string]string{"a.go": "1\n"})
+		r.run("branch", "-m", name)
+		r.write(map[string]string{"a.go": "2\n"})
+		r.commit()
+		base := strings.TrimSpace(r.run("rev-parse", "HEAD"))
+		r.run("checkout", "-q", "-b", "feature")
+		for range 2 {
+			r.commit()
+		}
+		r.run("checkout", "-q", name)
+		for _, how := range []string{"--depth=1", "--single-branch"} {
+			for _, branch := range []string{"feature", "topic"} {
+				t.Run(strings.Join([]string{name, how, branch}, " "), func(t *testing.T) {
+					top := t.TempDir()
+					r.run("clone", "-q", how, "--branch=feature", "file://"+filepath.ToSlash(r.Root), top)
+					clone, err := Open(top)
+					if err != nil {
+						t.Fatal(err)
+					}
+					c := &testRepo{Repo: clone, t: t}
+					if branch != "feature" {
+						c.run("checkout", "-q", "-b", branch)
+					}
+					if _, err := c.Reference("origin/" + name); err == nil || !strings.Contains(err.Error(), "if it exists elsewhere, run git remote set-branches origin '*' && git fetch ") {
+						t.Errorf("with a revision: %v", err)
+					}
+					ref, err := c.Reference("")
+					// The second time, git before 2.48 has not recorded the default branch.
+					for range 2 {
+						if err == nil {
+							break
+						}
+						run := advice.FindStringSubmatch(err.Error())
+						if run == nil {
+							t.Fatalf("no command in %q", err)
+						}
+						cmd := exec.Command("sh", "-c", run[1])
+						cmd.Dir = top
+						if out, err := cmd.CombinedOutput(); err != nil {
+							t.Fatalf("%s: %v\n%s", run[1], err, out)
+						}
+						ref, err = c.Reference("")
+					}
+					if err != nil || ref.Commit != base || ref.Name != "origin/"+name {
+						t.Errorf("after the commands: %v, %v, want %s origin/%s", ref, err, base, name)
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestReferenceDuringAMerge(t *testing.T) {
