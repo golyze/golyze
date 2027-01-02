@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/driver"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/lsp"
@@ -274,7 +276,19 @@ func lintForEditor(req lspRequest, others *golyzeGroup, stderr, warn io.Writer) 
 		res.Untyped = append(res.Untyped, filepath.Join(dir, "go.mod"))
 	}
 	for _, e := range run.Errors {
-		res.Failures = append(res.Failures, req.printable(e.Error()))
+		res.fail(e, req.printable(e.Error()))
 	}
 	return res, nil
+}
+
+// fail adds an error of the run, with its text for the user.
+func (r *lspResult) fail(err error, text string) {
+	switch _, source := errors.AsType[*driver.SourceError](err); {
+	case !source:
+		r.Failures = append(r.Failures, text)
+	case errors.Is(err, fs.ErrNotExist):
+		r.Gone = append(r.Gone, text)
+	default:
+		r.Unread = append(r.Unread, text)
+	}
 }
