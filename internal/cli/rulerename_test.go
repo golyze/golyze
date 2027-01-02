@@ -311,6 +311,32 @@ func TestRenameRefuses(t *testing.T) {
 	})
 }
 
+// A rename does not pass over files that the working tree leaves out.
+func TestRenameInASparseCheckout(t *testing.T) {
+	const leftOut = "golyze: git has %s, which the working tree leaves out, as in a sparse checkout, so the rename would leave local/noexit there: run git sparse-checkout %s\n"
+	repository(t, map[string]string{
+		".golyze.yaml": "rules:\n  local/noexit: error\n", "a.go": exits, rulesFile: noExit, "go.mod": "module example.com/m\n\ngo 1.27\n",
+		oldRecord: "\".:A@a.go\": 1\n\"b:A@b.go\": 1\n", "b/b.go": strings.Replace(exits, "package m", "package b", 1), "c/c.go": "package c\n",
+		"vendor/v/v.go": "package v // local/noexit\n",
+	})
+	nameAnalyzer(t, "noexit", "noquit")
+	for _, tc := range []struct{ leaves, file, command string }{
+		{"!/.golyze/baseline/", oldRecord, "add .golyze"},
+		{"!/b/", "b/b.go", "add b"},
+		{"!/a.go", "a.go", "disable"},
+	} {
+		git(t, "sparse-checkout", "set", "--no-cone", "/*", tc.leaves)
+		notRenamed(t, fmt.Sprintf(leftOut, tc.file, tc.command), "local/noexit", "local/noquit")
+	}
+	git(t, "sparse-checkout", "set", "--no-cone", "/*", "!/.golyze/baseline/", "!/b/")
+	notRenamed(t, fmt.Sprintf(leftOut, oldRecord+" and 1 more", "add .golyze b"), "local/noexit", "local/noquit")
+	// What does not name the rule can stay left out, and so can a copy from elsewhere.
+	git(t, "sparse-checkout", "set", "--no-cone", "/*", "!/c/", "!/vendor/")
+	if code, stdout, stderr := run("rule", "rename", "local/noexit", "local/noquit"); code != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
 // With --config, a configuration applies to files that are not below it.
 // A branch from before the rename brings the old ID back.
 func TestRenameAfterAMerge(t *testing.T) {
