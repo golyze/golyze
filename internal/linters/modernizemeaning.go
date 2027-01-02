@@ -60,6 +60,7 @@ func init() {
 
 // rewrite is a finding of modernize, and the code that it is about.
 type rewrite struct {
+	fset *token.FileSet
 	info *types.Info
 	pkg  *types.Package
 	file *ast.File
@@ -75,7 +76,7 @@ func rewriteOf(pass *analysis.Pass, d analysis.Diagnostic) (rewrite, bool) {
 		return rewrite{}, false
 	}
 	path, _ := astutil.PathEnclosingInterval(pass.Files[i], d.Pos, d.End)
-	return rewrite{pass.TypesInfo, pass.Pkg, pass.Files[i], pass.Files, d, path}, true
+	return rewrite{pass.Fset, pass.TypesInfo, pass.Pkg, pass.Files[i], pass.Files, d, path}, true
 }
 
 func (r rewrite) edits() []analysis.TextEdit { return r.d.SuggestedFixes[0].TextEdits }
