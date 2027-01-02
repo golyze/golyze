@@ -129,7 +129,30 @@ func loops() {
 		rounds++
 	}
 	fmt.Println(rounds)
+	for {
+		if d < dist(point{1, 2}) || rounds == 12 {
+			break
+		}
+		rounds++
+	}
+	fmt.Println(rounds)
+	for {
+		if d < func() float64 { return 0.05 }() || // a comment
+			// another one
+			d > dist(point{
+				x: 3, // and one more
+				y: 4,
+			}) || rounds == 15 {
+			break
+		}
+		rounds++
+	}
+	fmt.Println(rounds)
 }
+
+type point struct{ x, y float64 }
+
+func dist(p point) float64 { return p.x + p.y }
 
 func kept() {
 	var buf bytes.Buffer
@@ -210,6 +233,8 @@ func main() {
 		"for !(d < 0.02) {",
 		"for !(d < 0.03) && !(d > 0.03) && rounds != 6 {",
 		"for (d >= 0.04) && rounds != 9 {",
+		"for !(d < dist(point{1, 2}) || rounds == 12) {",
+		"for !(d < func() float64 { return 0.05 }() ||",
 		"^(b | c), a<<(b-c), (b-c)<<1, a&^(b|c), a == b-c)",
 		"a-(-b), a - -b, -(-b), a/(*p), **&p)",
 		"(number(5) - number(3)).twice(), (s + t)[1], (s + t)[1:3])",

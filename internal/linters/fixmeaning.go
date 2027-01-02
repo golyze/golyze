@@ -3,6 +3,7 @@ package linters
 import (
 	"bytes"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -123,11 +124,15 @@ func (r rewrite) withNaN() []analysis.SuggestedFix {
 	if !r.ordersFloats(cond) {
 		return r.d.SuggestedFixes
 	}
+	var text bytes.Buffer
+	if err := format.Node(&text, r.fset, cond); err != nil {
+		return nil
+	}
 	return r.withText(func(e analysis.TextEdit) []byte {
 		if len(e.NewText) == 0 {
 			return nil
 		}
-		return []byte(" !(" + types.ExprString(cond) + ")")
+		return slices.Concat([]byte(" !("), text.Bytes(), []byte(")"))
 	})
 }
 
