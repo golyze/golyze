@@ -37,6 +37,80 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	}
 }
 
+// A number that the branch raised for an old finding is not one for a new finding beside
+// it, which the same update refused. Once committed, the record alone does not tell.
+func TestBaselineUpdateRefusesAgainAfterTheCommit(t *testing.T) {
+	const one, two, off = "govet/unusedresult 1\n", "govet/unusedresult 2\n", "rules:\n  govet/unusedresult: off\n"
+	code := func(name string, args ...string) string { return relHead + "\nvar x = 1\n" + remove(name, args...) }
+	for name, tc := range map[string]struct {
+		before, now      map[string]string // the files at the reference and after the change
+		recorded         bool              // at the reference
+		printed, at, has string
+	}{
+		"a rule that was turned on": {
+			map[string]string{".golyze.yaml": off, "lib/a.go": code("F", "a")},
+			map[string]string{".golyze.yaml": dropped, "lib/a.go": code("F", "a", "b")},
+			false, "1 more\n", "lib/a.go:9", "lib:F@a.go:",
+		},
+		"a renamed function": {
+			map[string]string{"lib/a.go": code("F", "a")},
+			map[string]string{"lib/a.go": code("G", "a", "b")},
+			true, "1 moved\n", "lib/a.go:9", "lib:G@a.go:",
+		},
+		"a renamed file": {
+			map[string]string{"lib/a.go": code("F", "a")},
+			map[string]string{"lib/b.go": code("F", "a", "b")},
+			true, "1 moved\n", "lib/b.go:9", "lib:F@b.go:",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			removed(t, "lib/lib.go")
+			put(t, map[string]string{"app/app.go": "package app\n"})
+			put(t, tc.before)
+			commitAll(t)
+			git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+			if tc.recorded {
+				succeed(t, "baseline", "update")
+				commitAll(t)
+				git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+			}
+			removed(t, "lib/a.go")
+			put(t, tc.now)
+			refused := tc.at + " govet/unusedresult\n" + refusedSince("origin/main")
+			wantUpdated(t, 1, refused+lowered+tc.printed+refusedFindings(1), tc.has+one)
+			commitAll(t)
+			for range 2 { // the first one commits nothing that the second one could take for its own
+				wantUpdated(t, 1, refused+comparedWith(t, "origin/main")+refusedFindings(1), tc.has+one)
+			}
+			// What the branch records on purpose stays.
+			wantUpdated(t, 0, lowered+"1 more\n"+matches, tc.has+two, "--base=HEAD")
+			commitAll(t)
+			wantUpdated(t, 0, matches, tc.has+two)
+		})
+	}
+}
+
+// The same without a commit in between: the function got another name after the branch had
+// recorded its old finding.
+func TestBaselineUpdateRefusesTheNewNameOfAFunction(t *testing.T) {
+	const code, rule = "package lib\n\nfunc Good(x_a int) int {\n\treturn x_a\n}\n", "staticcheck/ST1003"
+	changedRepo(t)
+	put(t, map[string]string{".golyze.yaml": "rules:\n  " + rule + ": error\n", "app/app.go": "package app\n", "lib/lib.go": code})
+	commitAll(t)
+	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	succeed(t, "baseline", "update")
+	commitAll(t)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(code, "Good", "Bad_name", 1)})
+	exit, stdout, stderr := run("baseline", "update")
+	if exit != 1 || !strings.HasPrefix(stdout, "lib/lib.go:3:6: ") || !strings.HasSuffix(stdout, refusedFindings(1)) {
+		t.Errorf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
+	}
+	if got, want := written(loadRecord(t).Violations), "lib:Bad_name@lib.go:"+rule+" 1\n"; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
+}
+
 // While a merge is in progress, what either side committed is committed.
 func TestBaselineUpdateKeepsWhatAMergedBranchCommitted(t *testing.T) {
 	const (
