@@ -218,6 +218,57 @@ func wElsewhere(files map[string]string) map[string]string {
 	return out
 }
 
+// TestEditBelowAnotherModule edits a package of the main module that one of another module
+// imports, about whose functions a asks. Only an edit that can change the answers has a
+// computed again.
+func TestEditBelowAnotherModule(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, new string
+		computed       int
+	}{
+		{"comment", "func Quit", "// Quit ends the process.\nfunc Quit", 1},
+		{"body", "return 2 * n", "m := n; return 2 * m", 1},
+		{"unexported function", "func Quit", "func quit() {}\n\nfunc Quit", 1},
+		{"fact", "os.Exit(1)", "os.Getpid()", 2},
+		{"constant", "Pair = 2", "Pair = 3", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, cacheDir := t.TempDir(), t.TempDir()
+			files := wElsewhere(bodyTree)
+			writeTree(t, dir, files)
+			findingsIn(t, dir, cacheDir, "./...")
+			edited := strings.Replace(files["x/x.go"], tc.old, tc.new, 1)
+			if edited == files["x/x.go"] {
+				t.Fatal("the edit changes nothing")
+			}
+			writeTree(t, dir, map[string]string{"x/x.go": edited})
+			_, log := cachetest.Check(t, tc.name, cacheDir, func(cacheDir string) ([]string, string) {
+				return findingsIn(t, dir, cacheDir, "./...")
+			})
+			if n := computed(log); n != tc.computed {
+				t.Errorf("the edit computed %d packages, want %d:\n%s", n, tc.computed, log)
+			}
+		})
+	}
+}
+
+// TestKnownFactsBelowAnotherModule edits w, so that golyze asks again about x, which only
+// the bodies of w refer to. Quit and again call each other, and for such functions the
+// facts of the whole package are not those on demand.
+func TestKnownFactsBelowAnotherModule(t *testing.T) {
+	files := wElsewhere(bodyTree)
+	files["x/x.go"] += "\nfunc again(n int) {\n\tif n > 0 {\n\t\tQuit()\n\t}\n\tos.Exit(2)\n}\n"
+	files["x/x.go"] = strings.Replace(files["x/x.go"], "os.Exit(1)", "again(0); os.Exit(1)", 1)
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	run := func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, "./...") }
+	run(cacheDir)
+	writeTree(t, dir, map[string]string{"dep/w/w.go": files["dep/w/w.go"] + "\nfunc added() {}\n"})
+	if got, _ := cachetest.Check(t, "edit of w", cacheDir, run); !slices.Equal(got, bodyFindings) {
+		t.Errorf("got %q, want %q", got, bodyFindings)
+	}
+}
+
 // TestBodyFactsMatchUncached edits only function bodies, in a package that a
 // imports and in one that it does not, and alternates between a and the whole
 // module. Each run through the cache must report as one without.

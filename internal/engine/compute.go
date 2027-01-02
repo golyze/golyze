@@ -226,6 +226,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 				ready = false
 			}
 		}
+		ready = ready && (st.entry == nil || c.cut.readable(st.entry))
 		switch {
 		case ready && (c.holds(p) || c.bringBack(p)):
 			st.decided = true
@@ -335,6 +336,9 @@ func (c *computation) whyMissed(p *load.Package) string {
 		if now[i].FactsDigest != e.Deps[i].FactsDigest {
 			why += " facts:" + now[i].ID
 		}
+	}
+	if !c.cut.stillRead(e) {
+		why += " bodies"
 	}
 	return why
 }

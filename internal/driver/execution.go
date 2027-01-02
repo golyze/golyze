@@ -582,8 +582,11 @@ func (e *execution) lateTypes(d *load.Package) *types.Package {
 	if d.Standard && e.o.StdFacts != nil {
 		n.shipped, n.hasShipped = e.o.StdFacts(d)
 	}
+	if left := e.nodes[d]; left != nil && inMainModule(d) {
+		n.given, n.hasGiven = left.given, left.hasGiven
+	}
 	for _, a := range e.withFacts {
-		if d.Standard && len(a.FactTypes) > 0 {
+		if (d.Standard || n.hasGiven) && len(a.FactTypes) > 0 {
 			n.facts[a] = newExports()
 		}
 	}

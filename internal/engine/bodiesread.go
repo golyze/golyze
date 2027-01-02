@@ -8,8 +8,8 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
-// bodiesRead has the IDs of packages, sorted, and a key of their sources and of those
-// of all that they import.
+// bodiesRead has the IDs of packages, sorted, and a key of what the facts about their
+// functions depend on.
 type bodiesRead struct {
 	IDs []string
 	Key cache.Key
@@ -79,19 +79,86 @@ func (c *refCutoff) stillRead(e *cachedPackage) bool {
 	return ok && k == e.Bodies.Key
 }
 
+// bodiesKey covers the sources of the packages and of those that they import, down to
+// those of the main module. A package of another module can import these, and then an edit
+// of any file would change their sources. Nobody reads their bodies through it, so
+// their API and facts stand for them, as in the entry of an importer.
 func (c *refCutoff) bodiesKey(ids []string) (cache.Key, bool) {
 	if len(ids) == 0 {
 		return cache.Key{}, true
 	}
-	var from []*load.Package
+	from, ok := c.packages(ids)
+	if !ok {
+		return cache.Key{}, false
+	}
+	h := cache.NewHasher("bodies read")
+	others, own := fromOthers(from)
+	for _, p := range others {
+		k := c.state[p].key
+		if k == (cache.Key{}) {
+			return cache.Key{}, false
+		}
+		h.String(p.ID).Key(k)
+	}
+	for _, p := range own {
+		ref := c.state[p].refTo(p)
+		if ref.API == (cache.Key{}) { // nothing but these bodies refers to it
+			k, ok := c.sourcesKey([]*load.Package{p})
+			if !ok {
+				return cache.Key{}, false
+			}
+			ref.API = k
+		}
+		h.String(p.ID).Key(ref.API).Key(ref.FactsDigest)
+	}
+	return h.Sum(), true
+}
+
+// readable reports whether all is decided that stillRead looks at.
+func (c *refCutoff) readable(e *cachedPackage) bool {
+	from, ok := c.packages(e.Bodies.IDs)
+	if !ok {
+		return true // the entry does not hold
+	}
+	_, own := fromOthers(from)
+	return !slices.ContainsFunc(own, func(p *load.Package) bool { return !c.state[p].decided })
+}
+
+func (c *refCutoff) packages(ids []string) (out []*load.Package, ok bool) {
 	for _, id := range ids {
 		p := c.byID()[id]
 		if p == nil {
-			return cache.Key{}, false
+			return nil, false
 		}
-		from = append(from, p)
+		out = append(out, p)
 	}
-	return c.sourcesKey(from)
+	return out, true
+}
+
+// fromOthers lists packages of other modules with those that they import, and apart the
+// ones of the main module that these import, without what is below them. The standard
+// library is in neither: the key of a run stands for the toolchain.
+func fromOthers(from []*load.Package) (others, own []*load.Package) {
+	seen := map[*load.Package]bool{}
+	var visit func(p *load.Package)
+	visit = func(p *load.Package) {
+		if seen[p] || p.Standard || p.IsTestMain() {
+			return
+		}
+		seen[p] = true
+		if p.Module != nil && p.Module.Main {
+			own = append(own, p)
+			return
+		}
+		others = append(others, p)
+		for _, d := range p.Imports {
+			visit(d)
+		}
+	}
+	for _, p := range from {
+		visit(p)
+	}
+	return others, own
 }
 
 // sourcesKey is a key of the sources of packages and of those of all that they import.
