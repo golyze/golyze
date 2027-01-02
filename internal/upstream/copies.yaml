@@ -75,6 +75,8 @@ copies:
         change: An index can forward to the one of golang.org/x/tools.
       pattern/match.go:
         change: Makes the bindings on first use, can be used again after Reset, and finds fields, operators, calls and symbols with less work.
+      quickfix/qf1003/qf1003.go:
+        change: Reports no chain whose last else has a break that would end the switch.
       simple/s1011/s1011.go:
         change: Uses purity.Lazy.
       simple/s1019/s1019.go:
@@ -273,6 +275,8 @@ copies:
       buildir/parallel_test.go: Compares the IR that several goroutines build with that of one.
       staticcheck.go: Imports the copied checks.
       staticcheck_test.go: Runs upstream's test data through the copies.
+      testdata/qf1003/go1.0/Break/break.go: Test data of QF1003 for a break in the last else.
+      testdata/qf1003/go1.0/Break/break.go.golden: Its fixes.
       testdata/qf1012/go1.0/Ellipsis/ellipsis.go: Test data of QF1012 for calls with `...`.
       testdata/qf1012/go1.0/Ellipsis/ellipsis.go.golden: Its fixes.
       testdata/sa1016/signals.go: Test data, in place of upstream's for SA1016.
