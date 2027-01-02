@@ -83,3 +83,27 @@ differences:
     reason: >-
       The fix writes reflect.Pointer, which needs Go 1.18, and go.mod says go
       1.12. golyze proposes nothing that the Go version of the file lacks.
+  - rule: modernize/stringscutprefix
+    only: go vet
+    repo: dagger
+    file: cmd/codegen/generator/go/templates/introspect_emit.go
+    text: TrimPrefix can be simplified to CutPrefix
+    reason: &empty >-
+      The prefix is the result of a call and can be empty. TrimPrefix then returns
+      the string as it is, which the code takes for "no prefix", and CutPrefix
+      returns true. golyze proposes no rewrite that changes what the code does.
+  - rule: modernize/stringscutprefix
+    only: go vet
+    repo: dagger
+    file: core/gqlformat.go
+    text: TrimPrefix can be simplified to CutPrefix
+    reason: *empty
+  - rule: modernize/mapsloop
+    only: go vet
+    repo: grafana
+    file: pkg/router/remote_versions.go
+    text: Replace m[k]=v loop with maps.Copy
+    reason: >-
+      The loop calls w.Header() for each key, and maps.Copy would call it once.
+      What is read comes from a call too, so golyze cannot tell that the map
+      stays the same, and proposes no rewrite.
