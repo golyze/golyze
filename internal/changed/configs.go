@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/mod/modfile"
-
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/tempdir"
 )
@@ -39,9 +37,6 @@ type Depends struct {
 	Files []string
 	// Embeds are patterns of go:embed.
 	Embeds []Embed
-	// Links are paths of which only the links to them count, as a directory
-	// whose go.mod alone is read.
-	Links []string
 }
 
 // Embed is a pattern of go:embed and the directory of its package.
@@ -82,9 +77,6 @@ func (r *Repo) dependencies(d Depends) dependencies {
 			add(&out.trees, to)
 		}
 		out.files = append(out.files, to)
-	}
-	for _, path := range d.Links {
-		resolve(path)
 	}
 	for _, e := range d.Embeds {
 		to, _ := resolve(e.Dir)
@@ -379,13 +371,6 @@ func (c *Configs) needs(name string) []string {
 	}
 	switch data, err := os.ReadFile(file); {
 	case err != nil:
-	case path.Base(name) == "go.mod":
-		if rulesOf(name) == "" {
-			break
-		}
-		for _, dir := range Replaced(data) {
-			add(dir)
-		}
 	case strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml"):
 		for _, e := range config.Extends(data) {
 			if !config.IsPreset(e) {
@@ -408,19 +393,4 @@ func (c *Configs) relink(name, to string) {
 	if root.Remove(name) == nil {
 		_ = root.Symlink(to, name)
 	}
-}
-
-// Replaced lists the directories that a go.mod replaces modules with, as written.
-func Replaced(data []byte) []string {
-	f, err := modfile.ParseLax("go.mod", data, nil)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, r := range f.Replace {
-		if r.New.Version == "" {
-			out = append(out, r.New.Path)
-		}
-	}
-	return out
 }
