@@ -32,13 +32,13 @@ type inputs struct {
 // readInputs reads what a build of the rule modules reads outside the module
 // cache: the modules themselves, the files their packages embed, and the
 // packages they import from modules that a replace directive takes from a
-// directory, given in replaced by module path. Unless seen is nil, it gets the stamps of
+// directory, given in replaced (see replacedDirs). Unless seen is nil, it gets the stamps of
 // the files and of their directories.
 //
 // It reads the packages used and not the whole directory: a rule module can
 // import a package of the repository it checks, and a key over the
 // repository would build golyze again after every edit.
-func readInputs(rules []ruleModule, replaced map[string]string, settings goSettings, seen *stamps) (*inputs, error) {
+func readInputs(rules []ruleModule, replaced map[string][]string, settings goSettings, seen *stamps) (*inputs, error) {
 	in := &inputs{text: map[string][]byte{}, compiled: map[string]string{}}
 	read := func(name string) error {
 		if _, ok := in.text[name]; ok {
@@ -99,15 +99,18 @@ func readInputs(rules []ruleModule, replaced map[string]string, settings goSetti
 					queue = append(queue, packageDir(path, m.path, m.dir))
 				}
 			}
-			mod, to := moduleOf(path, replaced)
-			if mod == "" {
-				continue
+			mod, dirs := moduleOf(path, replaced)
+			var missing []error
+			for _, to := range dirs {
+				if err := read(filepath.Join(to, "go.mod")); err != nil {
+					missing = append(missing, fmt.Errorf("module %s: %w", mod, err))
+				}
+				queue = append(queue, packageDir(path, mod, to))
 			}
-			gomod := filepath.Join(to, "go.mod")
-			if err := read(gomod); err != nil {
-				return nil, fmt.Errorf("module %s: %w", mod, err)
+			// go does not ask for the directory of a version that the build lacks.
+			if len(missing) > 0 && len(missing) == len(dirs) {
+				return nil, missing[0]
 			}
-			queue = append(queue, packageDir(path, mod, to))
 		}
 	}
 	return in, nil
@@ -220,14 +223,14 @@ func filesOf(p *build.Package, dir string) packageFiles {
 }
 
 // moduleOf finds the replaced module that provides the import path, and its
-// directory.
-func moduleOf(path string, replaced map[string]string) (mod, dir string) {
+// directories.
+func moduleOf(path string, replaced map[string][]string) (mod string, dirs []string) {
 	for m, d := range replaced {
 		if inModule(path, m) && len(m) > len(mod) {
-			mod, dir = m, d
+			mod, dirs = m, d
 		}
 	}
-	return mod, dir
+	return mod, dirs
 }
 
 // inModule reports whether the module mod can have the package path.

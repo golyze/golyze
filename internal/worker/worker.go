@@ -255,7 +255,7 @@ func (b *builder) identify() error {
 	h := sha256.New()
 	fmt.Fprintf(h, "worker\x00%s\x00%s\x00%q\x00", b.o.BuildID, b.o.SourceDir, b.o.Published)
 	var rules []ruleModule
-	replaced := map[string]string{}
+	replaced := map[string][]string{}
 	for _, dir := range b.o.RuleDirs {
 		if b.seen != nil {
 			b.seen.add(filepath.Join(dir, "go.mod"))
@@ -267,7 +267,9 @@ func (b *builder) identify() error {
 		b.files = append(b.files, mf)
 		b.mods = append(b.mods, mf.Module.Mod.Path)
 		rules = append(rules, ruleModule{path: mf.Module.Mod.Path, dir: dir})
-		maps.Copy(replaced, replacedDirs(mf, dir))
+		for m, dirs := range replacedDirs(mf, dir) {
+			replaced[m] = append(replaced[m], dirs...)
+		}
 	}
 	// The binary numbers the modules in this order, which readInputs does
 	// not tell apart.
@@ -630,14 +632,15 @@ func readMod(dir string) (*modfile.File, error) {
 }
 
 // replacedDirs has the directories that the go.mod of the module in dir takes modules
-// from, by the path of the module.
-func replacedDirs(mf *modfile.File, dir string) map[string]string {
-	dirs := map[string]string{}
+// from, by the path of the module. There can be one for each version, and only go knows
+// which version a build has.
+func replacedDirs(mf *modfile.File, dir string) map[string][]string {
+	dirs := map[string][]string{}
 	for _, r := range mf.Replace {
 		if r.New.Version == "" { // a directory
 			to := filepath.FromSlash(r.New.Path)
 			to = pathname.In(pathname.Real(dir), to)
-			dirs[r.Old.Path] = to
+			dirs[r.Old.Path] = append(dirs[r.Old.Path], to)
 		}
 	}
 	return dirs
