@@ -6,6 +6,7 @@ package changed
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -271,7 +272,7 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 		if err != nil || c == "" {
 			return Reference{}, r.unknown(rev)
 		}
-		return Reference{Commit: c, Name: rev}, nil
+		return Reference{Commit: c, Name: rev}, r.related(c, rev)
 	}
 	remote, err := r.remote()
 	if err != nil {
@@ -305,6 +306,41 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 		return Reference{}, refErrorf("%s finds no merge base of HEAD and %s in this clone: %s, or pass %[1]s=REV", r.flag, name, fetchHistory)
 	}
 	return Reference{Commit: base, Name: name}, nil
+}
+
+// related returns an error when a shallow clone lacks the commits that say where the change
+// and rev parted. Findings that only rev added would then pass for the old form of new ones.
+// In a whole clone, the two have nothing in common, and fetching would not help.
+func (r *Repo) related(commit, rev string) error {
+	shallow, err := r.ask("rev-parse", "--is-shallow-repository")
+	if err != nil || shallow != "true" || !r.IsRevision("HEAD") {
+		return err
+	}
+	change, err := r.Heads()
+	if err != nil {
+		return err
+	}
+	base, err := r.ask(append([]string{"merge-base", commit}, change...)...)
+	if err != nil || base != "" {
+		return err
+	}
+	for _, head := range change {
+		// Everything else in git takes the first commit of a shallow clone for one without
+		// parents. CI often has just the merge commit and the branch it goes into.
+		raw, err := r.git(call{}, "cat-file", "commit", head)
+		if err != nil {
+			return err
+		}
+		header, _, _ := strings.Cut(string(raw), "\n\n")
+		if slices.Contains(strings.Split(header, "\n"), "parent "+commit) {
+			return nil
+		}
+	}
+	fetch := "git fetch --unshallow"
+	if remote, err := r.remote(); err == nil {
+		fetch = cmp.Or(r.fetchOthers(remote), escape.NewCommand("git", "fetch", "--unshallow").Words(remote).Raw())
+	}
+	return refErrorf("%s=%s: this shallow clone does not have the commit where HEAD and that revision parted, so new findings could pass for old ones: run %s (in GitHub Actions, set fetch-depth: 0 for actions/checkout)", r.flag, rev, fetch)
 }
 
 // unknown says what to do about a revision that names no commit here.
