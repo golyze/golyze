@@ -15,15 +15,20 @@ func TestUndownloaded(t *testing.T) {
 	}
 	at := func(path, version string) module.Version { return module.Version{Path: path, Version: version} }
 	in := ModuleInputs{
+		Modules: []LocalModule{{Path: "example.com/dir", Dir: filepath.Join(cache, "dir")}, {Path: "example.com/here", Dir: t.TempDir()}},
 		Required: []module.Version{
 			at("example.com/dep", "v1.2.0"), at("example.com/dep", "v1.10.0"), at("example.com/dep/sub", "v1.0.0"), at("example.com/there", "v1.0.0"),
 			at("example.com/dir", "v1.0.0"), at("example.com/forked", "v1.0.0"), at("example.com/old", "v1.0.0"),
 		},
 		Replaced: []Replacement{
 			{at("example.com/dir", ""), at("../dir", "")},
+			{at("example.com/here", ""), at("../here", "")},
 			{at("example.com/forked", ""), at("example.com/fork", "v1.1.0")},
 			{at("example.com/old", "v0.9.0"), at("example.com/there", "v1.0.0")},
 		},
+	}
+	if err := os.WriteFile(filepath.Join(in.Modules[1].Dir, "go.mod"), nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	const off = "module lookup disabled by GOPROXY=off"
 	for _, tc := range []struct{ path, why, want string }{
@@ -34,7 +39,10 @@ func TestUndownloaded(t *testing.T) {
 		{"example.com/there/p", "module example.com/there@v1.0.0 found, but does not contain package example.com/there/p", ""},
 		{"example.com/forked", off, "example.com/fork@v1.1.0"},
 		{"example.com/old", off, "example.com/old@v1.0.0"},
-		{"example.com/dir", "example.com/dir@v1.0.0: replacement directory ../dir does not exist", ""},
+		{"example.com/forked", "example.com/forked@v1.0.0 (replaced by example.com/fork@v1.1.0): " + off, "example.com/fork@v1.1.0"},
+		{"example.com/dir", "example.com/dir@v1.0.0: replacement directory ../dir does not exist", "../dir"},
+		{"example.com/dir/p", "example.com/dir@v1.0.0 (replaced by ../dir): reading ../dir/go.mod: no such file", "../dir"},
+		{"example.com/here", "example.com/here@v1.0.0 (replaced by ../here): parsing ../here/go.mod: syntax error", ""},
 		{"example.com/dep", "example.com/dep@v1.2.0: " + off, "example.com/dep@v1.2.0"},
 		{"example.com/there", "example.com/other@v1.0.0: " + off, "example.com/other@v1.0.0"},
 		{"example.com/dep", "missing go.sum entry for module providing package example.com/dep", ""},

@@ -39,7 +39,8 @@ type Issue struct {
 	// that it needs. No comparison with older code may leave the issue out.
 	CgoFailed bool
 	// Undownloaded is set on a type error at an import for which go needs a module that it
-	// could not download: that module, as path@version. No comparison with older code may
+	// could not download: that module, as path@version, or the directory that should hold it
+	// by a replace directive. No comparison with older code may
 	// leave the issue out either.
 	Undownloaded string `json:",omitempty"`
 	// WholeFile: the finding is about a comment of another tool that covers its

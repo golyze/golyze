@@ -17,8 +17,9 @@ type Stated struct {
 	// the package needs. ReportedIn are the directories of the packages whose
 	// errors tell of it, each followed by a NUL, or "" when none does.
 	Broken, ReportedIn string
-	// Undownloaded is the module, as path@version, that go could not download, when that
-	// is the reason in Unbuilt or Broken.
+	// Undownloaded is the module, as path@version, that go could not download, or the
+	// directory of a replace directive without one, when that is the reason in Unbuilt or
+	// Broken.
 	Undownloaded string
 }
 
