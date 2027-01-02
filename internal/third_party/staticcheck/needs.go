@@ -297,7 +297,7 @@ func stopsUnseen(f *buildir.Func, b *cfg.Block, in func(ast.Node) bool) bool {
 }
 
 // setsNilMap is of SA5000, which looks for an assignment to an element of a map that is
-// known to be nil: a variable that starts so, or a nil that is written as one.
+// known to be nil: a variable that starts so, one from new, or a nil that is written as one.
 func setsNilMap(f *buildir.Func) (bool, func(ast.Node) bool) {
 	isMap := func(e ast.Expr) bool {
 		t := f.Info.TypeOf(e)
@@ -340,6 +340,9 @@ func setsNilMap(f *buildir.Func) (bool, func(ast.Node) bool) {
 		case *ast.CallExpr:
 			if len(n.Args) == 1 && f.Info.Types[n.Fun].IsType() {
 				toNil(n.Fun, n.Args[0])
+			}
+			if b, ok := f.Info.Uses[calledName(n)].(*types.Builtin); ok && b.Name() == "new" {
+				isNil = isNil || isMap(n.Args[0])
 			}
 		case *ast.AssignStmt:
 			if len(n.Lhs) == len(n.Rhs) {

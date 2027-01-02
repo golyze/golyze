@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/build"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -150,13 +151,60 @@ type packageFiles struct {
 	imports  []string
 }
 
-// packageInputs returns the files of the package in dir. A directory the go command
-// would refuse gives what can be told: the build reports the error.
+// packageInputs returns the files of the package in dir, with those that only another Go
+// than golyze's may select. A directory the go command would refuse gives what can be
+// told: the build reports the error.
 func packageInputs(ctxt *build.Context, dir string) packageFiles {
 	p, _ := ctxt.ImportDir(dir, 0)
 	if p == nil {
 		return packageFiles{}
 	}
+	files := filesOf(p, dir)
+	var unsure []string
+	for _, name := range slices.Concat(p.IgnoredGoFiles, p.IgnoredOtherFiles) {
+		alone, _ := only(ctxt, name).ImportDir(dir, 0)
+		if alone != nil && slices.ContainsFunc(alone.AllTags, ofGo) {
+			unsure = append(unsure, name)
+		}
+	}
+	if len(unsure) == 0 {
+		return files
+	}
+	all := only(ctxt, unsure...)
+	all.UseAllFiles = true
+	if p, _ = all.ImportDir(dir, 0); p != nil {
+		more := filesOf(p, dir)
+		files.compiled = append(files.compiled, more.compiled...)
+		files.others = append(files.others, more.others...)
+		files.imports = append(files.imports, more.imports...)
+	}
+	return files
+}
+
+// ofGo reports whether the Go of the build decides about a build tag, which golyze does
+// not ask: a run without changes starts no go command. The tags of releases, experiments
+// and processor levels have a dot. Without a C compiler, go turns cgo off.
+func ofGo(tag string) bool { return strings.Contains(tag, ".") || tag == "cgo" }
+
+// only is ctxt for a directory that has no other files than names.
+func only(ctxt *build.Context, names ...string) *build.Context {
+	c := *ctxt
+	c.ReadDir = func(dir string) ([]fs.FileInfo, error) {
+		var infos []fs.FileInfo
+		for _, name := range names {
+			info, err := os.Lstat(filepath.Join(dir, name))
+			if err != nil {
+				return nil, err
+			}
+			infos = append(infos, info)
+		}
+		return infos, nil
+	}
+	return &c
+}
+
+// filesOf are the files that go/build selected in dir.
+func filesOf(p *build.Package, dir string) packageFiles {
 	at := func(names ...[]string) (files []string) {
 		for _, n := range slices.Concat(names...) {
 			files = append(files, filepath.Join(dir, filepath.FromSlash(n)))

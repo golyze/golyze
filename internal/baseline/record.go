@@ -120,7 +120,7 @@ func LoadInConflict(root string, unmerged []string) (*Record, error) {
 		return nil, err
 	}
 	for _, name := range unmerged {
-		if path.Ext(name) == extension {
+		if isRead(path.Base(name)) {
 			r.Conflicts = append(r.Conflicts, filepath.Join(Path(root), filepath.FromSlash(name)))
 		}
 	}
@@ -162,9 +162,7 @@ func loadFiles(root string) (*Record, error) {
 		}
 	}
 	var files []string
-	if err := r.list(Path(root), true, func(name string) bool {
-		return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
-	}, &files); err != nil {
+	if err := r.list(Path(root), true, isRead, &files); err != nil {
 		return nil, printable(err)
 	}
 	if len(r.Dirs) > 0 {
@@ -195,11 +193,17 @@ func loadFiles(root string) (*Record, error) {
 func At(root string, files map[string][]byte) (*Record, error) {
 	r := &Record{root: root, Violations: Counts{}}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if path.Ext(name) == extension {
+		if isRead(path.Base(name)) {
 			r.Files = append(r.Files, File{Path: filepath.Join(Path(root), filepath.FromSlash(name)), Data: files[name]})
 		}
 	}
 	return r, r.parse()
+}
+
+// isRead reports whether golyze reads a file below .golyze by its name. Editors and
+// systems leave others there, such as the ._printf.yaml of macOS.
+func isRead(name string) bool {
+	return filepath.Ext(name) == extension && !strings.HasPrefix(name, ".")
 }
 
 // Path returns the directory with the record of the module in root.
