@@ -195,6 +195,12 @@ the baseline no longer covers 1 finding in code from before this change (govet/a
 
 A module that has both lines names the same command in both. What the [number](#this-change-makes-golyze-check-more-which-shows) counts is the same too.
 
+When a sparse checkout leaves the baseline out of the working tree, the line is there too, and the old findings fail `golyze run`. Another line then names the command that brings the baseline back. `golyze baseline` and `golyze baseline update` print only that one and exit with 2:
+
+```text
+golyze: git has .golyze/baseline/staticcheck/SA4000.yaml, which the working tree leaves out, as in a sparse checkout, so the recorded findings are not known here: run git sparse-checkout add .golyze
+```
+
 ## `findings are in code that this change did not edit`
 
 The change caused findings elsewhere, such as in the callers of a function that it deprecated. The line names the places:

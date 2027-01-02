@@ -41,7 +41,11 @@ func TestDecls(t *testing.T) {
 	const src = `// @a.go
 package m
 
-import "os" // @a.go
+import ( // @a.go
+	"os" // @a.go
+)
+
+//line gen.y:1
 
 // F
 func F() { // F
@@ -76,6 +80,7 @@ const ( // A
 type (
 	// T
 	T struct{ /* T */ }
+	// G
 	G[K, V any] struct {
 		k K // G
 	} // G
@@ -95,11 +100,20 @@ var x = 1; var ( /* y */ y = 1 )
 			if strings.HasPrefix(want, "@a.go is wrong") {
 				want = "A"
 			}
-			pos := fset.Position(c.Pos())
+			if strings.HasPrefix(c.Text, "//line ") {
+				want = "@a.go"
+			}
+			pos := fset.PositionFor(c.Pos(), false)
 			if got := d.At(pos.Line, pos.Column); got != want {
 				t.Errorf("line %d: %q, want %q", pos.Line, got, want)
 			}
+			if from, to, ok := d.Lines(want, 99); !ok || pos.Line < from || pos.Line > to {
+				t.Errorf("line %d is not in %d to %d, those of %q", pos.Line, from, to, want)
+			}
 		}
+	}
+	if from, to, ok := d.Lines("Gone", 99); ok {
+		t.Errorf("a declaration that is not there has the lines %d to %d", from, to)
 	}
 	for name, test := range map[string]bool{"package m_test": true, "package m": false} {
 		f, err := parser.ParseFile(fset, "a_test.go", name, 0)
@@ -139,7 +153,7 @@ func tree(t *testing.T, files map[string]string) string {
 }
 
 func TestRecord(t *testing.T) {
-	root := tree(t, map[string]string{
+	written := map[string]string{
 		"baseline/l/c.yaml":         "# legacy\n\"a:F\": 3\n\"a [test]:F\": 1\n\"a:init@x:y.go\": 1\n",
 		"baseline/l/deep/er.yaml":   "\".:main\": 1\n",
 		"baseline/l/none.yaml":      "{}\n",
@@ -148,7 +162,8 @@ func TestRecord(t *testing.T) {
 		"baseline/README.md":        "# The record",
 		"feedback/4.yaml":           "useful: true",
 		"baseline/l/removed_later/": "",
-	})
+	}
+	root := tree(t, written)
 	r := loadRecord(t, root)
 	c, main := "l/c", entryOf(t, ".:main:l/deep/er")
 	f := Entry{Dir: "a", Decl: "F", Rule: c}
@@ -163,16 +178,15 @@ func TestRecord(t *testing.T) {
 		t.Errorf("totals %v, want %v", got, want)
 	}
 
+	// git has the same files in a commit.
 	files := map[string][]byte{}
-	for _, f := range r.Files {
-		name, err := filepath.Rel(Path(root), f.Path)
-		if err != nil {
-			t.Fatal(err)
+	for name, text := range written {
+		if name, ok := strings.CutPrefix(name, "baseline/"); ok && !strings.HasSuffix(name, "/") {
+			files[name] = []byte(text)
 		}
-		files[filepath.ToSlash(name)] = f.Data
 	}
 	if at, err := At(root, files); err != nil || !maps.Equal(at.Violations, r.Violations) {
-		t.Errorf("from the files: %v, %v", at, err)
+		t.Errorf("from a commit: %v, %v", at, err)
 	}
 }
 
@@ -293,13 +307,14 @@ func filesIn(t *testing.T, root string) map[string]string {
 func TestRecordThatCannotBeRead(t *testing.T) {
 	for _, tc := range []struct{ file, text, want string }{
 		{"l/c.yaml", "", "the file is empty"},
-		{"l/c.yaml", "\"a:F\": [\n", "yaml"},
+		{"l/c.yaml", "\"a:F\": [\n", "did not find expected"},
 		{"l/c.yaml", "- a\n", "cannot unmarshal"},
 		{"govet/printf.yaml", "\"a:F\": 1\n<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "conflict of a merge: run golyze baseline update in its module without paths or --rules, which resolves it"},
 		{"local/gone.yaml", "<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "conflict of a merge: run golyze baseline update in its module without paths or --rules, which resolves it"},
 		{"l/c.yaml", "<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "conflict of a merge, and this golyze has no such rule: use a version that has it, or"},
 		{"c.yaml", "<<<<<<< HEAD\n\"a:G\": 1\n=======\n>>>>>>> x\n", "the name is no rule ID"},
 		{"l/c.yaml", "\"a:F\": many\n", "into int"},
+		{"l/c.yaml", "\"a:F\": \"\\e[31m\"\n", `\x1b[31m`},
 		{"l/c.yaml", "\"a:F\": 1\n\"a:F\": 1\n", "already defined"},
 		{"l/c.yaml", "\"a:F\": 0\n", "from 1 to 1000000"},
 		{"l/c.yaml", "\"a:F\": -9223372036854775808\n", "from 1 to 1000000"},
@@ -343,10 +358,16 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 
 // git can commit a symbolic link that leads out of the repository.
 func TestRecordThroughALink(t *testing.T) {
-	for name, holdsRecord := range map[string]bool{".": true, "baseline": true, "baseline/l": true, "baseline/l/a.yaml": true, "feedback": false} {
+	for name, stops := range map[string]struct{ load, write, judge bool }{
+		".":                 {load: true, write: true, judge: true},
+		"baseline":          {load: true, write: true},
+		"baseline/l":        {load: true, write: true},
+		"baseline/l/a.yaml": {load: true},
+		"feedback":          {judge: true},
+	} {
 		other := tree(t, map[string]string{"baseline/l/a.yaml": "\"a:F\": 1\n", "feedback/": ""})
 		before := filesIn(t, other)
-		root := t.TempDir()
+		root := tree(t, nil)
 		u, err := loadRecord(t, root).With(Counts{entryOf(t, "a:F:l/b"): 1})
 		if err != nil {
 			t.Fatal(err)
@@ -355,11 +376,16 @@ func TestRecordThroughALink(t *testing.T) {
 		if err := errors.Join(os.MkdirAll(filepath.Dir(link), 0o755), os.Symlink(filepath.Join(other, dirName, name), link)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Load(root); holdsRecord && (err == nil || !strings.Contains(err.Error(), "such as a symbolic link")) {
+		if _, err := Load(root); stops.load != (err != nil) || stops.load && !strings.Contains(err.Error(), "such as a symbolic link") {
 			t.Errorf("%s is a link: %v", name, err)
 		}
-		_ = Write(u)
-		_, _ = AddJudgment(root, Judgment{Rule: "l/b", Useful: true, Entry: "a:F:l/b", At: "a/a.go:1"})
+		// Without an error, golyze would say that it recorded something.
+		if err := Write(u); stops.write != (err != nil) {
+			t.Errorf("%s is a link, and the update ends with %v", name, err)
+		}
+		if _, err := AddJudgment(root, Judgment{Rule: "l/b", Useful: true, Entry: "a:F:l/b", At: "a/a.go:1"}); stops.judge != (err != nil) {
+			t.Errorf("%s is a link, and the judgment ends with %v", name, err)
+		}
 		if got := filesIn(t, other); !maps.Equal(got, before) {
 			t.Errorf("%s is a link, and the files where it leads are %q, want %q", name, got, before)
 		}
@@ -378,10 +404,11 @@ func TestErrorsEscapeThePath(t *testing.T) {
 	}
 	check := func(what string, err error) {
 		t.Helper()
-		if err == nil || !strings.Contains(err.Error(), `m\x1b[31m\ngolyze: forged`) || escape.Needed(err.Error()) {
+		if err == nil || !strings.Contains(err.Error(), what) || !strings.Contains(err.Error(), `m\x1b[31m\ngolyze: forged`) || escape.Needed(err.Error()) {
 			t.Errorf("%s: %q", what, err)
 		}
 	}
+	put("../go.mod", "module m\n")
 	const file = "baseline/l/c.yaml"
 	put(file, "\"a:F\": 1\n")
 	u, err := loadRecord(t, root).With(Counts{entryOf(t, "a:F:l/c"): 2})
@@ -397,7 +424,7 @@ func TestErrorsEscapeThePath(t *testing.T) {
 
 	put("approvals/1.yaml", "x")
 	_, err = Load(root)
-	check("old", err)
+	check("older", err)
 }
 
 func loadRecord(t *testing.T, root string) *Record {

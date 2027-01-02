@@ -198,6 +198,18 @@ func (t *Targets) CoversFile(name string) (bool, error) {
 	return slices.ContainsFunc(t.t.whole, func(p string) bool { return t.matches(p, dir) }), nil
 }
 
+// CoversAllOf reports whether the targets name all packages of the module in root,
+// also those that the build leaves out. It starts no go command.
+func (t *Targets) CoversAllOf(root string) bool {
+	patterns := t.t.whole
+	if len(t.o.Patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	root = t.realDir(root)
+	some := filepath.Join(root, "\x00") // no pattern has the name
+	return slices.ContainsFunc(patterns, func(p string) bool { return t.matches(p, root) && t.matches(p, some) })
+}
+
 // leftOutByGo reports whether go skips a directory, given by its path from where
 // a pattern such as ./... starts.
 func leftOutByGo(rel string) bool {
@@ -256,8 +268,11 @@ func (t *Targets) matches(pattern, dir string) bool {
 func (t *Targets) inWorkspace(dir string) bool {
 	if t.work == nil {
 		t.work = map[string]bool{}
-		o := load.Options{Dir: t.o.Dir}
-		for _, m := range load.ReadModuleInputs(o, load.ReadGoEnv(o)).Modules {
+		env := map[string]string{"GOWORK": load.WorkFile(t.o.Dir)}
+		if module := load.ModuleRoot(t.o.Dir); module != "" {
+			env["GOMOD"] = filepath.Join(module, "go.mod")
+		}
+		for _, m := range load.ReadModuleInputs(load.Options{Dir: t.o.Dir}, env).Modules {
 			if m.Main {
 				t.work[t.realDir(m.Dir)] = true
 			}

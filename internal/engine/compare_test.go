@@ -107,3 +107,44 @@ func TestCoversFileOfAWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestCoversAllOf(t *testing.T) {
+	dir := t.TempDir()
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.25\n" }
+	writeTree(t, dir, map[string]string{
+		"go.work": "go 1.25\n\nuse (\n\t./a\n\t./b\n)\n", "a/go.mod": mod("a"), "a/sub/s.go": "package sub\n",
+		"b/go.mod": mod("b"), "other/go.mod": mod("other"),
+	})
+	for _, tc := range []struct{ in, gowork, patterns, want string }{
+		{"a", "", "", "a"},
+		{"a/sub", "", "", ""},
+		{"a/sub", "", "../...", "a"},
+		{"a", "", ".", ""},
+		{"a", "", "./sub/...", ""},
+		{"a", "", "./s...", ""},
+		{"a", "", "./sub/... .", ""},
+		{".", "", "a/... ./b/...", "a b"},
+		{".", "", dir + "/a...", "a"},
+		{".", "", "work", "a b"},
+		{"other", "off", "work", "other"},
+		{".", "", "example.com/a/...", "a"},
+		{"b", "", "example.com/a/sub/...", ""},
+		{"b", "", "example.com/a", ""},
+		{"b", "", "example.com/...", "a b other"},
+	} {
+		t.Setenv("GOWORK", tc.gowork)
+		targets, err := ResolveTargets(Options{Dir: filepath.Join(dir, tc.in), Patterns: strings.Fields(tc.patterns)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, m := range []string{"a", "b", "other"} {
+			if targets.CoversAllOf(filepath.Join(dir, m)) {
+				got = append(got, m)
+			}
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%q in %s covers all of %q, want %q", tc.patterns, tc.in, got, tc.want)
+		}
+	}
+}

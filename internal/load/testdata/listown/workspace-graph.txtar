@@ -1,0 +1,250 @@
+The versions that a workspace selects depend on which go.mod files go reads. m requires
+v1.0.0 of each library, and a module that it requires only through others v1.1.0. go
+reads that one below a module with a go line before 1.17, or without one: in the
+workspace (old), in the graph (unpruned), or in a version that another module raised
+(raised). Else (pruned, raisedpruned) it does not. go.work replaces a module with a
+directory beside it.
+want: same
+gowork: on
+envs: linux/amd64/0
+-- go.work --
+go 1.22
+
+use (
+	.
+	./old
+)
+
+replace example.com/beside => ./beside
+-- go.mod --
+module example.com/m
+
+go 1.22
+
+require (
+	example.com/beside v1.0.0
+	example.com/libpruned v1.0.0
+	example.com/libunpruned v1.0.0
+	example.com/libraised v1.0.0
+	example.com/libold v1.0.0
+	example.com/pruned v1.0.0
+	example.com/raised v1.0.0
+	example.com/raisedpruned v1.0.0
+	example.com/raises v1.0.0
+	example.com/unpruned v1.0.0
+)
+-- m.go --
+package m
+
+import (
+	_ "example.com/beside"
+	_ "example.com/libold"
+	_ "example.com/libpruned"
+	_ "example.com/libraised"
+	_ "example.com/libunpruned"
+)
+-- beside/go.mod --
+module example.com/beside
+
+go 1.22
+-- beside/b.go --
+package beside
+-- old/go.mod --
+module example.com/old
+
+go 1.16
+
+require (
+	example.com/viaold v1.0.0
+)
+-- old/o.go --
+package old
+-- modcache/example.com/viaold@v1.0.0/go.mod --
+module example.com/viaold
+
+go 1.22
+
+require (
+	example.com/viaold2 v1.0.0
+)
+-- modcache/example.com/viaold@v1.0.0/p.go --
+package p
+-- modcache/example.com/viaold2@v1.0.0/go.mod --
+module example.com/viaold2
+
+go 1.22
+
+require (
+	example.com/libold v1.1.0
+)
+-- modcache/example.com/viaold2@v1.0.0/p.go --
+package p
+-- modcache/example.com/pruned@v1.0.0/go.mod --
+module example.com/pruned
+
+go 1.22
+
+require (
+	example.com/viapruned v1.0.0
+)
+-- modcache/example.com/pruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/viapruned@v1.0.0/go.mod --
+module example.com/viapruned
+
+go 1.22
+
+require (
+	example.com/libpruned v1.1.0
+)
+-- modcache/example.com/viapruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/unpruned@v1.0.0/go.mod --
+module example.com/unpruned
+
+require (
+	example.com/viaunpruned v1.0.0
+)
+-- modcache/example.com/unpruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/viaunpruned@v1.0.0/go.mod --
+module example.com/viaunpruned
+
+go 1.22
+
+require (
+	example.com/viaunpruned2 v1.0.0
+)
+-- modcache/example.com/viaunpruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/viaunpruned2@v1.0.0/go.mod --
+module example.com/viaunpruned2
+
+go 1.22
+
+require (
+	example.com/libunpruned v1.1.0
+)
+-- modcache/example.com/viaunpruned2@v1.0.0/p.go --
+package p
+-- modcache/example.com/raises@v1.0.0/go.mod --
+module example.com/raises
+
+go 1.22
+
+require (
+	example.com/raised v1.1.0
+	example.com/raisedpruned v1.1.0
+)
+-- modcache/example.com/raises@v1.0.0/p.go --
+package p
+-- modcache/example.com/raised@v1.0.0/go.mod --
+module example.com/raised
+
+go 1.22
+-- modcache/example.com/raised@v1.0.0/p.go --
+package p
+-- modcache/example.com/raised@v1.1.0/go.mod --
+module example.com/raised
+
+go 1.16
+
+require (
+	example.com/viaraised v1.0.0
+)
+-- modcache/example.com/raised@v1.1.0/p.go --
+package p
+-- modcache/example.com/raisedpruned@v1.0.0/go.mod --
+module example.com/raisedpruned
+
+go 1.22
+-- modcache/example.com/raisedpruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/raisedpruned@v1.1.0/go.mod --
+module example.com/raisedpruned
+
+go 1.22
+
+require (
+	example.com/viaraisedpruned v1.0.0
+)
+-- modcache/example.com/raisedpruned@v1.1.0/p.go --
+package p
+-- modcache/example.com/viaraisedpruned@v1.0.0/go.mod --
+module example.com/viaraisedpruned
+
+go 1.22
+
+require (
+	example.com/viapruned v1.0.0
+)
+-- modcache/example.com/viaraisedpruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/viaraised@v1.0.0/go.mod --
+module example.com/viaraised
+
+go 1.22
+
+require (
+	example.com/viaraised2 v1.0.0
+)
+-- modcache/example.com/viaraised@v1.0.0/p.go --
+package p
+-- modcache/example.com/viaraised2@v1.0.0/go.mod --
+module example.com/viaraised2
+
+go 1.22
+
+require (
+	example.com/libraised v1.1.0
+)
+-- modcache/example.com/viaraised2@v1.0.0/p.go --
+package p
+-- modcache/example.com/libold@v1.0.0/go.mod --
+module example.com/libold
+
+go 1.22
+-- modcache/example.com/libold@v1.0.0/p.go --
+package p
+-- modcache/example.com/libold@v1.1.0/go.mod --
+module example.com/libold
+
+go 1.22
+-- modcache/example.com/libold@v1.1.0/p.go --
+package p
+-- modcache/example.com/libpruned@v1.0.0/go.mod --
+module example.com/libpruned
+
+go 1.22
+-- modcache/example.com/libpruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/libpruned@v1.1.0/go.mod --
+module example.com/libpruned
+
+go 1.22
+-- modcache/example.com/libpruned@v1.1.0/p.go --
+package p
+-- modcache/example.com/libraised@v1.0.0/go.mod --
+module example.com/libraised
+
+go 1.22
+-- modcache/example.com/libraised@v1.0.0/p.go --
+package p
+-- modcache/example.com/libraised@v1.1.0/go.mod --
+module example.com/libraised
+
+go 1.22
+-- modcache/example.com/libraised@v1.1.0/p.go --
+package p
+-- modcache/example.com/libunpruned@v1.0.0/go.mod --
+module example.com/libunpruned
+
+go 1.22
+-- modcache/example.com/libunpruned@v1.0.0/p.go --
+package p
+-- modcache/example.com/libunpruned@v1.1.0/go.mod --
+module example.com/libunpruned
+
+go 1.22
+-- modcache/example.com/libunpruned@v1.1.0/p.go --
+package p
