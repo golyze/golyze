@@ -366,6 +366,9 @@ func TestRecordLeftOutOfASparseCheckout(t *testing.T) {
 	git(t, "sparse-checkout", "set", "--cone", "app")
 	refuses(top)
 	wantRun(t, "without the record", 1, "app/a.go:6 govet/unusedresult\n"+top)
+	t.Chdir("app")
+	wantRun(t, "without the record below the top", 1, "a.go:6 govet/unusedresult\n"+fmt.Sprintf(leftOut, "../.golyze/baseline/govet/unusedresult.yaml", "git -C .. sparse-checkout add .golyze"))
+	t.Chdir("..")
 	git(t, "sparse-checkout", "add", ".golyze")
 	const all = "app:B@a.go:govet/unusedresult 1\nlib:A@lib.go:govet/unusedresult 1\n"
 	updates(t, 0, matches, all)

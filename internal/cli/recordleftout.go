@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -58,7 +59,8 @@ func (r *running) writeRecordLeftOut(w io.Writer) {
 	} else {
 		for _, is := range r.res.Issues {
 			if is.Level != config.Shadow.String() && is.Linter != "typecheck" {
-				dirs = append(dirs, is.Place.Dir)
+				// Place can be empty: a run without a record does not need it.
+				dirs = append(dirs, filepath.Dir(is.Written().Filename))
 			}
 		}
 	}

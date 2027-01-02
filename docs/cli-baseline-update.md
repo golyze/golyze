@@ -38,7 +38,7 @@ A finding is in new code when the code before the change did not have it, and th
   next: git add '.golyze/baseline/staticcheck/S1003.yaml'
   ```
 
-  During a `git cherry-pick`, the numbers are those of `HEAD`, since the branch that takes the commit can have a record of its own.
+  During a `git cherry-pick`, the numbers are those of `HEAD`, since the branch that takes the commit can have a record of its own. After `git merge --squash`, commit before you run the command: git does not note which branch was merged, so until then golyze takes out what that branch had recorded.
 
   When the change is the revert of a fix, the entries that it brings back have to be [written by hand](new-findings.md#reverts-of-a-fix), as the output says.
 
