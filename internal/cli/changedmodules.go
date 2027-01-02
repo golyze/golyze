@@ -107,8 +107,8 @@ func changedModules(repo *changed.Repo, diff *changed.Diff, modules []string) []
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(modules), func(m string) bool {
-		name, ok := repo.Rel(filepath.Join(pathname.Real(m), "go.mod"))
-		return !ok || !touched[path.Dir(name)]
+		name, ok := repo.RelDir(m)
+		return !ok || !touched[name]
 	})
 }
 
@@ -132,8 +132,7 @@ func (b *changedBaseline) modulesOf(repo *changed.Repo, names []string, want fun
 func (b *changedBaseline) spelled(repo *changed.Repo, dir string) string {
 	at := dir
 	for _, module := range b.now.ModuleDirs {
-		// Rel resolves the links above a file, not one that is the directory.
-		name, ok := repo.Rel(pathname.Real(module))
+		name, ok := repo.RelDir(module)
 		if !ok {
 			continue
 		}
