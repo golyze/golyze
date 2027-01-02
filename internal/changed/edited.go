@@ -37,7 +37,7 @@ func Unknown(edits map[string]Edit, now, known []report.Issue) []report.Issue {
 		}
 		news = append(news, f)
 	}
-	pair(news, olds, texts)
+	pair(news, olds, texts, nil)
 	var out []report.Issue
 	for i, f := range news {
 		if !f.matched {

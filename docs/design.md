@@ -1393,6 +1393,10 @@ golyze is a set of subcommands, and `golyze run` lints. `run` and `config` have 
 
 - The lines about the change (`weaker:`, `recorded:`, `new suppression:`, code that is brought back) compare with the merge base, and one line says so ([#1219](https://github.com/golyze/golyze/issues/1219)). Otherwise an agent told to undo a weaker configuration would edit files that the branch never touched. The findings are still compared with `REV`, which the user named. With several merge bases the lines stay as they are.
 - Rejected: to leave out each line that the comparison of `REV` with the merge base has too, since a line can sum up many rules and globs; and to only add the line about the missing commits, after lines that blame the branch.
+- A finding in code that only the missing commits added is not the old form of one in the branch's own code. The two are often alike, such as the same unchecked call in two new functions, and a run that mixes them up passes on a new finding. golyze takes code of `REV` for the old form only when the merge base, a commit of the branch or the working tree has it, or when both sides edited the same lines of the merge base. It asks git only when a finding, a declaration or a file could have moved or been renamed.
+  - The commits of the branch count because of squash merges: `REV` can have the first ones as a commit of its own, and the next ones rename or move that code. After a force push, a finding counts as new when an amended commit renamed or moved its code or edited its line, since no commit of the branch has the old code. The same holds for a branch that lacks such a change to code of its own that is on `REV` already.
+  - With several merge bases, golyze cannot tell the two apart, and a new finding can pass for an old one.
+  - Rejected: linting the merge base as well, a third run of every package.
 
 **The copy of the old code**
 

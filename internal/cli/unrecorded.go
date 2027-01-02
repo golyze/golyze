@@ -41,7 +41,7 @@ type nowUnrecorded struct {
 	was  *findings
 	tree treeRun
 	// match is changed.Match for that code.
-	match func(now, before []report.Issue) (added, existing []report.Issue)
+	match func(now, before []report.Issue) (added, existing []report.Issue, err error)
 }
 
 // find returns them by module, given what the change did not add. It compares with what
@@ -81,8 +81,14 @@ func (u *nowUnrecorded) find(existing []report.Issue) ([]*unrecordedLine, error)
 			return !had
 		})
 	}
-	since := u.notIn(existing, shown)
-	_, covered := u.match(existing, hidden)
+	since, err := u.notIn(existing, shown)
+	if err != nil {
+		return nil, err
+	}
+	_, covered, err := u.match(existing, hidden)
+	if err != nil {
+		return nil, err
+	}
 	lost := map[report.Issue]bool{}
 	for _, is := range covered {
 		lost[is] = true
@@ -253,17 +259,20 @@ func reportedWith(found *findings, recorded map[string]baseline.Counts) (shown, 
 
 // notIn returns those of the old findings that were not reported before, as errors where
 // they are errors now: what only warned let golyze run pass.
-func (u *nowUnrecorded) notIn(existing, shown []report.Issue) map[report.Issue]bool {
+func (u *nowUnrecorded) notIn(existing, shown []report.Issue) (map[report.Issue]bool, error) {
 	out := map[report.Issue]bool{}
 	for _, level := range []config.Level{config.Error, config.Warning} {
 		now := slices.DeleteFunc(slices.Clone(existing), func(is report.Issue) bool { return levelOf(is) != level })
 		before := slices.DeleteFunc(slices.Clone(shown), func(is report.Issue) bool { return levelOf(is) < level })
-		since, _ := u.match(now, before)
+		since, _, err := u.match(now, before)
+		if err != nil {
+			return nil, err
+		}
 		for _, is := range since {
 			out[is] = true
 		}
 	}
-	return out
+	return out, nil
 }
 
 func levelOf(is report.Issue) config.Level {

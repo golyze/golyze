@@ -17,6 +17,8 @@ type Diff struct {
 	files map[string]*fileDiff // by the name in the working tree
 	gone  map[string]bool      // names at the reference that the change removed
 	moves *moves               // see Repo.movesTo
+	// apart is nil when the change is known to have all commits of the reference.
+	apart *divergence
 }
 
 type fileDiff struct {
@@ -71,6 +73,37 @@ func (d *Diff) OldLine(file string, line int) int {
 		shift += h.oldN - h.newN
 	}
 	return line + shift
+}
+
+// replaced returns the lines of the reference that the change replaced with others, of
+// which line is one: their file, the first, and the one after the last.
+func (d *Diff) replaced(file string, line int) (old string, from, to int) {
+	f := d.files[file]
+	if f == nil {
+		return file, line, line + 1
+	}
+	shift := 0
+	for _, h := range f.hunks {
+		if line < h.newStart {
+			break
+		}
+		if line < h.newStart+h.newN {
+			from := h.newStart + shift
+			return f.old, from, from + h.oldN
+		}
+		shift += h.oldN - h.newN
+	}
+	return f.old, line + shift, line + shift + 1
+}
+
+// Fork returns where the change started and what it did from there on, when it lacks
+// commits of the reference. Otherwise it returns nil, and also when golyze cannot tell where
+// that was.
+func (d *Diff) Fork() (*Fork, *Diff, error) {
+	if !d.apart.sides() {
+		return nil, nil, d.apart.failed()
+	}
+	return d.apart.fork, d.apart.own, nil
 }
 
 // parseDiff reads what git diff --raw --patch -z prints: the changed files,

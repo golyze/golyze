@@ -153,6 +153,9 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 		e.names.add(strings.TrimSuffix(was, "_test"), strings.TrimSuffix(units[0].pkg, "_test"))
 	}
 	e.pair(olds, news)
+	if err := diff.apart.failed(); err != nil {
+		return nil, err
+	}
 	for name, f := range diff.files {
 		if f.old == "" || f.old == name {
 			continue
@@ -300,7 +303,7 @@ func (e *Edits) pair(olds, news []*unit) {
 		is[p.was], is[p.now] = true, true
 	}
 	isPaired := func(u *unit) bool { return is[u] }
-	renamed = append(renamed, alike(slices.DeleteFunc(gone, isPaired), slices.DeleteFunc(added, isPaired))...)
+	renamed = append(renamed, alike(slices.DeleteFunc(gone, isPaired), slices.DeleteFunc(added, isPaired), e.diff.apart.became)...)
 	for _, p := range renamed {
 		e.names.join(p.was, p.now)
 		e.was[p.now.old] = p.was.at
@@ -350,8 +353,8 @@ func otherReceiver(gone, added []*unit) []renaming {
 }
 
 // alike pairs the declarations that are gone with new ones that have the same text
-// apart from the name, or most of its lines.
-func alike(gone, added []*unit) []renaming {
+// apart from the name, or most of its lines, when one can have become the other.
+func alike(gone, added []*unit, became func(was, now *unit) bool) []renaming {
 	// Lines without a word, such as a brace, are in all of them.
 	linesOf := func(u *unit) []string {
 		var out []string
@@ -437,7 +440,7 @@ func alike(gone, added []*unit) []renaming {
 				a, b = mask(a, owns[i]), mask(b, own)
 			}
 			n := shared(a, b)
-			if most := max(len(masked), len(texts[i])); n*2 > most && was.span.Group == now.span.Group {
+			if most := max(len(masked), len(texts[i])); n*2 > most && was.span.Group == now.span.Group && became(was, now) {
 				m := match{renaming{was, now}, n * 1000 / most, 0}
 				if was.at.dir == now.old.dir {
 					m.close = 1

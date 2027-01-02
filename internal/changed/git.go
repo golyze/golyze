@@ -380,8 +380,19 @@ func (r *Repo) hasOther(remote string) bool {
 var goFiles = []string{"*.go", "*go.mod", "*.s"}
 
 // Diff compares the Go and assembly files and the go.mod of the working tree
-// with ref, uncommitted and untracked files included.
+// with ref, uncommitted and untracked files included. A file that only commits of ref
+// added, which the change lacks, is not taken for the old name of a similar one.
 func (r *Repo) Diff(ref Reference) (*Diff, error) {
+	d, err := r.diffTree(ref)
+	if err != nil {
+		return nil, err
+	}
+	d.apart = &divergence{repo: r, ref: ref}
+	return d, d.apart.forget(d)
+}
+
+// diffTree is Diff with every rename that git finds.
+func (r *Repo) diffTree(ref Reference) (*Diff, error) {
 	untracked, err := r.git(call{}, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, goFiles...)...)
 	if err != nil {
 		return nil, err
@@ -404,8 +415,14 @@ func (r *Repo) Diff(ref Reference) (*Diff, error) {
 			return nil, err
 		}
 	}
-	out, err := r.git(c, append([]string{"diff", "--raw", "--patch", "-z", "--find-renames", "--unified=0", "--inter-hunk-context=0",
-		"--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--no-relative", "--ignore-submodules=all", ref.Commit, "--"}, goFiles...)...)
+	return r.diff(c, ref.Commit)
+}
+
+// diff compares a commit with the working tree, or with another commit.
+func (r *Repo) diff(c call, commits ...string) (*Diff, error) {
+	args := slices.Concat([]string{"diff", "--raw", "--patch", "-z", "--find-renames", "--unified=0", "--inter-hunk-context=0",
+		"--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--no-relative", "--ignore-submodules=all"}, commits, []string{"--"}, goFiles)
+	out, err := r.git(c, args...)
 	if err != nil {
 		return nil, err
 	}
