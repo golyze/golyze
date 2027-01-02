@@ -571,46 +571,62 @@ func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, err
 	}, nil
 }
 
-// committedIn is committed for the commits up to head: the entry of a finding got a
-// higher number in them, and its code is as it was in the last one that changed the
-// record of its rule. When its declaration was renamed or moved since then, that is the
-// entry from before. It takes one from the number for each finding.
+// committedIn is committed for the commits up to head: they left the entry of a finding
+// with a number that neither the code before the change nor the old findings of the entry
+// account for, and the code is as it was in the last of them that changed the record of
+// the rule. When its declaration was renamed or moved since then, that is the entry from
+// before. It takes one from the number for each finding.
 func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) bool {
-	repo, ref := u.change.repo, u.change.reference
-	own := sync.OnceValue(func() baseline.Counts {
-		before, record := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn(head, u.dir)
-		if before == nil {
-			return nil
-		}
-		for e := range record {
-			if record[e] -= before[e]; record[e] <= 0 {
-				delete(record, e)
+	type numbers struct {
+		before, record, old, taken baseline.Counts
+		raised                     map[string]bool // the rules with a higher number
+	}
+	all := sync.OnceValue(func() numbers {
+		n := numbers{before: u.change.edits.RecordBefore(u.dir), record: u.change.edits.RecordIn(head, u.dir), old: u.oldFindings(), taken: baseline.Counts{}, raised: map[string]bool{}}
+		for e := range n.record {
+			if n.before != nil && n.record[e] > n.before[e] {
+				n.raised[e.Rule] = true
 			}
 		}
-		return record
+		return n
 	})
 	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
 	return func(e baseline.Entry, is report.Issue) bool {
-		if own().Totals()[e.Rule] == 0 {
+		n := all()
+		if !n.raised[e.Rule] {
 			return false
 		}
 		edits, ok := since[e.Rule]
 		if !ok {
-			edits = repo.EditsSinceLast(ref, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			edits = u.change.repo.EditsSinceLast(u.change.reference, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {
 			return false
 		}
-		if was, ok := edits.MovedFrom(u.dir, e); ok && own()[e] == 0 {
-			e = was
+		in := e
+		if was, ok := edits.MovedFrom(u.dir, e); ok && n.record[e] <= n.before[e] {
+			in = was
 		}
-		if own()[e] == 0 {
+		// An update records the old findings of an entry also when it refuses a new one
+		// beside them, as of a rule that the change turned on. Without them, the higher
+		// number would be taken for that of the refused one.
+		if n.record[in]-max(n.before[in], n.old[e])-n.taken[in] <= 0 {
 			return false
 		}
-		own()[e]--
+		n.taken[in]++
 		return true
 	}
+}
+
+// oldFindings counts, by entry, the findings in the code that the change did not write.
+func (u *moduleUpdate) oldFindings() baseline.Counts {
+	wrote := (&engine.Result{Kept: engine.Kept{Issues: u.change.wrote, ModuleDirs: u.now.ModuleDirs}}).Entries()[u.dir]
+	old := baseline.Counts{}
+	for e, n := range u.now.Entries()[u.dir] {
+		old[e] = n - wrote[e]
+	}
+	return old
 }
 
 // leftOut returns the files that git tracks and the working tree does not have, as in
