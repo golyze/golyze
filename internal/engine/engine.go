@@ -146,6 +146,11 @@ type Options struct {
 	// does: for the code before a change, which is compared with a run that has
 	// them. It also has Result.ImportsUntyped set.
 	KeepAtImports bool
+	// CopyBelow is the directory that the run has a copy of the file system's root in, if it
+	// is in a copy of a repository.
+	CopyBelow string
+	// checkout is where the run is, if it shares cache entries with others.
+	checkout checkout
 	// read reads a file of the run by the path it has there or, as the output
 	// of cgo names it, outside: with Edited applied.
 	read func(string) ([]byte, error)

@@ -131,6 +131,8 @@ Install a golyze built with that Go, or build golyze with it. When the go comman
 
 Results are kept in `golyze` under the user cache directory (`~/Library/Caches` on macOS, `~/.cache` on Linux). Set `GOLYZE_CACHE` to move it, for example to a directory your CI saves between runs. A relative path starts at the current directory. It can be inside the module: the go command and golyze take nothing in it for a package. Saving the cache helps the most with rules written in Go: the binary that golyze builds with them is kept there too, also with `--no-cache`.
 
+Checkouts of a repository on the same machine, such as one `git worktree` for each task, share the results of packages that are the same in both. So the first run in a new one takes little longer than a run after an edit. With [rules in Go](custom-rules.md#analyzers), and for packages that use cgo, each checkout has results of its own.
+
 golyze goes by size and modification time to tell whether a file or a directory changed. When CI sets the times to a constant and restores the cache, a run can miss an edit that keeps the size of a file and, when the times of directories are set too, a new file. Run `golyze run --no-cache` there, or leave the times as the checkout sets them: golyze then reads the files again, and still takes the results of unchanged code from the cache.
 
 golyze checks a package that uses cgo again when a header that the C compiler read for it changes or is gone, also one outside the package directory. Some changes can go unnoticed:

@@ -117,11 +117,13 @@ func (c *computation) lookUp() {
 		lookups.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			src, ok := sourceHash(p, c.g, c.ft, c.goModInKey)
+			src, ok := sourceHash(p, c.g, c.ft, c.goModInKey, c.o.checkout)
 			k := pkgKey(p, cfgKey, c.build, src, c.roots[p], shipped)
 			var e *cachedPackage
 			if ok {
-				e = c.stored(p, k)
+				if e = c.stored(p, k); e == nil && c.o.checkout.dir != "" {
+					e = c.stored(p, c.o.checkout.key(k, true))
+				}
 			}
 			mu.Lock()
 			st.key, st.entry = k, e
@@ -146,6 +148,7 @@ func (c *computation) stored(p *load.Package, k cache.Key) *cachedPackage {
 	case e.outcome.Standing == incomplete && c.roots[p] && !c.ed.none():
 		return nil
 	}
+	e.moveTo(c.o.checkout.dir)
 	return e
 }
 
@@ -307,23 +310,41 @@ func (c *computation) bringBack(p *load.Package) bool {
 	if st.entry == nil {
 		return false
 	}
-	now := replacedKey(st.key, depRefs(p, c.state))
-	e, last := c.stored(p, now), st.entry
-	if e == nil {
-		return false
-	}
-	st.entry, st.rewrite = e, false
-	if !c.holds(p) {
+	deps, last := depRefs(p, c.state), st.entry
+	holds := func(e *cachedPackage) bool {
+		if e == nil {
+			return false
+		}
+		st.entry, st.rewrite = e, false
+		if c.holds(p) {
+			return true
+		}
 		st.entry = last
 		return false
 	}
-	c.writes.Go(func() {
-		c.writeSem <- struct{}{}
-		defer func() { <-c.writeSem }()
-		_ = c.store.Move(cache.Package, st.key, replacedKey(st.key, last.Deps))
-		_ = c.store.Move(cache.Package, now, st.key)
-	})
-	return true
+	for _, own := range []bool{false, true} {
+		if own && c.o.checkout.dir == "" {
+			break
+		}
+		key := c.o.checkout.key(st.key, own)
+		if own != last.Own && holds(c.stored(p, key)) {
+			return true
+		}
+		now := replacedKey(key, deps)
+		if !holds(c.stored(p, now)) {
+			continue
+		}
+		c.writes.Go(func() {
+			c.writeSem <- struct{}{}
+			defer func() { <-c.writeSem }()
+			if own == last.Own {
+				_ = c.store.Move(cache.Package, key, replacedKey(key, last.Deps))
+			}
+			_ = c.store.Move(cache.Package, now, key)
+		})
+		return true
+	}
+	return false
 }
 
 // whyMissed says why the entry of a package is not used.
@@ -574,7 +595,7 @@ func (c *computation) settle(p *load.Package, f finished, out outcome) {
 	if !c.keeps(p, f, out) {
 		return
 	}
-	e := pkgEntry{Deps: depRefs(p, c.state), Surface: st.surface, Facts: st.facts, Headers: p.Built().Headers}
+	e := pkgEntry{Deps: depRefs(p, c.state), Surface: st.surface, Facts: st.facts, Headers: p.Built().Headers, Checkout: c.o.checkout.dir, Own: c.o.checkout.dir != "" && namesAbsolute(f.Unit.Files)}
 	var read bool
 	if e.Bodies, read = c.cut.bodies(f.Asked); !read {
 		return
@@ -639,7 +660,9 @@ func (c *computation) write(p *load.Package, key cache.Key, e pkgEntry, out outc
 		}
 		// Last, since what goes into the entry is read up to here.
 		if !c.ft.changedFor(p, c.g, c.goModInKey) {
-			if last != nil && !slices.Equal(last.Deps, e.Deps) {
+			e.Own = e.Own || !e.shareable(out)
+			key := c.o.checkout.key(key, e.Own)
+			if last != nil && last.Own == e.Own && !slices.Equal(last.Deps, e.Deps) {
 				_ = c.store.Move(cache.Package, key, replacedKey(key, last.Deps))
 			}
 			writeEntry(c.store, key, e, out)

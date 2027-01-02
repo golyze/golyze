@@ -171,7 +171,7 @@ func TestSourceHash(t *testing.T) {
 	g := &load.Graph{GoEnv: map[string]string{}}
 	key := func(f *files) cache.Key {
 		t.Helper()
-		k, ok := sourceHash(p, g, f, true)
+		k, ok := sourceHash(p, g, f, true, checkout{})
 		if !ok {
 			t.Fatal("sourceHash failed")
 		}
@@ -212,7 +212,7 @@ func TestSourceHash(t *testing.T) {
 	// Without checks that read go.mod, only the module's identity and go
 	// version count.
 	bare := func() cache.Key {
-		k, _ := sourceHash(p, g, newFiles(nil), false)
+		k, _ := sourceHash(p, g, newFiles(nil), false, checkout{})
 		return k
 	}
 	b0 := bare()
@@ -240,7 +240,7 @@ func TestSourceHash(t *testing.T) {
 	keys := make([]cache.Key, 8)
 	var wg sync.WaitGroup
 	for i := range keys {
-		wg.Go(func() { keys[i], _ = sourceHash(p, g, f, true) })
+		wg.Go(func() { keys[i], _ = sourceHash(p, g, f, true, checkout{}) })
 	}
 	wg.Wait()
 	for i, k := range keys {

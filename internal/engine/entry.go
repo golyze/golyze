@@ -45,7 +45,7 @@ func (e *pkgEntry) encode() ([]byte, error) {
 	}
 	var b []byte
 	blob := func(d []byte) { b = append(binary.AppendUvarint(b, uint64(len(d))), d...) }
-	b = append(b, byte(o.Standing))
+	b = append(b, byte(o.Standing), byte(boolInt(e.Own)))
 	for _, k := range []cache.Key{e.Surface.API, e.Surface.FactsBeyond, e.Facts.Digest, e.Config} {
 		b = append(b, k[:]...)
 	}
@@ -55,7 +55,7 @@ func (e *pkgEntry) encode() ([]byte, error) {
 		b = binary.AppendUvarint(b, uint64(len(d.ID)))
 		b = append(append(b, d.API[:]...), d.FactsDigest[:]...)
 	}
-	for _, d := range [][]byte{e.Surface.Beyond, e.Facts.Encoded, e.Facts.ByObject, e.Refs, e.Bodies.encode(), e.Outcome.Fixes, issues, rest.Bytes()} {
+	for _, d := range [][]byte{e.Surface.Beyond, e.Facts.Encoded, e.Facts.ByObject, e.Refs, e.Bodies.encode(), e.Outcome.Fixes, issues, []byte(e.Checkout), rest.Bytes()} {
 		blob(d)
 	}
 	return b, nil
@@ -91,8 +91,8 @@ func (e *pkgEntry) decode(b []byte) error {
 		return nil
 	}
 	o := &e.Outcome.Outcome
-	if s := take(1); !bad {
-		o.Standing = standing(s[0])
+	if s := take(2); !bad {
+		o.Standing, e.Own = standing(s[0]), s[1] != 0
 	}
 	for _, k := range []*cache.Key{&e.Surface.API, &e.Surface.FactsBeyond, &e.Facts.Digest, &e.Config} {
 		copy(k[:], take(32))
@@ -118,7 +118,9 @@ func (e *pkgEntry) decode(b []byte) error {
 	e.Surface.Beyond, e.Facts.Encoded, e.Facts.ByObject, e.Refs = blob(), blob(), blob(), blob()
 	bad = !e.Bodies.decode(blob()) || bad
 	e.Outcome.Fixes = blob()
-	issues, rest := blob(), blob()
+	issues := blob()
+	e.Checkout = string(blob())
+	rest := blob()
 	if bad || len(b) > 0 || len(ids) > 0 {
 		return errEntry
 	}

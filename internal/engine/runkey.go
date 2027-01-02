@@ -160,10 +160,18 @@ func runKey(o Options, t *targets) cache.Key {
 	return h.Sum()
 }
 
-func buildKey(g *load.Graph, tags []string) cache.Key {
+func buildKey(g *load.Graph, tags []string, at checkout) cache.Key {
 	h := cache.NewHasher("build").String(g.Toolchain)
 	for _, k := range slices.Sorted(maps.Keys(g.GoEnv)) {
-		h.String(k).String(g.GoEnv[k])
+		v := at.name(g.GoEnv[k])
+		// The run on the code before a change sets these, and no finding depends on them.
+		switch {
+		case k == "GOWORK" && v == "off":
+			v = ""
+		case k == "GOFLAGS":
+			v = strings.TrimSpace(strings.TrimSuffix(v, "-buildvcs=false"))
+		}
+		h.String(k).String(v)
 	}
 	for _, t := range tags {
 		h.String(t)
