@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -233,8 +234,9 @@ func realTexts(docs ...map[string]document) map[string][]byte {
 }
 
 // unsaved returns the text of the open files of other modules that the module in
-// root depends on, by the paths that a check in root has for them.
-func unsaved(root string, trusted []string, docs, others map[string]document) (edited map[string][]byte, read map[string]document) {
+// root depends on, by the paths that a check has for them. It adds their modules to
+// named.
+func unsaved(root string, trusted []string, docs, others map[string]document, named map[string]string) (edited map[string][]byte, read map[string]document) {
 	edited, read = map[string][]byte{}, map[string]document{}
 	var deps map[string]bool
 	for path, doc := range others {
@@ -249,51 +251,62 @@ func unsaved(root string, trusted []string, docs, others map[string]document) (e
 		if deps == nil {
 			deps = dependencies(root, realTexts(others, docs), map[string][]string{})
 		}
-		if to := moved(path, dir, real); deps[real] && below(real, filepath.Dir(to)) {
-			edited[to], read[path] = doc.text, doc
+		if !deps[real] {
+			continue
+		}
+		at := checkedAs(real)
+		if to := moved(path, dir, at); below(at, filepath.Dir(to)) {
+			edited[to], read[path], named[at] = doc.text, doc, dir
 		}
 	}
 	return edited, read
 }
 
-// allowed returns an error when the module in dir is no longer the one in real,
-// or a link leads to a file of edited, which then can lie elsewhere.
-func allowed(trusted []string, dir, real string, edited map[string][]byte) error {
-	if now, ok := trusts(trusted, dir); !ok || now != real {
-		return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", dir)
+// allowed returns an error when the client's name of the module that is checked in
+// dir leads elsewhere now, or a link leads to a file of edited, which then can lie
+// elsewhere. named has the client's names of modules by checkedAs, because trusted
+// goes by those.
+func allowed(trusted []string, dir string, named map[string]string, edited map[string][]byte) error {
+	leads := func(root string) bool {
+		now, ok := trusts(trusted, cmp.Or(named[root], root))
+		return ok && checkedAs(now) == root
+	}
+	if !leads(dir) {
+		return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", named[dir])
 	}
 	for _, path := range slices.Sorted(maps.Keys(edited)) {
-		root := load.ModuleRoot(filepath.Dir(path))
-		if now, ok := trusts(trusted, root); !ok || now != root || !below(root, filepath.Dir(path)) {
+		if root := load.ModuleRoot(filepath.Dir(path)); !leads(root) || !below(root, filepath.Dir(path)) {
 			return fmt.Errorf("%s changed while golyze ran, and leads elsewhere", filepath.Dir(path))
 		}
 	}
 	return nil
 }
 
-// prepare fills in what a golyze that runs in a module gets: the directory
-// without symbolic links and the unsaved text. It returns why none may run there,
-// if so, what it reads of other modules, and the files below a link, which it
-// does not check.
+// prepare fills in what a golyze that runs in a module gets: the directory and the
+// unsaved text, by the names of checkedAs. It returns why none may run there, if
+// so, what it reads of other modules, and the files below a link, which it does
+// not check.
 func (r *Request) prepare(trusted []string, docs, others map[string]document) (unchecked string, read map[string]document, linked []string) {
 	dir := r.Dir
 	// A link can lead elsewhere since the last check.
 	real, ok := trusts(trusted, dir)
-	r.Dir = real
 	switch {
 	case !load.IsModuleRoot(dir):
 		return "it has no go.mod any more", nil, nil
 	case !ok:
 		return "it is in none of the trusted directories any more", nil, nil
-	case !configured(r.Dir):
+	case !configured(real):
 		return "no Go file has a .golyze.yaml in its directory or above", nil, nil
 	}
-	r.Allowed = func(edited map[string][]byte) error { return allowed(trusted, dir, real, edited) }
-	r.Edited, read = unsaved(real, trusted, docs, others)
+	at := checkedAs(real)
+	r.Dir = at
+	named := map[string]string{at: dir}
+	r.Allowed = func(edited map[string][]byte) error { return allowed(trusted, at, named, edited) }
+	r.Edited, read = unsaved(real, trusted, docs, others, named)
 	for path, doc := range docs {
-		switch to := moved(path, dir, real); {
+		switch to := moved(path, dir, at); {
 		case onDisk(path, doc.text):
-		case !below(real, filepath.Dir(to)):
+		case !below(at, filepath.Dir(to)):
 			linked = append(linked, path)
 		default:
 			r.Edited[to] = doc.text

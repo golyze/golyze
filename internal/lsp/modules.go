@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/lettercase"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
@@ -58,6 +59,13 @@ func trusts(trusted []string, dir string) (string, bool) {
 	return "", false
 }
 
+// checkedAs returns the name that a check has for a directory that trusts returned:
+// every golyze names its directory, and so its findings, as the disk does, where
+// the client can have another letter case or Unicode form. moved leads there and
+// back. The server itself compares directories by what trusts returns, since this
+// lists each directory above: too slow for each edit and each event.
+func checkedAs(real string) string { return lettercase.OnDisk(real) }
+
 // below reports whether no symbolic link leads to dir from root, which has none.
 // The go command skips linked directories, but not one that has unsaved text: it
 // would list the package there, with a .golyze.yaml and rules that can lie
@@ -76,9 +84,9 @@ func below(root, dir string) bool {
 
 // spelled returns path with the names below its module as the disk has them:
 // where case or the Unicode form does not count, an editor can open a file by
-// other ones, which no package of the build has. Those of the module's directory and above stay, as
-// go reports the files by them as they are given, and trusted is compared with
-// them.
+// other ones, which no package of the build has. Those of the module's directory and
+// above stay, since trusted is compared with them, and checkedAs turns them into
+// those of the disk.
 func spelled(path string) string {
 	root := load.ModuleRoot(filepath.Dir(path))
 	rel, err := filepath.Rel(root, path)
