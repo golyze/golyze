@@ -277,9 +277,10 @@ What golyze reports as a `golyze/typecheck` finding depends on the reason:
   - what is wrong with the package as a whole, at a package clause: C, C++, Objective-C or Fortran files without a file that imports `"C"`, two file names that differ only in letter case, or the name of a file or directory that starts with a character such as `+`.
 
   When the package that go refuses is not in the targets, for example in a module that `replace` takes from a directory, the finding is at each import in a target that leads to it, and names the package. A target that golyze reports says it itself, as with a syntax error.
-- **Only the compiler or `go test` refuses it,** in a target. golyze then still analyzes the package:
+- **Only `go build` or `go test` refuses it,** in a target. golyze then still analyzes the package:
   - a `//go:embed` directive without the import of `embed`, or on something that it cannot fill, such as a `string` when the patterns name several files;
   - a wrong `//go:linkname` directive;
+  - a `//go:debug` line that has no `key=value`, comes twice, or names a setting that the installed Go does not have, or not any more with this value;
   - a function without a body in a package with only Go files;
   - a test, benchmark, fuzz test or `TestMain` with a wrong signature, or a second `TestMain` in the external test package.
 

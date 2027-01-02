@@ -135,6 +135,9 @@ type Options struct {
 	Procs int
 	// ReadFile reads source; nil reads from disk.
 	ReadFile func(string) ([]byte, error)
+	// GoRoot and Toolchain are of the Go installation that builds the code. Without
+	// them, a //go:debug line with a setting that Go does not have is not reported.
+	GoRoot, Toolchain string
 	// Preparse, when set, holds files parsed for ModeFull units before
 	// go list answered.
 	Preparse *Preparse
@@ -424,7 +427,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	u.addGoReasons(o.Fset)
 	u.addStrayTest(o)
-	u.addCompilerReasons(o.Fset)
+	u.addCompilerReasons(o)
 	u.placeCgoErrors(o.Fset)
 	u.addBrokenImports(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {
