@@ -103,7 +103,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			return baseline.Load(module)
 		}
 		if err := u.lint(o, since, named); err != nil {
-			return fail(err)
+			return fail(inBuildOfTargets(err, o, []string{"baseline", "update"}, inv.flags, inv.args))
 		}
 		writeMisnamed(inv.stderr, lookup, packageDirs(u.now), relativeTo(dir))
 		if err := u.writeUnmatched(relativeTo(dir)); err != nil {
