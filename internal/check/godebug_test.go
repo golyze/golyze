@@ -51,3 +51,33 @@ func TestReadGoDebugs(t *testing.T) {
 		}
 	}
 }
+
+// The go command says the same about each of these lines.
+func TestWrongGoDebug(t *testing.T) {
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{GoRoot: strings.TrimSpace(string(goroot)), Toolchain: "go1.27.4"}
+	for _, tt := range []struct{ key, value, want string }{
+		{"panicnil", "1", ""},
+		{"panic nil", "1", "key contains space"},
+		{"panicnil\tx", "1", "key contains space"},
+		{"panicnil", "1 // why", "value contains space"},
+		{"panicnil", "1\t2", "value contains space"},
+		{"panic,nil", "1", "key contains comma"},
+		{"panicnil", "1,2", "value contains comma"},
+		{"default", "1.21", "value for default= must be goVERSION"},
+		{"default", "gox", "value for default= must be goVERSION"},
+		{"default", "go1.21", ""},
+		{"default", "go1.27.4", ""},
+		{"default", "go1.28", "default=go1.28 too new (toolchain is go1.27.4)"},
+		{"", "1", `unknown //go:debug setting ""`},
+		{"gotypesalias", "1", ""},
+		{"gotypesalias", "0", `removed GODEBUG "gotypesalias" set to old value "0" (https://go.dev/doc/godebug#go-127)`},
+	} {
+		if got := wrongGoDebug(o, tt.key, tt.value); got != tt.want {
+			t.Errorf("//go:debug %s=%s: %q, want %q", tt.key, tt.value, got, tt.want)
+		}
+	}
+}

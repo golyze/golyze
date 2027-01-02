@@ -27,3 +27,21 @@ func TestModuleRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkFile(t *testing.T) {
+	root := t.TempDir()
+	work, other := filepath.Join(root, "go.work"), filepath.Join(root, "other.work")
+	dir := filepath.Join(root, "m", "a")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(work, []byte("go 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[string]string{"": work, "auto": work, "off": "", other: other} {
+		t.Setenv("GOWORK", value)
+		if got := WorkFile(dir); got != want {
+			t.Errorf("WorkFile with GOWORK=%s = %q, want %q", value, got, want)
+		}
+	}
+}

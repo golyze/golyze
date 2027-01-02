@@ -67,7 +67,7 @@ Each sample records wall time, CPU time (user and system, including the `go list
 | `dev-cold` | warm | empty | none |
 | `warm` | warm | warm | none |
 | `edit-append` | warm | warm | a comment appended to the most-imported own file |
-| `edit-shift` | warm | warm | a line inserted mid-file in that file, shifting later declarations |
+| `edit-shift` | warm | warm | a comment inserted mid-file in that file, above a declaration and its doc comment, shifting later declarations |
 | `edit-api` | warm | warm | a documented exported function appended to that file: the package's API changes, so its importers are checked again (no Goals bound) |
 | `published-dev-cold`, `published-warm`, `published-edit-append`, `published-edit-shift`, `published-edit-api` | warm | as without `published-` | as without `published-`, with [published analyzers](#published-analyzers) as Go rules |
 

@@ -608,7 +608,17 @@ func differentBuilds(a, b *config.Config) error {
 		}
 		return fmt.Sprintf("%s %s", cmp.Or(c.Path, "the default configuration, of the files without a "+config.FileName+","), tags)
 	}
-	return &ConfigError{fmt.Errorf("one run cannot have different builds, but %s and %s: run golyze on the files of each separately, or give both the same tags", name(a), name(b))}
+	return &ConfigError{&DifferentBuildsError{fmt.Sprintf("one run cannot have different builds, but %s and %s", name(a), name(b))}}
+}
+
+// DifferentBuildsError is that of a run over configurations with different build tags. A
+// command that lints more than its targets has other advice than Error.
+type DifferentBuildsError struct {
+	Differ string // what differs, without what to do
+}
+
+func (e *DifferentBuildsError) Error() string {
+	return e.Differ + ": run golyze on the files of each separately, or give both the same tags"
 }
 
 // patternDirs is load.PatternDirs for all package patterns, also those that name
