@@ -83,6 +83,8 @@ type pkgState struct {
 	// broken: computed, and failed to parse or check, or imports such a
 	// package.
 	broken bool
+	// wrong: computed, and passes this type error to its importers, which report it.
+	wrong string
 	// unparsed: computed, and did not parse (see importersOfUnparsed).
 	unparsed bool
 	// types are those of a computed package when an importer may compare

@@ -100,7 +100,7 @@ func (e *execution) keepTypes() {
 		n := e.nodes[p]
 		u := n.unit
 		if !n.hasGiven || n.known || !n.pruned || n.skipped || u.Types == nil || !e.mayBeStored(n) ||
-			len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0 || u.DepErrors {
+			len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0 || u.DepErrors || u.ImportsTypeError() {
 			continue
 		}
 		wg.Go(func() {

@@ -586,6 +586,11 @@ func (c *computation) keeps(p *load.Package, f finished, out outcome) bool {
 	if c.cannot.err() != nil || c.store == nil || c.placed[p] || !f.Clean || len(st.unshown) > 0 || f.Unit.Types == nil || unparsed || st.key == (cache.Key{}) {
 		return false
 	}
+	// Whether a package outside the lint passes a type error on depends on the
+	// targets, except for one in the module cache, which is never a target.
+	if _, fixed := c.cut.frozen.key(p); !fixed && !c.roots[p] && (len(f.Unit.TypeErrors) > 0 || f.Unit.ImportsTypeError()) {
+		return false
+	}
 	// What cgo needs can appear where no key looks, such as a header
 	// that a system package installs.
 	if c.g.LacksCgo(p) || p.Built().HeadersUnknown {
