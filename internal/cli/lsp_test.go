@@ -1326,3 +1326,34 @@ func TestLSPByteOrderMark(t *testing.T) {
 		})
 	}
 }
+
+// git stash and git stash pop write a file and put it back. An editor can report both
+// writes as one, when a check has read what was there in between.
+func TestLSPFilePutBackAfterACheck(t *testing.T) {
+	const saved, stashed = "package a\n\nfunc Same(b bool) bool { return b }\n", "package a\n\nfunc Same(b bool) bool { return b == true }\n"
+	module(t, map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n",
+		".golyze.yaml": "rules:\n  staticcheck/S1002: warning\n",
+		"a.go":         "package a\n",
+		"b.go":         "package a\n",
+	})
+	dir := workingDir(t)
+	a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	e := startEditor(t, "", false, dir)
+	e.saves(a, saved)
+	e.settle()
+	e.notify("textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": uri(a)}})
+	put(t, map[string]string{a: stashed})
+	e.saves(b, "package a\n\nvar X = 1\n")
+	e.settle()
+	if got := e.files[a]; len(got) != 1 {
+		t.Errorf("the check after the stash shows %v, want one finding", got)
+	}
+
+	put(t, map[string]string{a: saved})
+	e.sees(a)
+	e.settle()
+	if got := e.files[a]; len(got) != 0 {
+		t.Errorf("after the file was put back, the editor shows %v", got)
+	}
+}
