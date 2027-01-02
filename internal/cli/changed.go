@@ -186,7 +186,7 @@ func (c *comparison) writeUnchanged(w io.Writer) {
 
 // writeText writes what follows the added findings in the text format, before
 // the outcome.
-func (c *comparison) writeText(w io.Writer, rel func(string) string) {
+func (c *comparison) writeText(w io.Writer, rel func(string) string, by ranWith) {
 	name := func(path string) string { return escape.Text(rel(path)) }
 	for _, l := range c.weaker {
 		fmt.Fprintf(w, "weaker: %s:%d: %s\n", name(l.Pos.Filename), l.Pos.Line, l.Text)
@@ -211,7 +211,7 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, d := range c.notCompared {
 		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
 	}
-	writeIgnoredFiles(w, c.ignored, rel)
+	writeIgnoredFiles(w, c.ignored, rel, by)
 	for _, r := range c.recorded {
 		fmt.Fprintf(w, "recorded: %s: %d more existing %s\n", escape.Text(r.Rule), r.Count, strings.TrimPrefix(count(r.Count, "finding"), strconv.Itoa(r.Count)+" "))
 	}

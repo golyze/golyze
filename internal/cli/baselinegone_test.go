@@ -286,7 +286,7 @@ func TestRunNamesBaselineUpdateForTheWorkspace(t *testing.T) {
 		"no module at the root": {files, []wanted{
 			{".", "", inAPI, 2},
 			{"server", "", strings.Replace(inAPI, "'api'", "'../api'", 1), 2},
-			{"api", "off", here, 0},
+			{"api", "off", strings.Replace(here, "run: ", "run: GOWORK=off ", 1), 0},
 			{"server", "off", "", 2},
 		}},
 		"a module at the root": {rooted, []wanted{

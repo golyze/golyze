@@ -64,6 +64,8 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			if start, err = baseline.ModuleRoot(dir); err != nil {
 				return fail(err)
 			}
+		} else if _, err := baseline.ModuleRoot(dir); err != nil && len(workspaceModules(dir)) == 0 {
+			return fail(inModulesOf(err, dir, []string{"baseline", "update"}, inv.flags, inv.args))
 		}
 		lookup, err := configs(*cfgPath)
 		if err != nil {
@@ -72,7 +74,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		if code, failed := lintWithGoRules(lookup, engine.FirstDir(start, inv.args), "baseline update", inv.line, inv.stderr); failed {
 			return code
 		}
-		u := &recordUpdate{lookup: lookup, stderr: inv.stderr, dropOff: *dropOff, based: since.rev != "", only: only}
+		u := &recordUpdate{lookup: lookup, config: *cfgPath, stderr: inv.stderr, dropOff: *dropOff, based: since.rev != "", only: only}
 		o := engine.Options{Dir: start, Patterns: packagesOf(start, inv.args), Named: inv.args, Config: lookup.Every(), Configs: lookup, Warn: inv.stderr, CacheDir: cache.DefaultDir(), Fresh: true, Progress: true, Golyzes: &golyzes{stderr: inv.stderr}}
 		if u.targets, err = engine.ResolveTargets(o); err != nil {
 			return fail(err)
@@ -221,6 +223,7 @@ func targetModules(dir string, targets *engine.Targets) []string {
 // recordUpdate finds the numbers that the records of some modules should have.
 type recordUpdate struct {
 	lookup *config.Lookup
+	config string // --config
 	stderr io.Writer
 	// targets are the packages to lint, and named what the user wrote, which can be
 	// single files of them.
@@ -889,7 +892,7 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 		m.writeUntold(w, rel)
 	}
 	u.writeForeign(w)
-	writeIgnoredFiles(w, done.ignored, rel)
+	writeIgnoredFiles(w, done.ignored, rel, newRanWith(dir, u.config, u.now.Tags))
 	written := map[string][]string{}
 	for i, m := range u.modules {
 		written[m.dir] = done.updates[i].Paths()

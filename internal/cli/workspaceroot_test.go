@@ -119,7 +119,7 @@ func TestCommandsAboveTheModulesOfAWorkspace(t *testing.T) {
 
 // go proposes `go mod init` there, which would make a second module beside the one that
 // has the code. Each command that golyze names instead has to work as it is.
-func TestRunAboveAModuleNamesTheCommand(t *testing.T) {
+func TestCommandsAboveAModuleNameTheCommand(t *testing.T) {
 	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
 	files := map[string]string{
 		".golyze.yaml": "rules:\n  govet/printf: error\n", "c.yaml": "rules:\n  govet/printf: warning\n", ".gitignore": "/build/\n", "loose.go": "package loose\n",
@@ -151,6 +151,8 @@ func TestRunAboveAModuleNamesTheCommand(t *testing.T) {
 		{args: "run svc/a/a.go", want: " or above it: run: (cd 'svc' && golyze run ./a/a.go)", out: fail},
 		{args: "run --config c.yaml svc/a", want: " or above it: run: (cd 'svc' && golyze run --config ../c.yaml ./a)", out: fail},
 		{args: "run --new=HEAD svc/b loose.go", want: " or above it: run: (cd 'svc' && golyze run --new=HEAD ./b); in no module: loose.go", out: "0 new since HEAD"},
+		{args: "baseline svc/a", want: " or above it: run: (cd 'svc' && golyze baseline ./a)", out: "no recorded violations"},
+		{args: "baseline update --base=HEAD --config c.yaml svc", want: " or above it: run: (cd 'svc' && golyze baseline update --base=HEAD --config ../c.yaml)", out: "govet/printf: 1 more"},
 		{args: "run", more: map[string]string{"api/go.mod": mod("api"), "api/a.go": "package api\n"}, want: only + "(cd 'api' && golyze run); (cd 'svc' && golyze run)"},
 		{args: "run svc/b api", more: map[string]string{"api/go.mod": mod("api"), "api/a.go": "package api\n"}, want: " or above it: run: (cd 'svc' && golyze run ./b); (cd 'api' && golyze run)"},
 		{args: "run", more: map[string]string{"a/go.mod": mod("a"), "a/a.go": "package a\n", "b/go.mod": mod("b"), "b/a.go": "package b\n", "c/go.mod": mod("c"), "c/a.go": "package c\n"}, want: only + "(cd 'a' && golyze run); (cd 'b' && golyze run); (cd 'c' && golyze run), and the same in the other modules below"},

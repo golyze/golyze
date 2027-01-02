@@ -31,8 +31,9 @@ func namedUpdates(stdout string) []string {
 	return out
 }
 
-// follow runs a command that golyze named, without the settings of the run that named it.
-func follow(t *testing.T, command string) {
+// follow runs a command that golyze named, without the settings of the run that named it,
+// and returns what it prints.
+func follow(t *testing.T, command string) (stdout string) {
 	t.Helper()
 	top, err := os.Getwd()
 	if err != nil {
@@ -43,7 +44,7 @@ func follow(t *testing.T, command string) {
 		defer t.Chdir(top)
 		command = rest
 	}
-	env := map[string]string{"GOOS": "", "GOFLAGS": ""}
+	env := map[string]string{"GOOS": "", "GOFLAGS": "", "GOWORK": ""}
 	words := strings.Fields(strings.ReplaceAll(command, "'", ""))
 	for ; words[0] != "golyze"; words = words[1:] {
 		name, value, _ := strings.Cut(words[0], "=")
@@ -53,9 +54,11 @@ func follow(t *testing.T, command string) {
 		defer t.Setenv(name, os.Getenv(name))
 		t.Setenv(name, value)
 	}
-	if code, stdout, stderr := run(words[1:]...); code > 1 {
+	code, stdout, stderr := run(words[1:]...)
+	if code > 1 {
 		t.Errorf("%s: exit %d\n%s%s", command, code, stdout, stderr)
 	}
+	return stdout
 }
 
 // recordFiles returns the files of all records below the working directory.
@@ -447,6 +450,42 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 			want: []string{"GOOS=windows " + update}, lines: []string{"1 recorded finding is gone; run: "},
 		},
 		{
+			name: "a module that the workspace does not use",
+			setup: func(t *testing.T) {
+				branch(t, map[string]string{
+					"go.work": workspaceOf("./a"), "a/go.mod": "module example.com/a\n\ngo 1.27\n", "a/a.go": "package a\n",
+					".golyze.yaml": assignRule, "tools/go.mod": withGo("1.27"), "tools/m.go": "package m\n" + selfIn("Old") + selfIn("Gone"),
+				})
+				t.Chdir("tools")
+				t.Setenv("GOWORK", "off")
+				recordAll(t)
+				onRemote(t, "main")
+				put(t, map[string]string{"m.go": "package m\n" + selfIn("New")})
+			},
+			args: []string{"--new"}, want: []string{"GOWORK=off " + update},
+			lines: []string{uncovered + "1 finding", "2 recorded findings are gone; run: "},
+		},
+		{
+			name: "GOWORK=off without a workspace",
+			setup: func(t *testing.T) {
+				repository(t, with(map[string]string{"m.go": "package m\n" + selfIn("Gone")}))
+				t.Setenv("GOWORK", "off")
+				recordAll(t)
+				put(t, map[string]string{"m.go": "package m\n"})
+			},
+			want: []string{update}, lines: []string{"1 recorded finding is gone; run: "},
+		},
+		{
+			name: "another go.mod",
+			setup: func(t *testing.T) {
+				repository(t, with(map[string]string{"go.mod": "module example.com/m\n", "alt.mod": withGo("1.27"), "m.go": "package m\n" + selfIn("Gone")}))
+				t.Setenv("GOFLAGS", "-modfile=alt.mod")
+				recordAll(t)
+				put(t, map[string]string{"m.go": "package m\n"})
+			},
+			want: []string{"GOFLAGS=-modfile=alt.mod " + update}, lines: []string{"1 recorded finding is gone; run: "},
+		},
+		{
 			// The command compares with HEAD then, and would record Mine.
 			name: "during a cherry-pick",
 			setup: func(t *testing.T) {
@@ -467,6 +506,7 @@ func TestTheUpdatesThatGolyzeRunNamesEndTheLines(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("GOOS", "")
 			t.Setenv("GOFLAGS", "")
+			t.Setenv("GOWORK", "")
 			tc.setup(t)
 			if slices.Contains(tc.args, "--new=MERGE_BASE") {
 				out, err := exec.Command("git", "merge-base", "origin/release", "HEAD").Output()

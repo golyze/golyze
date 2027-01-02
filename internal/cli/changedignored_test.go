@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -328,6 +329,66 @@ func TestRunChangedIsNotBrokenByItsIgnoredFiles(t *testing.T) {
 				wantSinceHead(t, 0, want)
 			}
 		})
+	}
+}
+
+// Without the settings of the run, the command would check another build, or by other
+// rules, and pass.
+func TestTheCommandForAnIgnoredFileListsItsFindings(t *testing.T) {
+	named := regexp.MustCompile(`: see (.*)|findings: (.*) lists them`)
+	for _, tc := range []struct {
+		name string
+		env  string // GOFLAGS
+		args []string
+		want string // in front of the file
+	}{
+		{name: "a tag", env: "-tags=integration", want: "GOFLAGS=-tags=integration golyze run"},
+		{name: "a configuration", args: []string{"--config", "strict.yaml"}, want: "golyze run --config strict.yaml"},
+		{name: "both", env: "-tags=integration", args: []string{"--config", "strict.yaml"}, want: "GOFLAGS=-tags=integration golyze run --config strict.yaml"},
+	} {
+		for _, files := range []int{1, 5} {
+			t.Run(fmt.Sprintf("%s, %d files", tc.name, files), func(t *testing.T) {
+				t.Setenv("GOFLAGS", "")
+				repository(t, map[string]string{
+					"go.mod": withGo("1.27"), ".gitignore": "local*\n", "m.go": "package m\n",
+					".golyze.yaml": "rules: {modernize/any: " + map[bool]string{true: "off", false: "error"}[tc.args != nil] + "}\n", "strict.yaml": anyRule,
+				})
+				t.Setenv("GOFLAGS", tc.env)
+				for i := range files {
+					text := "package m\n" + anyIn(fmt.Sprintf("F%d", i))
+					if tc.env != "" {
+						text = "//go:build integration\n\n" + text
+					}
+					put(t, map[string]string{fmt.Sprintf("local%d.go", i): text})
+				}
+				for _, command := range []struct {
+					args []string
+					want string
+				}{
+					{append([]string{"run", "--new=HEAD"}, tc.args...), tc.want},
+					{append([]string{"baseline", "update", "--base=HEAD"}, tc.args...), strings.Replace(tc.want, "golyze run", "golyze baseline --findings", 1)},
+				} {
+					code, stdout, stderr := run(command.args...)
+					lines := named.FindAllStringSubmatch(stdout, -1)
+					if code != 0 || len(lines) != min(files, 4) {
+						t.Fatalf("%q: exit %d\n%s%s", command.args, code, stdout, stderr)
+					}
+					for i, l := range lines {
+						want, finds := fmt.Sprintf("%s local%d.go", command.want, i), 1
+						if i == 3 {
+							want, finds = command.want, files
+						}
+						got := l[1] + l[2]
+						if got != want {
+							t.Errorf("%q names %q, want %q", command.args, got, want)
+						}
+						if stdout := follow(t, got); strings.Count(stdout, "(modernize/any)") != finds {
+							t.Errorf("%s: want %d findings\n%s", got, finds, stdout)
+						}
+					}
+				}
+			})
+		}
 	}
 }
 
