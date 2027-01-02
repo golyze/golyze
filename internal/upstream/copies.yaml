@@ -113,6 +113,8 @@ copies:
         change: Tries the patterns on binary expressions only.
       staticcheck/sa6003/sa6003.go:
         change: Requires inspect, for the lists of analysis/code/nodes.go.
+      stylecheck/st1018/st1018.go:
+        change: Offers no fix for a raw string, in which an escape sequence would be text.
     own:
       GOLYZE.md: About the copy.
       analysis/code/nodes.go: The nodes of a package by type, which the checks share.
@@ -260,6 +262,8 @@ copies:
       testdata/s1008/go1.0/IgnoreComment/ignore.go: Test data of S1008 for a `//golyze:ignore` comment.
       testdata/sa4023/go1.18/Generics/generics.go: Test data for SA4023 on calls of unexported generic functions.
       testdata/sa5012/go1.0/Statements/statements.go: Test data for SA5012 on which upstream panics.
+      testdata/st1018/CheckInvisibleCharacters.go: Test data of ST1018 in place of upstream's, with raw strings.
+      testdata/st1018/CheckInvisibleCharacters.go.golden: Its fixes.
       nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
       buildir/needs.go: Leaves out the bodies of the functions that no check of the run needs.
       generated_test.go: Compares the findings with and without other functions in generated files.
