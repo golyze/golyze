@@ -216,7 +216,7 @@ overrides:
       local/rawerror: off
       local/tempdir: off
   # Tools for the work on golyze, which are not part of it.
-  - files: ["internal/cachetest/**", "internal/crashcheck/**", "internal/upstream/**"]
+  - files: ["internal/buildcheck/**", "internal/cachetest/**", "internal/crashcheck/**", "internal/upstream/**"]
     rules:
       local/gocommand: off
       local/lazyregexp: off

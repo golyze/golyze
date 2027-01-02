@@ -73,6 +73,7 @@ jobs:
             :(exclude)*_test.go
             :(exclude,glob)**/testdata/**
             :(exclude)internal/benchpage
+            :(exclude)internal/buildcheck
             :(exclude)internal/cachetest
             :(exclude)internal/crashcheck
             :(exclude)internal/lettercase/lettercasetest

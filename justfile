@@ -203,6 +203,12 @@ spread package *args:
 crash-check:
     go run ./internal/crashcheck
 
+# Compares golyze run with go build and go vet on the inputs of Go's own tests, see
+# internal/buildcheck. CI does not run it: use it after a change of what loads or
+# checks the code.
+build-check *args:
+    go run ./internal/buildcheck {{ args }}
+
 # Looks for files that decide what golyze reports and that its cache does not
 # know of, see internal/cachetest/trace. It needs Linux and strace. CI runs it when
 # what golyze reads or caches changes.
