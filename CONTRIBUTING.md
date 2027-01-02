@@ -182,6 +182,14 @@ A rule meets code in the tests of other projects that its own tests never show i
 
 Fix what it finds. A failure that cannot be fixed yet goes in [`internal/crashcheck/known.yaml`](internal/crashcheck/known.yaml), which says how to write an entry.
 
+## Agreement with the go command
+
+A run must not pass on code that does not build, nor report a type error in code that does. `just build-check` takes the inputs of Go's own tests at the release that `go.mod` pins: the files of `test/`, those of `internal/types/testdata`, and the file trees of the scripts that test `cmd/go`, which have modules, workspaces, vendoring, cgo, build tags and embedded files. It runs `go build`, `go vet`, the build of `go test`, and `golyze run` on each, and fails when one side accepts what the other rejects, when they name different lines, or when golyze crashes or does not end. Of a script it carries out only the commands that change files, modules or the environment, and compares wherever the script has go read packages. No workflow runs it: run it by hand after a change of what loads or checks the code, or of the toolchain. With an empty build cache it writes some gigabytes to it; `-shard 1/8` takes an eighth of the inputs.
+
+The differences that golyze accepts are in [`internal/buildcheck/known.yaml`](internal/buildcheck/known.yaml), each with the reason. An entry that no longer differs fails the check. Fix any other difference, or add it there when `docs/design.md` says why golyze does not follow go.
+
+To look at some inputs, give a part of their names: `just build-check -v -run mod_vendor`. `-source` takes a source tree of Go instead of fetching it, and `-golyze` a binary to check.
+
 ## Data races
 
 `just test-race` runs the tests of the packages that load, check and analyze code with the race detector, since a data race there passes every other check. [A workflow](.github/workflows/race.yaml) runs it on a pull request that changes one of them, a linter or the toolchain. The job `test (others)` then leaves these packages out. It also leaves out the tests of the copied code when a pull request does not change it. On `main` it runs all.
