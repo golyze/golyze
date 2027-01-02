@@ -8,7 +8,7 @@ import (
 func TestDownloadError(t *testing.T) {
 	const old = "github.com/golyze/golyze@v0.0.8 requires go >= 1.27 (running go 1.26.0; GOTOOLCHAIN=local)"
 	got := downloadError(old).Error()
-	for _, want := range []string{"needs Go 1.27 or later", "is of Go 1.26.0", old, "GOTOOLCHAIN=auto", buildEnv + "=prebuilt"} {
+	for _, want := range []string{"needs Go 1.27 or later", "is of Go 1.26.0, and GOTOOLCHAIN=local keeps", "Set GOTOOLCHAIN=auto", buildEnv + "=prebuilt"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}

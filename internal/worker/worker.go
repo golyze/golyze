@@ -12,7 +12,6 @@
 package worker
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -406,7 +405,7 @@ func (b *builder) fullEnv() []string {
 // goBuild runs go build, and returns what it said.
 func (b *builder) goBuild(env []string, flags ...string) (string, error) {
 	args := slices.Concat([]string{"build"}, b.flags(), flags, []string{"-o", binFile, "."})
-	r, err := gocmd.In{Dir: b.real, Env: env}.Run(context.Background(), args...)
+	r, err := gocmd.In{Dir: b.real, Env: env}.RunClean(args...)
 	if failed, ok := errors.AsType[*gocmd.Error](err); ok {
 		err = failed.Err // the caller shows what go said
 	}
@@ -481,6 +480,9 @@ func (b *builder) compile() (key string, err error) {
 			if err := wrongPackage(dir, fmt.Sprintf("rules%d.Analyzers", i), said); err != nil {
 				return "", err
 			}
+		}
+		if err := needsLaterGo("building golyze with the Go rules of "+strings.Join(b.o.RuleDirs, ", "), said); err != nil {
+			return "", err
 		}
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(b.o.RuleDirs, ", "), strings.TrimSpace(said), ownCopy(b.golyze, b.files, said))
 	}

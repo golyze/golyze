@@ -140,7 +140,7 @@ func goFlags() string {
 		return flags
 	}
 	// The file of go env -w, by which a golyze that stays running sees a change.
-	file, data := envFile("")
+	file, data := gocmd.EnvFile("")
 	from := file + "\x00" + string(data)
 	asked.Lock()
 	defer asked.Unlock()
@@ -155,29 +155,12 @@ func goFlags() string {
 	return asked.flags
 }
 
-// envFile returns the file of go env -w that a go command in dir reads, or "",
-// and its text.
-func envFile(dir string) (string, []byte) {
-	file := os.Getenv("GOENV")
-	if config, err := os.UserConfigDir(); file == "" && err == nil {
-		file = filepath.Join(config, "go", "env")
-	}
-	if file == "" || file == "off" {
-		return "", nil
-	}
-	if !filepath.IsAbs(file) {
-		file = filepath.Join(dir, file)
-	}
-	data, _ := os.ReadFile(file)
-	return file, data
-}
-
 // UserSettings returns what a go command in dir takes from the user beside its
 // environment: the text of the go env -w file, and the GOPATH that comes from
 // the home directory, or "" when GOPATH is set. The module cache is in it by
 // default.
 func UserSettings(dir string) (env, gopath string) {
-	_, data := envFile(dir)
+	_, data := gocmd.EnvFile(dir)
 	if os.Getenv("GOPATH") != "" {
 		return string(data), ""
 	}

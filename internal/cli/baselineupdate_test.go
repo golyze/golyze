@@ -494,6 +494,36 @@ func TestBaselineUpdateOfAGoRuleOutsideTheModule(t *testing.T) {
 	}
 }
 
+// No record can have the name of such a file, and the rest is recorded.
+func TestBaselineUpdateOfAFileNameWithAnInvisibleCharacter(t *testing.T) {
+	const name, printed = "x\u200dy.go", `x\u200dy.go`
+	const head = "package lib\n\nimport \"errors\"\n"
+	changedRepo(t)
+	put(t, map[string]string{"lib/lib.go": libHead + remove("A", "a"), "lib/" + name: head + remove("B", "b"), "app/" + name: "package app\n"})
+	commitAll(t)
+	const (
+		old = "lib/" + printed + ":6 govet/unusedresult\n" +
+			"\tnot recorded, since the name of the file has a character that cannot be printed\n" +
+			"\tnext: rename the file, fix the code, or add a //golyze:ignore comment with a reason\n"
+		recorded = "lib:A@lib.go:govet/unusedresult 1\n"
+	)
+	updates(t, 1, old+lowered+"1 more\ngolyze: fail: 1 finding was not recorded\n", recorded)
+	updates(t, 1, old+"golyze: fail: 1 finding was not recorded\n", recorded)
+	wantUpdated(t, 0, matches, recorded, "--base=HEAD", "./app")
+	wantUpdated(t, 0, matches, recorded, "--base=HEAD", "--rules=govet/assign")
+	commitAll(t)
+
+	put(t, map[string]string{"lib/" + name: head + remove("B", "b") + remove("C", "c")})
+	updates(t, 1, "lib/"+printed+":10 govet/unusedresult\n"+
+		"\tnot recorded, since the code is new or edited since HEAD\n"+
+		"\tnext: fix the code, or add a //golyze:ignore comment with a reason\n"+
+		old+"golyze: fail: 2 findings were not recorded\n", recorded)
+
+	git(t, "checkout", "-q", ".")
+	git(t, "mv", "lib/"+name, "lib/xy.go")
+	updates(t, 0, lowered+"1 more\n"+matches, recorded+"lib:B@xy.go:govet/unusedresult 1\n")
+}
+
 // --drop-off-rules drops what golyze baseline counts as off, and nothing else.
 func TestBaselineUpdateDropsOffRules(t *testing.T) {
 	textFormat(t)

@@ -60,6 +60,15 @@ func startFixServer(t *testing.T, deleted ...string) *fixServer {
 			return &Result{Findings: []Finding{{File: filepath.Join(dir, "a.go"), Line: 3, Column: 5, Level: "error", Rule: "r", Message: "m", Fix: "safe"}}}, nil
 		},
 		Fix: func(ctx context.Context, r FixRequest) (*FixResult, error) {
+			read := func(name string) []byte {
+				path := filepath.Join(r.Dir, name)
+				if text := r.Edited[path]; text != nil {
+					return text
+				}
+				text, _ := os.ReadFile(path)
+				return text
+			}
+			texts := map[string][]byte{"a.go": read("a.go"), "b.go": read("b.go")}
 			s.runs <- r
 			select {
 			case <-ctx.Done():
@@ -67,12 +76,8 @@ func startFixServer(t *testing.T, deleted ...string) *fixServer {
 			case names := <-s.release:
 				res := &FixResult{Deleted: s.deleted}
 				for _, name := range names {
-					path := filepath.Join(r.Dir, name)
-					before := r.Edited[path]
-					if before == nil {
-						before, _ = os.ReadFile(path)
-					}
-					res.Files = append(res.Files, fix.File{Name: path, Before: before, After: append(slices.Clone(before), "// fixed\n"...)})
+					before := texts[name]
+					res.Files = append(res.Files, fix.File{Name: filepath.Join(r.Dir, name), Before: before, After: append(slices.Clone(before), "// fixed\n"...)})
 				}
 				return res, nil
 			}
@@ -237,6 +242,19 @@ func TestNoFixesAfterAChangeOfAnEditedFile(t *testing.T) {
 	s.release <- []string{"a.go", "b.go"}
 	if m := s.response(); m.Error == nil || m.Error.Code != contentModified {
 		t.Errorf("after a change of an edited file: %s, %+v", m.Result, m.Error)
+	}
+	s.edits("b.go", fileB)
+
+	// The client has no text of a closed file to compare the edit with.
+	s.notify("textDocument/didClose", map[string]any{"textDocument": map[string]any{"uri": s.uri("b.go")}})
+	s.fixAll()
+	s.run()
+	if err := os.WriteFile(filepath.Join(s.dir, "b.go"), []byte("// x\n"+fileB), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.release <- []string{"a.go", "b.go"}
+	if m := s.response(); m.Error == nil || m.Error.Code != contentModified {
+		t.Errorf("after a change of a closed file on disk: %s, %+v", m.Result, m.Error)
 	}
 }
 

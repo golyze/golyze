@@ -144,7 +144,7 @@ func (m *moduleRecording) command(files []string) escape.Command {
 	}
 	command := updateFor(m.u.tags, files)
 	from, to := pathname.Real(m.u.dir), pathname.Real(m.module)
-	to = cmp.Or(byLinkOfWork(from, to), to)
+	to = cmp.Or(byLinkOfWork(changed.LinkedModules(from), from, to), to)
 	here := baseline.Concerns(from, to)
 	if at := m.u.config; at != "" {
 		if !here && !filepath.IsAbs(at) {

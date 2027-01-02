@@ -574,7 +574,11 @@ func (p *comparing) tellBefore() {
 	c.ignoredByHand = func(files []string) ([]changed.Ignored, error) {
 		ignored, err := p.tree.Ignored(files)
 		for i, f := range ignored {
-			ignored[i].Source = p.spell(f.Source)
+			if f.Repository != "" {
+				ignored[i].Repository = p.spell(f.Repository)
+			} else {
+				ignored[i].Source = p.spell(f.Source)
+			}
 		}
 		return slices.DeleteFunc(ignored, func(i changed.Ignored) bool { return saysGenerated(i.Path) }), err
 	}

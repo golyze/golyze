@@ -166,6 +166,7 @@ type unsettled struct {
 // done, and nothing from other packages. settle does the rest.
 func (c *refCutoff) finish(p *load.Package, f driver.Finished) unsettled {
 	u := f.Unit
+	c.state[p].wrong = u.TypeErrorPassedOn()
 	if !c.records(p) {
 		return unsettled{}
 	}
@@ -173,7 +174,6 @@ func (c *refCutoff) finish(p *load.Package, f driver.Finished) unsettled {
 	// imports one that did, skips the analyzers that need sound
 	// dependencies: that counts as API.
 	c.state[p].broken = u.Types == nil || len(u.ParseErrors) > 0 || u.DepErrors
-	c.state[p].wrong = u.TypeErrorPassedOn()
 	if u.Types == nil {
 		return unsettled{}
 	}

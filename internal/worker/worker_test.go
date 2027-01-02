@@ -101,6 +101,38 @@ var Analyzers = []*analysis.Analyzer{{
 	}
 }
 
+// The go command blames the go.work that golyze writes, which its user never sees.
+func TestBuildWithAnOlderGo(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	src, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := t.TempDir()
+	for name, content := range map[string]string{
+		"go.mod":   "module example.com/m/rules\n\ngo 1.99\n",
+		"rules.go": "package rules\n",
+	} {
+		if err := os.WriteFile(filepath.Join(rules, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = Build(Options{CacheDir: t.TempDir(), RuleDirs: []string{rules}, SourceDir: src, BuildID: "test", Env: append(os.Environ(), "GOTOOLCHAIN=local")})
+	if err == nil {
+		t.Fatal("built")
+	}
+	for _, want := range []string{rules + " needs Go 1.99 or later", "GOTOOLCHAIN=local keeps", "Set GOTOOLCHAIN=auto"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("no %q in:\n%v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "go.work") {
+		t.Errorf("names a file that golyze wrote:\n%v", err)
+	}
+}
+
 // Only cgo tells whether a rule can load a plugin, and no file of the rules shows it.
 func TestListWithCgo(t *testing.T) {
 	for imported, want := range map[string]bool{"net": false, "plugin": true} {

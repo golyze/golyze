@@ -61,7 +61,7 @@ Of the five linters that golangci-lint runs by default, golyze runs a part:
 
 4. **Commit** `.golyze.yaml` and, when something was recorded, the `.golyze` directory.
 
-5. **In CI, keep the job of golangci-lint** and add [one for golyze](getting-started.md#run-it-in-ci). Once you add analyzers such as errcheck, golyze needs Go 1.27 or later to build them. If the `go` line of your `go.mod` is older, give `actions/setup-go` a `go-version` instead of the `go-version-file`.
+5. **In CI, keep the job of golangci-lint** and add [one for golyze](getting-started.md#run-it-in-ci). Once you add analyzers such as errcheck, golyze needs Go 1.27 or later to build them, and `GOTOOLCHAIN: auto` in that workflow lets the `go` command download it.
 
 6. **Tell agents when to run which.** [Install the skill](getting-started.md#have-agents-run-it) for them, or add the first of these lines to `AGENTS.md`. Add the one for golangci-lint if there is none, since golyze does not have all of its checks:
 

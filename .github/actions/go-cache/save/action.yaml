@@ -1,0 +1,22 @@
+name: save go cache
+description: Save what the job compiled for the action go-cache. Only if the output save of that action says so.
+inputs:
+  key:
+    description: The output key of go-cache.
+    required: true
+  path:
+    description: The directories that go-cache got.
+    default: |
+      ~/.cache/go-build
+      ~/go/pkg/mod
+runs:
+  using: composite
+  steps:
+    # What only older code needs would add up from day to day. go sets the time of an
+    # entry when it uses it, except within an hour of the last time.
+    - shell: bash
+      run: find ~/.cache/go-build -type f -mmin +90 -delete
+    - uses: actions/cache/save@v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}

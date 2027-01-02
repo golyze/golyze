@@ -384,7 +384,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 		if asPattern || p.Dir != "" || module.CheckImportPath(p.ID) != nil {
 			continue
 		}
-		if inMain := func(m load.LocalModule) bool { return m.Main && strings.HasPrefix(p.ID, m.Path+"/") }; slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, inMain) {
+		if inMain := func(m load.LocalModule) bool { return m.Main && strings.HasPrefix(p.ID+"/", m.Path+"/") }; slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, inMain) {
 			refused = append(refused, p.ID+": "+strings.Join(p.Errors, "; "))
 		}
 	}

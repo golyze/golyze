@@ -246,6 +246,8 @@ type moduleUpdate struct {
 	record  *baseline.Record
 	want    baseline.Counts
 	refused []report.Issue
+	// unprintable are the other findings whose entry no record can have.
+	unprintable []report.Issue
 	// dropped are the numbers that dropOff took out, by rule, and unknown those of
 	// rules that this golyze does not have.
 	dropped, unknown map[string]int
@@ -406,7 +408,12 @@ func (u *moduleUpdate) numbers() error {
 	found, there := u.now.Entries()[u.dir], u.now.StillThere()[u.dir]
 	u.want = maps.Clone(u.record.Violations)
 	for e, n := range found {
-		u.want[e] = max(u.want[e], n-refused[e])
+		if e.Printable() {
+			u.want[e] = max(u.want[e], n-refused[e])
+		}
+	}
+	if err := u.findUnprintable(); err != nil {
+		return err
 	}
 	totals, missing := there.Totals(), u.now.Missing(u.dir)
 	whole := u.change == nil || u.change.diff.Empty()
@@ -501,6 +508,23 @@ func (u *moduleUpdate) numbers() error {
 	var err error
 	u.uncommitted, err = u.takenOut(refused)
 	return err
+}
+
+// findUnprintable finds the findings that are not recorded only because of the name of
+// their file.
+func (u *moduleUpdate) findUnprintable() error {
+	for _, is := range report.Distinct(u.now.Issues) {
+		module, e, ok := u.now.EntryOf(is)
+		if !ok || module != u.dir || is.Suppressed || e.Printable() || slices.Contains(u.refused, is) {
+			continue
+		}
+		if ok, err := u.covers(e); err != nil {
+			return err
+		} else if ok {
+			u.unprintable = append(u.unprintable, is)
+		}
+	}
+	return nil
 }
 
 // takenOut returns, by rule, how many of the refused violations the record had and the
@@ -838,6 +862,16 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 			next = "if this change reverts " + l.until + ", " + l.edit + ", and run this command again; if not, " + next
 		}
 		refused[i].AddNote("not recorded, " + why + "\nnext: " + next)
+	}
+	for _, m := range u.modules {
+		for _, is := range m.unprintable {
+			next := "rename the file, fix the code, or add a //golyze:ignore comment with a reason"
+			if report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression {
+				next = "rename the file, or fix the code"
+			}
+			is.AddNote("not recorded, since the name of the file has a character that cannot be printed\nnext: " + next)
+			refused = append(refused, is)
+		}
 	}
 	refused = append(refused, done.outside...)
 	report.WriteText(w, refused, rel)

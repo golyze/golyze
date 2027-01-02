@@ -40,21 +40,13 @@ jobs:
       # The race detector needs all packages compiled another way, which takes a
       # minute of a run without the cache.
       - id: cache
-        uses: actions/cache/restore@v6.1.0
+        uses: $/.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: race-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: race-${{ runner.os }}-${{ runner.arch }}-
+          name: race
       - run: just test-race -count=1 -vet=off
         env:
           SHARD: ${{ matrix.shard }}
-      # Only on main, for the reason that ci.yaml gives.
-      - if: github.event_name == 'push' && matrix.shard == '1/2' && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+      - if: steps.cache.outputs.save == 'true' && matrix.shard == '1/2'
+        uses: $/.github/actions/go-cache/save
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.cache.outputs.key }}

@@ -51,7 +51,6 @@ func gate(c *Corpus, w Workdir, repos []Repo, tools []linter, o gateOpts) (err e
 		rows, err := gateRows(c, w, r, tools, published, o)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", r.Name, err))
-			continue
 		}
 		open = append(open, rows...)
 	}
@@ -105,7 +104,9 @@ type gateRow struct {
 	times    rowTimes
 }
 
-// gateRows prepares a repository and returns its rows. The scenarios that share
+// gateRows prepares a repository and returns its rows. With an error, those are
+// the ones of the configuration, with or without published analyzers, that did
+// not fail. The scenarios that share
 // a cache start with a full one, which the run of every tool leaves that its
 // first sample needs anyway: the first run of a binary is slower than those
 // after it, and reads the sources from the disk.
@@ -146,20 +147,31 @@ func gateRows(c *Corpus, w Workdir, r Repo, tools, published []linter, o gateOpt
 		}
 		rows = append(rows, row)
 	}
-	for _, row := range []gateRow{
+	var failed []error
+	for _, warm := range []gateRow{
 		{m: plain, name: scenarioWarm, scenario: scenarioWarm},
 		{m: pub, name: publishedPrefix + scenarioWarm, scenario: scenarioWarm},
 	} {
-		for _, t := range row.m.tools {
-			if err := removeAll(row.cache(t)); err != nil {
-				return nil, err
-			}
-			if _, err := row.lint(t); err != nil {
-				return nil, err
-			}
+		if err := warm.fillCaches(); err != nil {
+			failed = append(failed, err)
+			rows = slices.DeleteFunc(rows, func(r *gateRow) bool {
+				return strings.HasPrefix(r.name, publishedPrefix) == strings.HasPrefix(warm.name, publishedPrefix)
+			})
 		}
 	}
-	return rows, nil
+	return rows, errors.Join(failed...)
+}
+
+func (r *gateRow) fillCaches() error {
+	for _, t := range r.m.tools {
+		if err := removeAll(r.cache(t)); err != nil {
+			return err
+		}
+		if _, err := r.lint(t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // cache is the directory in which a tool keeps its results for the row. The

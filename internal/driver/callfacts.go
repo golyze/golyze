@@ -85,18 +85,18 @@ func (n *node) askCalls(a *analysis.Analyzer, on *node, want analysis.Fact) (ana
 func calledIn(info *types.Info) map[*types.Package][]*types.Func {
 	out, seen := map[*types.Package][]*types.Func{}, map[*types.Func]bool{}
 	for _, obj := range info.Uses {
-		// An instance of a generic function belongs to no package in go/ssa.
-		if fn, ok := obj.(*types.Func); ok && !seen[fn] && fn.Pkg() != nil && declaredWithoutContext(fn) && !isGeneric(fn) {
+		fn, ok := obj.(*types.Func)
+		if !ok || fn.Pkg() == nil {
+			continue
+		}
+		// An instance belongs to no package in go/ssa and has no entry, but all that it does is
+		// call the generic function, which has one.
+		if fn = fn.Origin(); !seen[fn] && declaredWithoutContext(fn) {
 			seen[fn] = true
 			out[fn.Pkg()] = append(out[fn.Pkg()], fn)
 		}
 	}
 	return out
-}
-
-func isGeneric(fn *types.Func) bool {
-	sig := fn.Origin().Signature()
-	return sig.TypeParams().Len()+sig.RecvTypeParams().Len() > 0
 }
 
 // declaredWithoutContext reports whether fn may have an entry.
@@ -199,17 +199,10 @@ func (d *onDemand) findCalls(a *analysis.Analyzer, on *node, fns []*types.Func) 
 	for len(queue) > 0 {
 		fn := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
-		// go/ssa makes the body of an instance from that of the generic function, so
-		// a looks at it again wherever the package calls it.
-		if _, done := c.done[fn]; done && !isGeneric(fn) {
-			continue
-		} else if _, ok := in[fn]; ok {
+		if _, done := c.done[fn]; done {
 			continue
 		}
-		in[fn] = nil
-		if !isGeneric(fn) {
-			c.done[fn] = nil
-		}
+		in[fn], c.done[fn] = nil, nil
 		f, err := d.function(on, fn)
 		if err != nil {
 			continue // it has no body
@@ -315,7 +308,7 @@ func (d *onDemand) findCalls(a *analysis.Analyzer, on *node, fns []*types.Func) 
 		}
 		entries := reflect.ValueOf(found).Elem()
 		for _, fn := range group {
-			if isGeneric(fn) || len(forms[fn]) == 0 {
+			if len(forms[fn]) == 0 {
 				continue
 			}
 			k := reflect.ValueOf(forms[fn][0].RelString(nil))

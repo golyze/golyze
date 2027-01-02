@@ -45,7 +45,7 @@ func premisedIn(pr *premise.Premise, dir string) Premised {
 		return Premised{}
 	}
 	out := Premised{Premise: pr.String()}
-	if mod := moduleDir(dir); mod != "" {
+	if mod := load.ModuleRoot(dir); mod != "" {
 		if f := moduleFile(mod); f != nil {
 			out.Unmet = pr.Check(f)
 		}
@@ -325,7 +325,7 @@ func (t *Targets) CoversModule(gomod string) (bool, error) {
 		return ok, err
 	}
 	dir := t.realDir(filepath.Dir(gomod))
-	return slices.ContainsFunc(t.t.files, func(f namedFile) bool { return moduleDir(t.realDir(f.dir)) == dir }), nil
+	return slices.ContainsFunc(t.t.files, func(f namedFile) bool { return load.ModuleRoot(t.realDir(f.dir)) == dir }), nil
 }
 
 // retiredIDs lists, sorted, the rules that are not needed for p.
