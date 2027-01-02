@@ -113,7 +113,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stderr, "golyze: the record is as it was, because findings can be missing")
 			return 2
 		}
-		if err := u.findModules(records, len(inv.args) == 0); err != nil {
+		if err := u.findModules(records, modulesOfRun(start, inv.args, u.now), len(inv.args) == 0); err != nil {
 			return fail(err)
 		}
 		if err := u.checkRules(dir); err != nil {
@@ -309,10 +309,10 @@ func (u *recordUpdate) writeUnmatched(rel func(string) string) error {
 	return nil
 }
 
-// findModules finds the modules to update and their numbers. records are those that
-// were read already, and all of them are updated with every.
-func (u *recordUpdate) findModules(records map[string]*baseline.Record, every bool) error {
-	for _, dir := range u.now.ModuleDirs {
+// findModules finds which of modules to update, and their numbers. records are those
+// that were read already, and all of them are updated with every.
+func (u *recordUpdate) findModules(records map[string]*baseline.Record, modules []string, every bool) error {
+	for _, dir := range modules {
 		var record *baseline.Record
 		for named, r := range records {
 			if pathname.Same(named, dir) {
@@ -320,19 +320,17 @@ func (u *recordUpdate) findModules(records map[string]*baseline.Record, every bo
 			}
 		}
 		if record == nil {
-			// An import path can name a module of the workspace too.
-			in := false
-			for _, p := range u.now.Packages[dir] {
-				ok, err := u.targets.CoversPackage(p)
-				if err != nil {
-					return err
-				}
-				in = in || ok
-			}
-			if !in || every {
+			if every {
 				continue
 			}
-			var err error
+			// An import path can name a module of the workspace too.
+			in, err := reaches(u.targets, u.now, dir)
+			if err != nil {
+				return err
+			}
+			if !in {
+				continue
+			}
 			if record, err = baseline.Load(dir); err != nil {
 				return err
 			}

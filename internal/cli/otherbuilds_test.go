@@ -262,3 +262,45 @@ func TestOtherBuildsOfAFileWithCgo(t *testing.T) {
 		t.Errorf("exit %d\n%s%s", code, stdout, stderr)
 	}
 }
+
+// The target work stands for each module of the workspace and each of its directories, also
+// for those that have no package in this build.
+func TestOtherBuildsInAWorkspace(t *testing.T) {
+	const tagged = "//go:build extra\n\n"
+	pkg := func(name, tag, code string) string { return tag + "package " + name + "\n\nimport \"errors\"\n" + code }
+	repository(t, map[string]string{
+		"go.work": "go 1.27\n\nuse (\n\t./api\n\t./tagged\n)\n", ".golyze.yaml": dropped,
+		"api/go.mod": "module example.com/api\n\ngo 1.27\n", "api/a.go": "package api\n",
+		"api/sub/s.go": pkg("sub", tagged, remove("S", "a")), "api/gone/g.go": pkg("gone", "", remove("G", "a")),
+		"tagged/go.mod": "module example.com/tagged\n\ngo 1.27\n", "tagged/t.go": pkg("tagged", tagged, remove("T", "a")+remove("U", "a")),
+	})
+	want := func(want string, args ...string) {
+		t.Helper()
+		wantOutput(t, placesWithoutNote, 0, want, args...)
+	}
+	t.Setenv("GOFLAGS", "-tags=extra")
+	want(lowered+"2 more in api\n"+lowered+"2 more in tagged\n"+matches, "baseline", "update")
+	commitAll(t)
+	t.Setenv("GOFLAGS", "")
+
+	want("govet/unusedresult  4\n", "baseline")
+	want("api/...     2\ntagged/...  2\n", "baseline", "--rules=govet/unusedresult")
+	want("api/gone/g.go:6 govet/unusedresult\n1 recorded finding; 3 more in the record, in code that this run did not check\n", "baseline", "--findings", "work")
+	want("govet/unusedresult  2\n", "baseline", "./api/...")
+
+	removed(t, "api/gone")
+	put(t, map[string]string{"api/sub/new.go": pkg("sub", tagged, remove("N", "a")), "tagged/t.go": pkg("tagged", tagged, remove("T", "a")), "tagged/new.go": pkg("tagged", tagged, remove("N", "a"))})
+	const why = " (excluded by its build constraints)\n"
+	want("not checked: api/sub/new.go"+why+"not checked: tagged/new.go"+why+"not checked: tagged/t.go"+why+
+		"1 recorded finding is gone; run: (cd 'api' && golyze baseline update)\n0 new since HEAD (0 existing not shown)\n", "run", "--new=HEAD")
+	commitAll(t)
+	// The command that it names ends it, in a module where golyze without targets fails.
+	want("govet/unusedresult  2\n1 recorded finding is gone; run: (cd 'api' && golyze baseline update)\n"+
+		"1 recorded finding is gone in this build, but another one can still have it, such as with GOFLAGS=-tags=extra; if your change is why it is gone, or golyze checks only this build, run: (cd 'tagged' && golyze baseline update work)\n", "baseline")
+	t.Chdir("tagged")
+	want(lowered+"1 fewer in ../api\n"+lowered+"1 fewer in .\n"+
+		"not checked: new.go and t.go (excluded by their build constraints)\n"+
+		"next: where golyze checks another build too, as CI may do, run this command there, or here with GOFLAGS=-tags=extra"+again+
+		"golyze: pass: the record matches the code of this build, which leaves out 4 Go files\n", "baseline", "update", "work")
+	want("govet/unusedresult  2\n", "baseline", "work")
+}
