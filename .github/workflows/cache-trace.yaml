@@ -61,9 +61,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - uses: $/.github/actions/go-cache
         with:
-          cache: "true"
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config
+          name: lint
+      # The image has both today, and updating the lists of packages takes 15 seconds.
+      - run: dpkg -s strace pkg-config > /dev/null || { sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config; }
       - run: |
           read -ra args <<<"$ARGS"
           just cache-trace "${args[@]}"
@@ -82,9 +84,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - uses: $/.github/actions/go-cache
         with:
-          cache: "true"
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config
+          name: lint
+      # The image has both today, and updating the lists of packages takes 15 seconds.
+      - run: dpkg -s strace pkg-config > /dev/null || { sudo apt-get update && sudo apt-get install --yes --no-install-recommends strace pkg-config; }
       # The report is described in internal/scheduled.
       - name: Make the changes
         run: |

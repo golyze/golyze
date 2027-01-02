@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,9 +145,10 @@ type server struct {
 	// paths has the path of each open URI. It stays until the file is closed,
 	// though the name on disk, which it is spelled by, can change or go.
 	paths map[string]string
-	// saved has the contents of the files that the editor has just saved, and
-	// that the check after it reads.
-	saved   map[string][sha256.Size]byte
+	// saved has the files that the editor has saved, as they were on disk before the
+	// check after it. A later write of the same text is another one, since a check in
+	// between can have read what was there before it.
+	saved   map[string]fs.FileInfo
 	modules map[string]*module
 	// waiting are the modules to check again because one that they can depend
 	// on changed, in the order in which they are.
@@ -192,7 +194,7 @@ type module struct {
 func Serve(o Options) int {
 	s := &server{
 		Options: o, events: make(chan func()), encoding: utf16Encoding,
-		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, paths: map[string]string{}, saved: map[string][sha256.Size]byte{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
+		docs: map[string]document{}, openRest: map[string]bool{}, uris: map[string]string{}, paths: map[string]string{}, saved: map[string]fs.FileInfo{}, modules: map[string]*module{}, told: map[string]bool{}, fixing: map[string]*fixing{},
 		outside: map[watcher]bool{},
 	}
 	messages := make(chan *message)
@@ -498,8 +500,8 @@ func (s *server) adopt(changed string) {
 
 func (s *server) savedFile(path string) {
 	delete(s.saved, path)
-	if text, err := os.ReadFile(path); err == nil {
-		s.saved[path] = sha256.Sum256(text)
+	if info, err := os.Stat(path); err == nil {
+		s.saved[path] = info
 	}
 	own := s.moduleOf(path)
 	s.adopt(path)
@@ -572,7 +574,7 @@ func (s *server) changedOnDisk(p watchedFilesParams) {
 			continue
 		}
 		if was, ok := s.saved[path]; ok {
-			if text, err := os.ReadFile(path); err == nil && sha256.Sum256(text) == was {
+			if info, err := os.Stat(path); err == nil && os.SameFile(info, was) && info.ModTime().Equal(was.ModTime()) && info.Size() == was.Size() {
 				continue // the check after the save has read it
 			}
 			delete(s.saved, path)

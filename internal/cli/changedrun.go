@@ -183,7 +183,7 @@ func (r *changedRun) lintNow() error {
 	r.now, r.c.now, r.c.options = now, now, r.o
 	r.c.whole = func(module string) bool {
 		m := pathname.Real(module)
-		if slices.Contains(linted, m) {
+		if slices.Contains(linted, m) || targets.CoversAllOf(m) {
 			return true
 		}
 		// Without a module of its own, dir has those below it.
@@ -459,9 +459,10 @@ func (r *changedRun) lintThen() (*comparing, error) {
 	return p, nil
 }
 
-// pair divides the findings now by whether before has them.
+// pair divides the findings now by whether before has them. before has to have the
+// suppressed ones too, or those of now would stand for others.
 func (p *comparing) pair(now, before []report.Issue) (added, existing []report.Issue, err error) {
-	return changed.Match(p.diff, p.c.edits, p.tree, now, before, p.c.unchecked, p.text)
+	return changed.Match(p.diff, p.c.edits, p.tree, slices.Concat(now, p.now.Suppressed), before, p.c.unchecked, p.text)
 }
 
 // toShow returns those of the findings that the targets and rules cover.
@@ -573,7 +574,11 @@ func (p *comparing) tellBefore() {
 	c.ignoredByHand = func(files []string) ([]changed.Ignored, error) {
 		ignored, err := p.tree.Ignored(files)
 		for i, f := range ignored {
-			ignored[i].Source = p.spell(f.Source)
+			if f.Repository != "" {
+				ignored[i].Repository = p.spell(f.Repository)
+			} else {
+				ignored[i].Source = p.spell(f.Source)
+			}
 		}
 		return slices.DeleteFunc(ignored, func(i changed.Ignored) bool { return saysGenerated(i.Path) }), err
 	}

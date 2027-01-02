@@ -83,6 +83,8 @@ type pkgState struct {
 	// broken: computed, and failed to parse or check, or imports such a
 	// package.
 	broken bool
+	// wrong: computed, and passes this type error to its importers, which report it.
+	wrong string
 	// unparsed: computed, and did not parse (see importersOfUnparsed).
 	unparsed bool
 	// types are those of a computed package when an importer may compare
@@ -656,6 +658,11 @@ func sourceHash(p *load.Package, g *load.Graph, f *files, goMod bool) (cache.Key
 		return cache.Key{}, false
 	} else if c != nil {
 		h.String(c.Answer)
+	}
+	if p.RunsCgo {
+		for _, kv := range load.CompilerEnv(nil) {
+			h.String(kv)
+		}
 	}
 	lists := [][]string{p.Sources, p.OtherFiles, p.Ignored, p.Embed}
 	switch {

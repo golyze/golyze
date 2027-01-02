@@ -2,6 +2,7 @@ package changed
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -239,6 +240,9 @@ func (d *divergence) everIn(dir string) (map[code]bool, error) {
 		if reads(v.name) {
 			add(v.name, blobs.text(v.blob))
 		}
+	}
+	if blobs.missing {
+		return nil, fmt.Errorf("git cat-file: cannot read what the change had in %s since %s", in, d.fork.Commit)
 	}
 	return all, nil
 }

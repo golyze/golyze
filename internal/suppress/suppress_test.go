@@ -43,6 +43,13 @@ func TestCovers(t *testing.T) {
  		g()
  	}
  }`,
+		"where code only starts": `
+ package p
+ func f() {
++	for { //golyze:ignore a/b
+ 		g()
+ 	}
+ }`,
 		"after a closing brace": `
  package p
  var x = []int{
@@ -173,17 +180,27 @@ func TestCovers(t *testing.T) {
 +// It is long.
 +func F() {}
  func G() {}`,
-		"type declaration": `
+		"type declaration with a doc comment": `
  package p
++// T is a type.
 +//golyze:ignore a/b
 +type T struct {
 +	a int
 +}
  type U int`,
-		"spec": `
+		"type in a group with a doc comment": `
+ package p
+ type (
++	// T is a type.
++	//golyze:ignore a/b
++	T int
+ 	U int
+ )`,
+		"variable in a group with a doc comment": `
  package p
  var (
  	a = 1
++	// b is a list.
 +	//golyze:ignore a/b
 +	b = []int{
 +		1,
@@ -261,8 +278,11 @@ func TestCovers(t *testing.T) {
  	// Before.
 +	//golyze:ignore a/b
 +	// After.
-+	/* And
-+	   more. */
++	/*
++	And
++
++	more.
++	*/
 +	g()
  	g()
  }`,
@@ -308,20 +328,25 @@ func TestCovers(t *testing.T) {
 				src = append(src, l[1:])
 				want = append(want, l)
 			}
-			cs := parseSource(t, strings.Join(src, "\n")+"\n")
-			if len(cs) != 1 || len(cs[0].Problems) > 0 {
-				t.Fatalf("got %+v", cs)
-			}
-			var got []string
-			for i, l := range src {
-				mark := " "
-				if cs[0].Covers(i + 1) {
-					mark = "+"
+			for _, end := range []string{"\n", "\r\n"} {
+				cs := parseSource(t, strings.Join(src, end)+end)
+				if len(cs) != 1 || len(cs[0].Problems) > 0 {
+					t.Fatalf("with %q: got %+v", end, cs)
 				}
-				got = append(got, mark+l)
-			}
-			if !slices.Equal(got, want) {
-				t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+				if at := cs[0].Pos.Line; at > len(src) || !strings.Contains(src[at-1], "//golyze:") {
+					t.Errorf("with %q: the comment is on line %d", end, at)
+				}
+				var got []string
+				for i, l := range src {
+					mark := " "
+					if cs[0].Covers(i + 1) {
+						mark = "+"
+					}
+					got = append(got, mark+l)
+				}
+				if !slices.Equal(got, want) {
+					t.Errorf("with %q: got\n%s\nwant\n%s", end, strings.Join(got, "\n"), strings.Join(want, "\n"))
+				}
 			}
 		})
 	}
@@ -331,26 +356,26 @@ func TestParse(t *testing.T) {
 	const above = "no code starts on the next line (put the comment directly above the code, or at the end of its line)"
 	for name, tc := range map[string]struct {
 		src  string
-		want string // rules at their columns, reason and problems
+		want string // rules at their columns or the place of a comment without one, reason and problems
 	}{
 		"one rule":                       {"package p\n\n//golyze:ignore a/b\nvar x int\n", `a/b@17 ""`},
 		"several rules, reason":          {"package p\n\n//golyze:ignore a/b,c/d,e/f why, see #1\nvar x int\n", `a/b@17 c/d@21 e/f@25 "why, see #1"`},
 		"spaces":                         {"package p\n\n//golyze:ignore  a/b \t why  \nvar x int\n", `a/b@18 "why"`},
 		"space after a comma":            {"package p\n\n//golyze:ignore a/b, c/d\nvar x int\n", `a/b@17 "c/d" | a space ends the list of rule IDs, and this one ends with a comma (write a/b,c/d without a space, or remove the comma)`},
 		"comma before the reason":        {"package p\n\n//golyze:ignore a/b, why\nvar x int\n", `a/b@17 "why" | a space ends the list of rule IDs, and this one ends with a comma (write a/b,<linter>/<check> without a space, or remove the comma)`},
-		"behind another comment":         {"package p\n\nvar x int // note //golyze:ignore a/b why\n", `"" | this is part of the comment before it (put it on a line of its own above the code, or first in the comment)`},
-		"behind //nolint":                {"package p\n\nvar x int //nolint:b //golyze:ignore-file a/b\n", `"" | this is part of the comment before it (put it on a line of its own above the code, or first in the comment)`},
+		"behind another comment":         {"package p\n\nvar x int // note //golyze:ignore a/b why\n", `3:19 "" | this is part of the comment before it (put it on a line of its own above the code, or first in the comment)`},
+		"behind //nolint":                {"package p\n\nvar x int //nolint:b //golyze:ignore-file a/b\n", `3:22 "" | this is part of the comment before it (put it on a line of its own above the code, or first in the comment)`},
 		"mentioned at the end of a line": {"package p\n\nvar x int // see //golyze:ignore in the docs\n", ""},
 		"above a comment without code":   {"package p\n\n//golyze:ignore a/b\n// TODO\n\nvar x int\n", `a/b@17 "" | ` + above + "; only //golyze:ignore-file can suppress a finding on a comment that has no code below it"},
 		"file":                           {"//golyze:ignore-file a/b why\npackage p\n", `a/b@22 "why"`},
 		"file after a constraint":        {"//go:build linux\n\n//golyze:ignore-file a/b\n\npackage p\n", `a/b@22 ""`},
 
-		"space after the slashes": {"package p\n\n// golyze:ignore a/b\nvar x int\n", `"" | a space after // makes it an ordinary comment (write //golyze:ignore)`},
-		"no rule":                 {"package p\n\n//golyze:ignore\nvar x int\n", `"" | no rule ID (write //golyze:ignore <linter>/<check>)`},
-		"no rule, only a comma":   {"package p\n\n//golyze:ignore , a/b\nvar x int\n", `"a/b" | no rule ID (write //golyze:ignore <linter>/<check>)`},
+		"space after the slashes": {"package p\n\n// golyze:ignore a/b\nvar x int\n", `3:1 "" | a space after // makes it an ordinary comment (write //golyze:ignore)`},
+		"no rule":                 {"package p\n\n//golyze:ignore\nvar x int\n", `3:1 "" | no rule ID (write //golyze:ignore <linter>/<check>)`},
+		"no rule, only a comma":   {"package p\n\n//golyze:ignore , a/b\nvar x int\n", `3:1 "a/b" | no rule ID (write //golyze:ignore <linter>/<check>)`},
 		"empty rule":              {"package p\n\n//golyze:ignore a/b,,c/d\nvar x int\n", `a/b@17 "" | empty rule ID in "a/b,,c/d"`},
 		"empty last rule":         {"package p\n\n//golyze:ignore a/b,\nvar x int\n", `a/b@17 "" | empty rule ID in "a/b,"`},
-		"unknown form":            {"package p\n\n//golyze:ignore-next-line a/b\nvar x int\n", `"" | unknown form //golyze:ignore-next-line (write //golyze:ignore or //golyze:ignore-file)`},
+		"unknown form":            {"package p\n\n//golyze:ignore-next-line a/b\nvar x int\n", `3:1 "" | unknown form //golyze:ignore-next-line (write //golyze:ignore or //golyze:ignore-file)`},
 		"blank line below":        {"package p\n\n//golyze:ignore a/b\n\nvar x int\n", `a/b@17 "" | ` + above},
 		"end of a block":          {"package p\n\nfunc f() {\n\t//golyze:ignore a/b\n}\n", `a/b@18 "" | ` + above},
 		"end of the file":         {"package p\n\n//golyze:ignore a/b", `a/b@17 "" | ` + above},
@@ -365,8 +390,14 @@ func TestParse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var got []string
 			for _, c := range parseSource(t, tc.src) {
+				if len(c.Rules) == 0 {
+					got = append(got, fmt.Sprintf("%d:%d", c.Pos.Line, c.Pos.Column))
+				}
 				for _, r := range c.Rules {
 					got = append(got, fmt.Sprintf("%s@%d", r.ID, r.Pos.Column))
+					if !strings.HasPrefix(tc.src[r.Pos.Offset:], r.ID) {
+						t.Errorf("%s is not at the offset %d, where a fix would edit it", r.ID, r.Pos.Offset)
+					}
 				}
 				got = append(got, fmt.Sprintf("%q", c.Reason))
 				for _, p := range c.Problems {

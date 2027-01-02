@@ -11,16 +11,16 @@ import (
 	"time"
 )
 
-// IssuesWorkflow is the reusable workflow that turns a report into issues. A
-// workflow that calls it is a scheduled check, and LastRun watches it.
+// IssuesWorkflow is the reusable workflow that turns a report into issues.
 const IssuesWorkflow = "scheduled-issues.yaml"
 
 var (
 	callsIssues = regexp.MustCompile(`(?m)^\s*uses: \S+/` + regexp.QuoteMeta(IssuesWorkflow) + `\s*$`)
+	onSchedule  = regexp.MustCompile(`(?m)^  schedule:\s*$`)
 	weekly      = regexp.MustCompile(`(?m)^\s*- cron: "\S+ \S+ \S+ \S+ [^\s*]+"\s*$`)
 )
 
-// Check is a scheduled check.
+// Check is a workflow that runs on a schedule.
 type Check struct {
 	// File is the name of its workflow file.
 	File string
@@ -30,7 +30,8 @@ type Check struct {
 
 const day = 24 * time.Hour
 
-// Checks lists the workflows in dir that call IssuesWorkflow.
+// Checks lists the workflows in dir that have a schedule. They are not only those that call
+// IssuesWorkflow: nobody is told when one of the others fails.
 func Checks(dir string) ([]Check, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -45,7 +46,10 @@ func Checks(dir string) ([]Check, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !callsIssues.Match(data) {
+		if !onSchedule.Match(data) {
+			if callsIssues.Match(data) {
+				return nil, fmt.Errorf("%s calls %s and has no schedule", e.Name(), IssuesWorkflow)
+			}
 			continue
 		}
 		c := Check{File: e.Name(), MaxAge: 3 * day}
@@ -72,20 +76,37 @@ func (g *GitHub) LastRun(c Check, now time.Time) (string, error) {
 	if workflow.State != "active" {
 		return fmt.Sprintf("GitHub no longer runs it on its schedule (%s). `gh workflow enable %s` turns it on again.", workflow.State, c.File), nil
 	}
-	var runs struct {
-		Runs []struct {
-			Created time.Time `json:"created_at"`
-		} `json:"workflow_runs"`
+	type run struct {
+		Created    time.Time `json:"created_at"`
+		Conclusion string
+		URL        string `json:"html_url"`
 	}
-	if err := g.do(http.MethodGet, path+"/runs?event=schedule&status=success&per_page=1", nil, &runs); err != nil {
+	newest := func(status string) (run, error) {
+		var runs struct {
+			Runs []run `json:"workflow_runs"`
+		}
+		err := g.do(http.MethodGet, path+"/runs?event=schedule&status="+status+"&per_page=1", nil, &runs)
+		if err != nil || len(runs.Runs) == 0 {
+			return run{}, err
+		}
+		return runs.Runs[0], nil
+	}
+	success, err := newest("success")
+	if err != nil {
 		return "", err
 	}
 	last, what := workflow.Created, "It has had no successful scheduled run since it was added on "
-	if len(runs.Runs) > 0 {
-		last, what = runs.Runs[0].Created, "Its last successful scheduled run was on "
+	if !success.Created.IsZero() {
+		last, what = success.Created, "Its last successful scheduled run was on "
 	}
 	if now.Sub(last) <= c.MaxAge {
-		return "", nil
+		// A success can follow a failure that nobody looked at: the night after Bench finds
+		// golyze slower, it compares two builds that are both slow.
+		done, err := newest("completed")
+		if err != nil || done.Conclusion == "" || done.Conclusion == "success" {
+			return "", err
+		}
+		return fmt.Sprintf("Its last scheduled run, on %s, ended with %s: %s", done.Created.UTC().Format(time.DateOnly), done.Conclusion, done.URL), nil
 	}
 	return fmt.Sprintf("%s%s, more than %d days ago, so what it looks for may go unnoticed. `gh run list --workflow %s` shows its runs.",
 		what, last.UTC().Format(time.DateOnly), int(c.MaxAge/day), c.File), nil

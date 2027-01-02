@@ -81,7 +81,7 @@ func (t *Targets) Covers(is report.Issue) (bool, error) {
 	if filepath.Base(name) == "go.mod" {
 		mod := t.realDir(filepath.Dir(name))
 		for dir := range t.dirs {
-			if moduleDir(dir) == mod {
+			if load.ModuleRoot(dir) == mod {
 				return true, nil
 			}
 		}
@@ -113,20 +113,6 @@ func (t *Targets) realDir(dir string) string {
 		t.real[dir] = r
 	}
 	return r
-}
-
-// moduleDir returns the nearest directory with a go.mod, from dir upwards.
-func moduleDir(dir string) string {
-	for {
-		if load.IsModuleRoot(dir) {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
 }
 
 // NotLinted are the directories that the targets reach into and no run lints,
@@ -198,6 +184,18 @@ func (t *Targets) CoversFile(name string) (bool, error) {
 	return slices.ContainsFunc(t.t.whole, func(p string) bool { return t.matches(p, dir) }), nil
 }
 
+// CoversAllOf reports whether the targets name all packages of the module in root,
+// also those that the build leaves out. It starts no go command.
+func (t *Targets) CoversAllOf(root string) bool {
+	patterns := t.t.whole
+	if len(t.o.Patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	root = t.realDir(root)
+	some := filepath.Join(root, "\x00") // no pattern has the name
+	return slices.ContainsFunc(patterns, func(p string) bool { return t.matches(p, root) && t.matches(p, some) })
+}
+
 // leftOutByGo reports whether go skips a directory, given by its path from where
 // a pattern such as ./... starts.
 func leftOutByGo(rel string) bool {
@@ -235,13 +233,13 @@ func (t *Targets) matches(pattern, dir string) bool {
 		}
 		from := startOf(pattern)
 		// As go has it, a directory pattern stops at another module.
-		if mod := moduleDir(t.realDir(from)); mod != "" && moduleDir(dir) != mod {
+		if mod := load.ModuleRoot(t.realDir(from)); mod != "" && load.ModuleRoot(dir) != mod {
 			return false
 		}
 		// dir has no symbolic links, so the pattern must have none.
 		pattern = filepath.ToSlash(t.realDir(from) + pattern[len(from):])
 	} else {
-		mod := moduleDir(dir)
+		mod := load.ModuleRoot(dir)
 		data, err := os.ReadFile(filepath.Join(mod, "go.mod"))
 		rel, relErr := filepath.Rel(mod, dir)
 		if mod == "" || err != nil || relErr != nil {
@@ -256,14 +254,17 @@ func (t *Targets) matches(pattern, dir string) bool {
 func (t *Targets) inWorkspace(dir string) bool {
 	if t.work == nil {
 		t.work = map[string]bool{}
-		o := load.Options{Dir: t.o.Dir}
-		for _, m := range load.ReadModuleInputs(o, load.ReadGoEnv(o)).Modules {
+		env := map[string]string{"GOWORK": load.WorkFile(t.o.Dir)}
+		if module := load.ModuleRoot(t.o.Dir); module != "" {
+			env["GOMOD"] = filepath.Join(module, "go.mod")
+		}
+		for _, m := range load.ReadModuleInputs(load.Options{Dir: t.o.Dir}, env).Modules {
 			if m.Main {
 				t.work[t.realDir(m.Dir)] = true
 			}
 		}
 	}
-	mod := moduleDir(dir)
+	mod := load.ModuleRoot(dir)
 	return mod != "" && t.work[t.realDir(mod)]
 }
 

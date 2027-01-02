@@ -239,6 +239,17 @@ func mapDirectTwice() {
 	table(map[string]int(nil))["a"] = 1 // want SA5000
 }
 
+func nilMapFromNew() {
+	m := *new(table)
+	m["a"] = 1 // want SA5000
+}
+
+func nilMapThroughNew() {
+	p := (new)(map[string]int)
+	m := *p
+	m["a"] = 1 // want SA5000
+}
+
 func mapPointer() {
 	m := new(table)
 	(*m)["a"] = 1 // want SA5000

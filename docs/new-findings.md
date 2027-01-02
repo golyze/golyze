@@ -78,11 +78,12 @@ A finding is not new when the code before the change had:
 
 | What changed | What golyze reports |
 |---|---|
-| Code was copied | The findings of the copy are new. A finding did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
+| Code was copied | The findings of the copy are new. A finding did not move when its code is still there, but in a file that is now generated, left out by the build, or in a directory that is no longer part of the module: `golyze run` cannot see whether the original is fixed |
 | A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one. A finding that only the new name causes is new, as when a good name became a bad one |
 | The receiver of a method became a pointer, or no longer is one | Nothing new: it is the same declaration |
 | Code was moved here from another module | All of its findings, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](cli-baseline-update.md) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
+| An old finding got a [`//golyze:ignore`](configuration.md#suppressions) comment | Nothing of it, but another finding like it that the change added is new, in the same function too |
 | Other findings are now under an old `//nolint` | The comment is not new |
 | An old comment of golangci-lint or staticcheck, such as `//nolint`, was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |
@@ -95,7 +96,7 @@ A finding is not new when the code before the change had:
 
 - **Configuration:** both sides use the current one. A file as it was before the change gets the `.golyze.yaml` that is now [nearest](configuration.md#several-configurations) to its place, and a package that the change moved gets the one that is nearest to its new place.
 - **Submodules** are not compared: both sides use the files that are checked out.
-- **Files that git ignores** are not compared either, since git does not have them as they were. [A line](run-messages.md#a-file-that-git-ignores) names those with findings, unless they are generated.
+- **Files that git ignores**, or that belong to another repository inside this one, are not compared either, since git does not have them as they were. [A line](run-messages.md#a-file-that-git-ignores) names those with findings, unless they are generated.
 
 ## Reverts of a fix
 

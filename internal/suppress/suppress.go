@@ -12,6 +12,9 @@ import (
 	"strings"
 )
 
+// Prefix starts every suppression comment.
+const Prefix = "//" + lineForm
+
 const (
 	lineForm = "golyze:ignore"
 	fileForm = "golyze:ignore-file"
@@ -243,7 +246,9 @@ func (c *Comment) place(fset *token.FileSet, f *ast.File, g *ast.CommentGroup, a
 		c.Covered = []Lines{{own, own}}
 		return
 	}
-	last := line(g.End())
+	// The End of a /* */ comment counts no \r, and can be on an earlier line.
+	end := g.List[len(g.List)-1]
+	last := line(end.Pos()) + strings.Count(end.Text, "\n")
 	nodes := startingIn(f, g.End(), lineStart(last+1)) // after a /* */ comment
 	if len(nodes) == 0 {
 		nodes = startingIn(f, lineStart(last+1), lineStart(last+2))

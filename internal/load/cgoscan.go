@@ -323,6 +323,20 @@ func EndlessGoFile(dir string, e fs.DirEntry) bool {
 	return err == nil && Endless(fi)
 }
 
+// GoFilesIn returns the files in dir that go takes for Go files by their names, but for
+// those that are Endless.
+func GoFilesIn(dir string) []string {
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() && strings.HasSuffix(name, ".go") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && !EndlessGoFile(dir, e) {
+			out = append(out, filepath.Join(dir, name))
+		}
+	}
+	return out
+}
+
 var quotedC = []byte(`"C"`)
 
 // importsC reports whether a Go file of the directory that the build

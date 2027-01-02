@@ -401,6 +401,21 @@ func TestOutcomeBesideAnOldFindingInALinkedModule(t *testing.T) {
 	}
 }
 
+// A run of a whole module can tell, however its target is written.
+func TestOutcomeWithEachTargetForAnotherModule(t *testing.T) {
+	for _, target := range []string{"./m/...", "work", "example.com/m/..."} {
+		t.Run(target, func(t *testing.T) {
+			state := shopRepo(t, map[string]string{"m/list.go": listed, "m/go.mod": "module example.com/m\n\ngo 1.25\n", "go.work": workspaceOf(".", "./m")})
+			runNew(t, 1, target)
+			edit(t, "m/list.go", "fmt.Sprint(f)", "_ = fmt.Sprint(f)")
+			runNew(t, 0, target)
+			if got := numbers(t, state); !strings.Contains(got, `"runs-until-gone":[1]`) {
+				t.Errorf("the finding is still open: %s", got)
+			}
+		})
+	}
+}
+
 // A finding that a limit leaves out was not shown.
 func TestOutcomesCountWhatIsShown(t *testing.T) {
 	state := shopRepo(t, map[string]string{"list.go": listed, "more.go": strings.ReplaceAll(listed, "List", "More")})

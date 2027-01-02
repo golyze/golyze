@@ -246,6 +246,25 @@ func TestTrimGoesOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	state := func() int64 {
+		fi, err := os.Stat(filepath.Join(dir, trimFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Size()
+	}
+	// Looking through a large cache takes time too, where nothing is old.
+	for _, k := range kinds {
+		if err := s.Put(k, key("new"), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if Trim(dir, 0); state() == 0 {
+		t.Error("looked at everything in a call without time")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range kinds {
 		for i := range 20 {
 			if err := s.Put(k, key(string(rune('a'+i))), nil); err != nil {
@@ -263,11 +282,7 @@ func TestTrimGoesOn(t *testing.T) {
 	for {
 		calls++
 		Trim(dir, 0)
-		fi, err := os.Stat(filepath.Join(dir, trimFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fi.Size() == 0 {
+		if state() == 0 {
 			break
 		}
 		if calls > 1000 {
@@ -344,10 +359,15 @@ func TestKeepLast(t *testing.T) {
 	if got := left(); len(got) != 7 {
 		t.Errorf("removed some below the limit: %q", got)
 	}
-	held, ok := HoldDir(filepath.Join(Worker.In(dir), names[2]), "done")
-	if !ok || held == nil {
-		t.Fatal("an entry was not held")
+	var held []*os.File
+	for range 2 { // by two runs at a time
+		f, ok := HoldDir(filepath.Join(Worker.In(dir), names[2]), "done")
+		if !ok || f == nil {
+			t.Fatal("an entry was not held")
+		}
+		held = append(held, f)
 	}
+	_ = held[0].Close()
 	age(t, filepath.Join(Worker.In(dir), names[2]), 20*day)
 	// The one just stored counts, wherever its time puts it. One that is held
 	// stays, but does not keep the others.
@@ -359,10 +379,29 @@ func TestKeepLast(t *testing.T) {
 	if took := time.Since(start); took > lockWait/2 {
 		t.Errorf("waited %v for the one that is held", took)
 	}
-	_ = held.Close()
+	_ = held[1].Close()
 	Worker.KeepLast(dir, names[1], 3)
 	if got := left(); !slices.Equal(got, []string{names[0], names[1], names[5], "notes"}) {
 		t.Errorf("left: %q", got)
+	}
+}
+
+// A run that is about to take an entry holds the lock of the kind, and Trim cannot tell
+// which one it takes.
+func TestTrimWhileAnEntryIsTaken(t *testing.T) {
+	dir := t.TempDir()
+	entry := putDir(t, Worker, dir, strings.Repeat("0", 32))
+	age(t, entry, 6*day)
+	taking, err := lock(filepath.Join(Worker.In(dir), lockFile), false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Trim(dir, time.Minute); !isDir(entry) {
+		t.Error("removed an entry that a run was about to use")
+	}
+	_ = taking.Close()
+	if Trim(dir, time.Minute); isDir(entry) {
+		t.Error("the next call did not go on with the entries that it could not look at")
 	}
 }
 

@@ -69,6 +69,15 @@ func TestUnmatchedGlobs(t *testing.T) {
 			},
 			want: []string{`lint/base.yaml:2 api/** ../api/**`, `lint/more.yaml:1 api/** ../api/**`},
 		},
+		"globs of several directories": {
+			files: map[string]string{
+				".golyze.yaml":   "extends: [./ci/base.yaml, ./lint/base.yaml]\noverrides: [{files: [\"api/**\"], rules: {a/b: off}}]\nignores: [api/a.go]\n",
+				"ci/base.yaml":   "overrides: [{files: [\"gen/**\", \"none/**\"], rules: {a/b: off}}]\n",
+				"lint/base.yaml": "overrides: [{files: [\"gen/**\", \"none/**\"], rules: {a/b: off}}]\n",
+				"lint/gen/g.go":  "",
+			},
+			want: []string{`ci/base.yaml:1 gen/** ../gen/**`, `ci/base.yaml:1 none/** ../none/**`, `lint/base.yaml:1 none/** ../none/**`},
+		},
 		"ignores that another file replaces": {
 			files: map[string]string{".golyze.yaml": "extends: [./lint/base.yaml]\nignores: [\"none/**\"]\n", "lint/base.yaml": every},
 		},

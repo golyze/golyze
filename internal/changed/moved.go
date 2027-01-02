@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 // moves says where directories were at the reference, as far as the files that
@@ -298,13 +300,11 @@ func (t *Tree) renamedPackages(d *Diff) map[packageMove]string {
 // reference, without the files copied from the working tree.
 func (t *Tree) packagesOfGit(dir string) map[string]bool {
 	out := map[string]bool{}
-	in := filepath.Join(t.Path(t.repo.Root), dir)
-	entries, _ := os.ReadDir(in)
-	for _, e := range entries {
-		if _, extra := t.state.Extra[path.Join(dir, e.Name())]; extra || filepath.Ext(e.Name()) != ".go" {
+	for _, file := range load.GoFilesIn(filepath.Join(t.Path(t.repo.Root), dir)) {
+		if _, extra := t.state.Extra[path.Join(dir, filepath.Base(file))]; extra {
 			continue
 		}
-		name, _ := packageName(filepath.Join(in, e.Name()))
+		name, _ := packageName(file)
 		out[strings.TrimSuffix(name, "_test")] = true
 	}
 	return out
@@ -313,8 +313,12 @@ func (t *Tree) packagesOfGit(dir string) map[string]bool {
 // packageName returns the name in a file's package clause and its offset, or
 // "" when it has none.
 func packageName(file string) (string, int) {
+	src, err := load.ReadFile(file)
+	if err != nil {
+		return "", 0
+	}
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, file, nil, parser.PackageClauseOnly)
+	f, err := parser.ParseFile(fset, file, src, parser.PackageClauseOnly)
 	if err != nil {
 		return "", 0
 	}
@@ -342,7 +346,7 @@ func hasGoFile(dir string) bool {
 // ModuleBefore returns the directory that a module had at ref, or "" when the
 // change did not move it.
 func (r *Repo) ModuleBefore(ref Reference, d *Diff, dir string) (string, error) {
-	rel, ok := r.Rel(dir)
+	rel, ok := r.RelDir(dir)
 	if !ok {
 		return "", nil
 	}

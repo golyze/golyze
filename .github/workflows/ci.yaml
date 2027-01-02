@@ -40,8 +40,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - uses: $/.github/actions/go-cache
         with:
-          cache: "true"
+          name: lint
       - run: just conflict-markers
       - run: just test-docs -count=1 -vet=off
 
@@ -55,19 +56,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      # The jobs that build golyze without tests, those of other workflows too, restore
+      # this one.
+      - id: cache
+        uses: $/.github/actions/go-cache
         with:
-          cache: "true"
+          name: lint
       - run: just format-check
       - run: just lint
         if: ${{ !cancelled() }}
-      # What the job build compiled on main for the last change of go.mod. Without
-      # it, the next step takes two minutes longer.
-      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        uses: actions/cache/restore@v6.1.0
+      - if: steps.cache.outputs.save == 'true'
+        uses: $/.github/actions/go-cache/save
         with:
+          key: ${{ steps.cache.outputs.key }}
+      # What the job build compiled on main. Without it, the next step takes two
+      # minutes longer.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: $/.github/actions/go-cache
+        with:
+          name: build
           path: ~/.cache/go-build
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
-          restore-keys: build-${{ runner.os }}-${{ runner.arch }}-
       - run: just build-platforms
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       # The jdx/arbitre action does not verify what it downloads. Renovate
@@ -116,13 +124,9 @@ jobs:
       # they have a cache of their own. A shard that lacks what the first one
       # compiled loses a few seconds.
       - id: cache
-        uses: actions/cache/restore@v6.1.0
+        uses: $/.github/actions/go-cache
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: test-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.golyze/rules/go.sum') }}
-          restore-keys: test-${{ matrix.part }}-${{ runner.os }}-${{ runner.arch }}-
+          name: test-${{ matrix.part }}
       # Some tests build golyze from its source, which go does not track as
       # their input, so a result from the restored cache could be stale. The
       # job lint vets the tests too, with more analyzers.
@@ -131,15 +135,11 @@ jobs:
           PART: ${{ matrix.part }}
           SHARD: ${{ matrix.shard }}
           LEAVE_OUT: ${{ inputs.leave-out }}
-      # Not from pull requests: each that updates a dependency would add hundreds
-      # of megabytes, and push out what the others use.
-      - if: github.event_name == 'push' && (!matrix.shard || startsWith(matrix.shard, '1/')) && steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+          GOLYZE_TEST_MODCACHE: ${{ runner.temp }}/modcache
+      - if: steps.cache.outputs.save == 'true' && (!matrix.shard || startsWith(matrix.shard, '1/'))
+        uses: $/.github/actions/go-cache/save
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.cache.outputs.key }}
 
   # The configuration of docs/editors.md in the Neovim versions it is for. A
   # change of that page alone can break it, so this runs for documentation too.
@@ -151,8 +151,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
+      - uses: $/.github/actions/go-cache
         with:
-          cache: "true"
+          name: lint
       - name: Test with the oldest and the current Neovim
         env:
           # The oldest version that docs/editors.md names.
@@ -190,17 +191,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - id: cache
-        uses: actions/cache/restore@v6.1.0
-        with:
-          path: ~/.cache/go-build
-          key: build-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum') }}
       - run: release/build.sh darwin/amd64 darwin/arm64 linux/arm64
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+      # For the job lint of pull requests. The script above compiles in a cache of its own.
+      - id: cache
+        uses: $/.github/actions/go-cache
+        with:
+          name: build
+          path: ~/.cache/go-build
+      - if: steps.cache.outputs.save == 'true'
+        run: just build-platforms
+      - if: steps.cache.outputs.save == 'true'
+        uses: $/.github/actions/go-cache/save
         with:
           path: ~/.cache/go-build
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.cache.outputs.key }}
 
   # The job test covers Linux. Only macOS shows whether a release for it builds
   # and runs a golyze with Go rules, and a tag cannot be taken back. A macOS

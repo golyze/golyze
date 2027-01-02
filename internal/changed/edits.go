@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"go/parser"
 	"go/token"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -127,7 +126,7 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 		if !isGo(name) {
 			continue
 		}
-		data, err := os.ReadFile(r.path(name))
+		data, err := r.read(name)
 		if err != nil {
 			continue // such as a link to nothing, which has no finding
 		}
@@ -186,10 +185,13 @@ func outside(file string, test bool) baseline.Entry {
 // still has the code of a finding of the reference: its declaration, or outside of
 // all declarations, its line in the same file. A declaration that another file had
 // too, as one for another platform has, does not count there.
-func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte) bool {
+func (e *Edits) kept(unchecked func(name string) bool) func(file string, at place, line []byte) bool {
 	decls := map[place][]string{} // the old names of the files, by what they declare
 	lines := map[string]map[string]bool{}
-	for _, name := range unchecked {
+	for _, name := range e.diff.Changed() {
+		if !unchecked(name) {
+			continue
+		}
 		old := e.diff.Old(name)
 		for _, u := range e.now[name] {
 			was, renamed := e.was[u.old]
@@ -198,14 +200,24 @@ func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte
 			}
 			decls[was] = append(decls[was], old)
 		}
-		if data, err := os.ReadFile(e.repo.path(name)); err == nil && old != "" {
+		if data, err := e.repo.read(name); err == nil && old != "" {
 			lines[old] = map[string]bool{}
 			for line := range strings.SplitSeq(string(e.text(data)), "\n") {
 				lines[old][strings.TrimSpace(line)] = true
 			}
 		}
 	}
+	whole := map[string]bool{} // whether a file is as it was, and not checked now
 	return func(file string, at place, line []byte) bool {
+		is, known := whole[file]
+		if !known {
+			// As of a directory that became a module of its own.
+			is = e.diff.same(file) && unchecked(file)
+			whole[file] = is
+		}
+		if is {
+			return true
+		}
 		if strings.HasPrefix(at.decl, baseline.FileMark) {
 			return lines[file][string(bytes.TrimSpace(line))]
 		}
@@ -651,14 +663,9 @@ func (e *Edits) unitAt(name string, at token.Position) (*unit, bool) {
 // entry of the baseline of a module.
 func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 	entry.Rule = ""
-	dir, ok := e.repo.Rel(filepath.Join(module, filepath.FromSlash(entry.Dir)))
+	dir, ok := e.repo.RelDir(filepath.Join(module, filepath.FromSlash(entry.Dir)))
 	if !ok {
-		// Rel resolves the links above a name, which can be gone.
-		top, in := e.repo.Rel(module)
-		if !in {
-			return false
-		}
-		dir = path.Join(top, entry.Dir)
+		return false
 	}
 	at := entry
 	if at.Dir = dir; e.touched[at] {
@@ -669,7 +676,7 @@ func (e *Edits) Touched(module string, entry baseline.Entry) bool {
 	if err != nil || from == "" {
 		return false
 	}
-	top, _ := e.repo.Rel(from)
+	top, _ := e.repo.RelDir(from)
 	at.Dir = path.Join(top, entry.Dir)
 	return e.touched[at]
 }
@@ -742,14 +749,14 @@ func (e *Edits) recordAt(ref Reference, module string, renames map[string]string
 	return record.Violations
 }
 
-// EditsSinceLast returns what changed since the last commit after ref that changed a
-// file, or nil without one.
-func (r *Repo) EditsSinceLast(ref Reference, file string) *Edits {
+// EditsSinceLast returns what changed since the last commit after ref, up to head, that
+// changed a file, or nil without one.
+func (r *Repo) EditsSinceLast(ref Reference, head, file string) *Edits {
 	name, ok := r.Rel(file)
 	if !ok {
 		return nil
 	}
-	last := r.ask("log", "-1", "--format=%H", ref.Commit+"..HEAD", "--", ":(top,literal)"+name)
+	last := r.ask("log", "-1", "--format=%H", ref.Commit+".."+head, "--", ":(top,literal)"+name)
 	if last == "" {
 		return nil
 	}
@@ -768,7 +775,7 @@ func (r *Repo) EditsSinceLast(ref Reference, file string) *Edits {
 // MovedFrom returns the entry that one of a module was before its declaration was
 // renamed or moved within the module.
 func (e *Edits) MovedFrom(module string, entry baseline.Entry) (baseline.Entry, bool) {
-	top, ok := e.repo.Rel(module)
+	top, ok := e.repo.RelDir(module)
 	if !ok {
 		return entry, false
 	}

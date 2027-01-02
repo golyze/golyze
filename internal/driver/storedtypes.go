@@ -22,8 +22,8 @@ type StoredTypes struct {
 	// Fixed reports whether the types of a package cannot change, nor those of what it
 	// imports, and no other package of the graph has its path.
 	Fixed func(p *load.Package) bool
-	// Get returns what Put was given: export data, or none, and the imports that the
-	// package was checked against.
+	// Get returns what Put was given: export data after a line with the names of
+	// declaredAsError, or nothing, and the imports that the package was checked against.
 	Get func(p *load.Package) (export []byte, against []*load.Package, ok bool)
 	Put func(p *load.Package, export []byte, against []*load.Package)
 }
@@ -53,7 +53,8 @@ func (e *execution) readStored(n *node) bool {
 func (e *execution) useStored(n *node, find func(*load.Package) *node) bool {
 	p := n.unit.Pkg
 	e.std.Lock()
-	pkg, err := gcexportdata.Read(bytes.NewReader(n.exported), e.o.Fset, e.std.types, p.PkgPath)
+	asError, export, _ := bytes.Cut(n.exported, []byte("\n"))
+	pkg, err := gcexportdata.Read(bytes.NewReader(export), e.o.Fset, e.std.types, p.PkgPath)
 	n.exported = nil
 	if err == nil {
 		for _, d := range pkg.Imports() {
@@ -69,6 +70,7 @@ func (e *execution) useStored(n *node, find func(*load.Package) *node) bool {
 		delete(e.std.types, p.PkgPath)
 	} else {
 		pkg.SetImports(e.importsOf(p, find))
+		restoreErrors(pkg, strings.Fields(string(asError)))
 	}
 	e.std.Unlock()
 	if err != nil {
@@ -77,6 +79,31 @@ func (e *execution) useStored(n *node, find func(*load.Package) *node) bool {
 	}
 	n.unit.Types, n.stored = pkg, true
 	return true
+}
+
+var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
+// declaredAsError returns the names of the types of pkg that are declared as error, as in
+// "type E error". They have the interface of error itself, of which export data makes a
+// copy, and deepequalerrors, which compares the pointers, would report less than in a run
+// that checks the source.
+func declaredAsError(pkg *types.Package) (names []string) {
+	for _, name := range pkg.Scope().Names() {
+		if obj, ok := pkg.Scope().Lookup(name).(*types.TypeName); ok && !obj.IsAlias() && obj.Type().Underlying() == errorType {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// restoreErrors gives the types that declaredAsError found the interface of error again.
+func restoreErrors(pkg *types.Package, names []string) {
+	for _, name := range names {
+		// Export data leaves out a type that importers cannot refer to.
+		if obj := pkg.Scope().Lookup(name); obj != nil {
+			obj.Type().(*types.Named).SetUnderlying(errorType)
+		}
+	}
 }
 
 // keepFor is how long a run spends on encoding types. After a change of much of a module
@@ -100,7 +127,7 @@ func (e *execution) keepTypes() {
 		n := e.nodes[p]
 		u := n.unit
 		if !n.hasGiven || n.known || !n.pruned || n.skipped || u.Types == nil || !e.mayBeStored(n) ||
-			len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0 || u.DepErrors {
+			len(u.ParseErrors)+len(u.TypeErrors)+len(u.MissingTypes) > 0 || u.DepErrors || u.ImportsTypeError() {
 			continue
 		}
 		wg.Go(func() {
@@ -110,6 +137,7 @@ func (e *execution) keepTypes() {
 				return
 			}
 			var b bytes.Buffer
+			b.WriteString(strings.Join(declaredAsError(u.Types), " ") + "\n")
 			if gcexportdata.Write(&b, e.o.Fset, u.Types) != nil {
 				return
 			}

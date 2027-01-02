@@ -63,6 +63,7 @@ golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
 ```
 
 - **What to do:** run the command at the end of the line, which lists the findings. When git should have the file, correct the pattern or add the file with `git add -f`, and `golyze run --new` compares it.
+- **Another repository:** the same goes for a file of a git repository inside this one that is no submodule, such as a clone. git would not add its files either, and the line names that repository in place of the pattern.
 - **Not named:** a file without a finding that `golyze run` reports, and generated files, also in assembly.
 - **More than four files:** the text format names the first three and has the number of the others.
 
@@ -194,6 +195,12 @@ the baseline no longer covers 1 finding in code from before this change (govet/a
 **What to do:** run the [command](#the-command-that-records-old-findings) as the line has it, and commit the files that it changes. If the change was not meant to touch the baseline, as in a conflict that was resolved the wrong way, undo that instead.
 
 A module that has both lines names the same command in both. What the [number](#this-change-makes-golyze-check-more-which-shows) counts is the same too.
+
+When a sparse checkout leaves the baseline out of the working tree, the line is there too, and the old findings fail `golyze run`. Another line then names the command that brings the baseline back. `golyze baseline` and `golyze baseline update` print only that one and exit with 2:
+
+```text
+golyze: git has .golyze/baseline/staticcheck/SA4000.yaml, which the working tree leaves out, as in a sparse checkout, so the recorded findings are not known here: run git sparse-checkout add .golyze
+```
 
 ## `findings are in code that this change did not edit`
 

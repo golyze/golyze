@@ -280,7 +280,7 @@ func (w *weakerChange) rewritten(left []string, added map[string][]string, gone 
 			}
 			has := map[string]bool{}
 			for _, file := range now {
-				if data, err := os.ReadFile(file); err == nil {
+				if data, err := load.ReadFile(file); err == nil {
 					declared(has, data)
 				}
 			}

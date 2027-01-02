@@ -27,7 +27,7 @@ type command struct {
 	server bool
 	// minArgs and maxArgs bound the arguments that are not flags.
 	minArgs, maxArgs int
-	// takesPaths: they name files, which the command gets from targetPath.
+	// takesPaths: they name files, which the command gets from targetPaths.
 	takesPaths bool
 	// scoped: without paths, they stand for the whole module, or for all of the
 	// workspace above its modules.
@@ -200,9 +200,7 @@ func (c command) execute(args []string, stdout, stderr io.Writer) int {
 	}
 	if c.takesPaths {
 		if dir, err := os.Getwd(); err == nil {
-			for i, target := range targets {
-				targets[i] = targetPath(dir, target)
-			}
+			targets = targetPaths(dir, targets)
 			if c.scoped && len(targets) == 0 {
 				targets = wholeWorkspace(dir)
 			}

@@ -14,7 +14,6 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/gcexportdata"
-	"golang.org/x/tools/go/types/objectpath"
 
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/load"
@@ -642,7 +641,7 @@ func (e *execution) answer() {
 }
 
 // wholePackage runs a on all bodies of a package, and returns the facts of its objects.
-func (e *execution) wholePackage(a *analysis.Analyzer, on *node) map[objKey]analysis.Fact {
+func (e *execution) wholePackage(a *analysis.Analyzer, on *node) map[place]analysis.Fact {
 	if on.unit.Pkg.Cgo {
 		return nil
 	}
@@ -660,13 +659,10 @@ func (e *execution) wholePackage(a *analysis.Analyzer, on *node) map[objKey]anal
 	for _, a := range Closure([]*analysis.Analyzer{a}) {
 		_, _ = runAction(e.o, m, a, &e.byTypes, e.enabled, e.slow)
 	}
-	var enc objectpath.Encoder
-	out := map[objKey]analysis.Fact{}
+	out := map[place]analysis.Fact{}
 	for k, f := range m.facts[a].own.obj {
-		if path, err := enc.For(k.obj); err == nil {
-			if obj, err := objectpath.Object(on.unit.Types, path); err == nil {
-				out[objKey{obj, k.t}] = f
-			}
+		if at, ok := placeOf(e.o.Fset, k.obj); ok {
+			out[at] = f
 		}
 	}
 	return out

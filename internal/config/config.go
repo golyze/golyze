@@ -24,6 +24,7 @@ import (
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/lettercase"
 	goload "github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/premise"
 	"github.com/golyze/golyze/internal/yamldoc"
 )
@@ -60,12 +61,6 @@ func parseLevel(s string) (Level, error) {
 		return Off, fmt.Errorf("unknown level %q (did you mean warning?)", s)
 	}
 	return Off, fmt.Errorf("unknown level %q (want off, shadow, warning or error)", s)
-}
-
-// AtLeast reports whether a level is as high as another one, both by name.
-func AtLeast(level, other string) bool {
-	order := []string{Off.String(), Shadow.String(), Warning.String(), Error.String()}
-	return slices.Index(order, level) >= slices.Index(order, other)
 }
 
 // Rule is the value of one rule.
@@ -346,10 +341,14 @@ func parse(path string, data []byte, from source, stack []string) (*Config, erro
 	// why: leaving it out reports them as unknown, or not at all.
 	fi, err := os.Stat(rd)
 	if err == nil && fi.IsDir() || err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
-		c.RuleDirs = append([]string{rd}, slices.DeleteFunc(c.RuleDirs, func(dir string) bool { return dir == rd })...)
+		c.RuleDirs = append([]string{rd}, slices.DeleteFunc(c.RuleDirs, func(dir string) bool { return sameDir(dir, rd) })...)
 	}
 	return c, nil
 }
+
+// sameDir reports whether two paths are of one directory. By the paths alone, rules that
+// are reached through a symbolic link too would be there twice, and go refuses that.
+func sameDir(a, b string) bool { return a == b || pathname.Same(a, b) }
 
 // decode returns the one YAML document of a configuration file.
 func decode(path string, data []byte) (file, error) {
@@ -418,7 +417,7 @@ func (c *Config) inherit(base *Config) {
 		c.tags = base.tags
 	}
 	for _, dir := range base.RuleDirs { // that of a file beside another one is the same
-		if !slices.Contains(c.RuleDirs, dir) {
+		if !slices.ContainsFunc(c.RuleDirs, func(had string) bool { return sameDir(had, dir) }) {
 			c.RuleDirs = append(c.RuleDirs, dir)
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 
@@ -152,7 +151,7 @@ replace (
 }
 
 // TestUndoneEdit has two checkouts with the same rules, and an edit in the first that is
-// there only while the compiler runs.
+// there only while the go command runs.
 func TestUndoneEdit(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds golyze")
@@ -168,41 +167,63 @@ func TestUndoneEdit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Of one length, for the script below.
+	// Of one length, for the scripts below.
 	const settled, between = "the text of the rule", "the text in the edit"
+	const more = "the text of a file more"
 	text := func(s string) string { return fmt.Sprintf("package rules\n\nvar text = %q\n", s) }
-	a, b, bin := realTemp(t), realTemp(t), t.TempDir()
-	for _, dir := range []string{a, b} {
+	bin := t.TempDir()
+	checkout := func(t *testing.T) string {
+		dir := realTemp(t)
 		writeFiles(t, dir, map[string]string{
 			"go.mod":   "module example.com/m/rules\n\ngo 1.27\n\nrequire golang.org/x/tools v0.54.0\n",
 			"go.sum":   string(sum),
 			"rules.go": "package rules\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{{Name: \"r\", Doc: text, Run: func(*analysis.Pass) (any, error) { return nil, nil }}}\n",
 			"text.go":  text(settled),
 		})
+		return dir
 	}
 	goCmd, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFiles(t, bin, map[string]string{"between.go": text(between), "settled.go": text(settled)})
+	writeFiles(t, bin, map[string]string{
+		"between.go": text(between),
+		"settled.go": text(settled),
+		"more.go":    fmt.Sprintf("package rules\n\nfunc init() { text += %q }\n", more),
+	})
 	// golyze reads the rules while the compiler runs. With >, it could find the file empty.
-	script := `#!/bin/sh
+	scripts := map[string]string{
+		"go": `#!/bin/sh
 [ "$1" = build ] && [ -n "$EDITED" ] || exec "$REAL_GO" "$@"
-cat "$TEXTS/between.go" 1<>"$EDITED"
-"$REAL_GO" "$@"
+shift
+[ "$EDIT" = text ] || cp "$TEXTS/more.go" "$EDITED/more.go"
+"$REAL_GO" build -toolexec "$TEXTS/tool" "$@"
 code=$?
-cat "$TEXTS/settled.go" 1<>"$EDITED"
+rm -f "$EDITED/more.go"
+cat "$TEXTS/settled.go" 1<>"$EDITED/text.go"
 exit $code
-`
-	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+`,
+		// By then, the go command has the key of the package for its build cache.
+		"tool": `#!/bin/sh
+case "$1 $2 $TOOLEXEC_IMPORTPATH" in
+*-V=full*) ;;
+*/compile*" example.com/m/rules")
+	: >"$TEXTS/compiled $EDIT"
+	[ "$EDIT" = more ] || cat "$TEXTS/between.go" 1<>"$EDITED/text.go" ;;
+esac
+exec "$@"
+`,
+	}
+	for name, script := range scripts {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
 	t.Setenv("REAL_GO", goCmd)
 	t.Setenv("TEXTS", bin)
 
-	cacheDir := t.TempDir()
-	build := func(dir, edited string) (Info, []byte) {
+	build := func(t *testing.T, cacheDir, dir, edited string) (Info, []byte) {
 		t.Helper()
 		t.Setenv("EDITED", edited)
 		path, err := Build(Options{CacheDir: cacheDir, RuleDirs: []string{dir}, SourceDir: src, BuildID: "test"})
@@ -215,15 +236,27 @@ exit $code
 		}
 		return InfoOf(path), binary
 	}
-	edited := filepath.Join(a, "text.go")
-	info, binary := build(a, edited)
-	if !bytes.Contains(binary, []byte(between)) {
-		t.Fatal("the compiler did not read the edit")
-	}
-	if info.Same != "" || !strings.HasPrefix(info.Alone, edited+" changed") {
-		t.Errorf("others can use the binary: %q, %q", info.Same, info.Alone)
-	}
-	if info, binary = build(b, ""); info.Origin != nil || bytes.Contains(binary, []byte(between)) {
-		t.Errorf("the rules of the second checkout have the edit in the first: %s", info.Build())
+	for _, edit := range []string{"text", "more"} {
+		t.Run(edit, func(t *testing.T) {
+			t.Setenv("EDIT", edit)
+			a, b, cacheDir := checkout(t), checkout(t), t.TempDir()
+			info, binary := build(t, cacheDir, a, a)
+			if _, err := os.Stat(filepath.Join(bin, "compiled "+edit)); err != nil {
+				t.Fatalf("the edit did not come while the rules were compiled: %v", err)
+			}
+			if got := bytes.Contains(binary, []byte(more)); got != (edit == "more") {
+				t.Errorf("the binary has a file more: %t", got)
+			}
+			if info.Once == "" || info.Same != "" {
+				t.Errorf("others can use the binary: %q, %q", info.Once, info.Same)
+			}
+			// In this order: a binary of the second checkout would do for the first.
+			for i, dir := range []string{a, b} {
+				info, binary := build(t, cacheDir, dir, "")
+				if info.Once != "" || !bytes.Contains(binary, []byte(settled)) || bytes.Contains(binary, []byte(between)) || bytes.Contains(binary, []byte(more)) {
+					t.Errorf("checkout %d does not have the rules as they are: %s", i, info.Build())
+				}
+			}
+		})
 	}
 }
