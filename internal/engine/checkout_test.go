@@ -170,27 +170,44 @@ func TestCheckoutsWithGoRulesShareNothing(t *testing.T) {
 // moveTo changes only the start of a name, and an entry with the directory elsewhere is
 // not shareable. It knows every kind of value that an outcome has.
 func TestMoveTo(t *testing.T) {
-	entry := func(text string) *cachedPackage {
-		return &cachedPackage{pkgEntry{Checkout: "/a/b"}, outcome{Unshown: []Unshown{{Text: text}}}}
+	entry := func(name string) *cachedPackage {
+		return &cachedPackage{pkgEntry{Checkout: "/a/b"}, outcome{Issues: []report.Issue{{ReportedIn: name}}}}
 	}
-	for _, c := range []struct{ text, want string }{
+	for _, c := range []struct{ name, want string }{
 		{"/a/b/x.go", "/c/x.go"}, {"/a/b", "/c"}, {"", ""}, {"/a/b/x\x00/a/b/y", "/c/x\x00/c/y"}, {"see /d/a", "see /d/a"}, {"//nolint:x", "//nolint:x"},
 	} {
-		e := entry(c.text)
+		e := entry(c.name)
 		shareable := e.shareable(e.outcome)
-		if e.moveTo("/c"); !shareable || e.Checkout != "/c" || e.outcome.Unshown[0].Text != c.want {
-			t.Errorf("%q: shareable %v, moved to %q, want %q", c.text, shareable, e.outcome.Unshown[0].Text, c.want)
+		if e.moveTo("/c"); !shareable || e.Checkout != "/c" || e.outcome.Issues[0].ReportedIn != c.want {
+			t.Errorf("%q: shareable %v, moved to %q, want %q", c.name, shareable, e.outcome.Issues[0].ReportedIn, c.want)
 		}
 	}
-	for _, text := range []string{"/a/bc/x.go", "see /a/b/x.go", "/a/b/x.go: see /a/b/y.go", "d\x00see /a/b", "/d/a", "/a/b/x\x00/d/y"} {
-		if e := entry(text); e.shareable(e.outcome) {
-			t.Errorf("%q is shareable", text)
+	for _, name := range []string{"/a/bc/x.go", "see /a/b/x.go", "/a/b/x.go: see /a/b/y.go", "d\x00see /a/b", "/d/a", "/a/b/x\x00/d/y"} {
+		if e := entry(name); e.shareable(e.outcome) {
+			t.Errorf("%q is shareable", name)
+		}
+	}
+	// The source can have such a text, in every checkout.
+	quoted := report.Issue{}
+	quoted.SetFix(&report.Fix{Edits: []report.Edit{{File: "/a/b/x.go", Text: "/a/b/data"}}})
+	for _, is := range []report.Issue{{Text: "/a/b/data is no number"}, {Note: "/a/b/data"}, quoted} {
+		if e := entry(""); e.shareable(outcome{Issues: []report.Issue{is}}) {
+			t.Errorf("%+v is shareable", is)
 		}
 	}
 	e := entry("")
 	e.Facts.Encoded = []byte("x/a/b/x")
 	if e.shareable(e.outcome) {
 		t.Error("an entry with the directory in a fact is shareable")
+	}
+	// The root of the file system is the start of no other name, so nothing is shared there.
+	if got := (checkout{dir: "/"}).name("/x.go"); got != "/x.go" {
+		t.Errorf("below the root, a key has %q", got)
+	}
+	atRoot := entry("/x.go")
+	atRoot.Checkout = "/"
+	if atRoot.shareable(atRoot.outcome) {
+		t.Error("an entry of the root is shareable")
 	}
 	var kinds func(path string, of reflect.Type, seen map[reflect.Type]bool)
 	kinds = func(path string, of reflect.Type, seen map[reflect.Type]bool) {

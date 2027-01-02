@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/cache"
@@ -135,6 +136,10 @@ func (m *mover) outcome(o *outcome) {
 	}
 }
 
+// textFields are those of an outcome that can quote the source. One that starts with the
+// directory may do so in every checkout, and an edit then writes it to a file.
+var textFields = []string{"Text", "Note", "LeftOut"}
+
 // move changes the strings that v leads to. It finds them by reflection, so that it cannot
 // miss those of a field that is added later.
 func (m *mover) move(v reflect.Value) {
@@ -147,7 +152,11 @@ func (m *mover) move(v reflect.Value) {
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if v.Type().Field(i).IsExported() {
+			switch f := v.Type().Field(i); {
+			case slices.Contains(textFields, f.Name):
+				s := v.Field(i).String()
+				m.failed = m.failed || strings.Contains(s, m.from) || isName(s)
+			case f.IsExported():
 				m.move(v.Field(i))
 			}
 		}
