@@ -205,9 +205,12 @@ func written(data []byte, n *yaml.Node) (at int, text string, ok bool) {
 }
 
 // offset returns the byte that a line and a column of a node stand for. The library
-// counts characters, and has more line breaks than \n.
+// counts characters, but no byte order mark, and has more line breaks than \n.
 func offset(data []byte, line, column int) int {
 	at := 0
+	if bytes.HasPrefix(data, []byte("\ufeff")) {
+		at = len("\ufeff")
+	}
 	for l, c := 1, 1; at < len(data); {
 		if l == line && c == column {
 			return at
