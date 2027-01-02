@@ -384,6 +384,23 @@ func TestOutcomeBesideAnOldFinding(t *testing.T) {
 	}
 }
 
+// The same in a module that go.work names by a symbolic link.
+func TestOutcomeBesideAnOldFindingInALinkedModule(t *testing.T) {
+	const old = "package shop\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc Old(f *os.File) {\n\tprintln()\n\tfmt.Sprint(f)\n}\n"
+	state := shopRepo(t, map[string]string{"m/go.mod": "module example.com/m\n\ngo 1.25\n", "m/old.go": old, "go.work": workspaceOf(".", "./l")})
+	link(t, map[string]string{"l": "m"})
+	commitAll(t)
+	git(t, "branch", "-f", "main", "HEAD")
+	t.Chdir(filepath.Join(workingDir(t), "l"))
+	put(t, map[string]string{"list.go": listed})
+	runNew(t, 1)
+	put(t, map[string]string{"list.go": "package shop\n\nfunc Other() {}\n"})
+	runNew(t, 0)
+	if got, want := numbers(t, state), `"new":1,"removed":1,"runs-until-gone":[1]`; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}
+
 // A finding that a limit leaves out was not shown.
 func TestOutcomesCountWhatIsShown(t *testing.T) {
 	state := shopRepo(t, map[string]string{"list.go": listed, "more.go": strings.ReplaceAll(listed, "List", "More")})

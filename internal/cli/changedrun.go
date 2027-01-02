@@ -562,7 +562,7 @@ func (p *comparing) tellBefore() {
 	})
 	c.had = func(module string, e baseline.Entry) (bool, error) {
 		from, err := p.moduleBefore(module)
-		return old()[p.tree.Path(from)][e], err
+		return old()[p.tree.PathForGo(from)][e], err
 	}
 	p.back = p.records.broughtBack(repo, c.reference, p.added, c.edits, p.warn)
 	for _, is := range p.added {
