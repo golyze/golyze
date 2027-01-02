@@ -8,13 +8,13 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -195,7 +195,7 @@ func (d *declarations) lines(file string) [][]byte {
 // a directive, @contextcheck(...), Deprecated: ... or a word alone. Prose is
 // left out: with it, each edit of the text above a function checked all that
 // use the function again.
-var mark = regexp.MustCompile(`^(?:/[/*]\w|(?:/[/*]|\*)?\s*(?:[@+#]\S|nolint\b|[^\s:]+:|[^\s.]+(?:\s*\*/)?$))`)
+var mark = lazyregexp.New(`^(?:/[/*]\w|(?:/[/*]|\*)?\s*(?:[@+#]\S|nolint\b|[^\s:]+:|[^\s.]+(?:\s*\*/)?$))`)
 
 // commentsAt returns the marks in the comment lines directly above a
 // declaration and in the comment at the end of its line. A line of code that
@@ -220,7 +220,7 @@ func (d *declarations) commentsAt(at token.Position) string {
 	marked := false
 	for _, l := range slices.Backward(above) {
 		// The text of a mark goes on up to an empty line.
-		marked = len(bytes.Trim(l, "/* \t")) > 0 && (marked || mark.Match(l))
+		marked = len(bytes.Trim(l, "/* \t")) > 0 && (marked || mark.Get().Match(l))
 		if marked {
 			out.Write(l)
 			out.WriteByte('\n')
@@ -228,7 +228,7 @@ func (d *declarations) commentsAt(at token.Position) string {
 	}
 	line := all[at.Line-1]
 	for _, start := range []string{"//", "/*"} {
-		if i := bytes.Index(line, []byte(start)); i >= 0 && mark.Match(line[i:]) {
+		if i := bytes.Index(line, []byte(start)); i >= 0 && mark.Get().Match(line[i:]) {
 			out.Write(line[i:])
 		}
 	}
@@ -274,13 +274,13 @@ func (d *declarations) upTo(file string, n int) string {
 
 // lineNumber matches a number that can be a line: one that is not a part of a
 // name, or that follows "L" or "line".
-var lineNumber = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_]|\bL|\bline)([0-9]+)\b`)
+var lineNumber = lazyregexp.New(`(?i)(?:^|[^\pL\pN_]|\bL|\bline)([0-9]+)\b`)
 
 // linesShown returns the numbers in findings of Go rules that can be lines.
 func linesShown(issues []report.Issue, unshown []Unshown) map[int]bool {
 	lines := map[int]bool{}
 	add := func(text string) {
-		for _, m := range lineNumber.FindAllStringSubmatch(text, -1) {
+		for _, m := range lineNumber.Get().FindAllStringSubmatch(text, -1) {
 			if n, err := strconv.Atoi(m[1]); err == nil {
 				lines[n] = true
 			}

@@ -12,7 +12,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -25,6 +24,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/outcomes"
 	"github.com/golyze/golyze/internal/pathname"
@@ -115,7 +115,7 @@ func sortedEdits(edits map[string]fix.File) []fix.File {
 
 // ruleName is what a new name can have: it is written without quotes into comments,
 // .golyze.yaml and commands.
-var ruleName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+var ruleName = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 const local = "local/"
 
@@ -157,7 +157,7 @@ func newRenamer(old, id, dir string, stderr io.Writer) (*renamer, error) {
 		}
 	}
 	switch name := strings.TrimPrefix(id, local); {
-	case !ruleName.MatchString(name):
+	case !ruleName.Get().MatchString(name):
 		return nil, fmt.Errorf("%s cannot be the new ID: after local/ it can have letters, digits, _, . and -", id)
 	case old == id:
 		return nil, errors.New("both IDs are the same")

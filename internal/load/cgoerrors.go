@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // CgoError is one reason why cgo wrote no Go files for a package.
@@ -59,10 +60,10 @@ func (p *Package) nearest(is func(*Package) bool) *Package {
 
 var (
 	// compilerLine is a message as cgo, gcc and clang write it.
-	compilerLine = regexp.MustCompile(`^(.+?):(\d+):(?:(\d+):)? (.+)$`)
+	compilerLine = lazyregexp.New(`^(.+?):(\d+):(?:(\d+):)? (.+)$`)
 	// includedFrom says which file includes the header that the next messages
 	// are about. The first of several has the first words.
-	includedFrom = regexp.MustCompile(`^(?:In file included| +) from (.+?):(\d+)(?::\d+)?[:,]$`)
+	includedFrom = lazyregexp.New(`^(?:In file included| +) from (.+?):(\d+)(?::\d+)?[:,]$`)
 )
 
 // fromCgo reports whether an error of the go command is the output of the cgo tool,
@@ -138,14 +139,14 @@ func cgoErrors(p *Package, dir, problem string) []CgoError {
 		if text = strings.TrimSpace(text); text != "" && (!header || strings.Contains(text, " ")) {
 			rest = append(rest, text)
 		}
-		if m := includedFrom.FindStringSubmatch(line); m != nil {
+		if m := includedFrom.Get().FindStringSubmatch(line); m != nil {
 			if name, ok := source(m[1]); ok {
 				includer = CgoError{File: name}
 				includer.Line, _ = strconv.Atoi(m[2])
 			}
 			continue
 		}
-		m := compilerLine.FindStringSubmatch(line)
+		m := compilerLine.Get().FindStringSubmatch(line)
 		if m == nil || strings.HasPrefix(m[4], "warning: ") || strings.HasPrefix(m[4], "note: ") {
 			continue
 		}

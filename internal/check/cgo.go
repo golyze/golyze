@@ -6,10 +6,10 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -172,7 +172,7 @@ func lineDirective(src []byte, at int) (name string, end int, ok bool) {
 }
 
 // declaredAt is how go/types says in a message where a type parameter is.
-var declaredAt = regexp.MustCompile(`\(declared at (.+?):(\d+)(?::(\d+))?\)`)
+var declaredAt = lazyregexp.New(`\(declared at (.+?):(\d+)(?::(\d+))?\)`)
 
 // placeCgoErrors takes the type errors in cgo's own declarations out of u, as
 // nobody wrote that file. When u has no other error, the first stays, since u is
@@ -217,7 +217,7 @@ func (u *Unit) placeCgoErrors(fset *token.FileSet) {
 		return
 	}
 	e, pos := made[0], token.NoPos
-	if m := declaredAt.FindStringSubmatch(e.Msg); m != nil {
+	if m := declaredAt.Get().FindStringSubmatch(e.Msg); m != nil {
 		at := token.Position{Filename: m[1]}
 		at.Line, _ = strconv.Atoi(m[2])
 		at.Column, _ = strconv.Atoi(m[3])

@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"go/ast"
 	"go/token"
-	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // Nolint is the reader of golangci-lint's //nolint comments, which are about
@@ -81,7 +82,7 @@ var nolintReaders = []string{"contextcheck", "errortype", "ireturn", "nilaway"}
 
 // staticcheckRe matches what a //lint:ignore names for staticcheck: a check or a pattern
 // of checks. Any other name is for an analyzer that looks for its own.
-var staticcheckRe = regexp.MustCompile(`(?i)^(?:SA|ST|S|QF|U)?[\d*?\[]`)
+var staticcheckRe = lazyregexp.New(`(?i)^(?:SA|ST|S|QF|U)?[\d*?\[]`)
 
 // RunnerWords are what the comments that golangci-lint and staticcheck read start with.
 var RunnerWords = []string{"lint", Nolint}
@@ -134,7 +135,7 @@ type ForeignComment struct {
 	AboutFile bool
 }
 
-var lintRe = regexp.MustCompile(`^//lint:(file-)?ignore(?:\s+(\S+)|$)`)
+var lintRe = lazyregexp.New(`^//lint:(file-)?ignore(?:\s+(\S+)|$)`)
 
 // ForeignComments returns the comments of ParseForeign that hide something, and
 // every other //lint:ignore and //lint:file-ignore, by position.
@@ -149,7 +150,7 @@ func ForeignComments(f *ast.File) []ForeignComment {
 	for _, g := range f.Comments {
 		for _, c := range g.List {
 			fc := ForeignComment{Comment: c, Group: g, Readings: readings[c]}
-			m := lintRe.FindStringSubmatch(c.Text)
+			m := lintRe.Get().FindStringSubmatch(c.Text)
 			switch {
 			case m != nil:
 				fc.Form = "//lint:" + m[1] + "ignore"
@@ -216,7 +217,7 @@ func (c ForeignComment) Split(rules []string) (runner ForeignComment, analyzers 
 			analyzers = append(analyzers, r.Reader)
 		}
 	}
-	checks, own := divide(c.Checks, staticcheckRe.MatchString)
+	checks, own := divide(c.Checks, staticcheckRe.Get().MatchString)
 	if runner.Checks = checks; len(own) > 0 {
 		runner.Part = checks
 	}
@@ -290,13 +291,13 @@ func listOf(s, sep string) []string {
 	return out
 }
 
-var nolintRe = regexp.MustCompile(`^nolint( |:|$)`)
+var nolintRe = lazyregexp.New(`^nolint( |:|$)`)
 
 // readNolint takes what stands before a second // as the list of linters, as
 // golangci-lint does. No linters means all of them.
 func readNolint(text string) (Foreign, bool) {
 	text = strings.TrimLeft(text, "/ ")
-	if !nolintRe.MatchString(text) {
+	if !nolintRe.Get().MatchString(text) {
 		return Foreign{}, false
 	}
 	list, reason, _ := strings.Cut(text, "//")
@@ -328,10 +329,10 @@ func readChecklocks(text string) (Foreign, bool) {
 	return Foreign{}, strings.HasPrefix(text, "// +checklocksignore")
 }
 
-var forbidigoRe = regexp.MustCompile(`^//\s?permit:(\S+)`)
+var forbidigoRe = lazyregexp.New(`^//\s?permit:(\S+)`)
 
 func readForbidigo(text string) (Foreign, bool) {
-	m := forbidigoRe.FindStringSubmatch(text)
+	m := forbidigoRe.Get().FindStringSubmatch(text)
 	if m == nil {
 		return Foreign{}, false
 	}
@@ -389,11 +390,11 @@ func readGocyclo(text string) (Foreign, bool) {
 	return Foreign{}, ok && strings.TrimSpace(name) == "ignore"
 }
 
-var godoclintRe = regexp.MustCompile(`(?m)//godoclint:disable(?: *([^\r\n]+))?\r?$`)
+var godoclintRe = lazyregexp.New(`(?m)//godoclint:disable(?: *([^\r\n]+))?\r?$`)
 
 func readGodoclint(text string) (Foreign, bool) {
 	var f Foreign
-	all := godoclintRe.FindAllStringSubmatch(text, -1)
+	all := godoclintRe.Get().FindAllStringSubmatch(text, -1)
 	for _, m := range all {
 		if m[1] == "" {
 			return Foreign{}, true
@@ -403,7 +404,7 @@ func readGodoclint(text string) (Foreign, bool) {
 	return f, len(all) > 0
 }
 
-var gosecRuleRe = regexp.MustCompile(`G\d{3}`)
+var gosecRuleRe = lazyregexp.New(`G\d{3}`)
 
 // readGosec follows gosec's findNoSecDirective, which reads a group as one
 // text. gosec stops at the first comment it finds; those after it in the group
@@ -428,7 +429,7 @@ func readGosec(g *ast.CommentGroup) []Foreign {
 			continue
 		}
 		rules, _, _ := strings.Cut(args, "--")
-		out = append(out, Foreign{Comment: c, form: form, Names: gosecRuleRe.FindAllString(rules, -1), Reason: gosecReason(ownArgs)})
+		out = append(out, Foreign{Comment: c, form: form, Names: gosecRuleRe.Get().FindAllString(rules, -1), Reason: gosecReason(ownArgs)})
 	}
 	return out
 }
@@ -439,7 +440,7 @@ func gosecReason(args string) string {
 	const after = " \t\n,:;)-"
 	for {
 		rest := strings.TrimLeft(args, after+"(")
-		at := gosecRuleRe.FindStringIndex(rest)
+		at := gosecRuleRe.Get().FindStringIndex(rest)
 		if at == nil || at[0] > 0 {
 			return strings.TrimSpace(strings.TrimLeft(args, after))
 		}
@@ -462,16 +463,16 @@ func readIface(text string) (Foreign, bool) {
 	return Foreign{Names: listOf(names, ",")}, ok && (limited || rest == "")
 }
 
-var nozeroRe = regexp.MustCompile(`^\s*nozero\b`)
+var nozeroRe = lazyregexp.New(`^\s*nozero\b`)
 
 // readMakezero looks at the start of a group only, as makezero does.
 func readMakezero(g *ast.CommentGroup) []Foreign {
-	if !nozeroRe.MatchString(g.Text()) {
+	if !nozeroRe.Get().MatchString(g.Text()) {
 		return nil
 	}
 	for _, c := range g.List {
 		text := (&ast.CommentGroup{List: []*ast.Comment{c}}).Text()
-		if !nozeroRe.MatchString(text) {
+		if !nozeroRe.Get().MatchString(text) {
 			continue // a directive, which is no part of the group's text
 		}
 		_, reason, _ := strings.Cut(text, "nozero")
@@ -489,10 +490,10 @@ func readNilerr(text string) (Foreign, bool) {
 	return Foreign{Reason: strings.TrimSpace(strings.Join(fields[2:], " "))}, true
 }
 
-var reviveRe = regexp.MustCompile(`^//[\s]*(revive:(enable|disable)(?:-(?:line|next-line))?)(?::([^\s]+))?[\s]*(?: (.+))?$`)
+var reviveRe = lazyregexp.New(`^//[\s]*(revive:(enable|disable)(?:-(?:line|next-line))?)(?::([^\s]+))?[\s]*(?: (.+))?$`)
 
 func readRevive(text string) (Foreign, bool) {
-	m := reviveRe.FindStringSubmatch(text)
+	m := reviveRe.Get().FindStringSubmatch(text)
 	if m == nil {
 		return Foreign{}, false
 	}

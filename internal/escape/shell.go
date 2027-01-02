@@ -1,6 +1,7 @@
 package escape
 
 import (
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"regexp"
 	"strings"
 )
@@ -27,7 +28,7 @@ func (c Command) Raw() string { return c.line }
 // Words adds flags, and values that no command takes for a path, such as a rule ID.
 func (c Command) Words(words ...string) Command {
 	for _, w := range words {
-		c.add(quoted(w, plainWord))
+		c.add(quoted(w, plainWord.Get()))
 	}
 	return c
 }
@@ -35,14 +36,14 @@ func (c Command) Words(words ...string) Command {
 // Flag adds a flag with its value.
 func (c Command) Flag(name, value string) Command {
 	c.add(name)
-	c.add(quoted(value, plainPath))
+	c.add(quoted(value, plainPath.Get()))
 	return c
 }
 
 // Paths adds paths, or the patterns of packages.
 func (c Command) Paths(paths ...string) Command {
 	for _, p := range paths {
-		c.add(quoted(operand(p), plainPath))
+		c.add(quoted(operand(p), plainPath.Get()))
 	}
 	return c
 }
@@ -69,7 +70,7 @@ func (c Command) With(more Command) Command {
 
 // Set sets a variable for a command that With adds.
 func (c Command) Set(name, value string) Command {
-	c.add(name + "=" + quoted(value, plainWord))
+	c.add(name + "=" + quoted(value, plainWord.Get()))
 	return c
 }
 
@@ -86,8 +87,8 @@ func (c *Command) add(text string) {
 }
 
 var (
-	plainWord = regexp.MustCompile(`^[\w./-][\w./=,:@+-]*$`)
-	plainPath = regexp.MustCompile(`^[\w./][\w./-]*$`)
+	plainWord = lazyregexp.New(`^[\w./-][\w./=,:@+-]*$`)
+	plainPath = lazyregexp.New(`^[\w./][\w./-]*$`)
 )
 
 // quoted quotes what is not plain, which a shell takes as it is.

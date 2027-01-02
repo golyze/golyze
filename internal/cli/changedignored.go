@@ -9,12 +9,12 @@ import (
 	"io"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -130,14 +130,14 @@ func (u *recordUpdate) newlyIgnored() ([]ignoredFile, error) {
 	return files, nil
 }
 
-var generatedLine = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.\r?$`)
+var generatedLine = lazyregexp.New(`(?m)^// Code generated .* DO NOT EDIT\.\r?$`)
 
 // saysGenerated reports whether a file has the header of generated code. Unlike
 // report.Processor.IsGenerated it also reads assembly and code that does not parse.
 func saysGenerated(file string) bool {
 	if report.IsAssembly(file) {
 		data, err := os.ReadFile(file)
-		return err == nil && generatedLine.Match(data)
+		return err == nil && generatedLine.Get().Match(data)
 	}
 	f, _ := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly|parser.ParseComments)
 	return f != nil && ast.IsGenerated(f)

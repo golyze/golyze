@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/mod/module"
 
 	"github.com/golyze/golyze/internal/gocmd"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -153,12 +153,12 @@ func download(env []string, modules ...string) ([]string, error) {
 
 // tooOld matches what the go command says of a module that needs a later Go, when
 // GOTOOLCHAIN keeps it from getting one.
-var tooOld = regexp.MustCompile(`requires go >= (\S+) \(running go ([^\s;)]+)(?:; GOTOOLCHAIN=([^\s)]+))?`)
+var tooOld = lazyregexp.New(`requires go >= (\S+) \(running go ([^\s;)]+)(?:; GOTOOLCHAIN=([^\s)]+))?`)
 
 // needsLaterGo says what to do when the go command said that what needs a later Go, or
 // returns nil. What go itself names is a file of golyze, which the user does not know.
 func needsLaterGo(what, said string) error {
-	m := tooOld.FindStringSubmatch(said)
+	m := tooOld.Get().FindStringSubmatch(said)
 	if m == nil {
 		return nil
 	}

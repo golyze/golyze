@@ -9,15 +9,16 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"time"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // tempName returns a name for a file that is renamed into place, which tempNames
 // matches. go and golyze skip names that start with a dot.
 func tempName() string { return ".golyze-fix-" + rand.Text() }
 
-var tempNames = regexp.MustCompile(`^\.golyze-fix-[A-Z2-7]{26}$`)
+var tempNames = lazyregexp.New(`^\.golyze-fix-[A-Z2-7]{26}$`)
 
 // leftAfter is how old such a file is that no golyze still needs.
 const leftAfter = time.Hour
@@ -224,7 +225,7 @@ func removeLeft(root *os.Root, dir string) {
 	entries, _ := d.ReadDir(-1)
 	_ = d.Close()
 	for _, e := range entries {
-		if !tempNames.MatchString(e.Name()) || !e.Type().IsRegular() {
+		if !tempNames.Get().MatchString(e.Name()) || !e.Type().IsRegular() {
 			continue
 		}
 		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > leftAfter {

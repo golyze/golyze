@@ -15,6 +15,7 @@ var Analyzers = []*analysis.Analyzer{
 	AdjustedPosition,
 	GlobDir,
 	GoCommand,
+	LazyRegexp,
 	LinterInput,
 	MapOrder,
 	ModuleRoot,

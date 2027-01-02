@@ -1,9 +1,9 @@
 package load
 
 import (
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -15,8 +15,8 @@ var localInclude, systemInclude = "/usr/local/include", "/usr/include"
 
 var (
 	// A directive can follow a comment on its line.
-	directive = regexp.MustCompile(`^(?:.*?\*/)?(?:[ \t]|/\*.*?\*/)*#[ \t]*(.*)`)
-	included  = regexp.MustCompile(`^include[ \t]*(?:"([^"]+)"|<([^>]+)>)`)
+	directive = lazyregexp.New(`^(?:.*?\*/)?(?:[ \t]|/\*.*?\*/)*#[ \t]*(.*)`)
+	included  = lazyregexp.New(`^include[ \t]*(?:"([^"]+)"|<([^>]+)>)`)
 )
 
 // headersFromText is what scanHeaders gives, read from the text of the
@@ -58,7 +58,7 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 			if start := strings.TrimLeft(line, " \t"); !strings.HasPrefix(start, "#") && (!strings.Contains(line, "#") || !strings.Contains(line, "/")) {
 				continue
 			}
-			m := directive.FindStringSubmatch(line)
+			m := directive.Get().FindStringSubmatch(line)
 			if m == nil {
 				continue
 			}
@@ -69,7 +69,7 @@ func headersFromText(g *Graph, o Options, p *Package, flags []string, preambles 
 			if !strings.HasPrefix(rest, "include") && !strings.HasPrefix(rest, "import") && !strings.HasPrefix(rest, "embed") {
 				continue
 			}
-			name := included.FindStringSubmatch(rest)
+			name := included.Get().FindStringSubmatch(rest)
 			if name == nil {
 				return headerScan{}, false // a macro, #include_next or the like
 			}
