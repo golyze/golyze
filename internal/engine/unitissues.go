@@ -10,6 +10,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -120,8 +121,9 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 	var errs []*typeError
 	var of *typeError // the last one, or nil when it is not shown
 	var last report.Issue
+	undownloaded := undownloadedAt(u)
 	for _, e := range u.TypeErrors {
-		is := report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), CgoFailed: u.LostToCgo}
+		is := report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), CgoFailed: u.LostToCgo, Undownloaded: undownloaded[e.Pos]}
 		sameLine := lineOf(is.Pos) == lineOf(last.Pos)
 		if more, ok := strings.CutPrefix(e.Msg, "\t"); ok { // go/types goes on from the error before
 			if of != nil && !sameLine {
@@ -147,9 +149,33 @@ func compileIssues(u *check.Unit, pl *placer) []report.Issue {
 		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos)})
 	}
 	for _, e := range u.BrokenImports {
-		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), ReportedIn: e.ReportedIn})
+		issues = append(issues, report.Issue{Rule: typecheckRule, Linter: "typecheck", Level: "error", Text: e.Msg, Pos: pl.reported(e.Pos), ReportedIn: e.ReportedIn, Undownloaded: undownloaded[e.Pos]})
 	}
 	return syntaxAlone(issues)
+}
+
+// undownloadedAt returns the modules that go could not download, by the places where check
+// puts the error of an import that needs one.
+func undownloadedAt(u *check.Unit) map[token.Pos]string {
+	if len(u.TypeErrors)+len(u.BrokenImports) == 0 {
+		return nil
+	}
+	var out map[token.Pos]string
+	for _, f := range u.Files {
+		for _, spec := range f.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				continue
+			}
+			if m := u.Pkg.Stated(path).Undownloaded; m != "" {
+				if out == nil {
+					out = map[token.Pos]string{}
+				}
+				out[spec.Pos()], out[spec.Path.Pos()] = m, m
+			}
+		}
+	}
+	return out
 }
 
 // nearName is a short name for a file in a message about a place in from. It has

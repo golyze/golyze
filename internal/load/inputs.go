@@ -34,12 +34,18 @@ type ModuleInputs struct {
 	Modules []LocalModule
 	// Required are those of the require directives of the main modules.
 	Required []module.Version
+	// Replaced are the replace directives, those of go.work first, which win, and the ones
+	// with a version before the others of a file.
+	Replaced []Replacement
 	// Files are those whose text go reads. Some may not exist.
 	Files []string
 	// Absent are the paths where go looked for a go.work or go.mod, or for a
 	// vendor directory, before it took the ones in use, or none.
 	Absent []string
 }
+
+// Replacement is a replace directive. New has no version when it is a directory.
+type Replacement struct{ Old, New module.Version }
 
 // ReadModuleInputs reads them for a listing made with o, whose go env is env.
 // What it cannot read is left out: the go command has reported it.
@@ -259,6 +265,13 @@ func (in *ModuleInputs) main(dir, alternative string, replaced map[string]bool) 
 }
 
 func (in *ModuleInputs) replace(root string, directives []*modfile.Replace, replaced map[string]bool) {
+	for _, versioned := range []bool{true, false} {
+		for _, r := range directives {
+			if (r.Old.Version != "") == versioned {
+				in.Replaced = append(in.Replaced, Replacement{r.Old, r.New})
+			}
+		}
+	}
 	for _, r := range directives {
 		if r.New.Version != "" {
 			continue

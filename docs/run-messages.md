@@ -43,7 +43,13 @@ golyze could not compare a package with its code before the change, so it cannot
 
 This happens when the package did not type-check before the change, imports one that did not parse, or uses what another one declares with a type that does not exist. golyze analyzes no code of such a package, so once it is fixed all of its old findings would look new.
 
-**What to do:** run `golyze run` with the package, such as `golyze run internal/db`. It lists all findings there, old ones too. Fix those that are yours.
+**When go could not download a module** that only the code before the change needs, the line says so and names up to four packages. Run the command in it, and then golyze again:
+
+```text
+not compared: p (go could not download example.com/dep@v1.0.0, which it needs at origin/main): run go mod download example.com/dep@v1.0.0, and golyze again
+```
+
+**What to do otherwise:** run `golyze run` with the package, such as `golyze run internal/db`. It lists all findings there, old ones too. Fix those that are yours.
 
 - **Not reported:** the findings in its files, also those that the change did add there.
 - **Reported all the same:** findings in a file that the change added, and added comments of golangci-lint and staticcheck ([`golyze/foreign-suppression`](configuration.md#comments-of-other-tools)) unless the package did not parse.
