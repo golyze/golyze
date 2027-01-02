@@ -1,0 +1,36 @@
+name: go cache
+description: Restore what an earlier run on main downloaded and compiled. Caller must run actions/checkout and install Go first.
+inputs:
+  name:
+    description: Jobs that compile the same use one name. On main, one of them saves it with the action go-cache/save.
+    required: true
+  path:
+    description: The directories. The action go-cache/save needs the same.
+    default: |
+      ~/.cache/go-build
+      ~/go/pkg/mod
+outputs:
+  key:
+    description: The key to save the cache under.
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+  save:
+    description: Whether to save the cache, which is for the first run on main of a day. Never for a pull request, since each would push out what the others use.
+    value: ${{ github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true' }}
+runs:
+  using: composite
+  steps:
+    # A cache under a key that exists is never replaced. Without the day in it, each
+    # job would compile whatever changed since the last change of go.mod.
+    - id: day
+      shell: bash
+      run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.golyze/rules/go.sum', 'release/build.sh') }}-${{ steps.day.outputs.day }}
+        # On main, other dependencies start from nothing. Otherwise the module cache
+        # would keep every version that there ever was.
+        restore-keys: |
+          ${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.mod', 'go.sum', '.golyze/rules/go.sum', 'release/build.sh') }}-
+          ${{ github.event_name != 'push' && format('{0}-{1}-{2}-', inputs.name, runner.os, runner.arch) || '' }}

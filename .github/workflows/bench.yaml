@@ -206,12 +206,15 @@ jobs:
             echo "head=$(git rev-parse "$head")"
             echo "base=$(git rev-parse "$base")"
           } | tee -a "$GITHUB_OUTPUT"
-      # The key is the one CI's jobs share, so this restores what they saved.
       - uses: actions/setup-go@v7.1.0
         if: steps.earlier.outcome != 'success'
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      - uses: $/.github/actions/go-cache
+        if: steps.earlier.outcome != 'success'
+        with:
+          name: lint
       # A golyze that is the same file cannot be slower, so a pull request that
       # leaves it alone skips the measurement. One that changes how it is
       # measured does not, or nothing would run the change before the merge.
@@ -363,7 +366,10 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      - uses: $/.github/actions/go-cache
+        with:
+          name: lint
       - name: Time the builds
         run: |
           set -o pipefail
