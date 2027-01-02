@@ -14,7 +14,6 @@ import (
 	"github.com/golyze/golyze/internal/cache"
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/config"
-	"github.com/golyze/golyze/internal/fixguard"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -39,14 +38,13 @@ func checkFixable(c *config.Config, chk *linters.Check) error {
 // nil. The first of several counts, as for the tools of go/analysis. One
 // without edits is advice, and no fix. One that golyze does not apply
 // says why.
-func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, guard *fixguard.Package, chk *linters.Check, d analysis.Diagnostic, file string) *report.Fix {
+func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, chk *linters.Check, d analysis.Diagnostic, file string) *report.Fix {
 	i := slices.IndexFunc(d.SuggestedFixes, func(f analysis.SuggestedFix) bool { return len(f.TextEdits) > 0 })
 	if i < 0 {
 		return nil
 	}
 	fix := &report.Fix{Safe: isSafe(c, chk, file)}
-	edits := d.SuggestedFixes[i].TextEdits
-	for _, e := range edits {
+	for _, e := range d.SuggestedFixes[i].TextEdits {
 		edit, wrong := editOf(c, u, fset, e)
 		if wrong != "" {
 			return &report.Fix{Safe: fix.Safe, LeftOut: wrong}
@@ -61,9 +59,6 @@ func fixOf(c *config.Config, u *check.Unit, fset *token.FileSet, guard *fixguard
 		if prev := fix.Edits[i]; prev.File == e.File && e.Start < prev.End {
 			return &report.Fix{Safe: fix.Safe, LeftOut: "its edits overlap"}
 		}
-	}
-	if why := guard.Changes(chk.ID(), d, edits); why != "" {
-		return &report.Fix{Safe: fix.Safe, LeftOut: why}
 	}
 	return fix
 }
