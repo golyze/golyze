@@ -6,6 +6,10 @@ default:
 # does not limit its memory itself, so the tests of that unset them.
 collect_less := 'export GOGC="${GOGC:-400}" GOMEMLIMIT="${GOMEMLIMIT:-4GiB}"'
 
+# For a golyze that builds itself with Go rules, which it does with this setting: with
+# another one, the go command finds nothing of what is compiled here.
+worker_cgo := if os() == "macos" { "" } else { "CGO_ENABLED=0" }
+
 # Run every check CI runs, but test-neovim, which needs a Neovim.
 check: format-check lint test lint-actions
 
@@ -20,7 +24,7 @@ format-check:
 # golyze's own rules are a Go module of their own, which `./...` leaves out.
 lint: yaml-extension conflict-markers action-tags artifact-overwrite docs-readers
     go vet ./...
-    go build -o dist/golyze ./cmd/golyze
+    {{ worker_cgo }} go build -o dist/golyze ./cmd/golyze
     dist/golyze run ./...
     cd .golyze/rules && go vet ./... && ../../dist/golyze run ./...
 
@@ -132,9 +136,8 @@ test-cli *args:
     {{ collect_less }}
     dir=$(mktemp -d)
     trap 'rm -r "$dir"' EXIT
-    # Or every process would link the golyze that its tests with Go rules run. That one
-    # builds itself without cgo on Linux, and with what this compiles only if it is the same.
-    CGO_ENABLED=0 go build -o "$dir/golyze" ./cmd/golyze
+    # Or every process would link the golyze that its tests with Go rules run.
+    {{ worker_cgo }} go build -o "$dir/golyze" ./cmd/golyze
     # They wait for git and go most of the time, so four would leave cores idle.
     PROCESSES=8 GOLYZE_TEST_GOLYZE="$dir/golyze" just spread ./internal/cli {{ args }}
 
@@ -204,7 +207,8 @@ cache-trace *args:
     set -euo pipefail
     bin=$(mktemp -d)
     trap 'rm -r "$bin"' EXIT
-    go build -o "$bin/golyze" ./cmd/golyze
+    {{ collect_less }}
+    {{ worker_cgo }} go build -o "$bin/golyze" ./cmd/golyze
     go run ./internal/cachetest/trace -golyze "$bin/golyze" -source "$PWD" {{ args }}
 
 # The packages that work concurrently, with the race detector: a data race passes
@@ -229,8 +233,8 @@ test-neovim *args:
 build:
     go build ./...
 
-# Compiles golyze for the platforms of a release besides Linux on amd64, with the
-# flags of release/build.sh. CI runs it on pull requests, and the script on main.
+# Compiles golyze for the platforms of a release besides Linux on amd64. CI runs it
+# on pull requests, and release/build.sh on main.
 build-platforms:
     #!/usr/bin/env bash
     set -euo pipefail

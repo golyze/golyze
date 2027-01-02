@@ -758,7 +758,7 @@ func newCgoJob(ctx context.Context, g *Graph, o Options, root string, p *Package
 	inputs := append(slices.Clone(p.cgo.files), p.OtherFiles...)
 	key := func() (string, error) {
 		h := sha256.New()
-		fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags)
+		fmt.Fprintf(h, "%d\x00%s\x00%s\x00%s\x00%s\x00%q\x00%q\x00", cgoOutput, g.Toolchain, p.PkgPath, p.Dir, g.GoEnv["CC"], flags, CompilerEnv(o.Env))
 		for _, f := range inputs {
 			b, overlaid := o.overlay[f]
 			if !overlaid {

@@ -53,6 +53,14 @@ func TestApply(t *testing.T) {
 			text: "import: one two", want: "import slices: 1 2",
 			fixes: [][]change{{{"import", "", " slices"}, {"", "one", "1"}}, {{"import", "", " slices"}, {"", "two", "2"}}},
 		},
+		"the same brackets of two variants": {
+			text: "one two", want: "f(one) two",
+			fixes: [][]change{{{"", "", "f("}, {"one", "", ")"}}, {{"", "", "f("}, {"one", "", ")"}}},
+		},
+		"the same bracket for two calls": {
+			text: "x.F(1).F(2)", want: "F(x, 1).F(2)", left: 1,
+			fixes: [][]change{{{"", "", "F("}, {"x", ".F(", ", "}}, {{"", "", "F("}, {"1)", ".F(", ", "}}},
+		},
 		"another edit at a shared place": {
 			text: "import: one two", want: "import slices: 1 two", left: 1,
 			fixes: [][]change{{{"import", "", " slices"}, {"", "one", "1"}}, {{"import", "", " maps"}, {"", "two", "2"}}},
@@ -92,6 +100,14 @@ func TestApply(t *testing.T) {
 		"no change": {
 			text: "one", want: "", left: 1,
 			fixes: [][]change{{{"", "one", "one"}}},
+		},
+		"no change beside a fix that has one": {
+			text: "one two", want: "one 2", left: 1,
+			fixes: [][]change{{{"", "one", "one"}}, {{"", "two", "2"}}},
+		},
+		"a fix that breaks the syntax": {
+			text: "package a\n\nvar a = 1\n", want: "package a\n\nvar a = (\n",
+			fixes: [][]change{{{"= ", "1", "("}}},
 		},
 		"an import below a suppression": {
 			text:  "package a\n\nimport (\n\t//golyze:ignore r ok\n\t\"example.com/a\"\n)\n",

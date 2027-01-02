@@ -35,6 +35,9 @@ type moduleSet struct {
 	workReplace map[string]modfile.Replace
 	sums        map[string]bool    // "path version" and "path version/go.mod"
 	vendored    map[string]*Module // vendor mode: package path → module
+	// required holds, for a workspace, what the go.mod of each module in the module
+	// graph requires. A module that the graph is pruned of is not in it.
+	required map[modVersion][]modVersion
 
 	mu      sync.Mutex
 	records map[string]*Module // "path@version" → record
@@ -252,12 +255,12 @@ func (ms *moduleSet) workspaceGraph(files []*modfile.File) error {
 	for _, m := range ms.mains {
 		isMain[m.Path] = true
 	}
-	required := map[modVersion][]modVersion{}
+	ms.required = map[modVersion][]modVersion{}
 	add := func(m modVersion, reqs []modVersion) {
-		if _, ok := required[m]; ok {
+		if _, ok := ms.required[m]; ok {
 			return
 		}
-		required[m] = reqs
+		ms.required[m] = reqs
 		for _, r := range reqs {
 			if isMain[r.path] {
 				continue // a workspace module outranks every version
@@ -331,7 +334,7 @@ func (ms *moduleSet) workspaceGraph(files []*modfile.File) error {
 				next = append(next, s)
 				continue
 			}
-			for _, r := range required[s] {
+			for _, r := range ms.required[s] {
 				if isMain[r.path] {
 					continue
 				}
@@ -410,8 +413,11 @@ func (ms *moduleSet) modFile(path, v string) (*modfile.File, error) {
 	if err != nil {
 		return nil, decline("%s: %v", gomod, err)
 	}
-	if !replaced && (f.Module == nil || f.Module.Mod.Path != path) {
-		return nil, decline("%s does not declare module %s", gomod, path)
+	// go takes any name from a directory.
+	if !replaced || r.New.Version != "" {
+		if f.Module == nil || f.Module.Mod.Path != path && (!replaced || f.Module.Mod.Path != r.New.Path) {
+			return nil, decline("%s does not declare module %s", gomod, path)
+		}
 	}
 	return f, nil
 }
@@ -641,10 +647,27 @@ func (ms *moduleSet) spotCheck(m *Module) error {
 	if ms.workspace {
 		return nil
 	}
+	// For the go command, a go line from 1.21 on is a requirement like the others.
+	if main := ms.mains[0].GoVersion; f.Go != nil && version.Compare("go"+f.Go.Version, "go1.21") >= 0 && version.Compare("go"+f.Go.Version, "go"+main) > 0 {
+		return decline("%s needs go %s, newer than go.mod's %s", m.Path, f.Go.Version, main)
+	}
 	for _, r := range f.Require {
 		if v, ok := ms.selected[r.Mod.Path]; ok && semver.Compare(v, r.Mod.Version) < 0 {
 			return decline("%s requires %s %s, newer than go.mod's %s", m.Path, r.Mod.Path, r.Mod.Version, v)
 		}
+	}
+	return nil
+}
+
+// checkDirect declines an import by a module of a workspace of a package whose module
+// the graph is pruned of: go wants that module in a go.mod of the workspace. With one
+// main module, locate knows no other modules than those of its go.mod.
+func (ms *moduleSet) checkDirect(importer *ownPkg, m *Module) error {
+	if !ms.workspace || ms.vendorDir != "" || m == nil || m.Main || importer.module == nil || !importer.module.Main {
+		return nil
+	}
+	if _, ok := ms.required[modVersion{m.Path, m.Version}]; !ok {
+		return decline("%s imports from implicitly required module %s", importer.path, m.Path)
 	}
 	return nil
 }

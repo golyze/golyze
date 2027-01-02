@@ -27,6 +27,7 @@ func (u *Unit) addCompilerReasons(o Options) {
 		u.GoErrors = append(u.GoErrors, types.Error{Fset: fset, Pos: pos, Msg: fmt.Sprintf(format, args...)})
 	}
 	u.checkGoDebug(o, add)
+	u.checkCgoAssembly(o, add)
 	if u.Pkg.ForTest != "" {
 		for _, f := range u.Files {
 			if strings.HasSuffix(fset.PositionFor(f.Package, false).Filename, "_test.go") {

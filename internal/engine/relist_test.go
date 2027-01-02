@@ -333,9 +333,9 @@ func TestGoModEdit(t *testing.T) {
 	files := map[string]string{
 		"go.mod":       head + v1,
 		".golyze.yaml": "extends: [golyze:recommended]\nrules:\n  govet/loopclosure: error\n  staticcheck/SA1019: error\n",
-		"d1/go.mod":    "module example.com/d\n\ngo 1.27\n",
+		"d1/go.mod":    "module example.com/d\n\ngo 1.21\n",
 		"d1/d.go":      "package d\n\nfunc F() {}\n",
-		"d2/go.mod":    "module example.com/d\n\ngo 1.27\n",
+		"d2/go.mod":    "module example.com/d\n\ngo 1.21\n",
 		"d2/d.go":      "package d\n\n// F is old.\n//\n// Deprecated: no.\nfunc F() {}\n",
 		"a/a.go": "package a\n\nimport \"example.com/d\"\n\nfunc A(xs []int) {\n\td.F()\n" +
 			"\tfor _, x := range xs {\n\t\tgo func() { println(x) }()\n\t}\n}\n",

@@ -191,12 +191,12 @@ func entryIn(is report.Issue, modules map[string]bool) (string, baseline.Entry, 
 	return module, baseline.Entry{Dir: filepath.ToSlash(rel), Test: is.Place.ExternalTest, Decl: is.Place.Decl, Rule: is.Rule}, true
 }
 
-// countEntries counts the findings of each entry, by module. The variants of a
-// package repeat those of the files they share.
+// countEntries counts the findings of each entry, by module, without the suppressed ones.
+// The variants of a package repeat those of the files they share.
 func countEntries(issues []report.Issue, modules map[string]bool) map[string]baseline.Counts {
 	out := map[string]baseline.Counts{}
 	for _, is := range report.Distinct(issues) {
-		if module, e, ok := entryOf(is, modules); ok {
+		if module, e, ok := entryOf(is, modules); ok && !is.Suppressed {
 			if out[module] == nil {
 				out[module] = baseline.Counts{}
 			}

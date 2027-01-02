@@ -73,6 +73,9 @@ func (u *nowUnrecorded) find(existing []report.Issue) ([]*unrecordedLine, error)
 	if fork != nil {
 		// Of the entries that the reference has got since, the branch lost none.
 		hidden = slices.DeleteFunc(hidden, func(is report.Issue) bool {
+			if is.Suppressed {
+				return false // shown has it
+			}
 			module, e, _ := was.entryOf(is)
 			had := u.c.edits.RecordIn(fork.Commit, modules[module])[e] > 0
 			if !had {
@@ -241,13 +244,16 @@ func (f *findings) entryOf(is report.Issue) (string, baseline.Entry, bool) {
 }
 
 // reportedWith divides findings into those that golyze run reports with the records, by the
-// directory of the module, and those that it does not show.
+// directory of the module, and those that it does not show. Both have the suppressed ones,
+// which changed.Match needs.
 func reportedWith(found *findings, recorded map[string]baseline.Counts) (shown, hidden []report.Issue) {
 	all := (&engine.Result{Kept: engine.Kept{Issues: found.Issues, ModuleDirs: found.ModuleDirs}}).Entries()
 	for _, is := range found.Issues {
 		module, e, ok := found.entryOf(is)
 		switch {
 		case !ok:
+		case is.Suppressed:
+			shown, hidden = append(shown, is), append(hidden, is)
 		case all[module][e] <= recorded[module][e]:
 			hidden = append(hidden, is)
 		default:
@@ -263,7 +269,7 @@ func (u *nowUnrecorded) notIn(existing, shown []report.Issue) (map[report.Issue]
 	out := map[report.Issue]bool{}
 	for _, level := range []config.Level{config.Error, config.Warning} {
 		now := slices.DeleteFunc(slices.Clone(existing), func(is report.Issue) bool { return levelOf(is) != level })
-		before := slices.DeleteFunc(slices.Clone(shown), func(is report.Issue) bool { return levelOf(is) < level })
+		before := slices.DeleteFunc(slices.Clone(shown), func(is report.Issue) bool { return levelOf(is) < level && !is.Suppressed })
 		since, _, err := u.match(now, before)
 		if err != nil {
 			return nil, err

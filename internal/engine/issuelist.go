@@ -43,7 +43,7 @@ func (l issueList) GobEncode() ([]byte, error) {
 		for _, n := range issueNumbers(&l[i]) {
 			issues = binary.AppendVarint(issues, int64(*n))
 		}
-		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2|boolInt(l[i].Related)<<3|boolInt(l[i].Undefined != "")<<4)
+		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2|boolInt(l[i].Related)<<3|boolInt(l[i].Undefined != "")<<4|boolInt(l[i].Suppressed)<<5)
 		// Only type errors have it, so that the others need not say they do not.
 		if s := l[i].Undefined; s != "" {
 			issues = binary.AppendVarint(issues, int64(len(texts)))
@@ -99,7 +99,7 @@ func (l *issueList) GobDecode(data []byte) error {
 			*n = next()
 		}
 		flags := next()
-		out[i].Place.ExternalTest, out[i].CgoFailed, out[i].WholeFile, out[i].Related = flags&1 != 0, flags&2 != 0, flags&4 != 0, flags&8 != 0
+		out[i].Place.ExternalTest, out[i].CgoFailed, out[i].WholeFile, out[i].Related, out[i].Suppressed = flags&1 != 0, flags&2 != 0, flags&4 != 0, flags&8 != 0, flags&32 != 0
 		if flags&16 != 0 && !text(&out[i].Undefined) {
 			return errIssueList
 		}

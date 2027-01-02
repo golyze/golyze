@@ -234,10 +234,11 @@ jobs:
           bench=$!
           git worktree add --detach "$src" "$HEAD_REV"
           # A binary holds the directory it was built in and, by default, its
-          # commit, so either would make every two builds differ.
+          # commit, so either would make every two builds differ. Without cgo, as in
+          # a release, it shares what is compiled with the build of bench published.
           build() {
             git -C "$src" checkout --quiet --detach "$2"
-            (cd "$src" && go build -buildvcs=false -o "$bin/golyze-$1" ./cmd/golyze)
+            (cd "$src" && CGO_ENABLED=0 go build -buildvcs=false -o "$bin/golyze-$1" ./cmd/golyze)
             if [ -n "$bench" ]; then wait "$bench"; bench=; fi
             # golyze builds itself again from the source it was built from, so
             # this comes before the next checkout.

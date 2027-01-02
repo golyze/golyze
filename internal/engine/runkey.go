@@ -100,7 +100,7 @@ func relevantEnv() []string {
 		}
 	}
 	slices.Sort(out)
-	return out
+	return append(out, load.CompilerEnv(nil)...)
 }
 
 func runKey(o Options, t *targets) cache.Key {
