@@ -1,13 +1,16 @@
 package driver
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -127,5 +130,26 @@ func TestNoRoots(t *testing.T) {
 	}
 	if ran {
 		t.Error("the analyzer ran on a root of the graph, though the run was given none")
+	}
+}
+
+// A source file that goes away, or that the disk does not give, after go list saw it is
+// an error of the run wherever it is: no finding of the package says that it was not read.
+func TestUnreadableSource(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone.go")
+	there := filepath.Join(t.TempDir(), "p.go")
+	if err := os.WriteFile(there, []byte("package p\n\nimport _ \"q\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, linted := range []string{"p", "q"} {
+		q := &load.Package{ID: "q", PkgPath: "q", Name: "q", ImportMap: map[string]string{}, Sources: []string{gone}}
+		p := &load.Package{ID: "p", PkgPath: "p", Name: "p", ImportMap: map[string]string{"q": "q"}, Sources: []string{there}, Imports: []*load.Package{q}}
+		g := &load.Graph{ByID: map[string]*load.Package{"p": p, "q": q}}
+		g.Roots = []*load.Package{g.ByID[linted]}
+		a := &analysis.Analyzer{Name: "a", Run: func(*analysis.Pass) (any, error) { return nil, nil }}
+		res := Run(g, Options{Fset: token.NewFileSet(), Roots: g.Roots, Analyzers: []*analysis.Analyzer{a}})
+		if !slices.ContainsFunc(res.Errors, func(err error) bool { return errors.Is(err, fs.ErrNotExist) && strings.Contains(err.Error(), gone) }) {
+			t.Errorf("linting %s: errors %v, want that of %s", linted, res.Errors, gone)
+		}
 	}
 }
