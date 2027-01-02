@@ -86,7 +86,7 @@ func (s *suppressions) foreignComments(name string, fset *token.FileSet, f *ast.
 		if fc.Alone && !fc.File && slices.ContainsFunc(c.Readings, func(r suppress.Foreign) bool { return r.Reader == suppress.Nolint }) {
 			fc.Body, _ = suppress.NolintLines(fset, f, c.Comment)
 		}
-		end := fset.PositionFor(c.Comment.End(), false)
+		end := fset.PositionFor(suppress.CommentEnd(fset.File(c.Comment.Pos()), c.Comment), false)
 		fc.End = report.End{Line: end.Line, Column: end.Column}
 		out = append(out, fc)
 	}

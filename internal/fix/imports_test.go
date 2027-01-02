@@ -65,6 +65,10 @@ func TestImports(t *testing.T) {
 			"package a\n\n/* why */\nimport \"os\"\n\nimport (\n\t// It prints,\n\t/* in\n\tsteps */ /* or not */ \"fmt\"\n\t\"io\" // for a\n\t/* text */ \"strings\"\n)\n\nvar _ = io.EOF\n",
 			"package a\n\nimport (\n\t\"io\" // for a\n)\n\nvar _ = io.EOF\n",
 		},
+		"an import behind a comment over lines": {
+			"package a\n\n/*\nIt\nprints\ntext.\n*/ import \"fmt\" /*\nOr\nnot.\n*/\n\nvar a int\n",
+			"package a\n\n\nvar a int\n",
+		},
 		"one for another with a comment in front": {
 			"package a\n\n/* It formats. */\nimport \"fmt\"\n\nvar _ = errors.New\n",
 			"package a\n\nimport \"errors\"\n\nvar _ = errors.New\n",

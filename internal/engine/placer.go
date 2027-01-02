@@ -11,6 +11,7 @@ import (
 
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/report"
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 // cgoGenerated is the first line of the files that cgo writes.
@@ -194,7 +195,7 @@ func (pl *placer) anchors(c *cgoFile) []anchor {
 		if i < 0 {
 			continue
 		}
-		a := anchor{pos: made[i].End(), written: f.PositionFor(pos+token.Pos(len(text)), false)}
+		a := anchor{pos: suppress.CommentEnd(c.output, made[i]), written: f.PositionFor(pos+token.Pos(len(text)), false)}
 		if text[1] == '/' {
 			line := c.output.PositionFor(made[i].Pos(), false).Line
 			if line >= c.output.LineCount() {
