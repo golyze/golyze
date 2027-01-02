@@ -182,3 +182,33 @@ func TestDefaultCounts(t *testing.T) {
 		}
 	}
 }
+
+// TestAllChecks checks that docs/golangci-lint.md names every check that
+// `checks: [all]` of staticcheck and `enable-all` of govet turn on. A reader who
+// copies the lists gets no message about one that is not there.
+func TestAllChecks(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join(root, "docs", "golangci-lint.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := map[string]bool{"govet/sqlrowserr": true} // golangci-lint 2.16.0 does not have it
+	_, list, _ := strings.Cut(string(text), "\n## The default checks of golangci-lint\n")
+	for _, m := range regexp.MustCompile(`(?m)^  (\S+/\S+): error$`).FindAllStringSubmatch(list, -1) {
+		named[m[1]] = true
+	}
+	_, more, _ := strings.Cut(string(text), "\n### Settings that choose checks\n")
+	more, _, _ = strings.Cut(more, "\n### ")
+	for _, m := range regexp.MustCompile("`((?:govet|staticcheck)/\\w+)`").FindAllStringSubmatch(more, -1) {
+		named[m[1]] = true
+	}
+	for _, l := range linters.All() {
+		if l.Name != "govet" && l.Name != "staticcheck" {
+			continue
+		}
+		for _, c := range l.Checks {
+			if id := l.Name + "/" + c.Name; !c.Recommended() && !named[id] {
+				t.Errorf("docs/golangci-lint.md does not name %s: add it to the list of the default checks, or to \"Settings that choose checks\" when golangci-lint has it off by default", id)
+			}
+		}
+	}
+}

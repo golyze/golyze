@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Refusal is an error that go list has for a package with Go files.
@@ -33,12 +34,13 @@ func reportedApart(p *Package, text string) bool {
 // placeInText is what follows the name of the file in an error of go/build.
 var placeInText = regexp.MustCompile(`(?s)^(?::(\d+):(\d+))?: (.*)$`)
 
-// placeErrors sets Package.Refusals.
-func (g *Graph) placeErrors(o Options) {
+// placeErrors sets Package.Refusals. env is go env of the listing.
+func (g *Graph) placeErrors(o Options, env map[string]string) {
 	cwd, err := goCwd(o)
 	if err != nil {
 		return
 	}
+	modules := sync.OnceValue(func() ModuleInputs { return ReadModuleInputs(o, env) })
 	for _, l := range g.listed {
 		p := g.ByID[l.ImportPath]
 		if l.Error == nil {
@@ -46,6 +48,9 @@ func (g *Graph) placeErrors(o Options) {
 		}
 		if len(p.Sources) == 0 { // reported at its imports (see Stated)
 			p.errorAt, _ = positionOf(l.Error.Pos, cwd)
+			if p.notFound() {
+				p.undownloaded = p.undownloadedFrom(modules(), ModCacheOf(env))
+			}
 			continue
 		}
 		if reportedApart(p, l.Error.Err) {
@@ -112,13 +117,13 @@ func shortPosition(pos token.Position) string {
 
 // passed is what a package that go cannot build passes to those that import it, as
 // a package with a syntax error does in the type check (see Stated).
-type passed struct{ why, in string }
+type passed struct{ why, in, undownloaded string }
 
 // passOn sets Package.passes. go build stops at an error of any package that a
 // target needs, and only the targets report one of their own.
 func (g *Graph) passOn() {
 	for _, p := range g.Packages { // in dependency order
-		p.passes = passed{why: p.brokenBy()}
+		p.passes = p.brokenBy()
 		if p.passes.why == "" {
 			for _, d := range p.Imports {
 				// One that nothing reports must not stand behind one that is.
@@ -138,12 +143,12 @@ func (p *Package) ImportsBroken() bool {
 	return slices.ContainsFunc(p.Imports, func(d *Package) bool { return d.passes.why != "" })
 }
 
-// brokenBy says why go cannot build p, for a reason in p itself, or returns "".
-func (p *Package) brokenBy() string {
-	why := ""
+// brokenBy says why go cannot build p, for a reason in p itself, if there is one.
+func (p *Package) brokenBy() passed {
+	why, undownloaded := "", ""
 	switch {
 	case len(p.Sources) == 0:
-		return "" // see Stated.Unbuilt
+		return passed{} // see Stated.Unbuilt
 	case len(p.Refusals) > 0:
 		why = shortPosition(p.Refusals[0].At) + p.Refusals[0].Text
 	case len(p.Errors) > 0 && reportedApart(p, p.Errors[0]) && !strings.HasPrefix(p.Errors[0], importCycle):
@@ -151,15 +156,16 @@ func (p *Package) brokenBy() string {
 	default:
 		i := slices.IndexFunc(p.Imports, func(d *Package) bool { return len(d.Sources) == 0 })
 		if i < 0 {
-			return ""
+			return passed{}
 		}
 		d := p.Imports[i]
+		undownloaded = d.undownloaded
 		if at := d.errorAt; at.Line > 0 && p.source(at.Filename) != "" {
 			why = shortPosition(at)
 		}
 		why += d.unbuilt()
 	}
-	return p.PkgPath + " does not build: " + why
+	return passed{why: p.PkgPath + " does not build: " + why, undownloaded: undownloaded}
 }
 
 // Unlisted reports whether go gave up on p before it looked at its imports, as it

@@ -19,6 +19,7 @@ package driver
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -127,6 +128,9 @@ type Options struct {
 	// whatever they are. Local analyzers do not see such a file, unless it
 	// holds a line directive.
 	Skip func(*ast.File) bool
+	// GoRules are analyzers that golyze does not know. One that ends its goroutine fails
+	// as one that panics does.
+	GoRules []*analysis.Analyzer
 	// Local marks analyzers whose diagnostics in a file depend only on that
 	// file's syntax and the whole package's types and facts, so that run on
 	// fewer files they report the same in those files. One with facts or a
@@ -323,6 +327,7 @@ type node struct {
 	// see, when Skip matched some; nil means all of them.
 	views, copyOf map[*analysis.Analyzer]*analysis.Analyzer
 	local         map[*analysis.Analyzer]bool
+	ofRules       map[*analysis.Analyzer]bool // the Go rules and what they require
 	files         []*ast.File
 
 	// readers counts who may still read the syntax and the type information of a
@@ -551,10 +556,15 @@ func runAction(o Options, n *node, a *analysis.Analyzer, byTypes *sync.Map, enab
 					labels = append(labels, workLabel, w.label)
 				}
 			}
+			labeled := func() { run(context.Background()) }
 			if len(labels) > 0 {
-				pprof.Do(context.Background(), pprof.Labels(labels...), run)
+				labeled = func() { pprof.Do(context.Background(), pprof.Labels(labels...), run) }
+			}
+			if n.ofRules[n.published(a)] {
+				err = errGoexit // unless it returns
+				inGoroutine(labeled)
 			} else {
-				run(context.Background())
+				labeled()
 			}
 		}
 		done()
@@ -661,6 +671,20 @@ func (e *AnalyzerError) Unwrap() error { return e.Err }
 type PanicError struct{ Value, Stack string }
 
 func (e *PanicError) Error() string { return fmt.Sprintf("panic: %s\n%s", e.Value, e.Stack) }
+
+// errGoexit is the failure of a Go rule that neither returned nor panicked.
+var errGoexit = errors.New("it ended its goroutine instead of returning: runtime.Goexit does, and so does FailNow of a testing.T")
+
+// inGoroutine runs f in a goroutine of its own and waits for its end. runtime.Goexit in f
+// would otherwise end the caller, and the run would wait for it forever.
+func inGoroutine(f func()) {
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		f()
+	}()
+	<-ended
+}
 
 func runAnalyzer(a *analysis.Analyzer, pass *analysis.Pass) (result any, err error) {
 	defer func() {

@@ -230,7 +230,7 @@ func (w *weakerChange) module(module, was string) error {
 		}
 		return nil
 	}
-	places, err := w.repo.PlacesNow(w.ref, w.diff)
+	places, err := w.repo.PlacesNow(w.ref, w.diff, nil)
 	if err != nil {
 		return err
 	}

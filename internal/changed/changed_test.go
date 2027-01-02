@@ -1177,7 +1177,7 @@ func TestMovedBackWithWhatIsAround(t *testing.T) {
 					t.Errorf("%s goes to %s, want %s", name, got, want)
 				}
 			}
-			places, err := r.PlacesNow(r.ref, d)
+			places, err := r.PlacesNow(r.ref, d, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

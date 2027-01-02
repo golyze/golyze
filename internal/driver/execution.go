@@ -43,6 +43,7 @@ type execution struct {
 	copies   map[*analysis.Analyzer]*analysis.Analyzer
 	copyOf   map[*analysis.Analyzer]*analysis.Analyzer
 	local    map[*analysis.Analyzer]bool
+	ofRules  map[*analysis.Analyzer]bool // see node
 	selected map[*Selection][]*analysis.Analyzer
 
 	roots     map[*load.Package]bool
@@ -92,6 +93,7 @@ func newExecution(g *load.Graph, o Options) *execution {
 		enabled:     map[*analysis.Analyzer]bool{},
 		copyOf:      map[*analysis.Analyzer]*analysis.Analyzer{},
 		local:       map[*analysis.Analyzer]bool{},
+		ofRules:     map[*analysis.Analyzer]bool{},
 		selected:    map[*Selection][]*analysis.Analyzer{},
 		roots:       map[*load.Package]bool{},
 		nodes:       map[*load.Package]*node{},
@@ -102,6 +104,9 @@ func newExecution(g *load.Graph, o Options) *execution {
 		res:         &Result{Units: map[*load.Package]*check.Unit{}, Spent: map[[2]string]time.Duration{}},
 	}
 	e.std.types = map[string]*types.Package{}
+	for _, a := range Closure(o.GoRules) {
+		e.ofRules[a] = true
+	}
 	if !o.FactsOnly { // which runs every analyzer with facts on every package
 		e.exact = newExactCopies(o.Analyzers)
 	}
@@ -207,6 +212,7 @@ func (e *execution) newNode(p *load.Package, mode check.Mode, run []*analysis.An
 		facts:     map[*analysis.Analyzer]*exports{},
 		reruns:    e.copied.byCopy,
 		exact:     e.exact,
+		ofRules:   e.ofRules,
 		twins:     e.exact.twinsAmong(run),
 		differs:   map[*analysis.Analyzer]bool{},
 		onDemand:  e.demand,

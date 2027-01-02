@@ -38,6 +38,11 @@ type Issue struct {
 	// CgoFailed: the package was not analyzed because cgo failed on it or on one
 	// that it needs. No comparison with older code may leave the issue out.
 	CgoFailed bool
+	// Undownloaded is set on a type error at an import for which go needs a module that it
+	// could not download: that module, as path@version, or the directory that should hold it
+	// by a replace directive. No comparison with older code may
+	// leave the issue out either.
+	Undownloaded string `json:",omitempty"`
 	// WholeFile: the finding is about a comment of another tool that covers its
 	// whole file, so it covers other code in another one.
 	WholeFile bool
@@ -145,6 +150,10 @@ func (p *Processor) Process(issues []Issue) []Issue {
 func ShowsIn(filename string) bool {
 	return strings.HasSuffix(filename, ".go") || IsAssembly(filename) || filepath.Base(filename) == "go.mod"
 }
+
+// CanIgnore reports whether a //golyze:ignore in a file can suppress an issue there, of
+// the files that ShowsIn has.
+func CanIgnore(filename string) bool { return strings.HasSuffix(filename, ".go") }
 
 // IsAssembly reports whether a file is Go assembly, where asmdecl and
 // framepointer report. The .S and .sx files of a cgo package are C's.

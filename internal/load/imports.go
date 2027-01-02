@@ -17,6 +17,10 @@ type Stated struct {
 	// the package needs. ReportedIn are the directories of the packages whose
 	// errors tell of it, each followed by a NUL, or "" when none does.
 	Broken, ReportedIn string
+	// Undownloaded is the module, as path@version, that go could not download, or the
+	// directory of a replace directive without one, when that is the reason in Unbuilt or
+	// Broken.
+	Undownloaded string
 }
 
 // Import returns the package that p imports as path, or nil when go listed none
@@ -39,10 +43,10 @@ func (p *Package) Stated(path string) Stated {
 	if d == nil {
 		return Stated{Refused: p.refused[path]}
 	}
-	s := Stated{Name: d.Name, Broken: d.passes.why, ReportedIn: d.passes.in}
+	s := Stated{Name: d.Name, Broken: d.passes.why, ReportedIn: d.passes.in, Undownloaded: d.passes.undownloaded}
 	// Not Built, which would wait for cgo while the keys are computed.
 	if len(d.Sources) == 0 {
-		s.Unbuilt = d.unbuilt()
+		s.Unbuilt, s.Undownloaded = d.unbuilt(), d.undownloaded
 	}
 	return s
 }

@@ -105,7 +105,7 @@ func (r *renamedRules) idsFor(module, path string) (map[string]string, error) {
 // text returns a file, by its name at the reference, with the new IDs.
 func (r *renamedRules) text(repo *changed.Repo, ref changed.Reference, diff *changed.Diff) func(name string, data []byte) []byte {
 	known := map[string]map[string]string{}
-	places := sync.OnceValues(func() (*changed.Places, error) { return repo.PlacesNow(ref, diff) })
+	places := sync.OnceValues(func() (*changed.Places, error) { return repo.PlacesNow(ref, diff, nil) })
 	return func(name string, data []byte) []byte {
 		now := filepath.Join(repo.Root, filepath.FromSlash(diff.Now(name)))
 		dir := filepath.Dir(now)

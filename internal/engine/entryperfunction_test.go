@@ -36,6 +36,7 @@ func marksRule() *analysis.Analyzer {
 		}
 		var marks func(fn *types.Func) bool
 		marks = func(fn *types.Func) bool {
+			fn = fn.Origin()
 			name := fn.FullName()
 			if fn.Pkg() != pass.Pkg {
 				var fact marksFact
@@ -90,6 +91,12 @@ type hidden struct{}
 func (*hidden) M() {}
 
 func Get() *hidden { return nil }
+
+func Gen[E any](e E) {}
+
+type Box[E any] struct{}
+
+func (Box[E]) M() {}
 `
 	files := map[string]string{
 		"go.mod":       "module example.com/m\n\ngo 1.27\n",
@@ -100,6 +107,8 @@ func Get() *hidden { return nil }
 		"d/d.go":       "package d\n\nimport \"example.com/m/a\"\n\nvar V struct{ a.T }\n",
 		"e/e.go":       "package e\n\nimport \"example.com/m/d\"\n\nfunc E() { d.V.M() }\n",
 		"f/f.go":       "package f\n\nimport \"example.com/m/a\"\n\nfunc F() { a.Get().M() }\n",
+		"g/g.go":       "package g\n\nimport \"example.com/m/a\"\n\nfunc G() { a.Gen(1) }\n",
+		"h/h.go":       "package h\n\nimport \"example.com/m/a\"\n\nfunc H() { a.Box[int]{}.M() }\n",
 	}
 	for _, tc := range []struct {
 		name, old, new string
@@ -112,6 +121,8 @@ func Get() *hidden { return nil }
 		{"through an unexported function", "func helper() {", "func helper() { Mark()", 3, []string{"B: A marks", "C: B marks"}},
 		{"promoted method", "func (T) M() {", "func (T) M() { Mark()", 3, []string{"E: M marks"}},
 		{"method of an unexported type", "func (*hidden) M() {", "func (*hidden) M() { Mark()", 2, []string{"F: M marks"}},
+		{"generic function", "func Gen[E any](e E) {", "func Gen[E any](e E) { Mark()", 2, []string{"G: Gen marks"}},
+		{"method of a generic type", "func (Box[E]) M() {", "func (Box[E]) M() { Mark()", 2, []string{"H: M marks"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Cleanup(func() { GoRules, GoRulesFollow, IsWorker = nil, rulescan.Follows{}, false })

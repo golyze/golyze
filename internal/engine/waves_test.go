@@ -1,10 +1,16 @@
 package engine
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"golang.org/x/mod/sumdb/dirhash"
+	"golang.org/x/tools/go/analysis"
+
 	"github.com/golyze/golyze/internal/cachetest"
+	"github.com/golyze/golyze/internal/rulescan"
 )
 
 // TestCertainMissesJoinAWave changes a type that packages refer to that also import each
@@ -75,4 +81,73 @@ func TestP(t *testing.T) {
 	if n := computed(log); n != 1 {
 		t.Errorf("computed %d packages, want q alone:\n%s", n, log)
 	}
+}
+
+// TestNewVersionTakesOneWave has go.mod name another version of a module that others in the
+// module cache import, one behind the other. What they have to do with the change is known
+// before any of them is computed, so all are in one wave.
+func TestNewVersionTakesOneWave(t *testing.T) {
+	const goMod = "module example.com/m\n\ngo 1.27\n\nrequire (\n\texample.com/leaf v1.0.0\n\texample.com/mid v1.0.0\n\texample.com/top v1.0.0\n)\n"
+	root := t.TempDir()
+	modcache := filepath.Join(root, "modcache")
+	for _, v := range []string{"v1.0.0", "v1.1.0"} {
+		intoModuleCache(t, modcache, "leaf", v, "type T int\n\n// "+v+"\nfunc Get() T { return 0 }\n")
+	}
+	intoModuleCache(t, modcache, "mid", "v1.0.0", "import \"example.com/leaf\"\n\nfunc Get() leaf.T { return leaf.Get() }\n")
+	intoModuleCache(t, modcache, "top", "v1.0.0", "import \"example.com/mid\"\n\nvar Get = mid.Get\n")
+	t.Setenv("GOMODCACHE", modcache)
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOSUMDB", "off")
+	dir := filepath.Join(root, "m")
+	for name, tc := range map[string]struct {
+		rules   string
+		follows rulescan.Follows
+		want    int
+	}{
+		// c refers to nothing that changed.
+		"built-in rules": {want: 5},
+		// It can find the changed package through a.
+		"a rule that follows imports": {"  local/none: error\n", rulescan.Follows{Imports: true}, 6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.rules != "" {
+				GoRules, IsWorker = []*analysis.Analyzer{identRule("none", "none", func(*analysis.Pass) bool { return true })}, true
+				GoRulesFollow = tc.follows
+				t.Cleanup(func() { GoRules, GoRulesFollow, IsWorker = nil, rulescan.Follows{}, false })
+			}
+			writeTree(t, dir, map[string]string{
+				"go.mod":       goMod,
+				".golyze.yaml": "rules:\n  staticcheck/SA4017: error\n" + tc.rules,
+				"a/a.go":       "package a\n\nimport \"example.com/top\"\n\nfunc A() { _ = top.Get() }\n",
+				"b/b.go":       "package b\n\nimport (\n\t\"example.com/leaf\"\n\t\"example.com/m/a\"\n)\n\nfunc B() leaf.T { a.A(); return leaf.Get() }\n",
+				"c/c.go":       "package c\n\nimport \"example.com/m/a\"\n\nfunc C() { a.A() }\n",
+			})
+			cache, run := t.TempDir(), loggedRun(t, dir)
+			run(cache)
+			writeTree(t, dir, map[string]string{"go.mod": strings.Replace(goMod, "leaf v1.0.0", "leaf v1.1.0", 1)})
+			_, log := cachetest.Check(t, "with another version", cache, run)
+			if !strings.Contains(log, fmt.Sprintf("wave 1: computed %d packages", tc.want)) || strings.Contains(log, "wave 2:") {
+				t.Errorf("not %d packages in one wave:\n%s", tc.want, log)
+			}
+			writeTree(t, dir, map[string]string{"go.mod": goMod})
+			if _, log = cachetest.Check(t, "with the first version again", cache, run); strings.Contains(log, "wave 1:") {
+				t.Errorf("the entries of the first version are not used:\n%s", log)
+			}
+		})
+	}
+}
+
+// intoModuleCache writes a version of example.com/name as go keeps it once downloaded.
+func intoModuleCache(t *testing.T, modcache, name, version, src string) {
+	t.Helper()
+	at := "example.com/" + name + "@" + version
+	goMod := "module example.com/" + name + "\n\ngo 1.27\n"
+	writeTree(t, filepath.Join(modcache, at), map[string]string{"go.mod": goMod, name + ".go": "package " + name + "\n\n" + src})
+	sum, err := dirhash.HashDir(filepath.Join(modcache, at), at, dirhash.Hash1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	download := "cache/download/example.com/" + name + "/@v/" + version
+	writeTree(t, modcache, map[string]string{download + ".mod": goMod, download + ".info": `{"Version":"` + version + `"}`, download + ".ziphash": sum})
 }

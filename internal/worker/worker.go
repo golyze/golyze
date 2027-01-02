@@ -12,7 +12,6 @@
 package worker
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -483,6 +482,9 @@ func (b *builder) compile() (key string, err error) {
 				return "", err
 			}
 		}
+		if err := needsLaterGo("building golyze with the Go rules of "+strings.Join(b.o.RuleDirs, ", "), said); err != nil {
+			return "", err
+		}
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(b.o.RuleDirs, ", "), strings.TrimSpace(said), ownCopy(b.golyze, b.files, said))
 	}
 	<-scanned
@@ -534,7 +536,7 @@ func (b *builder) store(info Info, key string) (string, error) {
 	// The key is that of the rules from before the build, which another run would take
 	// the binary for after the edit is undone.
 	if info.Once = b.edited(); info.Once != "" {
-		key = rand.Text()
+		key = cache.TempName()
 		if info.Origin == nil {
 			info.Same, info.Alone = "", info.Once
 		}

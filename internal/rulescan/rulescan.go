@@ -22,10 +22,12 @@ import (
 	"cmp"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -110,8 +112,10 @@ type Follows struct {
 	// Positions: where the objects that it refers to are declared, or what is
 	// written there when Files is set too.
 	Positions bool
-	// Files: the content of files, go.mod among them.
+	// Files: the content of files.
 	Files bool
+	// GoMod: go.mod can be one of these files.
+	GoMod bool
 
 	// imported: a fact of one object or package. Those that the analyzed source
 	// refers to are tracked without this.
@@ -240,6 +244,7 @@ func (c *checked) scan(packages []*load.Package) (Result, error) {
 	slices.Sort(s.reasons)
 	slices.Sort(s.places)
 	slices.Sort(s.exits)
+	s.follows.GoMod = s.follows.Files && s.goMod
 	slices.Sort(s.follows.Names)
 	s.follows.Names = slices.Compact(s.follows.Names)
 	if s.follows.imported {
@@ -301,6 +306,7 @@ type scan struct {
 	places   []string
 	exits    []string
 	own      map[string]bool // the modules of the rules, by path
+	goMod    bool            // see namesGoMod
 }
 
 // reach marks p and what it imports, up to the packages known to be
@@ -351,6 +357,9 @@ func (s *scan) region(r region) {
 		s.reasons = append(s.reasons, fmt.Sprintf("%s: has files that are not Go", u.Pkg.PkgPath))
 	}
 	ast.PreorderStack(r.node, nil, func(n ast.Node, stack []ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok {
+			s.goMod = s.goMod || s.namesGoMod(u.Info, e)
+		}
 		switch n := n.(type) {
 		case *ast.FuncDecl:
 			if n.Body == nil {
@@ -371,6 +380,24 @@ func (s *scan) region(r region) {
 		}
 		return true
 	})
+}
+
+// goModName matches the name of go.mod, and a part of it such as "%s.mod". Other
+// words with these letters, such as "mode", are common in rules.
+var goModName = regexp.MustCompile(`(?i)mod(?:file|[^a-z]|$)`)
+
+// namesGoMod reports whether e is a string that can be a part of the name of
+// go.mod, one from an embedded file, or analysis.Module.GoMod, which has the name. A rule cannot list a directory, so without
+// such a string it opens go.mod only when an option or a file that it reads says so.
+func (s *scan) namesGoMod(info *types.Info, e ast.Expr) bool {
+	if v := info.Types[e].Value; v != nil && v.Kind() == constant.String {
+		return goModName.MatchString(constant.StringVal(v))
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok || info.Uses[id] == nil {
+		return false
+	}
+	return id.Name == "GoMod" || s.flows.p.embeds[info.Uses[id]]
 }
 
 // lookup reports a use of a method that finds an object by its name, unless

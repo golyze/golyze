@@ -178,6 +178,8 @@ func init() {
 
 golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes, or one of the settings that the `go` command builds with, such as `GOEXPERIMENT` or `CGO_ENABLED`, in the environment or with `go env -w`. What you save while it builds takes effect with the next run. golyze keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
+The build needs Go 1.27 or later, or what the `go.mod` of the rules asks for, also when your module has an older `go` line. The `go` command downloads it by itself unless `GOTOOLCHAIN` is `local` or names one version. `actions/setup-go` sets `local`, and so do the `golang` images of Docker: there, set `GOTOOLCHAIN=auto` for the command that runs golyze, as the [workflow for CI](getting-started.md#run-it-in-ci) does.
+
 When the `.golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
 
 **The rules can change built-in rules.** golyze and your analyzers share one version of each module, the newest that either requires. So a dependency of the rules, or an update of one, can raise a module that golyze links, such as that of a built-in linter, and change what built-in rules report. To check, compare the versions that golyze has with those of the rules:
@@ -196,7 +198,7 @@ A module that has a newer version in the second list is raised.
 
 What a rule prints to standard output, such as with a `fmt.Println` left in, goes to standard error, so that the output of golyze stays what a script or an agent expects.
 
-When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. A rule that returns an error ends the run the same way. To go on without the rule, set it to `off` in `.golyze.yaml`.
+When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. A rule that returns an error ends the run the same way, and so does one that calls `runtime.Goexit`, as `FailNow` of a `testing.T` does. To go on without the rule, set it to `off` in `.golyze.yaml`.
 
 A rule runs in the process of golyze, so `os.Exit` in a rule ends the run without a report, and with the code 0 as if it had passed. golyze therefore does not build rules that call `os.Exit` or `syscall.Exit` with 0 or with a code that is no constant, and names the place. It does not look for such calls in the modules that your rules import. With another constant, or with `log.Fatal`, the run fails with that code and shows only what the rule printed: return an error instead, which golyze reports with the rule and the package.
 

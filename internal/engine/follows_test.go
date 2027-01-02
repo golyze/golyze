@@ -177,7 +177,7 @@ func TestGoRuleFollows(t *testing.T) {
 				data, _ := os.ReadFile(filepath.Join(filepath.Dir(pass.Fset.Position(pass.Files[0].Pos()).Filename), "..", "go.mod"))
 				return strings.ReplaceAll(string(data), "\n", " ")
 			}),
-			follows: rulescan.Follows{Files: true}, file: "go.mod", edit: files["go.mod"] + "\n// edited\n", computed: 4, want: []string{"c: module example.com/m  go 1.27  // edited"},
+			follows: rulescan.Follows{Files: true, GoMod: true}, file: "go.mod", edit: files["go.mod"] + "\n// edited\n", computed: 4, want: []string{"c: module example.com/m  go 1.27  // edited"},
 		},
 	} {
 		// Of a package that is only imported, the driver keeps less, and checks

@@ -284,7 +284,7 @@ func TestCommandsInNoModuleWithNothingToName(t *testing.T) {
 	for name, tc := range map[string]struct{ files, says map[string]string }{
 		"no workspace": {
 			map[string]string{"a/go.mod": mod, "a/a.go": "package a\n"},
-			map[string]string{"run": "only below it: run: (cd 'a' && golyze run)\n", "baseline": record, "baseline update": record, "rule stats": "or above it\n"},
+			map[string]string{"run": "only below it: run: (cd 'a' && golyze run)\n", "baseline": record, "baseline update": record, "rule stats": "or above it: run golyze rule stats in a module below it, such as a\n"},
 		},
 		"a workspace without code": {
 			map[string]string{"go.work": workspaceOf("./a"), "a/go.mod": mod},

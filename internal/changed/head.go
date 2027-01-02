@@ -8,7 +8,7 @@ import (
 
 // Head returns the commit that is checked out, and its branch, or "" without one.
 func (r *Repo) Head() (commit, branch string) {
-	commit, branch, _ = strings.Cut(r.ask("rev-parse", "HEAD", "--symbolic-full-name", "HEAD"), "\n")
+	commit, branch, _ = strings.Cut(r.tryAsk("rev-parse", "HEAD", "--symbolic-full-name", "HEAD"), "\n")
 	if branch == "HEAD" {
 		branch = ""
 	}
@@ -24,17 +24,17 @@ func (r *Repo) IsOtherBranch(rev string) bool {
 		short, ok := strings.CutPrefix(branch, "refs/heads/")
 		return ok && (name == branch || strings.HasPrefix(name, "refs/remotes/") && strings.HasSuffix(name, "/"+short))
 	}
-	name := r.ask("rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", rev)
+	name := r.tryAsk("rev-parse", "--verify", "--quiet", "--symbolic-full-name", "--end-of-options", rev)
 	if strings.HasPrefix(name, "refs/heads/") || strings.HasPrefix(name, "refs/remotes/") || strings.HasPrefix(name, "refs/tags/") {
 		return !own(name)
 	}
-	commit := r.commit(rev)
+	commit, _ := r.commit(rev)
 	if !hash.MatchString(rev) || !strings.HasPrefix(commit, rev) {
 		return false
 	}
-	with := r.ask("for-each-ref", "--format=%(refname)", "--contains="+commit, "--no-contains=HEAD", "refs/heads", "refs/remotes")
+	with := r.tryAsk("for-each-ref", "--format=%(refname)", "--contains="+commit, "--no-contains=HEAD", "refs/heads", "refs/remotes")
 	return slices.ContainsFunc(strings.Fields(with), func(name string) bool {
-		return !own(name) && r.ask("merge-base", name, "HEAD") == commit
+		return !own(name) && r.tryAsk("merge-base", name, "HEAD") == commit
 	})
 }
 

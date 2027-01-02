@@ -182,7 +182,7 @@ func (c *computation) run() error {
 		Prune:  !c.cut.far(),
 		Refers: c.cut.records,
 		// The processor drops every diagnostic in these files.
-		Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
+		Skip: ast.IsGenerated, GoRules: GoRules, Local: linters.Local(), Views: linters.Views(),
 		// Export data leaves out what importers cannot reach, and a rule that
 		// looks past the references would miss it.
 		StdTypes: func(p *load.Package) func() ([]byte, error) { return c.std.typesOf(p, c.cut.far()) },
@@ -276,6 +276,9 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 	// imports.
 	for _, p := range c.order {
 		st := c.state[p]
+		if inWave[p] {
+			c.cut.move(p)
+		}
 		if st.decided || st.miss || slices.ContainsFunc(st.depList(p), func(d *load.Package) bool { return !c.state[d].decided && !inWave[d] }) {
 			continue
 		}
@@ -283,6 +286,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 			st.miss = true
 			inWave[p] = true
 			misses = append(misses, p)
+			c.cut.move(p)
 		}
 	}
 	return misses
