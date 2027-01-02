@@ -123,7 +123,7 @@ func (t *Targets) NotLinted(scope, mains []string) report.NotLinted {
 	if len(t.o.Patterns) == 0 {
 		return unlintedDirs(b.dir, env(), scope, mains, b.lints)
 	}
-	return t.t.unlintedDirs(b, t.o.Patterns, mains)
+	return t.t.unlintedDirs(b, t.o, mains)
 }
 
 // Checks reports whether a run of the targets alone would check a package in

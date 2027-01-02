@@ -189,14 +189,18 @@ func exists(name string) bool {
 	return err == nil
 }
 
-// unlintedDirs returns the directories that the patterns reach into and the run
+// unlintedDirs returns the directories that the patterns reach into and a run of o
 // does not lint. mains are the modules that it lints.
-func (t *targets) unlintedDirs(b *buildOf, args, mains []string) report.NotLinted {
+func (t *targets) unlintedDirs(b *buildOf, o Options, mains []string) report.NotLinted {
+	args := t.whole
+	if o.Workspace {
+		args = []string{workspaceTarget}
+	}
 	// The function takes no patterns for "./...", not for named files alone.
-	if len(args) > 0 && len(t.whole) == 0 {
+	if len(o.Patterns) > 0 && len(args) == 0 {
 		return report.NotLinted{}
 	}
-	return unlintedDirs(b.dir, b.env(), t.whole, mains, b.lints)
+	return unlintedDirs(b.dir, b.env(), args, mains, b.lints)
 }
 
 // none reports that only skipped files were named. Loading no pattern would
