@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,6 +51,26 @@ func TestRunNewReportsAModuleThatGoCannotDownload(t *testing.T) {
 		wantOutput(t, places, 1, "q/q_test.go:3 "+one+last, "run", "--new=HEAD", "./q")
 	}
 	wantOutput(t, places, 0, "0 new since HEAD (0 existing not shown)\n", "run", "--new=HEAD", "./other")
+}
+
+// So it is for a module that a replace directive takes from a directory, until it is there.
+func TestRunNewReportsAReplacedModuleThatIsNotThere(t *testing.T) {
+	offline(t)
+	const uses = "\n\nimport \"example.com/dep\"\n\nfunc Use() { dep.F() }\n"
+	repository(t, map[string]string{
+		"go.mod": goMod + "\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./sub/dep\n",
+		"p/p.go": "package p" + uses, "q/q.go": "package q" + uses,
+	})
+	put(t, map[string]string{"p/b.go": "package p\n"})
+	const want = "p/p.go:3 golyze/typecheck\n\tgo.mod or go.work takes a module from ./sub/dep, which has no go.mod file, and which 2 packages need\n\tnext: check the module out there, and run golyze again\n1 new since HEAD (0 existing not shown)\n"
+	wantOutput(t, places, 1, want, "run", "--new=HEAD")
+	// As git leaves a submodule that is not checked out.
+	if err := os.MkdirAll("sub/dep", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantOutput(t, places, 1, want, "run", "--new=HEAD")
+	put(t, map[string]string{"sub/dep/go.mod": "module example.com/dep\n\ngo 1.27\n", "sub/dep/dep.go": "package dep\n\nfunc F() {}\n"})
+	wantOutput(t, places, 0, "", "run")
 }
 
 // Only the code before the change needs the module that go cannot download.

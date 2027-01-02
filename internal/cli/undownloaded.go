@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
@@ -17,8 +19,8 @@ import (
 // has it for the code before the change.
 func aboutTheMachine(is report.Issue) bool { return is.CgoFailed || is.Undownloaded != "" }
 
-// oncePerModule leaves one error for each module that go could not download, with the
-// number of packages that need it.
+// oncePerModule leaves one error for each module that go could not download, or directory
+// that is not there, with the number of packages that need it.
 func oncePerModule(issues []report.Issue) []report.Issue {
 	packages := map[string]map[string]bool{}
 	for _, is := range issues {
@@ -44,7 +46,11 @@ func oncePerModule(issues []report.Issue) []report.Issue {
 			if len(packages[m]) == 1 {
 				need += "s"
 			}
-			is.AddNote(fmt.Sprintf("go could not download %s, which %s\nnext: run %s, and golyze again once that works", escape.Text(m), need, downloadOf(m)))
+			if modfile.IsDirectoryPath(m) {
+				is.AddNote(fmt.Sprintf("go.mod or go.work takes a module from %s, which has no go.mod file, and which %s\nnext: check the module out there, and run golyze again", escape.Text(m), need))
+			} else {
+				is.AddNote(fmt.Sprintf("go could not download %s, which %s\nnext: run %s, and golyze again once that works", escape.Text(m), need, downloadOf(m)))
+			}
 		}
 		out = append(out, is)
 	}
@@ -65,7 +71,7 @@ func (p *comparing) lackBefore() {
 	files := map[string][]string{} // by module
 	lacking := map[string]string{}
 	for _, is := range p.before.Issues {
-		if dir := filepath.Dir(is.Written().Filename); is.Undownloaded != "" && lacking[dir] == "" {
+		if dir := filepath.Dir(is.Written().Filename); is.Undownloaded != "" && !modfile.IsDirectoryPath(is.Undownloaded) && lacking[dir] == "" {
 			lacking[dir] = is.Undownloaded
 		}
 	}

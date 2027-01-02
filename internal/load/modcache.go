@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 )
@@ -70,7 +71,7 @@ func (g *Graph) Gone() string {
 func (g *Graph) NotDownloaded(in ModuleInputs) string {
 	for _, p := range g.Packages {
 		if p.notFound() {
-			if m := cmp.Or(p.undownloaded, in.lacking(g.ModCache(), p.PkgPath)); m != "" {
+			if m := cmp.Or(p.undownloaded, in.lacking(g.ModCache(), p.PkgPath)); m != "" && !modfile.IsDirectoryPath(m) {
 				return m
 			}
 		}
@@ -85,7 +86,8 @@ func (p *Package) notFound() bool { return p.Dir == "" && !p.Standard && len(p.E
 var inTheCode = []string{"missing go.sum entry", "cannot find module providing package", "no required module provides package"}
 
 // undownloadedFrom returns the module of a package that is notFound, as path@version, when
-// go could not download it, or "".
+// go could not download it, or "". Of a module that a replace directive takes from a
+// directory without a go.mod file, as when nobody checked it out, it is that directory.
 func (p *Package) undownloadedFrom(in ModuleInputs, cache ModCache) string {
 	if slices.ContainsFunc(inTheCode, func(s string) bool { return strings.Contains(p.Errors[0], s) }) {
 		return ""
@@ -94,8 +96,15 @@ func (p *Package) undownloadedFrom(in ModuleInputs, cache ModCache) string {
 	// than the one that the package is taken from: go needs the go.mod file of each.
 	if named, _, ok := strings.Cut(p.Errors[0], ": "); ok {
 		path, version, _ := strings.Cut(named, "@")
-		if m := in.replacement(module.Version{Path: path, Version: version}); semver.IsValid(m.Version) && !cache.has(m) {
+		version, _, _ = strings.Cut(version, " ") // (replaced by …)
+		m := in.replacement(module.Version{Path: path, Version: version})
+		if semver.IsValid(m.Version) && !cache.has(m) {
 			return m.String()
+		}
+		if modfile.IsDirectoryPath(m.Path) && slices.ContainsFunc(in.Modules, func(l LocalModule) bool {
+			return l.Path == path && !IsModuleRoot(l.Dir)
+		}) {
+			return m.Path
 		}
 	}
 	return in.lacking(cache, p.PkgPath)
