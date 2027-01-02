@@ -165,7 +165,7 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 	}
 	root := load.ModuleRoot(dir)
 	if root == "" && lookup.Path(dir) == "" {
-		_, err := moduleFor(dir, "rule demote")
+		_, err := moduleFor(dir, "rule", "demote")
 		return fail(err)
 	}
 	d = &demoter{realDir: pathname.Real(dir), cfgPath: cfgPath, lookup: lookup, before: map[string][]byte{}, after: map[string][]byte{}}
@@ -205,10 +205,10 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 			d.parts = append(d.parts, p)
 			continue
 		}
-		counts, command := false, "golyze run"
+		counts, command := false, escape.NewCommand("golyze", "run")
 		measure := func() { _, counts = d.measure(inv, p, dir, module, all) }
 		if outsideWorkspace(module) {
-			command = "GOWORK=off " + command
+			command = escape.Command{}.Set("GOWORK", "off").With(command)
 			if err := withoutWorkspace(measure); err != nil {
 				return fail(err)
 			}
@@ -219,7 +219,7 @@ func newDemoter(inv invocation, cfgPath, dir string) (d *demoter, code int, done
 			d.parts = append(d.parts, p)
 			continue
 		}
-		printError(inv.stderr, fmt.Errorf("the judgments of %s do not count, since golyze cannot lint it: %s says why; after a fix, run golyze rule demote again to count them", escape.Text(p.name), escape.Text(baseline.CommandAt(d.realDir, pathname.Real(module), command))))
+		printError(inv.stderr, fmt.Errorf("the judgments of %s do not count, since golyze cannot lint it: %s says why; after a fix, run golyze rule demote again to count them", escape.Text(p.name), baseline.CommandAt(d.realDir, pathname.Real(module), command)))
 	}
 	if len(d.parts) == 0 && len(modules) > 0 {
 		return nil, 2, true
@@ -474,7 +474,7 @@ func (d *demoter) setElsewhere(rule oneRule) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if slices.ContainsFunc(atError(c, rule.id), func(r config.Rule) bool { return !d.changes(r) && d.commandFor(c, rule.id, r) != "" }) {
+		if slices.ContainsFunc(atError(c, rule.id), func(r config.Rule) bool { return !d.changes(r) && !d.commandFor(c, rule.id, r).IsZero() }) {
 			return true, nil
 		}
 	}
@@ -482,20 +482,20 @@ func (d *demoter) setElsewhere(rule oneRule) (bool, error) {
 }
 
 // commandFor returns the command that lowers an entry of another module, which gives a
-// rule its level under a configuration, or "" when none does.
-func (d *demoter) commandFor(c *config.Config, id string, r config.Rule) string {
+// rule its level under a configuration, if one does.
+func (d *demoter) commandFor(c *config.Config, id string, r config.Rule) (none escape.Command) {
 	path := pathname.RealParent(r.Source)
 	if !rename.Within(d.top, path) {
-		return ""
+		return none
 	}
 	module := moduleAt(path)
 	to := cmp.Or(module, filepath.Dir(path))
 	// A module lowers all entries of its own configuration or none.
 	if pathname.RealParent(d.lookup.Path(to)) == pathname.RealParent(c.Path) &&
 		slices.ContainsFunc(atError(c, id), func(r config.Rule) bool { return moduleAt(pathname.RealParent(r.Source)) != module }) {
-		return ""
+		return none
 	}
-	command := "golyze rule demote"
+	command := escape.NewCommand("golyze", "rule", "demote")
 	if d.cfgPath != "" {
 		cfg := d.cfgPath
 		if !filepath.IsAbs(cfg) {
@@ -503,7 +503,7 @@ func (d *demoter) commandFor(c *config.Config, id string, r config.Rule) string 
 				cfg = rel
 			}
 		}
-		command += " --config " + shellWord(cfg)
+		command = command.Flag("--config", cfg)
 	}
 	return baseline.CommandAt(d.realDir, to, command)
 }
@@ -648,8 +648,8 @@ func (d *demoter) lowerOne(lookup *config.Lookup, paths []string, shared map[low
 			}
 			if !d.changes(r) {
 				outside := fmt.Sprintf("%s:%d sets it, which is outside this module", d.name(r.Source), r.Line)
-				if command := d.commandFor(c, id, r); command != "" {
-					outside += "; to count the judgments of every module that it applies to, run: " + command
+				if command := d.commandFor(c, id, r); !command.IsZero() {
+					outside += "; to count the judgments of every module that it applies to, run: " + command.Raw()
 				}
 				return false, notLoweredf("%s", outside)
 			}

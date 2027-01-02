@@ -248,7 +248,7 @@ type broughtIn struct {
 	report.IntoBuild
 	module  string
 	found   []report.Issue
-	command string // the one in Text, if there is one
+	command escape.Command // the one in Text, if there is one
 }
 
 // shows divides old findings that the code as it was did not show: those that are due to

@@ -8,9 +8,6 @@ import (
 	"github.com/golyze/golyze/internal/load"
 )
 
-// ShellQuote quotes an argument for a POSIX shell.
-func ShellQuote(s string) string { return escape.ShellQuote(s) }
-
 // ModuleRoot returns the directory of the module that dir is in, whose
 // baseline a command there is about.
 func ModuleRoot(dir string) (string, error) {
@@ -20,20 +17,17 @@ func ModuleRoot(dir string) (string, error) {
 	return "", fmt.Errorf("there is no go.mod in %s or above it: run this in the module that has the baseline", dir)
 }
 
-// CommandIn returns what a shell in dir runs for a command about the baseline
-// of a module.
-func CommandIn(dir, module, command string) string {
-	if root, err := ModuleRoot(dir); err == nil && root == module {
-		return command
-	}
-	return CommandAt(dir, module, command)
+// Concerns reports whether a command in dir is about the baseline of a module.
+func Concerns(dir, module string) bool {
+	root, err := ModuleRoot(dir)
+	return err == nil && root == module
 }
 
 // CommandAt returns what a shell in dir runs for a command to run in another
 // directory.
-func CommandAt(dir, to, command string) string {
+func CommandAt(dir, to string, command escape.Command) escape.Command {
 	if rel, err := filepath.Rel(dir, to); err == nil && len(rel) < len(to) {
 		to = rel
 	}
-	return "(cd " + ShellQuote(escape.Operand(to)) + " && " + command + ")"
+	return command.In(to)
 }

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/escape"
 )
 
 // What an error says to run must work as it is printed.
@@ -234,7 +234,7 @@ func TestCommandsAboveTheModulesOfAWorkspaceKeepTheBuild(t *testing.T) {
 		{name: "a tag that only leaves one out", env: []string{"GOFLAGS=-tags=slow"}, want: "GOFLAGS=-tags=slow "},
 		{name: "two flags", env: []string{"GOFLAGS=-mod=readonly -tags=slow,integration"}, want: "GOFLAGS='-mod=readonly -tags=slow,integration' ", new: []string{"a/tag.go"}},
 		{name: "another system", env: []string{"GOOS=plan9", "GOARCH=386"}, want: "GOOS=plan9 GOARCH=386 ", new: []string{"a/not.go", "a/x_plan9.go"}},
-		{name: "another workspace", env: []string{"GOWORK=" + other}, want: "GOWORK=" + baseline.ShellQuote(other) + " ", new: []string{"a/not.go", "b/c.go"}},
+		{name: "another workspace", env: []string{"GOWORK=" + other}, want: escape.Command{}.Set("GOWORK", other).Raw() + " ", new: []string{"a/not.go", "b/c.go"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			set(t, tc.env)

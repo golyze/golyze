@@ -22,7 +22,7 @@ var namedUpdate = regexp.MustCompile(`(?:\(cd '[^']*' && )?(?:[A-Z_]+=\S+ )*goly
 
 func namedUpdates(stdout string) []string {
 	var out []string
-	explained := regexp.MustCompile(regexp.QuoteMeta(baseline.UpdateCommand) + " records (it|them) when it compares .*")
+	explained := regexp.MustCompile(regexp.QuoteMeta(baseline.UpdateCommand().Raw()) + " records (it|them) when it compares .*")
 	for _, command := range namedUpdate.FindAllString(explained.ReplaceAllString(stdout, ""), -1) {
 		if !slices.Contains(out, command) {
 			out = append(out, command)

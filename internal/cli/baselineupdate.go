@@ -916,7 +916,7 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	var files []string
 	for _, m := range u.modules {
 		for _, path := range m.record.Conflicts {
-			files = append(files, baseline.ShellQuote(escape.Operand(rel(path))))
+			files = append(files, rel(path))
 		}
 	}
 	if len(files) == 0 {
@@ -927,7 +927,7 @@ func (u *recordUpdate) writeResolved(w io.Writer, rel func(string) string) {
 	if !strings.HasPrefix(ref.Commit, ref.Name) {
 		from += " (" + escape.Text(ref.Name) + ")"
 	}
-	fmt.Fprintf(w, "resolved the conflict in the record: took the numbers of %s, and applied what the change did\nnext: git add %s\n", from, escape.Text(strings.Join(files, " ")))
+	fmt.Fprintf(w, "resolved the conflict in the record: took the numbers of %s, and applied what the change did\nnext: %s\n", from, escape.NewCommand("git", "add").QuotedPaths(files...))
 }
 
 // writeRules prints how the numbers of each rule changed. in names the module when
@@ -1064,7 +1064,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 			if kept == 1 {
 				are, them = "is", "it"
 			}
-			fmt.Fprintf(w, "%s %s gone from code that this change did not edit, so %s keeps %s; there is nothing to do\n", count(kept, "recorded finding"), are, baseline.UpdateCommand, them)
+			fmt.Fprintf(w, "%s %s gone from code that this change did not edit, so %s keeps %s; there is nothing to do\n", count(kept, "recorded finding"), are, baseline.UpdateCommand(), them)
 		}
 		if older == 0 && n == 0 {
 			continue
@@ -1091,7 +1091,7 @@ func writeFewer(w io.Writer, of engine.OfBaseline, updates *updateCommands, rena
 
 // writeOlder says how many findings are in entries that allow nothing, and what command
 // records them.
-func writeOlder(w io.Writer, n int, command string) {
+func writeOlder(w io.Writer, n int, command escape.Command) {
 	are := "are"
 	if n == 1 {
 		are = "is"

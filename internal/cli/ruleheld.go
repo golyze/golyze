@@ -41,7 +41,7 @@ func setupRuleHeld(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleFor(dir, "rule held")
+		root, err := moduleFor(dir, "rule", "held")
 		if err != nil {
 			return fail(err)
 		}
@@ -143,11 +143,11 @@ func (j *judging) nested(dir string) ([]string, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	what, command := "another module", baseline.CommandAt(dir, in[0], "golyze rule held "+j.rule)
+	what, command := "another module", baseline.CommandAt(dir, in[0], escape.NewCommand("golyze", "rule", "held", j.rule)).String()
 	if len(in) > 1 {
 		what, command = "other modules", command+" and the same in each of the others"
 	}
-	return []string{fmt.Sprintf("not run in %s: %s where the rule is on; run: %s", some(in, "module", "modules", shownFrom(dir)), what, escape.Text(command))}, nil
+	return []string{fmt.Sprintf("not run in %s: %s where the rule is on; run: %s", some(in, "module", "modules", shownFrom(dir)), what, command)}, nil
 }
 
 // some names up to three paths, and the number of the rest.

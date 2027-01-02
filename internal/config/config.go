@@ -448,8 +448,8 @@ func (c *Config) setBuilds(builds map[string]fileBuild, lines []buildLines) erro
 	if len(lines) > 1 {
 		var runs []string
 		for _, at := range lines[1:] {
-			setting := escape.Setting("GOFLAGS", goload.GoFlagsWithTags(builds[at.name].Tags))
-			runs = append(runs, setting+" golyze run for "+escape.Text(at.name))
+			run := escape.Command{}.Set("GOFLAGS", goload.GoFlagsWithTags(builds[at.name].Tags)).Words("golyze", "run")
+			runs = append(runs, run.Raw()+" for "+escape.Text(at.name))
 		}
 		second := lines[1]
 		return fmt.Errorf("%s:%d: builds: %s: builds can have one entry today: keep only %s, and run %s",

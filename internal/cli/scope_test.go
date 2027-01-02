@@ -149,26 +149,26 @@ func TestSameScope(t *testing.T) {
 	}{
 		{".", "a", "work", ""},
 		{".", "a", "./a/... ./b/...", ""},
-		{".", "a", "./a/x ./b/...", " ./x"},
+		{".", "a", "./a/x ./b/...", "./x"},
 		{".", "b", "./a/x ./b/...", ""},
-		{".", "b", "./a/x ./b/b.go", " ./b.go"},
-		{".", "b", "b", " ."},
-		{".", "a", "a/x/...", " ./x/..."},
-		{".", "a", "a/x...", " ./x..."},
-		{"a", "a", "x/...", " x/..."},
-		{"a", "a", "it's/...", ` 'it'\''s/...'`},
+		{".", "b", "./a/x ./b/b.go", "./b.go"},
+		{".", "b", "b", "."},
+		{".", "a", "a/x/...", "./x/..."},
+		{".", "a", "a/x...", "./x..."},
+		{"a", "a", "x/...", "x/..."},
+		{"a", "a", "it's/...", `'it'\''s/...'`},
 		{"a/x", "a", "../...", ""},
-		{"a/x", "a", ".", " ."},
-		{"a", "a", "a/x", " a/x"},
-		{"a", "b", "../b/b.go", " ./b.go"},
-		{"hidden", "hidden", "work", " work"},
+		{"a/x", "a", ".", "."},
+		{"a", "a", "a/x", "a/x"},
+		{"a", "b", "../b/b.go", "./b.go"},
+		{"hidden", "hidden", "work", "work"},
 	} {
-		got := sameScope(filepath.Join(top, tc.dir), filepath.Join(top, tc.module), strings.Fields(tc.targets), nil)
+		got := sameScope(filepath.Join(top, tc.dir), filepath.Join(top, tc.module), strings.Fields(tc.targets), nil).Raw()
 		if got != tc.want {
 			t.Errorf("in %s for %s, %q: got %q, want %q", tc.dir, tc.module, tc.targets, got, tc.want)
 		}
 	}
-	if got, want := sameScope(top, filepath.Join(top, "a"), nil, []string{"a/b", "c/d"}), " --rules 'a/b,c/d'"; got != want {
+	if got, want := sameScope(top, filepath.Join(top, "a"), nil, []string{"a/b", "c/d"}).Raw(), "--rules 'a/b,c/d'"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

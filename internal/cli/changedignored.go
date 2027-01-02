@@ -38,11 +38,11 @@ func (f ignoredFile) reason(rel func(string) string) string {
 }
 
 // lists is the command that lists its findings.
-func (f ignoredFile) lists() string {
+func (f ignoredFile) lists() escape.Command {
 	if f.recorded {
-		return "golyze baseline --findings"
+		return escape.NewCommand("golyze", "baseline", "--findings")
 	}
-	return "golyze run"
+	return escape.NewCommand("golyze", "run")
 }
 
 // splitIgnored takes the findings of hand-written files that git ignores out of the
@@ -148,17 +148,6 @@ func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string
 			return
 		}
 		name := rel(f.Path)
-		fmt.Fprintf(w, "not compared: %s (%s): see %s %s\n", escape.Text(name), escape.Text(f.reason(rel)), f.lists(), escape.Text(shellArg(escape.Operand(name))))
+		fmt.Fprintf(w, "not compared: %s (%s): see %s\n", escape.Text(name), escape.Text(f.reason(rel)), f.lists().Paths(name))
 	}
-}
-
-// plainArg matches a path that a shell takes as it is.
-var plainArg = regexp.MustCompile(`^[\w./][\w./-]*$`)
-
-// shellArg quotes an argument for a POSIX shell where that is needed.
-func shellArg(s string) string {
-	if plainArg.MatchString(s) {
-		return s
-	}
-	return baseline.ShellQuote(s)
 }
