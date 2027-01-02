@@ -17,6 +17,7 @@ import (
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/driver"
+	"github.com/golyze/golyze/internal/fixguard"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 )
@@ -171,6 +172,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 	unshown, atShadow := map[string]string{}, map[string]string{}
 	issues := append(sup.findings(), compileIssues(u, sup.placer)...)
 	lits := newLiterals(u, fset)
+	guard := fixguard.New(u.Files, u.Info)
 	for _, d := range diags {
 		// A built-in check and a Go rule can have the same analyzer.
 		for _, chk := range linters.ChecksOf(d.Analyzer) {
@@ -224,7 +226,7 @@ func (s *scope) unitIssues(u *check.Unit, fset *token.FileSet, diags []driver.Di
 				continue
 			}
 			is := report.Issue{Rule: chk.ID(), Linter: chk.Linter.Name, Level: lvl.String(), Text: chk.Text(d.Message), Pos: pos, End: loc.End, Source: loc.Source}
-			is.SetFix(fixOf(c, u, fset, chk, d.Diagnostic, pos.Filename))
+			is.SetFix(fixOf(c, u, fset, guard, chk, d.Diagnostic, pos.Filename))
 			if is.Rule == fieldAlignment && is.Fix() != nil {
 				if why := lits.swapped(d.Pos); why != "" {
 					is.LeaveOutFix(why)
