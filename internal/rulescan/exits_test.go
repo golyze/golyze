@@ -26,27 +26,37 @@ import (
 
 var Analyzers = []*analysis.Analyzer{{Name: "a", Run: run, Flags: *flag.NewFlagSet("a", flag.ExitOnError)}}
 
+const failed = 3
+
 func run(pass *analysis.Pass) (any, error) {
-	switch len(pass.Files) {
+	code := len(pass.Files)
+	switch code {
 	case 1:
 		os.Exit(0) // exit
 	case 2:
-		log.Fatalf("no") // exit
+		os.Exit(code) // exit
 	case 3:
-		log.New(os.Stderr, "", 0).Fatal("no") // exit
+		(os.Exit)(256) // exit
 	case 4:
 		leave := syscall.Exit // exit
 		leave(1)
 	case 5:
 		helper()
+	case 6:
+		os.Exit(1)
+	case 7:
+		(syscall.Exit)(failed)
+	case 8:
+		defer os.Exit(-1)
+	case 9:
+		log.Fatal("no")
 	}
-	log.Print("fine")
 	return nil, errors.New("fine")
 }
 
-func helper() { os.Exit(3) } // exit
+func helper() { syscall.Exit(failed - 3) } // exit
 
-func main() { os.Exit(1) }
+func main() { os.Exit(0) }
 `
 	dir := module(t)
 	file := filepath.Join(dir, "exits", "rule.go")

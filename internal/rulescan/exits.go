@@ -3,31 +3,38 @@ package rulescan
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
 
 	"github.com/golyze/golyze/internal/check"
 )
 
-// exits are the functions that end the process.
-var exits = map[string]map[string]bool{
-	"log":     set("Fatal", "Fatalf", "Fatalln", "Logger.Fatal", "Logger.Fatalf", "Logger.Fatalln"),
-	"os":      set("Exit"),
-	"syscall": set("Exit"),
-}
-
-// exit notes a use of one of them in a module of the rules. What a rule can run is not
-// known exactly, and only there can the author change what is wrongly held against it.
-func (s *scan) exit(u *check.Unit, id *ast.Ident, obj types.Object) {
+// exit notes a use of os.Exit or syscall.Exit in a module of the rules that can end
+// the process with the code of a run that passed. What a rule can run is not known
+// exactly, and only there can the author change what is wrongly held against it.
+func (s *scan) exit(u *check.Unit, id *ast.Ident, obj types.Object, stack []ast.Node) {
 	fn, ok := obj.(*types.Func)
-	if !ok || fn.Pkg() == nil || exits[fn.Pkg().Path()] == nil || u.Pkg.Module == nil || !s.own[u.Pkg.Module.Path] {
+	if !ok || fn.Name() != "Exit" || fn.Pkg() == nil || fn.Pkg().Path() != "os" && fn.Pkg().Path() != "syscall" || u.Pkg.Module == nil || !s.own[u.Pkg.Module.Path] {
 		return
 	}
-	name := fn.Name()
-	if recv := fn.Signature().Recv(); recv != nil {
-		name = typeName(recv.Type()) + "." + name
+	var fun ast.Expr = id
+	if sel, ok := parent(stack).(*ast.SelectorExpr); ok {
+		fun, stack = sel, stack[:len(stack)-1]
 	}
-	if exits[fn.Pkg().Path()][name] {
-		at := s.fset.PositionFor(id.Pos(), false)
-		s.exits = append(s.exits, fmt.Sprintf("%s:%d:%d: uses %s.%s", at.Filename, at.Line, at.Column, fn.Pkg().Path(), name))
+	if call := called(fun, stack); call != nil && fails(u.Info, call.Args[0]) {
+		return
 	}
+	at := s.fset.PositionFor(id.Pos(), false)
+	s.exits = append(s.exits, fmt.Sprintf("%s:%d:%d: uses %s.Exit", at.Filename, at.Line, at.Column, fn.Pkg().Path()))
+}
+
+// fails reports whether the exit code is a constant other than 0. Unix keeps only
+// its low byte, so 256 passes too.
+func fails(info *types.Info, code ast.Expr) bool {
+	v := info.Types[code].Value
+	if v == nil {
+		return false
+	}
+	n, exact := constant.Int64Val(v)
+	return exact && n&0xff != 0
 }

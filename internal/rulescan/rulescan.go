@@ -162,7 +162,8 @@ type Result struct {
 	// Located says what can tell the rules where their source was when they were
 	// compiled, one line for each place.
 	Located []string
-	// Exits are the places in the modules of the rules where one can end the process.
+	// Exits are the places in the modules of the rules where one can end the process
+	// as if the run had passed.
 	Exits []string
 }
 
@@ -358,7 +359,7 @@ func (s *scan) region(r region) {
 		case *ast.Ident:
 			if obj := u.Info.Uses[n]; obj != nil {
 				s.use(n, obj)
-				s.exit(u, n, obj)
+				s.exit(u, n, obj, stack)
 				s.lookup(u.Info, n, obj, stack)
 			}
 		case *ast.SelectorExpr:
