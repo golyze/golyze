@@ -108,8 +108,10 @@ func contentOf(o Options, dir string, src source, mods []string, goLine string, 
 			return content{}, err
 		}
 		// Also those without a package in the build have a say in the versions.
-		for _, to := range replacedDirs(mf, rules) {
-			files.add(filepath.Join(to, "go.mod"))
+		for _, dirs := range replacedDirs(mf, rules) {
+			for _, to := range dirs {
+				files.add(filepath.Join(to, "go.mod"))
+			}
 		}
 	}
 	// The directories whose content the key above has: golyze's own.

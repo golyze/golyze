@@ -625,9 +625,11 @@ func byCheck(name string, ids []string) string {
 }
 
 func nearest(id string, ids []string) string {
-	best, bestD := "", 4
+	best, bestD := "", [2]int{4}
 	for _, other := range ids {
-		if d := distance(id, other); d < bestD {
+		// Of names that differ in case alone, the one with the same case is nearer.
+		d := [2]int{distance(strings.ToLower(id), strings.ToLower(other)), distance(id, other)}
+		if slices.Compare(d[:], bestD[:]) < 0 {
 			best, bestD = other, d
 		}
 	}

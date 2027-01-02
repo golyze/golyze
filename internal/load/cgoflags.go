@@ -1,6 +1,7 @@
 package load
 
 import (
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"regexp"
 	"slices"
 	"strings"
@@ -132,7 +133,7 @@ var cgoFlagsWithArg = []string{
 	"-x",
 }
 
-var cgoLanguage = regexp.MustCompile(`^(c|c-header|cpp-output|c\+\+|c\+\+-header|c\+\+-cpp-output|objective-c|objective-c-header|objective-c-cpp-output|objective-c\+\+|objective-c\+\+-header|objective-c\+\+-cpp-output|assembler|assembler-with-cpp)$`)
+var cgoLanguage = lazyregexp.New(`^(c|c-header|cpp-output|c\+\+|c\+\+-header|c\+\+-cpp-output|objective-c|objective-c-header|objective-c-cpp-output|objective-c\+\+|objective-c\+\+-header|objective-c\+\+-cpp-output|assembler|assembler-with-cpp)$`)
 
 var cgoFlagPatterns = sync.OnceValue(func() (p struct{ allowed, refused []*regexp.Regexp }) {
 	for _, s := range cgoFlags {
@@ -159,7 +160,7 @@ func allowsCgoFlags(flags []string) bool {
 		case slices.ContainsFunc(patterns.allowed, whole):
 		case !slices.Contains(cgoFlagsWithArg, flags[i]) || i+1 == len(flags):
 			return false
-		case flags[i] == "-x" && !cgoLanguage.MatchString(flags[i+1]), !safeArg(flags[i+1]):
+		case flags[i] == "-x" && !cgoLanguage.Get().MatchString(flags[i+1]), !safeArg(flags[i+1]):
 			return false
 		default:
 			i++

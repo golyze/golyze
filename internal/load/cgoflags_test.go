@@ -126,7 +126,7 @@ func TestCgoFlagsMatchGo(t *testing.T) {
 	}
 	subset("cgoFlags", cgoFlags, upstream["validCompilerFlags"])
 	subset("cgoFlagsWithArg", cgoFlagsWithArg, upstream["validCompilerFlagsWithNextArg"])
-	subset("cgoLanguage", []string{cgoLanguage.String()}, upstream["validCompilerXLang"])
+	subset("cgoLanguage", []string{cgoLanguage.Get().String()}, upstream["validCompilerXLang"])
 	subset("pkgConfigOptions", pkgConfigOptions, upstream["validPkgConfigFlags"])
 	subset("cgoFlagsRefused", upstream["invalidCompilerFlags"], cgoFlagsRefused)
 }

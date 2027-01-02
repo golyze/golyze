@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func contents(t *testing.T, dir string) map[string]string {
@@ -237,5 +238,31 @@ func TestWriteAllAfterAFixThatLeavesNoText(t *testing.T) {
 	}
 	if got, err := os.ReadFile(name); err != nil || len(got) != 0 {
 		t.Errorf("%q, %v", got, err)
+	}
+}
+
+// TestWriteAllAfterAKill has files next to those to write that a golyze which was killed
+// left, and one that another golyze is about to rename.
+func TestWriteAllAfterAKill(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
+	left, young := "a/"+tempName(), "a/"+tempName()
+	for _, name := range []string{"a/a.go", left, young, "a/.golyze-fix-notes", "a/" + tempName() + "/x", "b/" + tempName()} {
+		write(t, at(name), "a")
+		if name != young {
+			old := time.Now().Add(-2 * time.Hour)
+			if err := os.Chtimes(at(name), old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := contents(t, dir)
+	want["a/a.go"] = "A"
+	delete(want, left)
+	if err := WriteAll(Batch{Top: dir, Files: []File{{Name: at("a/a.go"), Before: []byte("a"), After: []byte("A")}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := contents(t, dir); !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

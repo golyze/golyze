@@ -632,6 +632,44 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2027-01-02: an edit of go.mod checks less, in fewer waves
+
+With Go rules that read files, each edit of go.mod had every package checked again, since such a
+rule can read go.mod. Of the published analyzers, errcheck and bodyclose read files, but only
+the sources of the package or one that an option names. Go rules now depend on go.mod when
+their source has a string that can be a part of its name.
+
+That alone made another version of a dependency slower: what imports it was then computed one
+import level at a time, and each wave type-checks again what its packages import. But which
+packages of the module cache change is known from their versions, before anything is computed. They are
+now in one wave, with what has to be computed after them for certain.
+
+CPU instructions in billions (the wall time on the machine was noise) and peak memory, 3 CPUs on
+darwin/arm64. A comment in go.mod, with the published analyzers, medians of 4 runs:
+
+| Repository | before | after | packages | memory |
+|---|---|---|---|---|
+| lazygit | 28.2 | 3.5 | 132 to 0 | 1878 to 162 MB |
+| lo | 9.3 | 1.5 | 13 to 0 | 669 to 78 MB |
+| sentry-go | 7.4 | 1.8 | 36 to 0 | 436 to 83 MB |
+| zap | 4.7 | 1.5 | 32 to 0 | 296 to 75 MB |
+| cobra | 3.9 | 0.3 | 4 to 0 | 200 to 44 MB |
+
+Another version of a dependency, one run each. "Rules alone" has the first change without the
+second:
+
+| Repository, module | rules | no cache | before | rules alone | after | waves |
+|---|---|---|---|---|---|---|
+| helm, x/text | published | 47.8 | 38.6 | 224.2 | 37.9 | 1, 33, 1 |
+| caddy, x/crypto | published | 47.6 | 34.0 | | 33.9 | 1, -, 1 |
+| zap, goleak | published | 10.7 | 4.9 | | 4.4 | 1, -, 1 |
+| helm, x/text | recommended | 17.7 | 25.8 | | 17.7 | 5, -, 2 |
+| caddy, otel/sdk | recommended | 14.8 | 22.8 | | 21.2 | 6, -, 4 |
+| prometheus, miekg/dns | recommended | 54.4 | 18.8 | | 18.1 | 2, -, 1 |
+| golangci-lint, color | recommended | 10.0 | 8.9 | | 8.8 | 4, -, 3 |
+
+The findings were those of a run without the cache each time.
+
 ### 2026-12-30: an edit reads the types of other modules from the cache
 
 A run after an edit parsed and checked again the packages of other modules that the edited

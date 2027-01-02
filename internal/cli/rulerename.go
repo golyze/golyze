@@ -10,19 +10,21 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"golang.org/x/mod/modfile"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/detects"
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/fix"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/outcomes"
 	"github.com/golyze/golyze/internal/pathname"
@@ -113,7 +115,7 @@ func sortedEdits(edits map[string]fix.File) []fix.File {
 
 // ruleName is what a new name can have: it is written without quotes into comments,
 // .golyze.yaml and commands.
-var ruleName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+var ruleName = lazyregexp.New(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 const local = "local/"
 
@@ -155,7 +157,7 @@ func newRenamer(old, id, dir string, stderr io.Writer) (*renamer, error) {
 		}
 	}
 	switch name := strings.TrimPrefix(id, local); {
-	case !ruleName.MatchString(name):
+	case !ruleName.Get().MatchString(name):
 		return nil, fmt.Errorf("%s cannot be the new ID: after local/ it can have letters, digits, _, . and -", id)
 	case old == id:
 		return nil, errors.New("both IDs are the same")
@@ -185,6 +187,9 @@ func (r *renamer) plan(cfgPath string) error {
 	if err := r.findRule(c); err != nil {
 		return err
 	}
+	if err := r.checkedOut(); err != nil {
+		return err
+	}
 	if r.tree, err = rename.Walk(r.top); err != nil {
 		return err
 	}
@@ -204,6 +209,51 @@ func (r *renamer) plan(cfgPath string) error {
 		return err
 	}
 	return r.editRecords()
+}
+
+// checkedOut returns an error when the working tree leaves out a file with the old ID, as
+// in a sparse checkout: the rename would not reach it, and say nothing.
+func (r *renamer) checkedOut() error {
+	if !changed.MayLeaveOut(r.top) {
+		return nil
+	}
+	repo, err := changed.OpenForBase(r.top)
+	if err != nil {
+		return err
+	}
+	files, err := repo.LeftOutNaming(r.old)
+	if err != nil {
+		return err
+	}
+	files = slices.DeleteFunc(files, func(name string) bool {
+		return !rename.Within(r.top, filepath.Join(r.top, filepath.FromSlash(name)))
+	})
+	if len(files) == 0 {
+		return nil
+	}
+	var dirs []string
+	for _, name := range files {
+		dir := path.Dir(name)
+		if at := strings.Index("/"+dir+"/", "/.golyze/"); at >= 0 {
+			dir = dir[:at+len(".golyze")]
+		}
+		dirs = append(dirs, dir)
+	}
+	slices.Sort(dirs)
+	git := escape.NewCommand("git")
+	if at := r.rel(r.top); at != "." {
+		git = git.Flag("-C", at)
+	}
+	if dirs = slices.Compact(dirs); len(dirs) > 3 || slices.Contains(dirs, ".") {
+		git = git.Words("sparse-checkout", "disable")
+	} else {
+		git = git.Words("sparse-checkout", "add").Paths(dirs...)
+	}
+	what := escape.Text(r.rel(filepath.Join(r.top, filepath.FromSlash(files[0]))))
+	if n := len(files) - 1; n > 0 {
+		what += fmt.Sprintf(" and %d more", n)
+	}
+	return fmt.Errorf("git has %s, which the working tree leaves out, as in a sparse checkout, so the rename would leave %s there: run %s", what, r.old, git)
 }
 
 // start returns the configuration of the directory that golyze runs in.

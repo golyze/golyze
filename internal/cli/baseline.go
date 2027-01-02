@@ -63,6 +63,9 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			workspace = workspaceModules(dir)
 		}
 		if noModule != nil && len(workspace) == 0 {
+			if len(inv.args) > 0 {
+				noModule = inModulesOf(noModule, dir, []string{"baseline"}, inv.flags, inv.args)
+			}
 			return fail(noModule)
 		}
 		lookup, err := configs(*cfgPath)
@@ -189,7 +192,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		var gone strings.Builder
 		if len(res.OfBaseline.Fewer) > 0 {
-			updates := &updateCommands{dir: dir, config: *cfgPath, rules: only, tags: res.Tags}
+			updates := &updateCommands{ranWith: newRanWith(dir, *cfgPath, res.Tags), rules: only}
 			for _, l := range lefts {
 				if len(res.Packages[l.module]) == 0 {
 					updates.unbuilt = append(updates.unbuilt, l.module)

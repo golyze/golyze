@@ -8,11 +8,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/report"
 	"github.com/golyze/golyze/internal/suppress"
@@ -384,14 +384,14 @@ func foreignByLine(data []byte) map[int][]foreignComment {
 }
 
 // closing matches a line that only closes what stands above it.
-var closing = regexp.MustCompile(`^[})\]][})\]();,]*\s*(//.*)?$`)
+var closing = lazyregexp.New(`^[})\]][})\]();,]*\s*(//.*)?$`)
 
 // number matches a number that is not part of a name such as sha256.
-var number = regexp.MustCompile(`\b[0-9]+\b`)
+var number = lazyregexp.New(`\b[0-9]+\b`)
 
 // withoutNumbers removes the numbers from a message: the complexity of a
 // function that the change made worse is one, and its limit another.
-func withoutNumbers(message string) string { return number.ReplaceAllString(message, "0") }
+func withoutNumbers(message string) string { return number.Get().ReplaceAllString(message, "0") }
 
 // lineTexts holds the lines of the files read, by path.
 type lineTexts map[string][][]byte
@@ -435,7 +435,7 @@ func (t lineTexts) portable(f *finding) bool {
 		return true
 	}
 	below := t.below(f)
-	return len(below) > 0 && !closing.Match(below)
+	return len(below) > 0 && !closing.Get().Match(below)
 }
 
 // line returns a finding's line, or nothing when the file does not have it.

@@ -9,12 +9,12 @@ import (
 	"io"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -40,12 +40,18 @@ func (f ignoredFile) reason(rel func(string) string) string {
 	return fmt.Sprintf("git ignores it, by the pattern %s in %s:%d, so %s can be new", f.Pattern, rel(f.Source), f.Line, which)
 }
 
-// lists is the command that lists its findings.
-func (f ignoredFile) lists() escape.Command {
-	if f.recorded {
-		return escape.NewCommand("golyze", "baseline", "--findings")
+// listIgnored is the command that lists the findings of some files, for the directory of
+// the run that found them.
+func listIgnored(files []ignoredFile, by ranWith) escape.Command {
+	command := escape.NewCommand("golyze", "run")
+	if files[0].recorded {
+		command = escape.NewCommand("golyze", "baseline", "--findings")
 	}
-	return escape.NewCommand("golyze", "run")
+	var paths []string
+	for _, f := range files {
+		paths = append(paths, f.Path)
+	}
+	return by.again(by.dir, paths, command)
 }
 
 // splitIgnored takes the findings of hand-written files that git ignores out of the
@@ -124,21 +130,21 @@ func (u *recordUpdate) newlyIgnored() ([]ignoredFile, error) {
 	return files, nil
 }
 
-var generatedLine = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.\r?$`)
+var generatedLine = lazyregexp.New(`(?m)^// Code generated .* DO NOT EDIT\.\r?$`)
 
 // saysGenerated reports whether a file has the header of generated code. Unlike
 // report.Processor.IsGenerated it also reads assembly and code that does not parse.
 func saysGenerated(file string) bool {
 	if report.IsAssembly(file) {
 		data, err := os.ReadFile(file)
-		return err == nil && generatedLine.Match(data)
+		return err == nil && generatedLine.Get().Match(data)
 	}
 	f, _ := parser.ParseFile(token.NewFileSet(), file, nil, parser.PackageClauseOnly|parser.ParseComments)
 	return f != nil && ast.IsGenerated(f)
 }
 
 // writeIgnoredFiles names the files, with what lists their findings.
-func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string) {
+func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string, by ranWith) {
 	// A pattern can cover all the output of a generator that writes no header.
 	const most = 3
 	for i, f := range files {
@@ -151,10 +157,10 @@ func writeIgnoredFiles(w io.Writer, files []ignoredFile, rel func(string) string
 			if slices.ContainsFunc(files[i:], func(f ignoredFile) bool { return f.Repository != "" }) {
 				which = "git leaves out"
 			}
-			fmt.Fprintf(w, "not compared: %d more files that %s, with %s: %s lists them\n", len(files)-i, which, count(more, "finding"), f.lists())
+			fmt.Fprintf(w, "not compared: %d more files that %s, with %s: %s lists them\n", len(files)-i, which, count(more, "finding"), listIgnored(files[i:], by))
 			return
 		}
 		name := rel(f.Path)
-		fmt.Fprintf(w, "not compared: %s (%s): see %s\n", escape.Text(name), escape.Text(f.reason(rel)), f.lists().Paths(name))
+		fmt.Fprintf(w, "not compared: %s (%s): see %s\n", escape.Text(name), escape.Text(f.reason(rel)), listIgnored(files[i:i+1], by).Paths(name))
 	}
 }

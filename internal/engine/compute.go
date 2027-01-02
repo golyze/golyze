@@ -276,6 +276,9 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 	// imports.
 	for _, p := range c.order {
 		st := c.state[p]
+		if inWave[p] {
+			c.cut.move(p)
+		}
 		if st.decided || st.miss || slices.ContainsFunc(st.depList(p), func(d *load.Package) bool { return !c.state[d].decided && !inWave[d] }) {
 			continue
 		}
@@ -283,6 +286,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 			st.miss = true
 			inWave[p] = true
 			misses = append(misses, p)
+			c.cut.move(p)
 		}
 	}
 	return misses

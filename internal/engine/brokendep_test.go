@@ -60,6 +60,17 @@ func TestSyntaxErrorOutsideTargets(t *testing.T) {
 			patterns: []string{"./..."},
 			want:     []string{"b/b.go:3:9 golyze/syntax expected ')', found '{'"},
 		},
+		"without a package name": {
+			files:    map[string]string{"m/go.mod": module, "m/a/a.go": a, "m/b/b.go": "pakage b\n"},
+			patterns: []string{"./a"},
+			want: []string{"a/a.go:3:8 golyze/typecheck could not import example.com/m/b " +
+				"(syntax error in example.com/m/b: b.go:1:1: expected 'package', found pakage)"},
+		},
+		"a target without a package name": {
+			files:    map[string]string{"m/go.mod": module, "m/a/a.go": a, "m/b/b.go": ""},
+			patterns: []string{"./..."},
+			want:     []string{"b/b.go:1:1 golyze/syntax expected 'package', found 'EOF'"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()

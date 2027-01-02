@@ -1,7 +1,7 @@
 package changed
 
 import (
-	"regexp"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"slices"
 	"strings"
 )
@@ -29,7 +29,7 @@ func (r *Repo) IsOtherBranch(rev string) bool {
 		return !own(name)
 	}
 	commit, _ := r.commit(rev)
-	if !hash.MatchString(rev) || !strings.HasPrefix(commit, rev) {
+	if !hash.Get().MatchString(rev) || !strings.HasPrefix(commit, rev) {
 		return false
 	}
 	with := r.tryAsk("for-each-ref", "--format=%(refname)", "--contains="+commit, "--no-contains=HEAD", "refs/heads", "refs/remotes")
@@ -38,7 +38,7 @@ func (r *Repo) IsOtherBranch(rev string) bool {
 	})
 }
 
-var hash = regexp.MustCompile("^[0-9a-f]{7,}$")
+var hash = lazyregexp.New("^[0-9a-f]{7,}$")
 
 // IsAncestor reports whether a commit is in the history of another.
 func (r *Repo) IsAncestor(old, of Reference) bool {

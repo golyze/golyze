@@ -22,6 +22,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"maps"
@@ -30,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/check"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/load"
 )
 
@@ -110,8 +112,10 @@ type Follows struct {
 	// Positions: where the objects that it refers to are declared, or what is
 	// written there when Files is set too.
 	Positions bool
-	// Files: the content of files, go.mod among them.
+	// Files: the content of files.
 	Files bool
+	// GoMod: go.mod can be one of these files.
+	GoMod bool
 
 	// imported: a fact of one object or package. Those that the analyzed source
 	// refers to are tracked without this.
@@ -162,6 +166,9 @@ type Result struct {
 	// Located says what can tell the rules where their source was when they were
 	// compiled, one line for each place.
 	Located []string
+	// Exits are the places in the modules of the rules where one can end the process
+	// as if the run had passed.
+	Exits []string
 }
 
 // Scan reads the rules in the packages that o.Patterns name. An error leaves all
@@ -218,8 +225,11 @@ func read(o load.Options) (*checked, error) {
 
 // reached starts a scan of the packages.
 func (c *checked) reached(roots []*load.Package) *scan {
-	s := &scan{fset: c.fset, modcache: c.modcache, seen: map[*load.Package]bool{}}
+	s := &scan{fset: c.fset, modcache: c.modcache, seen: map[*load.Package]bool{}, own: map[string]bool{}}
 	for _, p := range roots {
+		if p.Module != nil {
+			s.own[p.Module.Path] = true
+		}
 		s.reach(p)
 	}
 	return s
@@ -233,13 +243,15 @@ func (c *checked) scan(packages []*load.Package) (Result, error) {
 	}
 	slices.Sort(s.reasons)
 	slices.Sort(s.places)
+	slices.Sort(s.exits)
+	s.follows.GoMod = s.follows.Files && s.goMod
 	slices.Sort(s.follows.Names)
 	s.follows.Names = slices.Compact(s.follows.Names)
 	if s.follows.imported {
 		s.follows.imported = false
 		s.follows.Facts = s.follows.Facts || s.follows.Imports || len(s.follows.Names) > 0
 	}
-	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened, Located: slices.Compact(s.places)}, nil
+	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened, Located: slices.Compact(s.places), Exits: slices.Compact(s.exits)}, nil
 }
 
 func (s *scan) read(units map[*load.Package]*check.Unit, packages []*load.Package) error {
@@ -292,6 +304,9 @@ type scan struct {
 	state    []Stateful
 	opened   []Opening
 	places   []string
+	exits    []string
+	own      map[string]bool // the modules of the rules, by path
+	goMod    bool            // see namesGoMod
 }
 
 // reach marks p and what it imports, up to the packages known to be
@@ -342,6 +357,9 @@ func (s *scan) region(r region) {
 		s.reasons = append(s.reasons, fmt.Sprintf("%s: has files that are not Go", u.Pkg.PkgPath))
 	}
 	ast.PreorderStack(r.node, nil, func(n ast.Node, stack []ast.Node) bool {
+		if e, ok := n.(ast.Expr); ok {
+			s.goMod = s.goMod || s.namesGoMod(u.Info, e)
+		}
 		switch n := n.(type) {
 		case *ast.FuncDecl:
 			if n.Body == nil {
@@ -350,6 +368,7 @@ func (s *scan) region(r region) {
 		case *ast.Ident:
 			if obj := u.Info.Uses[n]; obj != nil {
 				s.use(n, obj)
+				s.exit(u, n, obj, stack)
 				s.lookup(u.Info, n, obj, stack)
 			}
 		case *ast.SelectorExpr:
@@ -361,6 +380,24 @@ func (s *scan) region(r region) {
 		}
 		return true
 	})
+}
+
+// goModName matches the name of go.mod, and a part of it such as "%s.mod". Other
+// words with these letters, such as "mode", are common in rules.
+var goModName = lazyregexp.New(`(?i)mod(?:file|[^a-z]|$)`)
+
+// namesGoMod reports whether e is a string that can be a part of the name of
+// go.mod, one from an embedded file, or analysis.Module.GoMod, which has the name. A rule cannot list a directory, so without
+// such a string it opens go.mod only when an option or a file that it reads says so.
+func (s *scan) namesGoMod(info *types.Info, e ast.Expr) bool {
+	if v := info.Types[e].Value; v != nil && v.Kind() == constant.String {
+		return goModName.Get().MatchString(constant.StringVal(v))
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok || info.Uses[id] == nil {
+		return false
+	}
+	return id.Name == "GoMod" || s.flows.p.embeds[info.Uses[id]]
 }
 
 // lookup reports a use of a method that finds an object by its name, unless

@@ -177,7 +177,8 @@ spread package *args:
     names=$(IFS='|'; echo "$*")
     out=$("$binary" -test.v "${flags[@]}" -test.timeout 10m -test.run "^($names)\$" 2>&1)
     code=$?
-    sed -nE 's/^--- [A-Z]+: (.*) \(([0-9.]+)s\)$/\2s \1/p' <<< "$out" >> "$binary.times"
+    # The time of a test does not have that of its parallel subtests in it.
+    sed -nE 's/^ *--- [A-Z]+: ([^/ ]*)[^ ]* \(([0-9.]+)s\)$/\2s \1/p' <<< "$out" | sort -rn | awk '!seen[$2]++' >> "$binary.times"
     if [[ " ${flags[*]}" == *" -test.v"* ]]; then
         printf '%s\n' "$out"
     elif [ "$code" != 0 ]; then
@@ -190,7 +191,10 @@ spread package *args:
     EOF
     trap 'echo "slowest:"; sort -rn "$dir/test.times" | awk "NR <= 10"; rm -r "$dir"' EXIT
     # xargs goes on after a process that fails, and fails at the end.
-    xargs -P "${PROCESSES:-4}" -n 4 bash "$dir/some" "$dir/test" "${#flags[@]}" "${flags[@]}" < "$dir/names"
+    # Four tests at a time start fewer processes, but in a package with few tests, a slow
+    # one would hold up those after it.
+    at_once=$(($(wc -l < "$dir/names") / 50 + 1))
+    xargs -P "${PROCESSES:-4}" -n "$((at_once < 4 ? at_once : 4))" bash "$dir/some" "$dir/test" "${#flags[@]}" "${flags[@]}" < "$dir/names"
     echo "ok  {{ package }}: $(wc -l < "$dir/names") tests in ${SECONDS}s"
 
 # Lints the test data of golyze's dependencies and of go/types with every

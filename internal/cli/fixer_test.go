@@ -149,3 +149,14 @@ func TestFixerWithFixesThatUndoEachOther(t *testing.T) {
 		})
 	}
 }
+
+// A package that imports the broken one is broken too, without an error of its own.
+func TestBrokenByNamesThePackageOfTheError(t *testing.T) {
+	a := &attempt{
+		broken: []engine.Package{{Path: "example.com/m", Dir: "/m"}, {Path: "example.com/m/lib", Dir: "/m/lib"}},
+		res:    &passResult{TypeErrors: []engine.TypeError{{File: "/m/lib/lib.go", Message: "undefined: old"}}},
+	}
+	if got, want := brokenBy(a), "example.com/m/lib does not type-check with it: undefined: old"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

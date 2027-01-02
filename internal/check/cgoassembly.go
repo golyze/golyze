@@ -1,16 +1,16 @@
 package check
 
 import (
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"go/ast"
 	"go/token"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 )
 
 // goAssembly is how the go command knows a file in Go's assembly language.
-var goAssembly = regexp.MustCompile(`(?m)^(TEXT|DATA|GLOBL)`)
+var goAssembly = lazyregexp.New(`(?m)^(TEXT|DATA|GLOBL)`)
 
 // checkCgoAssembly looks for Go assembly in a package that uses cgo, where the C
 // compiler gets every assembly file.
@@ -32,7 +32,7 @@ func (u *Unit) checkCgoAssembly(o Options, add func(token.Pos, string, ...any)) 
 		if !slices.Contains([]string{".s", ".S", ".sx"}, filepath.Ext(name)) {
 			continue
 		}
-		if src, err := o.ReadFile(name); err == nil && goAssembly.Match(src) {
+		if src, err := o.ReadFile(name); err == nil && goAssembly.Get().Match(src) {
 			add(at, "package using cgo has Go assembly file %s", filepath.Base(name))
 		}
 	}

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/linters"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
@@ -276,7 +276,7 @@ func (u Usefulness) AboveBar() bool { return u.NotUseful*10 > u.Judged }
 // BelowBar is described at AboveBar.
 func (u Usefulness) BelowBar() bool { return u.NotUseful*10 < u.Judged }
 
-var identifier = regexp.MustCompile(`[\p{L}_][\p{L}\p{Nd}_]*`)
+var identifier = lazyregexp.New(`[\p{L}_][\p{L}\p{Nd}_]*`)
 
 // judgedCode is what a judgment tells of its finding under another name.
 type judgedCode struct{ kind, code, decl string }
@@ -304,9 +304,9 @@ func (c judgedCode) sameAs(d judgedCode) bool {
 	if c.kind != d.kind {
 		return false
 	}
-	names := identifier.FindAllString(c.decl+" "+d.decl, -1)
+	names := identifier.Get().FindAllString(c.decl+" "+d.decl, -1)
 	without := func(code string) string {
-		return identifier.ReplaceAllStringFunc(code, func(word string) string {
+		return identifier.Get().ReplaceAllStringFunc(code, func(word string) string {
 			if slices.Contains(names, word) {
 				return "?"
 			}
