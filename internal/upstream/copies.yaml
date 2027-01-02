@@ -145,7 +145,9 @@ copies:
         change: Tests the call before the pattern match, and its fix keeps the `...` of a call.
       s1008/s1008.go:
         from: [simple/s1008/s1008.go]
-        change: Tests the statements before the pattern match.
+        change: >-
+          Tests the statements before the pattern match, and does not count a
+          `//golyze:ignore` comment as one that explains a branch.
       s1038/s1038.go:
         from: [simple/s1038/s1038.go]
         change: Tests the call before the pattern match.
@@ -255,6 +257,7 @@ copies:
       testdata/redundanttype/go1.21/GenericInstance/generic.go.golden: Its fixes.
       testdata/redundanttype/go1.27/GenericMethod/generic.go: Test data of the same for generic methods.
       testdata/redundanttype/go1.27/GenericMethod/generic.go.golden: Its fixes.
+      testdata/s1008/go1.0/IgnoreComment/ignore.go: Test data of S1008 for a `//golyze:ignore` comment.
       testdata/sa4023/go1.18/Generics/generics.go: Test data for SA4023 on calls of unexported generic functions.
       testdata/sa5012/go1.0/Statements/statements.go: Test data for SA5012 on which upstream panics.
       nodes_test.go: Compares the lists of nodes of honnef's copy with go/ast.
