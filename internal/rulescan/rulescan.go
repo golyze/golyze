@@ -377,14 +377,17 @@ func (s *scan) region(r region) {
 var goModName = regexp.MustCompile(`(?i)mod(?:file|[^a-z]|$)`)
 
 // namesGoMod reports whether e is a string that can be a part of the name of
-// go.mod, or one from an embedded file. A rule cannot list a directory, so without
+// go.mod, one from an embedded file, or analysis.Module.GoMod, which has the name. A rule cannot list a directory, so without
 // such a string it opens go.mod only when an option or a file that it reads says so.
 func (s *scan) namesGoMod(info *types.Info, e ast.Expr) bool {
 	if v := info.Types[e].Value; v != nil && v.Kind() == constant.String {
 		return goModName.MatchString(constant.StringVal(v))
 	}
 	id, ok := e.(*ast.Ident)
-	return ok && s.flows.p.embeds[info.Uses[id]]
+	if !ok || info.Uses[id] == nil {
+		return false
+	}
+	return id.Name == "GoMod" || s.flows.p.embeds[info.Uses[id]]
 }
 
 // lookup reports a use of a method that finds an object by its name, unless

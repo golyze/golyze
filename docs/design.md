@@ -666,7 +666,7 @@ A repository writes its rules in Go only ([#631](https://github.com/golyze/golyz
   | Reads the import list or the Go version of another package | a package that it imports, directly or not, imports something else |
   | Lists all facts, or reads a fact of a package or an object that it found in one of the ways above | the facts of a package that it imports, directly or not, change, or an object that they are about |
   | Asks where an object of another package is declared | the declaration moves to another column or file. With a rule that reads files, also when a mark in the comment at the declaration or its group changes: `//nolint:x`, `Deprecated: ...`, a word alone |
-  | Reads files, and has a string that can be a part of the name `go.mod`, or one from an embedded file | go.mod changes |
+  | Reads files, and has `Module.GoMod`, a string that can be a part of the name `go.mod`, or one from an embedded file | go.mod changes |
 
   - Most rules that read files open the sources of the package, such as errcheck and bodyclose, which do not depend on go.mod. While every rule that reads files counted as one that reads go.mod, each edit of go.mod had all packages checked again.
   - The line of a declaration is left out, because most edits move the declarations below them. A rule that shows such a line in its message has the package checked again once that file changes on that line or above it ([#862](https://github.com/golyze/golyze/issues/862)).

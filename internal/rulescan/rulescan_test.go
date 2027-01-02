@@ -238,6 +238,7 @@ func run(pass *analysis.Pass) (any, error) {
 	"opensource":      {src: "package rule\n\nimport (\n\t\"os\"\n\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nfunc f(pass *analysis.Pass) ([]byte, error) { return os.ReadFile(pass.Fset.File(pass.Files[0].Pos()).Name() + \"model\") }\n\nvar _ = f\n", follows: "files"},
 	"opensmod":        {src: "package rule\n\nimport \"os\"\n\nfunc f(name string) ([]byte, error) { return os.ReadFile(name + \".MOD\") }\n\nvar _, _ = f(\"go\")\n", follows: "files go.mod"},
 	"opensembedded":   {src: "package rule\n\nimport (\n\t_ \"embed\"\n\t\"os\"\n)\n\n//go:embed names.txt\nvar name string\n\nvar _, _ = os.ReadFile(name)\n", follows: "files go.mod"},
+	"opensmodule":     {src: "package rule\n\nimport (\n\t\"os\"\n\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nfunc f(pass *analysis.Pass) ([]byte, error) { return os.ReadFile(pass.Module.GoMod) }\n\nvar _ = f\n", follows: "files go.mod"},
 	"namesgomod":      {src: "package rule\n\nvar X = \"go.mod\"\n"},
 	"glob":            {src: "package rule\n\nimport \"path/filepath\"\n\nvar _, _ = filepath.Glob(\"*\")\n", want: "uses path/filepath.Glob"},
 	"reflect":         {src: "package rule\n\nimport \"reflect\"\n\nfunc f(x any) any { return reflect.ValueOf(x).MethodByName(\"Scope\").Call(nil) }\n", want: "uses reflect.ValueOf"},
