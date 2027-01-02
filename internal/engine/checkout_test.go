@@ -106,6 +106,22 @@ func TestEntriesOfOneCheckout(t *testing.T) {
 	}
 }
 
+// A text can have the name of the checkout's directory without those above it.
+func TestNameOfTheCheckoutInAText(t *testing.T) {
+	root, cache := t.TempDir(), t.TempDir()
+	for _, name := range []string{"proj", "fix-login"} {
+		dir := filepath.Join(root, name)
+		writeTree(t, dir, map[string]string{
+			".git/HEAD": "", "go.mod": "module example.com/m\n\ngo 1.27\n", ".golyze.yaml": "rules:\n  modernize/any: error\n",
+			"p/a.go": "package p\n\n//line ../expr.go:5\nvar X int\n", "p/b.go": "package p\n\nvar X int\n",
+		})
+		issues, _ := cachetest.Check(t, name, cache, loggedRun(t, dir))
+		if !strings.Contains(strings.Join(issues, "\n"), " "+name+"/expr.go:5") {
+			t.Errorf("%s: no finding names its directory: %q", name, issues)
+		}
+	}
+}
+
 // An entry that holds only in its checkout also stays while one for another version of a
 // dependency is used.
 func TestSwitchingBackInOneCheckout(t *testing.T) {
@@ -190,7 +206,7 @@ func TestMoveTo(t *testing.T) {
 	// The source can have such a text, in every checkout.
 	quoted := report.Issue{}
 	quoted.SetFix(&report.Fix{Edits: []report.Edit{{File: "/a/b/x.go", Text: "/a/b/data"}}})
-	for _, is := range []report.Issue{{Text: "/a/b/data is no number"}, {Note: "/a/b/data"}, quoted} {
+	for _, is := range []report.Issue{{Text: "/a/b/data is no number"}, {Note: "/a/b/data"}, {Text: "declared at b/x.go:5"}, quoted} {
 		if e := entry(""); e.shareable(outcome{Issues: []report.Issue{is}}) {
 			t.Errorf("%+v is shareable", is)
 		}

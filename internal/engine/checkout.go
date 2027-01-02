@@ -155,7 +155,9 @@ func (m *mover) move(v reflect.Value) {
 			switch f := v.Type().Field(i); {
 			case slices.Contains(textFields, f.Name):
 				s := v.Field(i).String()
-				m.failed = m.failed || strings.Contains(s, m.from) || isName(s)
+				// nearName writes the last name of the directory alone.
+				near := " " + filepath.Base(m.from) + "/"
+				m.failed = m.failed || strings.Contains(s, m.from) || strings.Contains(s, near) || isName(s)
 			case f.IsExported():
 				m.move(v.Field(i))
 			}
