@@ -31,7 +31,7 @@ func WorkFile(dir string) string {
 	switch file := os.Getenv("GOWORK"); file { // go env -w cannot set it
 	case "off":
 		return ""
-	case "":
+	case "", "auto":
 		for ; ; dir = filepath.Dir(dir) {
 			file := filepath.Join(dir, "go.work")
 			if fi, err := os.Stat(file); err == nil && !fi.IsDir() {
