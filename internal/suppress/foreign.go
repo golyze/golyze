@@ -173,7 +173,7 @@ func ForeignComments(f *ast.File) []ForeignComment {
 func NolintLines(fset *token.FileSet, f *ast.File, c *ast.Comment) (Lines, bool) {
 	tf := fset.File(c.Pos())
 	at := func(p token.Pos) token.Position { return tf.PositionFor(p, false) }
-	next := at(c.End()).Line + 1
+	next := at(CommentEnd(tf, c)).Line + 1
 	if next >= tf.LineCount() {
 		return Lines{}, false // code on the last line has no body below it
 	}

@@ -7,6 +7,7 @@ rules:
 
   # In .golyze/rules. Each stands for a mistake made here more than once.
   local/adjustedposition: error
+  local/commentend: error
   local/globdir: error
   local/gocommand: error
   local/lazyregexp: error

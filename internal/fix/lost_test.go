@@ -14,6 +14,10 @@ func TestLost(t *testing.T) {
 		start := strings.Index(src, from)
 		return report.Edit{File: "a.go", Start: start, End: start + strings.Index(src[start:], to) + len(to), Text: text}
 	}
+	const lines = "package p\r\n\r\n/* one\r\ntwo\r\n*/\r\nvar x int\r\n"
+	if got, want := (&source{src: []byte(lines)}).lost([]report.Edit{{Start: 13, End: len(lines)}}), []string{"/* one\r\ntwo\r\n*/"}; !slices.Equal(got, want) {
+		t.Errorf("with CRLF: %q, want %q", got, want)
+	}
 	for name, tc := range map[string]struct {
 		edits []report.Edit
 		want  []string

@@ -374,7 +374,7 @@ func foreignByLine(data []byte) map[int][]foreignComment {
 		return out
 	}
 	for _, c := range suppress.ForeignComments(f) {
-		start, end := fset.PositionFor(c.Comment.Pos(), false), fset.PositionFor(c.Comment.End(), false)
+		start, end := fset.PositionFor(c.Comment.Pos(), false), fset.PositionFor(suppress.CommentEnd(fset.File(c.Comment.Pos()), c.Comment), false)
 		before := data[start.Offset-start.Column+1 : start.Offset]
 		after, _, _ := bytes.Cut(data[end.Offset:], []byte("\n"))
 		code := string(bytes.TrimSpace(before)) + "\n" + string(bytes.TrimSpace(after))

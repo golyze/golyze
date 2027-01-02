@@ -973,8 +973,7 @@ func (f *fixer) writeNotes(fixed []report.Issue, lost []lostComment) (deleted []
 	}
 	for _, is := range fixed {
 		for _, text := range f.lost[is] {
-			text, _, _ = strings.Cut(text, "\n")
-			line := fmt.Sprintf("golyze: %s: the fix of %s deletes the comment %s", f.at(is), escape.Text(is.Rule), escape.Text(text))
+			line := fmt.Sprintf("golyze: %s: the fix of %s deletes the comment %s", f.at(is), escape.Text(is.Rule), escape.Lines(text)[0])
 			fmt.Fprintln(f.stderr, line)
 			deleted = append(deleted, line)
 		}
@@ -997,8 +996,7 @@ func (f *fixer) writeNotes(fixed []report.Issue, lost []lostComment) (deleted []
 		if c.line > 0 {
 			at = fmt.Sprintf("%s:%d", at, c.line)
 		}
-		text, _, _ := strings.Cut(c.text, "\n")
-		line := fmt.Sprintf("golyze: %s: removing an import that the fixes left unused deletes the comment %s", at, escape.Text(text))
+		line := fmt.Sprintf("golyze: %s: removing an import that the fixes left unused deletes the comment %s", at, escape.Lines(c.text)[0])
 		fmt.Fprintln(f.stderr, line)
 		deleted = append(deleted, line)
 	}
