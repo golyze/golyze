@@ -218,6 +218,114 @@ func wElsewhere(files map[string]string) map[string]string {
 	return out
 }
 
+// TestEditBelowAnotherModule edits a package of the main module that one of another module
+// imports, about whose functions a asks. Only an edit that can change the answers has a
+// computed again.
+func TestEditBelowAnotherModule(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, new string
+		computed       int
+	}{
+		{"comment", "func Quit", "// Quit ends the process.\nfunc Quit", 1},
+		{"body", "return 2 * n", "m := n; return 2 * m", 1},
+		{"unexported function", "func Quit", "func quit() {}\n\nfunc Quit", 1},
+		{"fact", "os.Exit(1)", "os.Getpid()", 2},
+		{"constant", "Pair = 2", "Pair = 3", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, cacheDir := t.TempDir(), t.TempDir()
+			files := wElsewhere(bodyTree)
+			writeTree(t, dir, files)
+			findingsIn(t, dir, cacheDir, "./...")
+			edited := strings.Replace(files["x/x.go"], tc.old, tc.new, 1)
+			if edited == files["x/x.go"] {
+				t.Fatal("the edit changes nothing")
+			}
+			writeTree(t, dir, map[string]string{"x/x.go": edited})
+			_, log := cachetest.Check(t, tc.name, cacheDir, func(cacheDir string) ([]string, string) {
+				return findingsIn(t, dir, cacheDir, "./...")
+			})
+			if n := computed(log); n != tc.computed {
+				t.Errorf("the edit computed %d packages, want %d:\n%s", n, tc.computed, log)
+			}
+		})
+	}
+}
+
+// TestKnownFactsBelowAnotherModule edits w, so that golyze asks again about x, which only
+// the bodies of w refer to. Quit and again call each other, and for such functions the
+// facts of the whole package are not those on demand.
+func TestKnownFactsBelowAnotherModule(t *testing.T) {
+	files := wElsewhere(bodyTree)
+	files["x/x.go"] += "\nfunc again(n int) {\n\tif n > 0 {\n\t\tQuit()\n\t}\n\tos.Exit(2)\n}\n"
+	files["x/x.go"] = strings.Replace(files["x/x.go"], "os.Exit(1)", "again(0); os.Exit(1)", 1)
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	run := func(cacheDir string) ([]string, string) { return findingsIn(t, dir, cacheDir, "./...") }
+	run(cacheDir)
+	writeTree(t, dir, map[string]string{"dep/w/w.go": files["dep/w/w.go"] + "\nfunc added() {}\n"})
+	if got, _ := cachetest.Check(t, "edit of w", cacheDir, run); !slices.Equal(got, bodyFindings) {
+		t.Errorf("got %q, want %q", got, bodyFindings)
+	}
+}
+
+// TestBodiesOfAnotherGraph alternates between two states of two modules. In one, a asks about
+// w, which imports x, and in the other x imports a. The entry of a from the first state must
+// not have a wait for x in the second, where x waits for a.
+func TestBodiesOfAnotherGraph(t *testing.T) {
+	files := map[string]string{
+		"go.mod":       "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./dep\n",
+		".golyze.yaml": "rules:\n  govet/lostcancel: error\n",
+		"a/a.go": `package a
+
+import (
+	"context"
+
+	"example.com/dep/v"
+)
+
+const Code = 1
+
+func A(ctx context.Context) {
+	ctx, cancel := context.WithCancel(ctx)
+	if ctx == nil {
+		cancel()
+	}
+	v.T{}.Stop()
+}
+`,
+		"u/u.go":     "package u\n\nimport \"example.com/dep/w\"\n\nfunc U() { w.T{}.Stop() }\n",
+		"dep/go.mod": "module example.com/dep\n\ngo 1.27\n\nrequire example.com/m v1.0.0\n",
+		"dep/w/w.go": "package w\n\nimport \"example.com/m/x\"\n\ntype T struct{}\n\nfunc (T) Stop() { x.Quit() }\n",
+	}
+	throughW := map[string]string{
+		"dep/v/v.go": "package v\n\nimport \"example.com/dep/w\"\n\ntype T = w.T\n",
+		"x/x.go":     "package x\n\nimport \"os\"\n\nfunc Quit() { os.Exit(1) }\n",
+	}
+	aboveA := map[string]string{
+		"dep/v/v.go": "package v\n\ntype T struct{}\n\nfunc (T) Stop() {}\n",
+		"x/x.go":     "package x\n\nimport (\n\t\"os\"\n\n\t\"example.com/m/a\"\n)\n\nfunc Quit() { os.Exit(a.Code) }\n",
+	}
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	writeTree(t, dir, files)
+	for i, state := range []map[string]string{aboveA, throughW, aboveA, throughW, aboveA} {
+		writeTree(t, dir, state)
+		got, log := cachetest.Check(t, fmt.Sprintf("state %d", i), cacheDir, func(cacheDir string) ([]string, string) {
+			return findingsIn(t, dir, cacheDir, "./...")
+		})
+		var want []string
+		if i%2 == 0 {
+			want = []string{"12 govet/lostcancel", "17 govet/lostcancel"}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("state %d: got %q, want %q", i, got, want)
+		}
+		if i > 1 && computed(log) != 0 {
+			t.Errorf("state %d: a known state was computed again:\n%s", i, log)
+		}
+	}
+}
+
 // TestBodyFactsMatchUncached edits only function bodies, in a package that a
 // imports and in one that it does not, and alternates between a and the whole
 // module. Each run through the cache must report as one without.

@@ -632,6 +632,31 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2027-01-02: an edit no longer has every package checked again that uses a module which imports this one
+
+Facts from the bodies of other modules (2026-12-30, below) made an entry depend on the
+sources of the module that it asked about and of all below that. Some modules import the one
+that uses them: `debugui` imports ebiten, `imgcrypt` containerd, `setec` tailscale and
+`fancyfs` fyne. So an edit of any file there had each package checked again that asked about
+such a module, 21 on ebiten, with the same result every time. The API and facts of the main
+module's packages now stand for their sources ([Cache](design.md#cache)).
+
+CPU time of a run after a comment was appended to the most-imported package, 4 CPUs on
+darwin/arm64, medians of four edits that alternate between the builds. "Before the facts" is
+main at 214d83cc:
+
+| Repository | rules | before the facts | before | after |
+|---|---|---|---|---|
+| ebiten | default | 0.10s | 0.31s | 0.11s |
+| fyne | default | 0.36s | 0.50s | 0.36s |
+| fyne | with published analyzers | 0.41s | 0.92s | 0.42s |
+| containerd | with published analyzers | 0.30s | 0.81s | 0.29s |
+
+The nightly Bench run of 2026-12-30 showed it. Pull requests did not, since none of the
+repositories that they measure is imported by its own dependencies.
+`TestEditBelowAnotherModule` in `internal/engine` counts the packages that such an edit
+computes.
+
 ### 2027-01-02: an edit of go.mod checks less, in fewer waves
 
 With Go rules that read files, each edit of go.mod had every package checked again, since such a
