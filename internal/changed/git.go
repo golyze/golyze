@@ -35,6 +35,7 @@ type Repo struct {
 	// names are those of spelled, nil where a file has one name.
 	names     *gitNames
 	namesOnce sync.Once
+	links     func() linkedNames
 }
 
 // Reference is the revision a change is compared with.
@@ -90,6 +91,7 @@ func open(dir, noGit, noTree string) (*Repo, error) {
 	if _, ok := relTo(r.Root, dir); !ok {
 		r.typed = sameDir(dir, r.Root)
 	}
+	r.links = sync.OnceValue(func() linkedNames { return linkedNamesIn(r.Root, goWork(dir)) })
 	return r, nil
 }
 

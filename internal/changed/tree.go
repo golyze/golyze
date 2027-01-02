@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/mod/modfile"
@@ -49,6 +50,7 @@ type Tree struct {
 	flags []string // those in GOFLAGS
 	// settings are those of goEnv for the working tree.
 	settings map[string]string
+	links    func() linkedNames
 	close    func()
 	// typesOnly are the names in Extra of which TypesOnly is true.
 	typesOnly map[string]bool
@@ -145,6 +147,7 @@ func (t *Tree) prepare(ref Reference, home string, run Run) error {
 	for !t.hasDir(t.dir) {
 		t.dir = filepath.Dir(t.dir)
 	}
+	t.links = sync.OnceValue(func() linkedNames { return linkedNamesIn(t.Path(t.repo.Root), t.goWork()) })
 	return t.outside(run, work)
 }
 
@@ -245,7 +248,7 @@ func (t *Tree) Pattern(dir, pattern string) (string, bool) {
 	if !t.hasDir(at) {
 		return "", false
 	}
-	rel, err := filepath.Rel(t.Path(t.dir), t.Path(at))
+	rel, err := filepath.Rel(t.Path(t.dir), t.PathForGo(at))
 	if err != nil {
 		return "", false
 	}
@@ -617,11 +620,11 @@ func (r *Repo) Rel(file string) (string, bool) {
 
 func (r *Repo) rel(file string) (string, bool) {
 	if name, ok := relTo(r.Root, file); ok {
-		return name, true
+		return r.forGit(name), true
 	}
 	if r.typed != "" {
 		if name, ok := relTo(r.typed, file); ok {
-			return name, true
+			return r.forGit(name), true
 		}
 	}
 	// The working directory can have been reached through a symbolic link.
@@ -1063,7 +1066,7 @@ func (r *Repo) Workspace(dir string) ([]string, bool) {
 	var out []string
 	for _, m := range modules {
 		if rel, in := r.Rel(m); in {
-			out = append(out, filepath.Join(r.Root, rel))
+			out = append(out, r.path(r.NameForGo(rel)))
 		}
 	}
 	return out, root != ""
@@ -1071,8 +1074,9 @@ func (r *Repo) Workspace(dir string) ([]string, bool) {
 
 // Workspace returns the directory of the go.work that go uses for a run in dir, and
 // those of its modules. The first is "" when there is no workspace.
-func Workspace(dir string) (root string, modules []string) {
-	work := goWork(dir)
+func Workspace(dir string) (root string, modules []string) { return workspaceOf(goWork(dir)) }
+
+func workspaceOf(work string) (root string, modules []string) {
 	data, err := os.ReadFile(work)
 	if err != nil {
 		return "", nil

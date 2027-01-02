@@ -93,6 +93,8 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		"repo/.git/HEAD": "", "repo/go.mod": "module m\n", "repo/lib/a/a.go": "package a\n", "repo/f/f.go": "package f\n",
 		"repo/other/go.mod": "module other\n", "repo/other/x/x.go": "package x\n", "outside/o.go": "package o\n",
 		"ws/.git/HEAD": "", "ws/go.work": "go 1.27\n\nuse ./w\n", "ws/w/go.mod": "module w.test\n", "ws/w/a/a.go": "package a\n",
+		"lw/.git/HEAD": "", "lw/go.work": "go 1.27\n\nuse ./l\n", "lw/w/go.mod": "module lw.test\n", "lw/w/a/a.go": "package a\n",
+		"lw/w/in/go.mod": "module in.test\n", "lw/w/in/i.go": "package in\n",
 	})
 	link(t, map[string]string{
 		entry:         "repo",
@@ -104,8 +106,11 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		"repo/out":    "../outside",
 		"repo/loop":   "loop",
 		"ws/w/al":     "a",
+		"lw/l":        "w",
+		"lw/other":    "w",
+		"lw/w/al":     "a",
 	})
-	ws := filepath.Join(top, "ws")
+	ws, lw := filepath.Join(top, "ws"), filepath.Join(top, "lw")
 	t.Setenv("GOWORK", "")
 	for _, tc := range []struct{ dir, arg, want string }{
 		{repo, "al", "./lib"},
@@ -136,6 +141,13 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{entry, "m/al/a", "./lib/a"},
 		{ws, "w.test/al", "./w/a"},
 		{filepath.Join(ws, "w", "a"), "w.test/al", "."},
+		{lw, "w/...", "./l/..."},
+		{lw, "other/a/a.go", "./l/a/a.go"},
+		{lw, "l/al", "./l/a"},
+		{lw, filepath.Join(lw, "w", "a"), "./l/a"},
+		{lw, "lw.test/al", "./l/a"},
+		{lw, "l/in", "./w/in"},
+		{filepath.Join(lw, "l"), "al", "./a"},
 
 		// As they were typed.
 		{repo, "", ""},
@@ -157,6 +169,12 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{repo, "n/al/a", "n/al/a"},
 		{ws, "w.test/a", "w.test/a"},
 		{ws, "work", "work"},
+		{lw, "l", "l"},
+		{lw, "l/...", "l/..."},
+		{lw, "./l/a/a.go", "./l/a/a.go"},
+		{lw, "lw.test/a", "lw.test/a"},
+		{filepath.Join(lw, "l"), "a/a.go", "a/a.go"},
+		{filepath.Join(lw, "w"), "a/a.go", "a/a.go"},
 		{repo, "std", "std"},
 		{repo, "loop", "loop"},
 		{repo, "g/g.go", "g/g.go"},
@@ -234,4 +252,50 @@ func TestLinkToADirectoryAsTargetInEveryCommand(t *testing.T) {
 		t.Errorf("run --fix al/...: exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantFiles(t, map[string]string{"lib/a/a.go": code + strings.Replace(added, "interface{}", "any", 1)})
+}
+
+// go takes a module that go.work names by a symbolic link by the path of the link alone,
+// and git has its files where the link leads to.
+func TestModuleThatGoWorkNamesByALink(t *testing.T) {
+	const added = "\nfunc H() { fmt.Printf(\"%d\", \"y\") }\n"
+	const isNew = "l/r.go:7 govet/printf\n"
+	mod := func(name string) string { return "module example.com/" + name + "\n\ngo 1.27\n" }
+	repository(t, map[string]string{
+		"go.work": workspaceOf("./a", "./l"), ".golyze.yaml": printfRules,
+		"a/go.mod": mod("a"), "a/a.go": "package m\n",
+		"w/go.mod": mod("w"), "w/r.go": wrongPrintf, "w/sub/s.go": "package sub\n",
+	})
+	link(t, map[string]string{"l": "w"})
+	commitAll(t)
+	for _, target := range []string{"l/...", "l", "l/r.go", "w/...", "w/r.go", "example.com/w"} {
+		wantFindings(t, target, 1, "l/r.go:5 govet/printf\n", target)
+	}
+	if code, stdout, stderr := run("config", "show", "l/r.go"); code != 0 || !strings.Contains(stdout, "govet/printf") {
+		t.Errorf("config show: exit %d\n%s%s", code, stdout, stderr)
+	}
+
+	put(t, map[string]string{"w/r.go": wrongPrintf + added})
+	for _, target := range []string{"l/...", "l/r.go", "w/r.go", "work"} {
+		wantSinceHead(t, 1, isNew+"1 new since HEAD (1 existing not shown)\n", target)
+		code, stdout, stderr := run("baseline", "update", target)
+		if code != 1 || !strings.Contains(stdout, "not recorded, since the code is new or edited") {
+			t.Errorf("baseline update %s: exit %d\n%s%s", target, code, stdout, stderr)
+		}
+		if got := read(t, filepath.FromSlash("w/"+printfRecord)); !strings.HasSuffix(got, "\".:G@r.go\": 1\n") {
+			t.Errorf("baseline update %s recorded\n%s", target, got)
+		}
+		removed(t, "w/.golyze")
+	}
+
+	put(t, map[string]string{"w/" + printfRecord: "\".:G@r.go\": 1\n\".:H@r.go\": 1\n"})
+	commitAll(t)
+	put(t, map[string]string{"w/r.go": wrongPrintf})
+	const command = "(cd 'l' && golyze baseline update)"
+	if code, stdout, stderr := run("run", "--new=HEAD", "work"); code != 0 || !strings.Contains(stdout, command) {
+		t.Errorf("exit %d, want %s in\n%s%s", code, command, stdout, stderr)
+	}
+	t.Chdir(filepath.Join(workingDir(t), "l"))
+	if code, stdout, stderr := run("baseline", "update"); code != 0 {
+		t.Errorf("the command: exit %d\n%s%s", code, stdout, stderr)
+	}
 }
