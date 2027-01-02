@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 const feedbackDir = "feedback"
@@ -78,9 +79,7 @@ func (j Judgment) Format() ([]byte, error) {
 
 func parseJudgment(data []byte) (Judgment, error) {
 	var j Judgment
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	err := dec.Decode(&j)
+	err := yamldoc.NewDecoder(data).Decode(&j)
 	switch {
 	case errors.Is(err, io.EOF):
 		return j, errors.New("the file is empty")

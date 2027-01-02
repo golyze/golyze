@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 // IDs has the new ID of each rule by the old one.
@@ -97,11 +99,11 @@ func Config(data []byte, ids IDs) ([]byte, error) {
 
 // read returns the document that golyze reads, the first.
 func read(data []byte) (*yaml.Node, error) {
-	var doc yaml.Node
-	if err := yaml.NewDecoder(bytes.NewReader(data)).Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+	doc, err := yamldoc.NewDecoder(data).Tree()
+	if errors.Is(err, io.EOF) {
+		return &yaml.Node{}, nil
 	}
-	return &doc, nil
+	return doc, err
 }
 
 func target(n *yaml.Node) *yaml.Node {

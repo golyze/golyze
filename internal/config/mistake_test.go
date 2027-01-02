@@ -63,6 +63,7 @@ func TestMistakes(t *testing.T) {
 		"rules": {
 			{"rules: [a]", ":1: rules: want a mapping"},
 			{"rules:\n  ? [a]\n  : error", ":2: rules: want a string as the key"},
+			{"rules:\n  <<: {a/x: error}\n  {}: error", ":3: rules: want a string as the key"},
 			{"rules:\n  a/x: [error]", ":2: rules: a/x: want a level or a mapping"},
 			{"rules:\n  a/x:\n    level: error\n    line-length: 1", `:4: rules: a/x: unknown key "line-length" (want level, options, fix, premise or style; the options of a rule go under options)`},
 			{"rules:\n  a/x:\n    <<: {level: error, max: 1}", `:3: rules: a/x: unknown key "max" (want level, options, fix, premise or style; the options of a rule go under options)`},
