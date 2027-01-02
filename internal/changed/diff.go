@@ -96,6 +96,35 @@ func (d *Diff) replaced(file string, line int) (old string, from, to int) {
 	return f.old, line + shift, line + shift + 1
 }
 
+// keeps reports whether a line of the reference is still in the working tree, where it was.
+func (d *Diff) keeps(old string, line int) bool {
+	f := d.files[old]
+	if f == nil || f.old != old {
+		f = nil
+		for _, other := range d.files {
+			if other.old == old {
+				f = other
+				break
+			}
+		}
+	}
+	if f == nil {
+		return !d.gone[old] && d.files[old] == nil
+	}
+	shift := 0
+	for _, h := range f.hunks {
+		from := h.newStart + shift
+		if line < from {
+			break
+		}
+		if line < from+h.oldN {
+			return false
+		}
+		shift += h.oldN - h.newN
+	}
+	return true
+}
+
 // Fork returns where the change started and what it did from there on, when it lacks
 // commits of the reference. Otherwise it returns nil, and also when golyze cannot tell where
 // that was.
