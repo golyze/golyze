@@ -11,27 +11,28 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
 
 // Decoder reads the documents of a file.
 type Decoder struct {
-	data          []byte
-	trees, values *yaml.Decoder
+	data []byte
+	docs *yaml.Decoder
 }
 
 // NewDecoder returns a decoder for the content of a file.
 func NewDecoder(data []byte) *Decoder {
-	d := &Decoder{data, yaml.NewDecoder(bytes.NewReader(data)), yaml.NewDecoder(bytes.NewReader(data))}
-	d.values.KnownFields(true)
+	d := &Decoder{data, yaml.NewDecoder(bytes.NewReader(data))}
+	d.docs.KnownFields(true)
 	return d
 }
 
 // Tree returns the next document, which is safe to decode, or io.EOF.
 func (d *Decoder) Tree() (*yaml.Node, error) {
 	var doc yaml.Node
-	if err := d.trees.Decode(&doc); errors.Is(err, io.EOF) {
+	if err := d.docs.Decode(&doc); errors.Is(err, io.EOF) {
 		return nil, err
 	} else if err != nil {
 		return nil, located(d.data, err)
@@ -39,13 +40,24 @@ func (d *Decoder) Tree() (*yaml.Node, error) {
 	return &doc, checkKeys(&doc)
 }
 
-// Decode decodes the next document into v, which has to have all of its keys. It
-// returns io.EOF when there is none. Do not call it after Tree, which goes on alone.
+// Decode decodes the first document into v, which has to have all of its keys. It
+// returns io.EOF when there is none.
 func (d *Decoder) Decode(v any) error {
-	if _, err := d.Tree(); err != nil {
-		return err
+	// Every run reads its configuration here, and the library checks for unknown keys only
+	// without a tree. So the file is read for one too only where the library could panic,
+	// which takes a merge key, and for a better error.
+	if bytes.Contains(d.data, []byte("<<")) {
+		if _, err := NewDecoder(d.data).Tree(); err != nil {
+			return err
+		}
 	}
-	return d.values.Decode(v)
+	err := d.docs.Decode(v)
+	if err != nil {
+		if _, better := NewDecoder(d.data).Tree(); better != nil {
+			return better
+		}
+	}
+	return err
 }
 
 // Second reads what follows the document that d has read, and returns the line of
@@ -97,27 +109,33 @@ func checkKeys(n *yaml.Node) error {
 	return nil
 }
 
+// expression compiles one when it is first needed: only a syntax error needs those here,
+// and every run would pay for them.
+func expression(s string) func() *regexp.Regexp {
+	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(s) })
+}
+
 var (
-	message = regexp.MustCompile(`(?s)^yaml: (?:line (\d+): )?(.*)$`)
+	message = expression(`(?s)^yaml: (?:line (\d+): )?(.*)$`)
 	// fromZero has the mistakes that the library's parser finds, whose lines it counts
 	// from 0. It counts those of its scanner from 1.
-	fromZero = regexp.MustCompile(`^(did not find expected (<document start>|node content|',' or .*)|found (undefined tag handle|duplicate %(YAML|TAG) directive|incompatible YAML document))$`)
+	fromZero = expression(`^(did not find expected (<document start>|node content|',' or .*)|found (undefined tag handle|duplicate %(YAML|TAG) directive|incompatible YAML document))$`)
 	// around has those for which it names the line where the mapping, list or text
 	// around the mistake starts.
-	around = regexp.MustCompile(`^(did not find expected (key|'-' indicator)|found a tab character that violates indentation)$`)
+	around = expression(`^(did not find expected (key|'-' indicator)|found a tab character that violates indentation)$`)
 )
 
 // located returns a syntax error of data with the line of the mistake.
 func located(data []byte, err error) error {
-	m := message.FindStringSubmatch(err.Error())
+	m := message().FindStringSubmatch(err.Error())
 	if m == nil {
 		return err
 	}
 	line, _ := strconv.Atoi(m[1])
 	switch {
-	case line == 0 || around.MatchString(m[2]):
+	case line == 0 || around().MatchString(m[2]):
 		line = firstWith(m[2], bytes.SplitAfter(data, []byte("\n")))
-	case fromZero.MatchString(m[2]):
+	case fromZero().MatchString(m[2]):
 		// What is not closed is missed behind the last line.
 		line = min(line+1, 1+bytes.Count(bytes.TrimRight(data, "\r\n"), []byte("\n")))
 	}
@@ -146,7 +164,7 @@ func syntaxError(data []byte) string {
 		if err := dec.Decode(new(yaml.Node)); errors.Is(err, io.EOF) {
 			return ""
 		} else if err != nil {
-			if m := message.FindStringSubmatch(err.Error()); m != nil {
+			if m := message().FindStringSubmatch(err.Error()); m != nil {
 				return m[2]
 			}
 			return err.Error()
