@@ -3,9 +3,13 @@ package config
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/escape"
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // explain words err, which decoding a configuration file failed with, without
@@ -22,7 +26,33 @@ func explain(path string, data []byte, err error) error {
 			return found
 		}
 	}
-	return fmt.Errorf("%s: %v", path, err)
+	return fmt.Errorf("%s: %v%s", path, err, unquoted(data, err))
+}
+
+var (
+	// What YAML says about a * that no name of an anchor follows, and about a ! that
+	// swallows the rest of a list in brackets.
+	globError = lazyregexp.New(`line (\d+): did not find expected (?:alphabetic|',' or '\]')`)
+	// A * or ! that starts an entry or a value.
+	globStart = lazyregexp.New(`(?:^|[\s\[,])([*!][^\s,\[\]"']+)`)
+)
+
+// unquoted returns what to add to a syntax error that a glob without quotes caused.
+func unquoted(data []byte, err error) string {
+	m := globError.Get().FindStringSubmatch(err.Error())
+	if m == nil {
+		return ""
+	}
+	n, _ := strconv.Atoi(m[1])
+	lines := strings.Split(string(data), "\n")
+	if n < 1 || n > len(lines) {
+		return ""
+	}
+	glob := globStart.Get().FindStringSubmatch(lines[n-1])
+	if glob == nil {
+		return ""
+	}
+	return fmt.Sprintf(`: put quotes around a glob that starts with * or !, as in "%s"`, escape.Text(glob[1]))
 }
 
 type visit struct {

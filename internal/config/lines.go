@@ -3,12 +3,14 @@ package config
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/yamldoc"
 )
 
@@ -50,13 +52,13 @@ func readLines(data []byte) (lines, error) {
 	for _, o := range elements(top["overrides"].value) {
 		keys := mapping(o)
 		at := overrideLines{rules: keyLines(keys["rules"].value)}
-		for _, g := range elements(keys["files"].value) {
-			at.files = append(at.files, g.Line)
+		if at.files, err = globLines(keys["files"].value); err != nil {
+			return out, fmt.Errorf("overrides[%d]: %w", len(out.overrides), err)
 		}
 		out.overrides = append(out.overrides, at)
 	}
-	for _, g := range elements(top["ignores"].value) {
-		out.ignores = append(out.ignores, g.Line)
+	if out.ignores, err = globLines(top["ignores"].value); err != nil {
+		return out, fmt.Errorf("ignores: %w", err)
 	}
 	for name, b := range mapping(top["builds"].value) {
 		at := buildLines{name: name, line: b.key.Line}
@@ -132,6 +134,21 @@ func elements(n *yaml.Node) []*yaml.Node {
 		}
 	}
 	return out
+}
+
+// globLines returns the lines of a list of globs. One that starts with ! and has no
+// quotes is a tag to YAML, and decodes to the text behind it, which is mostly none:
+// the files that it keeps would be left out without a word.
+func globLines(n *yaml.Node) ([]int, error) {
+	var out []int
+	for _, e := range elements(n) {
+		out = append(out, e.Line)
+		v := resolve(e)
+		if tag := v.ShortTag(); strings.HasPrefix(tag, "!") && !strings.HasPrefix(tag, "!!") {
+			return nil, fmt.Errorf(`line %d: put quotes around the glob, as in "%s": YAML reads a ! without them as a tag`, e.Line, escape.Text(strings.TrimSpace(tag+" "+v.Value)))
+		}
+	}
+	return out, nil
 }
 
 func resolve(n *yaml.Node) *yaml.Node {

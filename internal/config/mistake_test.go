@@ -90,7 +90,9 @@ func TestMistakes(t *testing.T) {
 		},
 		"overrides.*.files": {
 			{"overrides:\n  - files: a", ":2: overrides[0]: files: want a list of strings"},
+			{"overrides:\n  - files: **/*_test.go", `: yaml: line 2: did not find expected alphabetic or numeric character: put quotes around a glob that starts with * or !, as in "**/*_test.go"`},
 			// These are read after decoding.
+			{"overrides:\n  - files: [a]\n  - files:\n      - a\n      - !a/b.go", `: overrides[1]: line 5: put quotes around the glob, as in "!a/b.go": YAML reads a ! without them as a tag`},
 			{"overrides:\n  - files: [a]\n  - files:\n      - a\n      - '{cmd}/**'", `: overrides[1]: line 5: the glob "{cmd}/**" has braces without a comma: write {a,b}, or ? for a brace in a name`},
 			{"overrides:\n  - files: ['[ab].go']", `: overrides[0]: line 2: the glob "[ab].go" has a [` + noClass},
 			{"overrides:\n  - files:\n      - /a", `: overrides[0]: line 3: the glob "/a" starts with /, but globs are relative to the directory of the configuration file`},
@@ -105,6 +107,12 @@ func TestMistakes(t *testing.T) {
 			{"ignores: a", ":1: ignores: want a list of strings"},
 			// These are read after decoding.
 			{"ignores:\n  - gen/**\n  - '[gm]*/**'", `: ignores: line 3: the glob "[gm]*/**" has a [` + noClass},
+			{"ignores:\n  - '**'\n  - !*.go", `: ignores: line 3: put quotes around the glob, as in "!*.go": YAML reads a ! without them as a tag`},
+			{"ignores: [!gen/** ]", `: ignores: line 1: put quotes around the glob, as in "!gen/**": YAML reads a ! without them as a tag`},
+			{"x: y\nignores:\n  - **/gen/**", `: yaml: line 3: did not find expected alphabetic or numeric character: put quotes around a glob that starts with * or !, as in "**/gen/**"`},
+			{"ignores: ['**', *.pb.go]", `: yaml: line 1: did not find expected alphabetic or numeric character: put quotes around a glob that starts with * or !, as in "*.pb.go"`},
+			{"ignores: ['**', !gen/**]", `: yaml: line 1: did not find expected ',' or ']': put quotes around a glob that starts with * or !, as in "!gen/**"`},
+			{"ignores: ['**'\nrules: {}", `: yaml: line 2: did not find expected ',' or ']'`},
 			{"ignores: ['**', '!{a,b/**']", `: ignores: line 1: the glob "!{a,b/**" has a { without a }; ? stands for a brace in a name`},
 			{"ignores: ['a}.go']", `: ignores: line 1: the glob "a}.go" has a } without a {; ? stands for a brace in a name`},
 			{"ignores: ['{a,b}}']", `: ignores: line 1: the glob "{a,b}}" has a } without a {; ? stands for a brace in a name`},
