@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,6 +111,35 @@ func readVet(out []byte) ([]findings.Finding, error) {
 			}
 		}
 	}
+}
+
+// readRun reads what golyze run prints as JSON about the code in dir.
+func readRun(dir string, out []byte, rules []string) (findings.Output, error) {
+	var run struct {
+		Issues []struct {
+			Rule, Text string
+			Pos        struct {
+				Filename string
+				Line     int
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &run); err != nil {
+		return findings.Output{}, fmt.Errorf("golyze: unreadable JSON: %w", err)
+	}
+	found := findings.Output{Rules: rules}
+	for _, is := range run.Issues {
+		file, err := filepath.Rel(dir, is.Pos.Filename)
+		if err != nil {
+			return findings.Output{}, err
+		}
+		if !slices.Contains(rules, is.Rule) {
+			found.Untyped = append(found.Untyped, file)
+			continue
+		}
+		found.Findings = append(found.Findings, findings.Finding{Rule: is.Rule, File: filepath.ToSlash(file), Line: is.Pos.Line, Text: is.Text})
+	}
+	return found, nil
 }
 
 // splitPosn splits file:line:column or file:line.

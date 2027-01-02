@@ -3,11 +3,14 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // The scenarios that run golyze with the published analyzers of
@@ -130,6 +133,81 @@ func buildPublished(bin, config, dir string) error {
 		}
 	}
 	return nil
+}
+
+// publishedRules lists the Go rules of config.
+func publishedRules(config string) ([]string, error) {
+	data, err := os.ReadFile(config)
+	if err != nil {
+		return nil, err
+	}
+	var file struct{ Rules map[string]any }
+	if err := yaml.Unmarshal(data, &file); err != nil {
+		return nil, fmt.Errorf("%s: %w", config, err)
+	}
+	var out []string
+	for _, rule := range slices.Sorted(maps.Keys(file.Rules)) {
+		if strings.HasPrefix(rule, "local/") {
+			out = append(out, rule)
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s turns on no Go rule", config)
+	}
+	return out, nil
+}
+
+const publishedVetTool = `package main
+
+import (
+	"golang.org/x/tools/go/analysis/unitchecker"
+
+	rules "github.com/golyze/golyze/bench/published"
+)
+
+func main() { unitchecker.Main(rules.Analyzers...) }
+`
+
+// buildPublishedVetTool builds the analyzers beside config as a program for go vet. It is
+// made in a copy of their module, where golyze would take it for a part of the rules.
+func buildPublishedVetTool(c *Corpus, w Workdir, config, bin string) error {
+	dir, err := os.MkdirTemp("", "golyze-bench-vettool-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(filepath.Dir(config), ".golyze", "rules"))); err != nil {
+		return err
+	}
+	if err := os.Mkdir(filepath.Join(dir, vetTool), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, vetTool, "main.go"), []byte(publishedVetTool), 0o644); err != nil {
+		return err
+	}
+	env := c.env(w, Repo{}, map[string]string{"GOCACHE": filepath.Join(string(w), "gocache", "golyze-build")})
+	return mustRun(dir, env, "go", "build", "-o", bin, "./"+vetTool)
+}
+
+// publishedDiffTools are the programs that compare the published analyzers in golyze with
+// the same ones in go vet.
+func publishedDiffTools(c *Corpus, w Workdir, corpusDir string) (t diffTools, err error) {
+	if t.config, err = publishedConfig(corpusDir); err != nil {
+		return t, err
+	}
+	if t.rules, err = publishedRules(t.config); err != nil {
+		return t, err
+	}
+	ts, err := linters(c, w, []string{"golyze"})
+	if err != nil {
+		return t, err
+	}
+	if ts, err = publishedTools(w, ts, t.config); err != nil {
+		return t, err
+	}
+	t.golyze = ts[0]
+	t.vettool = linter{name: vetTool, bin: filepath.Join(string(w), "published", vetTool)}
+	return t, buildPublishedVetTool(c, w, t.config, t.vettool.bin)
 }
 
 func hasPublished(scenarios []string) bool {

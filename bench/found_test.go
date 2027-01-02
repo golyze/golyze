@@ -33,6 +33,22 @@ func TestReadStaticcheck(t *testing.T) {
 	}
 }
 
+func TestReadRun(t *testing.T) {
+	rules := []string{"local/errcheck"}
+	got, err := readRun("/r", []byte(`{"Issues": [
+{"Rule": "local/errcheck", "Text": "Error return value is not checked", "Note": "here", "Pos": {"Filename": "/r/a/a.go", "Line": 3, "Column": 2}},
+{"Rule": "golyze/typecheck", "Text": "undefined: x", "Pos": {"Filename": "/r/b.go", "Line": 1}}
+]}`), rules)
+	want := findings.Output{
+		Rules:    rules,
+		Findings: []findings.Finding{{Rule: "local/errcheck", File: "a/a.go", Line: 3, Text: "Error return value is not checked"}},
+		Untyped:  []string{"b.go"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
+	}
+}
+
 func TestReadVet(t *testing.T) {
 	got, err := readVet([]byte(`{}
 {"r/a": {"printf": [{"posn": "/r/a.go:3:2", "message": "wrong verb"}], "assign": [{"posn": "/r/a.go:9", "message": "self-assignment", "related": [{"posn": "/r/a.go:4:1", "message": "here"}, {"posn": "/r/a.go:9:5", "message": "on its line"}]}]}}
