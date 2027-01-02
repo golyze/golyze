@@ -203,7 +203,7 @@ func (w *weakerChange) movedPackages() ([]movedPackage, error) {
 	if len(gone) == 0 || len(added)+len(came) == 0 {
 		return nil, nil
 	}
-	places, err := w.repo.PlacesNow(w.ref, w.diff)
+	places, err := w.repo.PlacesNow(w.ref, w.diff, nil)
 	if err != nil {
 		return nil, err
 	}

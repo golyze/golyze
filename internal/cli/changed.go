@@ -111,6 +111,9 @@ type comparison struct {
 	// it is generated, no run of these modules lints it, or the change touched it and
 	// the build leaves it out. It takes the name in the repository.
 	unchecked func(name string) bool
+	// lints reports whether a run of these modules lints a file, by the name in the
+	// repository, were it part of the build.
+	lints func(name string) bool
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
 	unknown []string
@@ -380,11 +383,14 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			}
 		}
 	}
+	c.lints = func(name string) bool {
+		_, ok := lints(name)
+		return ok
+	}
 	c.unchecked = func(name string) bool {
 		is, known := unchecked[name]
 		if !known {
-			_, ok := lints(name)
-			is = !ok
+			is = !c.lints(name)
 		}
 		return is
 	}
