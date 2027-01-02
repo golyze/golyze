@@ -69,6 +69,7 @@ func (e *execution) useStored(n *node, find func(*load.Package) *node) bool {
 		delete(e.std.types, p.PkgPath)
 	} else {
 		pkg.SetImports(e.importsOf(p, find))
+		restoreErrors(pkg)
 	}
 	e.std.Unlock()
 	if err != nil {
@@ -77,6 +78,29 @@ func (e *execution) useStored(n *node, find func(*load.Package) *node) bool {
 	}
 	n.unit.Types, n.stored = pkg, true
 	return true
+}
+
+var errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
+// restoreErrors gives the types that are declared as error, as in "type E error", the
+// interface of error itself again. Export data has a copy of it, and deepequalerrors, which
+// compares the pointers, would report less than in a run that checks the source. The method
+// of the copy has no position, unlike that of an interface which the source writes out.
+func restoreErrors(pkg *types.Package) {
+	for _, name := range pkg.Scope().Names() {
+		obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
+		if !ok || obj.IsAlias() {
+			continue
+		}
+		named, ok := obj.Type().(*types.Named)
+		if !ok {
+			continue
+		}
+		if it, ok := named.Underlying().(*types.Interface); ok && it.NumExplicitMethods() == 1 &&
+			!it.ExplicitMethod(0).Pos().IsValid() && types.Identical(it, errorType) {
+			named.SetUnderlying(errorType)
+		}
+	}
 }
 
 // keepFor is how long a run spends on encoding types. After a change of much of a module
