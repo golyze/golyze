@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -77,6 +78,30 @@ func TestRunNewOnABranchBehindTheRevision(t *testing.T) {
 			diverge(t, test.onTopic, test.onMain)
 			wantSinceMain(t, test.code, test.want)
 		})
+	}
+}
+
+// A shallow clone cannot tell that main added the other finding on its own, and a run that
+// passes there would hide the new one.
+func TestRunNewInAShallowCloneWithoutTheMergeBase(t *testing.T) {
+	diverge(t, func(t *testing.T) {
+		put(t, map[string]string{"t.go": strings.Replace(wrongPrintf, "G()", "T()", 1)})
+	}, func(t *testing.T) {
+		put(t, map[string]string{"u.go": strings.Replace(wrongPrintf, "G()", "U()", 1)})
+	})
+	origin := "file://" + filepath.ToSlash(workingDir(t))
+	clones := t.TempDir()
+	t.Chdir(clones)
+	git(t, "clone", "-q", origin, "whole")
+	git(t, "clone", "-q", "--depth=1", "--no-single-branch", origin, "shallow")
+	t.Chdir("whole")
+	wantQuiet(t, placesAtCommit, 1, "t.go:5 govet/printf\n1 new since origin/main (1 existing not shown)\n", "run", "--new=origin/main")
+	t.Chdir(filepath.Join(clones, "shallow"))
+	for _, args := range [][]string{{"run", "--new=origin/main"}, {"baseline", "update", "--base=origin/main"}} {
+		code, stdout, stderr := run(args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "=origin/main: this shallow clone does not have the commit where HEAD and that revision parted") || !strings.Contains(stderr, "run git fetch --unshallow origin ") {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, stdout, stderr)
+		}
 	}
 }
 

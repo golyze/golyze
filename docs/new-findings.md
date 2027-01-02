@@ -40,7 +40,7 @@ golyze run --new="origin/$GITHUB_BASE_REF"
 ```
 
 > [!IMPORTANT]
-> Keep `fetch-depth: 0` in the workflow. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and `golyze run --new` exits with code 2.
+> Keep `fetch-depth: 0` in the workflow. By default, `actions/checkout` makes a shallow clone, in which git finds no merge base, and golyze exits with code 2.
 
 - **The base of the pull request** is what the change is compared with. `golyze run --new` alone takes the [default branch](#which-branch-a-change-is-compared-with): for a pull request into a release branch, or into the branch of another pull request, it would report old findings of that branch, and miss those that the pull request brings back.
 - **The merge commit** that `actions/checkout` checks out for a pull request can stay. golyze does not report what the default branch added in the meantime.
@@ -65,7 +65,7 @@ golyze does not ask the remote for its default branch. It takes the first of the
 
 A clone by `actions/checkout` has no record. With a default branch of another name, run `git remote set-head origin --auto` first. The remote is `origin`, the only one, or the one that the current branch follows.
 
-- **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. Fetch the history, or pass `--new=REV`. [Getting started](getting-started.md#run-it-in-ci) has a workflow that does.
+- **Without a merge base**, as in a checkout with depth 1, golyze exits with code 2. In a shallow clone, it also does so with `--new=REV`, unless `REV` is a parent of the current commit: a new finding could pass for an old one there. Fetch the history. [Getting started](getting-started.md#run-it-in-ci) has a workflow that does.
 - **In a clone of one branch,** as `git clone --depth 1 --branch feature` makes it, `git fetch` brings no other branch. golyze exits with code 2 and names the command that brings all: `git remote set-branches origin '*' && git fetch --unshallow origin`.
 - **While a merge is in progress,** the change is compared with the revision that it will be compared with after the merge commit: the merge base of the default branch with the current commit and the commit that is being merged, taken together. What either of them has from the default branch is not part of the change.
 

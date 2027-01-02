@@ -435,6 +435,73 @@ func TestReferenceInACloneOfOneBranch(t *testing.T) {
 	}
 }
 
+// Without the commit where the two parted, what only the revision added passes for the old
+// form of what the change added.
+func TestReferenceOfARevisionInAShallowClone(t *testing.T) {
+	r := newRepo(t, map[string]string{"a.go": "1\n"})
+	r.run("checkout", "-q", "-b", "feature")
+	r.commit()
+	r.commit()
+	r.run("checkout", "-q", "main")
+	r.commit()
+	r.run("checkout", "-q", "-b", "merged")
+	r.run("merge", "-q", "--no-ff", "-m", "merge", "feature")
+	r.run("checkout", "-q", "--orphan", "other")
+	r.commit()
+	r.run("checkout", "-q", "main")
+	advice := regexp.MustCompile(`^--new=origin/main: this shallow clone does not have the commit where HEAD .*: run (.*) \(in GitHub Actions, set fetch-depth: 0 `)
+	for _, test := range []struct {
+		name, branch string
+		clone        []string
+		fetch        []string
+		rev          string
+		want         string // the command to run, or "" when there is nothing to say
+	}{
+		{"parted before what the clone has", "feature", []string{"--depth=1", "--no-single-branch"}, nil, "origin/main", "git fetch --unshallow origin"},
+		{"a clone of one branch", "feature", []string{"--depth=1"}, []string{"--depth=1", "origin", "main:refs/remotes/origin/main"}, "origin/main", "git remote set-branches origin '*' && git fetch --unshallow origin"},
+		{"parted in what the clone has", "feature", []string{"--depth=3", "--no-single-branch"}, nil, "origin/main", ""},
+		{"the commit before", "feature", []string{"--depth=2"}, nil, "HEAD~1", ""},
+		{"the commit itself", "feature", []string{"--depth=1"}, nil, "HEAD", ""},
+		{"a parent that the clone has on its own", "merged", []string{"--depth=1", "--no-single-branch"}, nil, "origin/main", ""},
+		{"nothing in common in a whole clone", "other", nil, nil, "origin/main", ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			top := t.TempDir()
+			r.run(slices.Concat([]string{"clone", "-q", "--branch=" + test.branch}, test.clone, []string{"file://" + filepath.ToSlash(r.Root), top})...)
+			clone, err := Open(top)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := &testRepo{Repo: clone, t: t}
+			if test.fetch != nil {
+				c.run(append([]string{"fetch", "-q"}, test.fetch...)...)
+			}
+			_, err = c.Reference(test.rev)
+			if test.want == "" {
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			if _, ok := errors.AsType[*ReferenceError](err); !ok {
+				t.Fatalf("Reference: %v, want a ReferenceError", err)
+			}
+			run := advice.FindStringSubmatch(err.Error())
+			if run == nil || run[1] != test.want {
+				t.Fatalf("Reference: %v, want the command %q", err, test.want)
+			}
+			cmd := exec.Command("sh", "-c", run[1])
+			cmd.Dir = top
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v\n%s", run[1], err, out)
+			}
+			if _, err := c.Reference(test.rev); err != nil {
+				t.Errorf("after the command: %v", err)
+			}
+		})
+	}
+}
+
 func TestReferenceDuringAMerge(t *testing.T) {
 	r := newRepo(t, map[string]string{"a.go": "1\n"})
 	r.run("remote", "add", "origin", "nowhere")
