@@ -5,8 +5,9 @@
 // main package that passes them to golyzemain.Main, builds it in a workspace
 // with golyze's own module and every rule module in effect (minimal version
 // selection combines their requirements, as go.work does), and keeps the
-// binary by a key over golyze's build and the files of each rule module and
-// of what it uses outside the module cache (see hashInputs). The rules then
+// binary by a key over golyze's build, the user's Go with its settings, and the
+// files of each rule module and of what it uses outside the module cache (see
+// hashInputs). The rules then
 // run in the same process, driver and cache as built-in rules.
 package worker
 
@@ -214,10 +215,11 @@ func (b *builder) identify() error {
 	fmt.Fprintf(h, "modules\x00%q\x00", b.mods)
 	// The binary runs here, whatever system the run is about.
 	b.env = append(envOrCurrent(b.o.Env), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
-	if err := hashInputs(h, rules, replaced, b.env); err != nil {
+	settings := settingsOf(b.env)
+	if err := hashInputs(h, rules, replaced, settings); err != nil {
 		return err
 	}
-	fmt.Fprintf(h, "go\x00%q\x00", userGo(b.env))
+	fmt.Fprintf(h, "go\x00%q\x00%q\x00", userGo(b.env), settings.ofBuild())
 	b.root = cache.Worker.In(b.o.CacheDir)
 	b.fullKey = hex.EncodeToString(h.Sum(nil))[:32]
 	// Both binaries stay in the cache, to compare them.
