@@ -546,6 +546,7 @@ nilnesserr's SSA form has only those members of an import that the package refer
 
 golyze collects garbage only past a limit, since a run keeps most of what it allocates. The limit is 3 GiB at first, and is raised for a run that would spend most of its time collecting ([#683](https://github.com/golyze/golyze/issues/683)):
 
+- **From the first package on:** golyze turns the collector off before most of its packages are initialized (`internal/memory/initgc`). Three collections fell into that time, which is most of a run with nothing to check. The language server, and a process with `GOGC` or `GOMEMLIMIT` set, get it back before they start.
 - **When:** collecting took more than 30% of the CPU time since the collection before, twice in a row, and twice the live heap is above the limit. The new limit is 2.5 times the live heap. The live heap alone does not decide: it raised the limit in ordinary runs too, which were no faster.
 - **How far:** half of the memory of the machine, and never below 3 GiB, or 75% of the limit of the cgroup when that is lower than the memory of the machine. The numbers are provisional.
 - **In a container of less than 4 GiB,** that is below 3 GiB, and the run starts with it. With 3 GiB it was killed in 1 and 2 GiB, although caddy needs less than 1 GiB ([#1383](https://github.com/golyze/golyze/issues/1383)).

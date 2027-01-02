@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/engine"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/memory"
+	"github.com/golyze/golyze/internal/memory/initgc"
 	"github.com/golyze/golyze/internal/worker"
 )
 
@@ -27,8 +28,8 @@ import (
 // process with the golyze that has them; Main then does not return. A rule
 // module that analysis.Validate refuses ends Main with exit code 2.
 func Main(args []string, stdout, stderr io.Writer, goRules []*analysis.Analyzer) int {
-	if !cli.IsServer(args) {
-		tuneGC()
+	if cli.IsServer(args) || !tuneGC() {
+		initgc.End()
 	}
 	worker.KeepHeld()
 	stdout = worker.Stdout(stdout)
@@ -105,11 +106,13 @@ func SourceDir() string {
 func init() { engine.SourceDir = SourceDir }
 
 // tuneGC has a process that lints and ends collect garbage only past a limit (see
-// package memory).
-func tuneGC() {
-	if memory.Start() {
-		// The whole limit: 2GiB left prometheus's and tailscale's larger heaps
-		// 4 to 5% slower.
-		engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(int(memory.Now())) })
+// package memory). It reports false when it leaves the collector alone.
+func tuneGC() bool {
+	if !memory.Start() {
+		return false
 	}
+	// The whole limit: 2GiB left prometheus's and tailscale's larger heaps
+	// 4 to 5% slower.
+	engine.PrepareHeap = sync.OnceFunc(func() { hugePageHeap(int(memory.Now())) })
+	return true
 }
