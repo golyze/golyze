@@ -380,18 +380,23 @@ func (r *Repo) CherryPicking() (bool, error) {
 	if err != nil || picked == "" {
 		return false, err
 	}
+	rebasing, err := r.rebasing()
+	return err == nil && !rebasing, err
+}
+
+func (r *Repo) rebasing() (bool, error) {
 	for _, name := range []string{"rebase-merge", "rebase-apply"} {
 		file, err := r.gitPath(name)
 		if err != nil {
 			return false, err
 		}
 		if _, err = os.Stat(file); err == nil {
-			return false, nil
+			return true, nil
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return false, err
 		}
 	}
-	return true, nil
+	return false, nil
 }
 
 // gitPath returns where git keeps name for this working tree.
