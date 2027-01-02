@@ -339,6 +339,14 @@ func TestReference(t *testing.T) {
 	fails(zero, "run golyze run without --new,") // the merge base is HEAD
 	r.run("commit", "-q", "--allow-empty", "-m", "mine")
 	is("", base, "upstream/master")
+	mine, err := r.Repo.commit("HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rev := range []string{":/mine", "HEAD^{/mine}"} {
+		is(rev, mine, rev)
+	}
+	fails(":/nosuch", "unknown revision")
 	fails(zero, "pass --new without a revision, to compare with the merge base with upstream/master")
 	fails(gone, "run git fetch upstream "+gone+" first,")
 	forBase, err := OpenForBase(r.Root)
