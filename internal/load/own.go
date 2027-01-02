@@ -400,6 +400,9 @@ func (l *ownLister) match() ([]*ownPkg, error) {
 		if err := module.CheckImportPath(ip); err != nil {
 			return nil, decline("%v", err)
 		}
+		if strings.HasPrefix(ip, "mod/") {
+			return nil, decline("import path %s, which go does not allow", ip)
+		}
 		// go -pgo=auto builds a main package with a default.pgo, and
 		// its dependencies, apart; go list shows those copies.
 		if p.bp.Name == "main" {
