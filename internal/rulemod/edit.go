@@ -344,6 +344,11 @@ func (s *source) inList(element string) []insertion {
 		comma = comma || tok == token.COMMA
 		if tok == token.COMMENT {
 			commented = first + rest.Offset(pos) + len(lit)
+			if strings.HasPrefix(lit, "/*") {
+				// lit lacks each \r of the source.
+				start := first + rest.Offset(pos) + len("/*")
+				commented = start + bytes.Index(s.content[start:], []byte("*/")) + len("*/")
+			}
 		}
 	}
 	line := bytes.LastIndexByte(s.content[:end], '\n') + 1

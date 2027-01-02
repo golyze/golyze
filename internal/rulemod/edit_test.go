@@ -56,6 +56,10 @@ func TestAddToAnalyzers(t *testing.T) {
 			in:   strings.ReplaceAll(head+"{\n\tA, // first\n}\n", "\n", "\r\n"),
 			want: strings.ReplaceAll(with+"{\n\tA, // first\n\tnilerr.Analyzer,\n}\n", "\n", "\r\n"),
 		},
+		"a comment of several lines with CRLF": {
+			in:   strings.ReplaceAll(head+"{\n\tA,\n\t/* a\n b\n c\n d\n*/}\n", "\n", "\r\n"),
+			want: strings.ReplaceAll(with+"{\n\tA,\n\t/* a\n b\n c\n d\n*/ nilerr.Analyzer}\n", "\n", "\r\n"),
+		},
 		"a file that is not formatted": {
 			in:   "package r\n\n" + imports + "var Analyzers = []*analysis.Analyzer{\n  A,   // first\n}\n\nvar   x  =  1\n",
 			want: "package r\n\n" + strings.Replace(imports, "\t\"golang", "\t\"example.com/x/nilerr\"\n\t\"golang", 1) + "var Analyzers = []*analysis.Analyzer{\n  A,   // first\n\tnilerr.Analyzer,\n}\n\nvar   x  =  1\n",
