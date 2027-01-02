@@ -124,7 +124,8 @@ type call struct {
 // running hooks, whether files or settings define them, from starting a file
 // system monitor, from taking a directory that is part of the repository for
 // a git directory, whose settings can name commands, and from writing next to
-// the repository's index.
+// the repository's index. Those of git log keep what a user has it print in
+// addition, such as signatures, out of what golyze reads.
 func (r *Repo) git(c call, args ...string) ([]byte, error) {
 	cmd := r.command(c, args...)
 	var stdout, stderr bytes.Buffer
@@ -140,7 +141,8 @@ func (r *Repo) git(c call, args ...string) ([]byte, error) {
 
 // command is the one that git runs.
 func (r *Repo) command(c call, args ...string) *exec.Cmd {
-	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "hook.post-index-change.enabled=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "safe.bareRepository=explicit", "-c", "diff.renameLimit=1000"}, slices.Concat(c.config, args)...)...)
+	cmd := exec.Command("git", append([]string{"-c", "core.hooksPath=" + os.DevNull, "-c", "hook.post-index-change.enabled=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false", "-c", "safe.bareRepository=explicit", "-c", "diff.renameLimit=1000",
+		"-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.diffMerges=first-parent"}, slices.Concat(c.config, args)...)...)
 	cmd.Dir = r.Root
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
 		"GIT_LITERAL_PATHSPECS=0", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")

@@ -153,7 +153,7 @@ func (r *Repo) touches(ref Reference, files []string) ([]touch, error) {
 	for _, f := range slices.Compact(files) {
 		in.WriteString(":(top,literal)" + f + "\n")
 	}
-	out, err := r.git(call{env: noFetch, stdin: strings.NewReader(in.String()), config: []string{"-c", "log.follow=false", "-c", "log.showSignature=false"}},
+	out, err := r.git(call{env: noFetch, stdin: strings.NewReader(in.String())},
 		"log", "--stdin", "-z", "--first-parent", "-m", "--raw", "--no-abbrev", "--no-renames", "--format=%H %P")
 	if err != nil {
 		return nil, err
