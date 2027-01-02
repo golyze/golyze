@@ -15,7 +15,7 @@ func TestConfigsAtCopiesOnlyTheIgnoredFilesThatAreRead(t *testing.T) {
 		Dirs: []string{filepath.Join(r.Root, "lib")},
 		// As a link to a directory beside C files is taken for one of them.
 		Files: []string{filepath.Join(r.Root, "lib", "a.go"), filepath.Join(r.Root, "lib", "b.gen"), filepath.Join(r.Root, "conf")},
-		Links: []string{r.Root},
+		Trees: []string{r.Root},
 	})
 	if err != nil || c == nil {
 		t.Fatal(c, err)
