@@ -298,6 +298,10 @@ func TestModuleThatGoWorkNamesByALink(t *testing.T) {
 	if code, stdout, stderr := run("baseline", "update"); code != 0 {
 		t.Errorf("the command: exit %d\n%s%s", code, stdout, stderr)
 	}
+	put(t, map[string]string{"x_plan9.go": "package m\n"})
+	if _, stdout, stderr := run("run", "--new=HEAD"); !strings.Contains(stdout, "not checked: x_plan9.go (excluded by its build constraints)\n") {
+		t.Errorf("nothing about a file that this build leaves out:\n%s%s", stdout, stderr)
+	}
 }
 
 // A finding that only the new name of its function causes is one of the change.
