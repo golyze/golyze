@@ -196,12 +196,16 @@ func Serve(o Options) int {
 		outside: map[watcher]bool{},
 	}
 	messages := make(chan *message)
+	var unreadable error // why messages was closed, unless the client ended
 	go func() {
 		defer close(messages)
 		in := bufio.NewReader(o.In)
 		for {
 			m, err := readMessage(in)
 			if err != nil {
+				if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+					unreadable = err
+				}
 				return
 			}
 			messages <- m
@@ -215,6 +219,9 @@ func Serve(o Options) int {
 		select {
 		case m, ok := <-messages:
 			if !ok {
+				if unreadable != nil {
+					s.log(severityError, "golyze lsp ends, because it cannot read what the editor sent: "+unreadable.Error())
+				}
 				s.stop()
 				if asked {
 					return 0
