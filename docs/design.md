@@ -474,6 +474,7 @@ These decide which packages and files a run covers, beside the listed files and 
 A stamp also holds permissions, which change no modification time. A run that cannot list or read what go would fails, as `go list` without `-e` does: with `-e`, a `./...` pattern stops at the first directory that it cannot read.
 
 - golyze asks `go/build` about each Go file for which go has an error. `InvalidGoFiles` does not tell: go leaves it empty when it takes the package from its index.
+- After a listing by the go command, golyze looks whether it may read each Go file. go opens none of a package that it takes from its index, so a file that lost its permissions went unnoticed, and the cache or go/types had the last word.
 - golyze's own listing passes over a device, such as a Go file that links to `/dev/zero`, and leaves the answer to `go list`.
 - A file that go cannot use does not fail the run in a package that is only imported, outside the targets of `--new`, in the code before a change, or in the check of an editor. In the last two a lack of permission still does.
 
