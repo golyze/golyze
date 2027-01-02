@@ -609,13 +609,22 @@ func (t *Tree) copyIn(in *os.Root, extra extraFile, name string) (bool, error) {
 }
 
 // Rel returns the name of a file relative to the working tree's top, as git spells
-// it and with slashes, and false for one outside it.
+// it and with slashes, and false for one outside it. A link that is the file itself stays,
+// since git has such a file too: RelDir is for a directory.
 func (r *Repo) Rel(file string) (string, bool) {
 	name, ok := r.rel(file)
 	if ok {
 		name = r.spelled(name)
 	}
 	return name, ok
+}
+
+// RelDir is Rel for a directory, which can be a link itself. It can also be gone.
+func (r *Repo) RelDir(dir string) (string, bool) {
+	if name, ok := r.Rel(pathname.Resolved(dir)); ok {
+		return name, true
+	}
+	return r.Rel(dir)
 }
 
 func (r *Repo) rel(file string) (string, bool) {
