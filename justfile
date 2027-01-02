@@ -111,6 +111,9 @@ test-others *args:
         PROCESSES=3 just spread ./internal/engine {{ args }} &
         engine=$!
     fi
+    # go test starts the packages in this order. The tests of this one run one after the
+    # other and take the longest, so the others would be done long before it.
+    packages=$(awk '/\/third_party\/staticcheck$/ { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }' <<< "$packages")
     go test {{ args }} -skip '^TestReleasedGolyze$' $packages || failed=1
     if [ -n "$engine" ]; then wait "$engine" || failed=1; fi
     (cd .golyze/rules && go test {{ args }} ./...) || failed=1
