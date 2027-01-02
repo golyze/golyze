@@ -143,6 +143,10 @@ func noValue(obj types.Object) bool {
 	return ok && c.Val().Kind() == constant.Unknown
 }
 
+// continues reports whether go/types says with e more about the error before, as where
+// the other declaration of a name is.
+func continues(e types.Error) bool { return strings.HasPrefix(e.Msg, "\t") }
+
 // omitFollowOns moves the type errors that a type that does not exist can cause
 // to u.Omitted. The others say themselves why u is not analyzed.
 func (u *Unit) omitFollowOns() {
@@ -150,7 +154,7 @@ func (u *Unit) omitFollowOns() {
 	u.TypeErrors = nil
 	omit := false
 	for _, e := range all {
-		if !strings.HasPrefix(e.Msg, "\t") { // more about the error before
+		if !continues(e) {
 			_, omit = u.followOn(e)
 		}
 		if omit {
