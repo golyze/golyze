@@ -15,11 +15,7 @@ import (
 // the directory as the go command does, since a run without changes starts none, and
 // asks only where a setting, or a wrapper in place of go, can lead to another Go.
 func userGo(env []string) string {
-	set := map[string]string{}
-	for _, kv := range env {
-		name, value, _ := strings.Cut(kv, "=")
-		set[name] = value // as for a process, the last one counts
-	}
+	set := variables(env)
 	file, _ := load.UserSettings("")
 	choice := set["GOTOOLCHAIN"]
 	if (choice == "" || choice == "auto" || choice == "local") && !strings.Contains(file, "GOTOOLCHAIN=") && !strings.Contains(file, "GOROOT=") {

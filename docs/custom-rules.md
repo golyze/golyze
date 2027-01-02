@@ -176,7 +176,7 @@ func init() {
 
 ### How they run
 
-golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes. It keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
+golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes, or one of the settings that the `go` command builds with, such as `GOEXPERIMENT` or `CGO_ENABLED`, in the environment or with `go env -w`. golyze keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
 When the `.golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
 
@@ -212,7 +212,7 @@ The findings of a rule in a package may depend only on the package, what its imp
 
 A rule that looks past what the package refers to, for example by listing what an import declares, makes golyze check more packages again after an edit. When golyze cannot tell what a rule looks up, `golyze run -v` names the line that causes it.
 
-The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. Compiling all of golyze takes from half a minute to two minutes on a GitHub runner, so a release [starts from packages that are compiled already](#build-from-compiled-packages) where that is faster. Later runs use the binary in golyze's cache, as long as your Go is in the same directory, and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
+The first build needs golyze's own source. A release downloads the source of its version with the `go` command, which follows your `GOPROXY` and checks it against the checksum database, and the modules it depends on, 72 MB in all. Compiling all of golyze takes from half a minute to two minutes on a GitHub runner, so a release [starts from packages that are compiled already](#build-from-compiled-packages) where that is faster. Later runs use the binary in golyze's cache, as long as your Go is in the same directory and has the same settings, and need no network, and a build after an edit of a rule takes its modules from the Go module cache. If the download fails, golyze prints what the `go` command said and exits with code 2. A golyze that you built from a clone uses the source there, so keep the clone where it was.
 
 Another checkout of the repository on the same machine, such as one `git worktree` for each task, takes the binary that golyze built for the first one, so its first run skips the build and needs no more disk space. `golyze run -v` says so with `taken from …, which has the same rules`. A checkout gets a build of its own when:
 
