@@ -138,6 +138,44 @@ func TestNewVersionTakesOneWave(t *testing.T) {
 	}
 }
 
+// TestNewVersionBelowBody changes the version of a module that another one refers to only in
+// the body of a function. What is found in a depends on that body, and in d too, through two
+// packages of the main module.
+func TestNewVersionBelowBody(t *testing.T) {
+	root := t.TempDir()
+	modcache := filepath.Join(root, "modcache")
+	intoModuleCache(t, modcache, "leaf", "v1.0.0", "import \"os\"\n\nfunc Stop() { os.Exit(1) }\n")
+	intoModuleCache(t, modcache, "leaf", "v1.1.0", "func Stop() {}\n")
+	intoModuleCache(t, modcache, "mid", "v1.0.0", "import \"example.com/leaf\"\n\nfunc Stop() { leaf.Stop() }\n")
+	t.Setenv("GOMODCACHE", modcache)
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOSUMDB", "off")
+	dir := filepath.Join(root, "m")
+	caller := func(name, path, pkg string) string {
+		return fmt.Sprintf("package %s\n\nimport (\n\t\"context\"\n\n\t\"%s\"\n)\n\nfunc F(ctx context.Context) {\n\tctx, cancel := context.WithCancel(ctx)\n\tif ctx == nil {\n\t\tcancel()\n\t}\n\t%s.Stop()\n}\n", name, path, pkg)
+	}
+	writeTree(t, dir, map[string]string{
+		".golyze.yaml": "rules:\n  govet/lostcancel: error\n",
+		"a/a.go":       caller("a", "example.com/mid", "mid"),
+		"b/b.go":       "package b\n\nimport \"example.com/m/c\"\n\nfunc Stop() { c.Stop() }\n",
+		"c/c.go":       "package c\n\nimport \"example.com/mid\"\n\nfunc Stop() { mid.Stop() }\n",
+		"d/d.go":       caller("d", "example.com/m/b", "b"),
+	})
+	cache, run := t.TempDir(), loggedRun(t, dir)
+	for _, v := range []string{"v1.0.0", "v1.1.0", "v1.0.0"} {
+		writeTree(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.27\n\nrequire (\n\texample.com/leaf " + v + "\n\texample.com/mid v1.0.0\n)\n"})
+		found, _ := cachetest.Check(t, "with leaf "+v, cache, run)
+		want := 0
+		if v == "v1.1.0" {
+			want = 4 // two in each of a and d
+		}
+		if len(found) != want {
+			t.Errorf("with leaf %s: found %v, want %d", v, found, want)
+		}
+	}
+}
+
 // intoModuleCache writes a version of example.com/name as go keeps it once downloaded.
 func intoModuleCache(t *testing.T, modcache, name, version, src string) {
 	t.Helper()
