@@ -1,21 +1,21 @@
 {
-  "version": "0.0.14",
+  "version": "0.0.15",
   "archives": {
     "aarch64-darwin": {
       "name": "golyze_darwin_arm64.tar.gz",
-      "sha256": "e9faef551db6fc731a4ef2d8f3bf0297753516e0cb499320cac7f6de4565dc28"
+      "sha256": "9416d371c8971d4aacaee291433bc2e7e0653828a6b47b04de94d2a25b3b78e5"
     },
     "aarch64-linux": {
       "name": "golyze_linux_arm64.tar.gz",
-      "sha256": "36f59598b33a0528ff3ab920ee670be0a40f54509a63dd003b5d3ccb456bbe32"
+      "sha256": "15ad01a2d3c7dfe26fb01e2b8e130b78c432a504c7952d08db41102af7ea55e5"
     },
     "x86_64-darwin": {
       "name": "golyze_darwin_amd64.tar.gz",
-      "sha256": "b5404df95c0fb12f78591e7376595f199410fb7d39e4a3bc25820b5a7021089c"
+      "sha256": "2a3e9a2afc4252b57ac4a35e6f70491f76581b9da048230a07e2912cd9ef253d"
     },
     "x86_64-linux": {
       "name": "golyze_linux_amd64.tar.gz",
-      "sha256": "df036c319cfec5c01f58361e77da9b0c41808c1a0f8b515fe52c41d7084dfcda"
+      "sha256": "ba3f48ffa36aecd314eded762c2346eea9dab96e2d729493309543d6961ad08a"
     }
   }
 }
