@@ -209,6 +209,33 @@ func TestRuleNewInAWorkspace(t *testing.T) {
 	}
 }
 
+// A rule changes no file that its module only links to.
+func TestRuleNewWithALinkedList(t *testing.T) {
+	module(t, map[string]string{"go.mod": goMod, ".golyze.yaml": "rules: {}\n"})
+	if code, _, stderr := run("rule", "new", "one"); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	rules := filepath.Join(".golyze", "rules")
+	if err := os.Rename(filepath.Join(rules, "rules.go"), "list.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "..", "list.txt"), filepath.Join(rules, "rules.go")); err != nil {
+		t.Skip(err)
+	}
+	before, err := os.ReadFile("list.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := run("rule", "new", "two")
+	want := "golyze: cannot write through a symbolic link that leads out of .golyze/rules, and nothing was changed: put a copy of the file in place of .golyze/rules/rules.go\n"
+	if code != 2 || stdout != "" || filepath.ToSlash(stderr) != want {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if after, err := os.ReadFile("list.txt"); err != nil || string(after) != string(before) {
+		t.Errorf("the linked file changed: %v\n%s", err, after)
+	}
+}
+
 // The module of golang.org/x/tools is one that golyze is built with.
 func TestRuleAdd(t *testing.T) {
 	version := toolsVersion()

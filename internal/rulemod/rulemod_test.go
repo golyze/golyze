@@ -854,6 +854,32 @@ func TestWrite(t *testing.T) {
 			t.Errorf("real.go is %q, %v", got, err)
 		}
 	})
+	t.Run("files that lead out of the rules", func(t *testing.T) {
+		top := t.TempDir()
+		rules := filepath.Join(top, "rules")
+		before := map[string]string{"go.mod": "old", "go.sum": "old", "rules/a.go": "old"}
+		write(t, top, before)
+		for _, name := range []string{"go.mod", "go.sum"} {
+			if err := os.Symlink(filepath.Join("..", name), filepath.Join(rules, name)); err != nil {
+				t.Skip(err)
+			}
+		}
+		old := Files{"go.mod": []byte("old"), "go.sum": []byte("old"), "a.go": []byte("old")}
+		err := Write(top, rules, &Change{Files: Files{"go.mod": []byte("new"), "go.sum": []byte("new"), "a.go": []byte("new")}, before: old})
+		linked, ok := errors.AsType[*LinkedError](err)
+		if want := []string{filepath.Join(rules, "go.mod"), filepath.Join(rules, "go.sum")}; !ok || !slices.Equal(linked.Links, want) {
+			t.Errorf("err = %v, want one for %q", err, want)
+		}
+		for name, want := range before {
+			if got, err := os.ReadFile(filepath.Join(top, filepath.FromSlash(name))); err != nil || string(got) != want {
+				t.Errorf("%s is %q, %v", name, got, err)
+			}
+		}
+		// What the change leaves as it is keeps no rule out.
+		if err := Write(top, rules, &Change{Files: Files{"go.mod": []byte("old"), "a.go": []byte("new")}, before: old}); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("a file that is there", func(t *testing.T) {
 		dir := t.TempDir()
 		before := map[string]string{"a.go": "old"}
