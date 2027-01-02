@@ -32,6 +32,12 @@ func MakeIn(parent, pattern string) (dir string, remove func(), err error) {
 	return makeIn(parent, pattern, func() {})
 }
 
+// MakeFor is MakeIn for a command that writes in the directory. When a signal ends golyze,
+// end is called first: it ends the command, which could make the directory again.
+func MakeFor(parent, pattern string, end func()) (dir string, remove func(), err error) {
+	return makeIn(parent, pattern, end)
+}
+
 func makeIn(parent, pattern string, end func()) (dir string, remove func(), err error) {
 	made.Lock()
 	defer made.Unlock()
