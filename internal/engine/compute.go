@@ -182,7 +182,7 @@ func (c *computation) run() error {
 		Prune:  !c.cut.far(),
 		Refers: c.cut.records,
 		// The processor drops every diagnostic in these files.
-		Skip: ast.IsGenerated, Local: linters.Local(), Views: linters.Views(),
+		Skip: ast.IsGenerated, GoRules: GoRules, Local: linters.Local(), Views: linters.Views(),
 		// Export data leaves out what importers cannot reach, and a rule that
 		// looks past the references would miss it.
 		StdTypes: func(p *load.Package) func() ([]byte, error) { return c.std.typesOf(p, c.cut.far()) },
