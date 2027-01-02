@@ -167,7 +167,7 @@ func (r *running) run(after func() (*afterFixes, error)) (code int, err error) {
 	if r.verbose {
 		log = r.stderr
 	}
-	r.options = engine.Options{Dir: r.dir, Patterns: r.args, Named: r.args, Config: r.lookup.Every(), Configs: r.lookup, Procs: r.procs, Log: log, Warn: r.stderr, Timing: r.timing, Progress: true, Labels: r.cpuProfile != "", CacheDir: cacheDir, Fixes: r.fixes.on(), Golyzes: &golyzes{stderr: r.stderr}, Rules: r.only, Absent: changed.NewLeftOutFiles()}
+	r.options = engine.Options{Dir: r.dir, Patterns: r.args, Named: r.args, Workspace: r.workspace, Config: r.lookup.Every(), Configs: r.lookup, Procs: r.procs, Log: log, Warn: r.stderr, Timing: r.timing, Progress: true, Labels: r.cpuProfile != "", CacheDir: cacheDir, Fixes: r.fixes.on(), Golyzes: &golyzes{stderr: r.stderr}, Rules: r.only, Absent: changed.NewLeftOutFiles()}
 	if r.fixes.on() {
 		r.options.Warn = &onceWriter{w: r.stderr, seen: map[string]bool{}}
 	}

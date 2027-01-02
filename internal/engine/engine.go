@@ -139,6 +139,9 @@ type Options struct {
 	// among them of which the build has no Go file is a usage error. Patterns
 	// can also have the directory of a named file, which is none.
 	Named []string
+	// Workspace: Patterns are the modules of the workspace with code, one by one, and
+	// Result.NotLinted is that of the target `work`.
+	Workspace bool
 	// KeepAtImports keeps the issues with report.Issue.ReportedIn, as Within
 	// does: for the code before a change, which is compared with a run that has
 	// them. It also has Result.ImportsUntyped set.
