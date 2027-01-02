@@ -311,7 +311,7 @@ func (r *running) write() (code int, err error) {
 		}
 	}
 	fixing := r.fixes.on() || r.left
-	updates := &updateCommands{dir: r.dir, config: r.config, targets: r.args, rules: r.only, tags: r.res.Tags, c: r.cmp}
+	updates := &updateCommands{ranWith: newRanWith(r.dir, r.config, r.res.Tags), targets: r.args, rules: r.only, c: r.cmp}
 	var renamed map[string][]string
 	if !fixing {
 		renamed = renamedFiles(r.res)
@@ -386,7 +386,7 @@ func (r *running) write() (code int, err error) {
 		if r.asJSON() {
 			r.cmp.writeUnchanged(r.stderr)
 		} else {
-			r.cmp.writeText(notes, rel)
+			r.cmp.writeText(notes, rel, updates.ranWith)
 		}
 	}
 	if !r.fixes.diff {

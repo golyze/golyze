@@ -1120,6 +1120,10 @@ func TestLSPReplacedModules(t *testing.T) {
 	e.saves(at("two/a.go"), files["two/a.go"])
 	e.settle()
 	e.wantRuns(dir, map[string]string{at("one/a.go"): undeprecated}, all...)
+	// Nor does it any more when the edit is undone, which no check of one has read.
+	e.edits(at("one/a.go"), files["one/a.go"])
+	e.settle()
+	e.wantRuns(dir, nil, all...)
 	if len(e.messages) > 0 {
 		t.Errorf("messages %q", e.messages)
 	}

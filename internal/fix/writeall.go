@@ -46,6 +46,7 @@ func (e *LeftError) Unwrap() []error { return []error{e.cause, e.failed} }
 // written. A LeftError names the files that it could not put back.
 func WriteAll(b Batch) (err error) {
 	roots := map[string]*os.Root{}
+	swept := map[string]bool{}
 	var ready, replaced []*replacement
 	var made []func()
 	defer func() {
@@ -96,6 +97,10 @@ func WriteAll(b Batch) (err error) {
 			if err := noLink(root, rel); err != nil {
 				return named(f.Name, err)
 			}
+		}
+		if dir := filepath.Dir(f.Name); !swept[dir] {
+			swept[dir] = true
+			removeLeft(root, filepath.Dir(rel))
 		}
 		var r *replacement
 		switch {

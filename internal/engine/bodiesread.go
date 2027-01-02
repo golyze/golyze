@@ -104,7 +104,7 @@ func (c *refCutoff) bodiesKey(ids []string) (cache.Key, bool) {
 		h.String(p.ID).Key(k)
 	}
 	for _, p := range own {
-		ref := c.state[p].refTo(p)
+		ref := depRefOf(p, c.state[p])
 		if ref.API == (cache.Key{}) { // nothing but these bodies refers to it
 			k, ok := c.sourcesKey([]*load.Package{p})
 			if !ok {

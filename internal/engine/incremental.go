@@ -784,22 +784,23 @@ func deps(p *load.Package) []*load.Package {
 	return slices.DeleteFunc(slices.Clone(p.Imports), func(d *load.Package) bool { return d.IsTestMain() })
 }
 
-// refTo returns what the entry of an importer records of d, whose state st is.
-func (st *pkgState) refTo(d *load.Package) depRef {
-	if st.surface.Beyond != nil {
-		return depRef{d.ID, st.surface.API, st.surface.FactsBeyond}
-	}
-	return depRef{d.ID, st.surface.API, st.facts.Digest}
-}
-
 func depRefs(p *load.Package, state map[*load.Package]*pkgState) []depRef {
 	ds := state[p].depList(p)
 	out := make([]depRef, len(ds))
 	for i, d := range ds {
-		out[i] = state[d].refTo(d)
+		out[i] = depRefOf(d, state[d])
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// depRefOf returns what the entry of an importer records of d, whose state st is.
+func depRefOf(d *load.Package, st *pkgState) depRef {
+	r := depRef{d.ID, st.surface.API, st.facts.Digest}
+	if st.surface.Beyond != nil {
+		r.FactsDigest = st.surface.FactsBeyond
+	}
+	return r
 }
 
 func valid(e *cachedPackage, refs []depRef) bool {
