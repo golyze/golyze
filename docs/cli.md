@@ -122,10 +122,10 @@ With `golyze run --deny-warnings`, a finding at the `warning` level also exits w
 
 golyze parses and type-checks code with the Go that it was built with, which cannot read all of a later release. `golyze run` then exits with 2, reports no findings, and names what it cannot do, when:
 
-- the `go` line of a module of the run, or the build constraint of one of its files, asks for a later release than golyze was built with;
+- the `go` line of a module of the run, or the build constraint of one of its files that the installed Go builds, asks for a later release than golyze was built with. A file that the installed Go leaves out, such as one with `//go:build go1.28` under Go 1.27, is not checked and does not fail the run, like one for another `GOOS`;
 - the installed Go is of a later release, and a package of its standard library that the run needs does not parse or type-check. Much of a newer standard library can still be read, so a module with the `toolchain` line of a newer release is linted as long as nothing it imports is out of reach.
 
-Install a golyze built with that Go, or build golyze with it. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them outside your module, where its `go` and `toolchain` lines do not count. So the message says to set the `go` line in the `go.mod` of the rules, which has golyze build them again with that Go.
+Install a golyze built with that Go, or build golyze with it. When the go command cannot get the Go of the `go` line, as with `GOTOOLCHAIN=local`, the message also has the error of the go command, and you need that Go too. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them outside your module, where its `go` and `toolchain` lines do not count. So the message says to set the `go` line in the `go.mod` of the rules, which has golyze build them again with that Go.
 
 ## Cache
 
@@ -151,6 +151,14 @@ A run without changes only uses the result of the last run. After five days of s
 A stored result or output of cgo that is damaged, as by a fault of the disk, counts as missing: the run computes it again. golyze does not check the larger things that it stores, the binaries with Go rules (`worker`), the compiled packages of a release (`objects`) and the copies that `--new` makes (`changed`). Delete these directories if you suspect such a fault.
 
 Runs can share the cache at the same time: what one removed, another computes or builds again. golyze removes only its own files, so other files in the directory that `GOLYZE_CACHE` names stay.
+
+A directory in the cache can be a symbolic link, for example `changed` to another disk. golyze then uses what it leads to, and removes no old entries there.
+
+> [!WARNING]
+> Let only those write to the cache whom you would let run code as you. With [Go rules](custom-rules.md#analyzers), golyze runs the binary that it finds in the cache without checking it, also with `--no-cache`. It also writes through symbolic links in the cache, wherever they lead. This matters for:
+>
+> - **A cache that CI saves:** a job that runs the code of others, such as for a pull request from a fork, must not save a cache that other jobs restore. GitHub describes [which workflows can write to a cache](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
+> - **A cache inside a repository:** a commit can bring a binary or a link into it.
 
 `--new` keeps a copy of the repository there, in `changed`, for each working tree it has run in, and a second one where an ignored file may have broken the old code. A copy has the files as they were before the change, and the ignored files that the build reads or read before the change, such as generated code.
 

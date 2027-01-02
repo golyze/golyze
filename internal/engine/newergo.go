@@ -2,16 +2,20 @@ package engine
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"go/token"
 	"go/version"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/golyze/golyze/internal/check"
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // golyze parses and type-checks with the Go packages it was built with, which
@@ -78,8 +82,58 @@ func moduleNeedsNewer(g *load.Graph) error {
 	if found == nil {
 		return nil
 	}
-	v := "go" + found.GoVersion
-	return newerGo(fmt.Sprintf("check module %s, which needs %s", found.Path, v), v, g.Toolchain, "")
+	return moduleNewerThanGolyze(found.Path, found.GoVersion, g.Toolchain, "")
+}
+
+// unlistedNeedsNewer adds to err, of a listing that failed, that a module of the
+// targets needs a newer Go than golyze. Such a module often fails the go command
+// first, when it cannot get that Go, and its message alone has the user install a Go
+// with which golyze fails next. That message does not tell which module needs the
+// Go: it can name a go.work, whose modules golyze may well read.
+func unlistedNeedsNewer(o load.Options, err error) error {
+	if _, ok := errors.AsType[*load.ListError](err); !ok {
+		return err
+	}
+	local := o
+	if local.Env == nil {
+		local.Env = os.Environ()
+	}
+	// With another Go to get, go env fails as go list did.
+	local.Env = append(slices.Clip(local.Env), "GOTOOLCHAIN=local")
+	patterns := o.Patterns
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	mains := slices.DeleteFunc(load.ReadModuleInputs(o, load.ReadGoEnv(local)).Modules, func(m load.LocalModule) bool { return !m.Main })
+	var found *load.LocalModule
+	for i, m := range mains {
+		if !newerThanGolyze("go"+m.GoVersion) || len(mains) > 1 && !slices.ContainsFunc(patterns, func(p string) bool { return reaches(o.Dir, p, m.Dir) }) {
+			continue
+		}
+		if found == nil || version.Compare("go"+m.GoVersion, "go"+found.GoVersion) > 0 {
+			found = &mains[i]
+		}
+	}
+	if found == nil {
+		return err
+	}
+	return moduleNewerThanGolyze(found.Path, found.GoVersion, "", fmt.Sprintf(". The go command failed too:\n%v", err))
+}
+
+// reaches reports whether a pattern of a run in dir is for packages of the workspace
+// module in root. It does not know for import paths.
+func reaches(dir, pattern, root string) bool {
+	if pattern == workspaceTarget || !isDirPattern(pattern) {
+		return pattern == workspaceTarget
+	}
+	start := pathname.In(dir, startOf(pattern))
+	return pathname.Same(load.ModuleRoot(start), root) || severalPackages(pattern) && pathname.Within(pathname.Real(start), pathname.Real(root))
+}
+
+// moduleNewerThanGolyze is the error for a module with that go line.
+func moduleNewerThanGolyze(path, goLine, toolchain, otherwise string) error {
+	v := "go" + goLine
+	return newerGo(fmt.Sprintf("check module %s, which needs %s", path, v), v, toolchain, otherwise)
 }
 
 // unreadable collects what the checks of a run could not read. One package

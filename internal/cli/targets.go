@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/lettercase"
@@ -169,7 +171,8 @@ func packageIn(modules []string, name string) (root, below string) {
 
 // withoutLinks returns an argument that goes through a link to a directory of the
 // repository with the path of that directory. go takes the link for a package of its
-// own. Out of the repository, the directory has no other name than that of the link.
+// own. Out of the repository, the directory has no other name than that of the link, and
+// in a module that go.work names by a link, go refuses any other.
 func withoutLinks(dir, arg string) string {
 	if arg == "" || strings.HasPrefix(arg, "...") {
 		return arg // the latter is about import paths
@@ -191,7 +194,7 @@ func withoutLinks(dir, arg string) string {
 	if err != nil {
 		return arg
 	}
-	to := spelledFrom(dir, real)
+	to := cmp.Or(byLinkOfWork(dir, real), spelledFrom(dir, real))
 	if to == written {
 		return arg
 	}
@@ -204,7 +207,7 @@ func withoutLinks(dir, arg string) string {
 	}
 	// From a directory that is a link itself, ../ leads to two places: beside the link
 	// for go, and beside where it leads for whoever opens the path.
-	if filepath.Join(pathname.Real(dir), rel) != real {
+	if pathname.Real(filepath.Join(pathname.Real(dir), rel)) != real {
 		rel = to
 	}
 	if rel = filepath.ToSlash(rel); rel != "." && filepath.IsLocal(rel) {
@@ -214,6 +217,19 @@ func withoutLinks(dir, arg string) string {
 		return rel
 	}
 	return rel + "/" + rest
+}
+
+// byLinkOfWork returns the path by which go knows real, a directory without symbolic
+// links, when the go.work that go uses in dir names its module by a link, and else "". In
+// the module's own directory, go refuses the link too.
+func byLinkOfWork(dir, real string) string {
+	module := load.ModuleRoot(real)
+	for _, m := range changed.LinkedModules(dir) {
+		if in, ok := pathname.Below(m.Dir, real); ok && module == m.Dir && load.ModuleRoot(dir) != m.Dir {
+			return filepath.Join(m.Link, in)
+		}
+	}
+	return ""
 }
 
 // spelledFrom returns real, a directory without symbolic links, with the links that

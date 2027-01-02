@@ -293,6 +293,13 @@ func (p *rulePlace) write(c *rulemod.Change) error {
 	if taken := (*rulemod.ErrTaken)(nil); errors.As(err, &taken) {
 		return fmt.Errorf("%s already exists", escape.Text(p.rel(taken.What)))
 	}
+	if linked, ok := errors.AsType[*rulemod.LinkedError](err); ok {
+		shown := &rulemod.LinkedError{Dir: escape.Text(p.rel(linked.Dir))}
+		for _, link := range linked.Links {
+			shown.Links = append(shown.Links, escape.Text(p.rel(link)))
+		}
+		return shown
+	}
 	if err != nil {
 		return fmt.Errorf("cannot write the rule: %w", err)
 	}

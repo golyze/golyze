@@ -127,10 +127,18 @@ func parseDecl(s, dir, decl string) (Entry, error) {
 		return Entry{}, fmt.Errorf(`"%s" does not start with a package directory below the module root`, escape.Text(s))
 	case e.Decl == "":
 		return Entry{}, fmt.Errorf(`"%s" names no declaration`, escape.Text(s))
+	case !isName(e.FileName()):
+		return Entry{}, fmt.Errorf(`"%s" has a path after %s (want the name of a file in the package directory)`, escape.Text(s), FileMark)
 	case escape.Needed(s):
 		return Entry{}, fmt.Errorf("%+q has a character that cannot be printed", s)
 	}
 	return e, nil
+}
+
+// isName reports whether a file of an entry is a name alone, or none. A path could lead
+// out of the module, and golyze looks for the file and its configuration.
+func isName(file string) bool {
+	return file == "" || file != "." && file != ".." && !strings.Contains(file, "/") && filepath.Base(file) == file
 }
 
 func printable(err error) error { return errors.New(escape.Text(err.Error())) }

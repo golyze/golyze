@@ -1168,7 +1168,7 @@ func TestWorkspaceTargetsFromAModuleWithoutPackages(t *testing.T) {
 			}
 		})
 	}
-	if code, stdout, stderr := run("baseline", "update", "work"); code != 0 || !strings.Contains(stdout, "govet/unusedresult: 1 more\n") {
+	if code, stdout, stderr := run("baseline", "update", "work"); code != 0 || !strings.Contains(stdout, "govet/unusedresult: 1 more in b\n") {
 		t.Errorf("golyze baseline update work: exit %d\n%s%s", code, stdout, stderr)
 	}
 	wantRun(t, "after the update", 0, "0 findings (1 in the baseline not shown)\n", "work")

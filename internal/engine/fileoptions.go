@@ -50,6 +50,9 @@ type fileOptions struct {
 // configureLinters checks the options of every entry of the enabled checks
 // and configures the linters with the first ones.
 func (f *fileOptions) configureLinters(configs []*config.Config) error {
+	for _, chk := range f.checks {
+		f.alignTurnedOn(configs, chk)
+	}
 	f.first = map[*linters.Linter]checkOptions{}
 	var order []*linters.Linter
 	withOptions := func(e entry) bool { return len(e.Options) > 0 }
@@ -135,6 +138,46 @@ func (f *fileOptions) configureLinters(configs []*config.Config) error {
 		}
 	}
 	return nil
+}
+
+// alignTurnedOn gives the entries of chk that config.Lookup.Everywhere turned on the
+// options that the rule has where it is on, when they must be the same in every file.
+// golyze run does not ask that of an entry that is off. It changes the configurations,
+// which are copies that Everywhere made.
+func (f *fileOptions) alignTurnedOn(configs []*config.Config, chk *linters.Check) {
+	id := chk.ID()
+	var turnedOn []map[string]config.Rule
+	var from config.Rule
+	found := false
+	add := func(rules map[string]config.Rule) {
+		r, ok := rules[id]
+		if !ok {
+			return
+		}
+		if r.TurnedOn {
+			turnedOn = append(turnedOn, rules)
+		}
+		if !found || from.TurnedOn && (!r.TurnedOn || len(from.Options) == 0) {
+			from, found = r, true
+		}
+	}
+	for _, c := range configs {
+		if f.on(c, chk) {
+			add(c.Rules)
+			for _, o := range c.Overrides {
+				add(o.Rules)
+			}
+		}
+	}
+	if len(turnedOn) == 0 || !slices.ContainsFunc(chk.Options(), func(o linters.Option) bool { return o.Uniform }) {
+		return
+	}
+	for _, rules := range turnedOn {
+		r := rules[id]
+		// With the place, which a path in the options can be relative to.
+		r.Options, r.Source, r.Line = from.Options, from.Source, from.Line
+		rules[id] = r
+	}
 }
 
 // apartRule returns the rule of l that runs apart, or nil.

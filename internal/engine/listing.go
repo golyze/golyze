@@ -119,7 +119,7 @@ func (l *listing) load(first bool) error {
 		g, err := load.Load(l.opts)
 		l.pre.Stop()
 		if err != nil {
-			return err
+			return unlistedNeedsNewer(l.opts, err)
 		}
 		l.graph, l.listed = g, append(l.listed, g)
 		l.logf("listed %d packages, %d roots (go list %v cpu, go env %v cpu, own lister %v wall%s)", len(g.Packages), len(g.Roots), g.ListCPU.Round(time.Millisecond), g.EnvCPU.Round(time.Millisecond), g.OwnWall.Round(time.Millisecond), map[bool]string{true: ", own lister declined: " + g.OwnFallback}[g.OwnFallback != ""])

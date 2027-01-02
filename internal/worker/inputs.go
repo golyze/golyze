@@ -25,7 +25,7 @@ type ruleModule struct{ path, dir string }
 // It hashes the packages used and not the whole directory: a rule module can
 // import a package of the repository it checks, and a key over the
 // repository would build golyze again after every edit.
-func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, env []string) error {
+func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, settings goSettings) error {
 	src := map[string][]byte{}
 	read := func(name string) error {
 		if _, ok := src[name]; ok {
@@ -50,7 +50,7 @@ func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, env
 			}
 		}
 	}
-	ctxt := buildContext(env)
+	ctxt := buildContext(settings)
 	seen := map[string]bool{}
 	for len(queue) > 0 {
 		dir := queue[len(queue)-1]
@@ -91,15 +91,13 @@ func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, env
 	return nil
 }
 
-// buildContext selects files as the go command does for a build with env on
+// buildContext selects files as the go command does for a build with settings on
 // this machine.
-func buildContext(env []string) *build.Context {
+func buildContext(settings goSettings) *build.Context {
 	ctxt := build.Default
 	ctxt.GOOS, ctxt.GOARCH = runtime.GOOS, runtime.GOARCH
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "CGO_ENABLED="); ok {
-			ctxt.CgoEnabled = v != "0"
-		}
+	if v := settings["CGO_ENABLED"]; v != "" {
+		ctxt.CgoEnabled = v != "0"
 	}
 	return &ctxt
 }

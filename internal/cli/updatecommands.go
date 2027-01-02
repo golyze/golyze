@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"cmp"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/baseline"
@@ -19,8 +21,10 @@ type updateCommands struct {
 	dir, config string // where golyze runs, and --config
 	// targets and rules are those of the run, and tags those that it built with.
 	targets, rules, tags []string
-	c                    *comparison // nil without --new
-	modules              map[string]*moduleRecording
+	// unbuilt are the modules without a package in the build of the run.
+	unbuilt []string
+	c       *comparison // nil without --new
+	modules map[string]*moduleRecording
 }
 
 // in returns the command for a module.
@@ -143,16 +147,21 @@ func (m *moduleRecording) command(files []string) string {
 	}
 	command := updateFor(m.u.tags, files)
 	from, to := pathname.Real(m.u.dir), pathname.Real(m.module)
+	to = cmp.Or(byLinkOfWork(from, to), to)
 	if at := m.u.config; at != "" {
 		if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(at) {
 			at = filepath.Join(from, at)
-			if rel, err := filepath.Rel(to, at); err == nil {
+			if rel, err := filepath.Rel(to, at); err == nil && filepath.Join(pathname.Real(to), rel) == at {
 				at = rel
 			}
 		}
 		command += " --config " + shellArg(at)
 	}
-	return baseline.CommandIn(from, to, command+sameScope(from, to, m.u.targets, m.u.rules))
+	command += sameScope(from, to, m.u.targets, m.u.rules)
+	if slices.Contains(m.u.unbuilt, m.module) {
+		command += " work" // the only target that passes over such a module
+	}
+	return baseline.CommandIn(from, to, command)
 }
 
 // updateFor returns a golyze baseline update that sees the same in some files as a run with

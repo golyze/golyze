@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -92,6 +93,56 @@ func TestCodeNeedsNewerGo(t *testing.T) {
 				case len(res.Issues) != 0:
 					t.Errorf("run %d: issues %v", run, res.Issues)
 				}
+			}
+		})
+	}
+}
+
+// Without the Go that the go line asks for, go lists nothing. A golyze that is too old as
+// well says so, but not for a go line that only a go.work or another module has.
+func TestUnlistedCodeNeedsNewerGo(t *testing.T) {
+	t.Setenv("GOTOOLCHAIN", "local")
+	const goFails = "requires go >= 1.99"
+	module := map[string]string{"go.mod": "module example.com/m\n\ngo 1.99\n", "a.go": "package m\n"}
+	workspace := map[string]string{
+		"go.work":      "go 1.99\n\nuse (\n\t./old\n\t./new\n)\n",
+		"old/go.mod":   "module example.com/old\n\ngo 1.21\n",
+		"old/a.go":     "package old\n",
+		"new/go.mod":   "module example.com/new\n\ngo 1.99\n",
+		"new/sub/a.go": "package sub\n",
+	}
+	for _, tc := range []struct {
+		name      string
+		builtWith string // go1.27.5 if empty
+		files     map[string]string
+		dir       string
+		patterns  []string
+		module    string // that golyze cannot check, if any
+	}{
+		{name: "module", files: module, module: "example.com/m"},
+		{name: "golyze is new enough", builtWith: "go1.99.1", files: module},
+		{name: "workspace", files: workspace, patterns: []string{"work"}, module: "example.com/new"},
+		{name: "directory of a workspace", files: workspace, patterns: []string{"./new/sub"}, module: "example.com/new"},
+		{name: "all below a workspace", files: workspace, patterns: []string{"./..."}, module: "example.com/new"},
+		{name: "older module of a workspace", files: workspace, dir: "old", patterns: []string{"./..."}},
+		{name: "newer module of a workspace", files: workspace, dir: "new", module: "example.com/new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setBuiltWith(t, cmp.Or(tc.builtWith, "go1.27.5"))
+			root := t.TempDir()
+			writeTree(t, root, tc.files)
+			dir := filepath.Join(root, tc.dir)
+			cfg, err := config.Default(dir, Presets)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = Run(Options{Dir: dir, Patterns: tc.patterns, Config: cfg})
+			if err == nil || !strings.Contains(err.Error(), goFails) {
+				t.Fatalf("error %v, want one with %q", err, goFails)
+			}
+			want := "golyze was built with go1.27.5 and cannot check module " + tc.module + ", which needs go1.99: install a golyze built with go1.99 or newer, or build golyze with that Go. The go command failed too:\ngo list: "
+			if got := strings.HasPrefix(err.Error(), want); got != (tc.module != "") || !got && strings.Contains(err.Error(), "golyze") {
+				t.Errorf("error %v, module %q", err, tc.module)
 			}
 		})
 	}

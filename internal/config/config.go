@@ -91,6 +91,8 @@ type Rule struct {
 	// Replaces: the entry replaces one of a file that this one extends, which
 	// would apply again without it.
 	Replaces *Rule
+	// TurnedOn: the configuration has the rule off, and Lookup.Everywhere on.
+	TurnedOn bool
 }
 
 // replacing returns r with prev at the end of what it replaces: removing r

@@ -134,6 +134,9 @@ func (p place) unfiled() string {
 // its absolute name.
 func (t *Tree) name(file string) (string, bool) {
 	if name, ok := relTo(t.Path(t.repo.Root), file); ok {
+		if t.links != nil {
+			name = t.links().forGit(name)
+		}
 		return name, true
 	}
 	return filepath.ToSlash(t.Original(file)), false

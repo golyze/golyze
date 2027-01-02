@@ -70,7 +70,9 @@ golyze: pass: 0 findings in 1 package; new since HEAD (0 existing not shown)
 
 The change added or edited a Go or assembly file that this build leaves out, by its build constraints or its name (`x_linux.go`, `x_amd64.s`). golyze did not lint it.
 
-**What to do:** run golyze again for a build that has the file, such as `GOOS=linux golyze run --new` or `GOFLAGS=-tags=integration golyze run --new`. Without `--new`, it would also report their old findings that are not in the [baseline](cli-run.md#with-a-baseline). A file that this build leaves out too is listed again. Generated files, files in `ignores`, and files that golyze lints in no build, such as those in `vendor`, are not listed.
+**What to do:** run golyze again for a build that has the file, such as `GOOS=linux golyze run --new` or `GOFLAGS=-tags=integration golyze run --new`. Without `--new`, it would also report their old findings that are not in the [baseline](cli-run.md#with-a-baseline). A file that this build leaves out too is listed again. Generated files, files in `ignores`, and files that golyze never lints, such as those in `vendor`, are not listed.
+
+A file with `//go:build ignore`, such as a generator for `go run`, or one only for an older Go stays listed, since no build has it. The line then only says that golyze did not lint the file. Do not set the tag `ignore`: files of the standard library have it too, and no longer type-check with it.
 
 ## `weaker:`
 

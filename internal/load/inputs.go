@@ -24,6 +24,7 @@ func SkippedDir(name string) bool {
 type LocalModule struct {
 	Path, Dir string
 	Main      bool
+	GoVersion string // the go line of a main module, or ""
 }
 
 // ModuleInputs is what the go command finds the modules of a run by.
@@ -261,7 +262,11 @@ func (in *ModuleInputs) main(dir, alternative string, replaced map[string]bool) 
 		return
 	}
 	if f.Module != nil {
-		in.Modules = append(in.Modules, LocalModule{Path: f.Module.Mod.Path, Dir: dir, Main: true})
+		m := LocalModule{Path: f.Module.Mod.Path, Dir: dir, Main: true}
+		if f.Go != nil {
+			m.GoVersion = f.Go.Version
+		}
+		in.Modules = append(in.Modules, m)
 	}
 	for _, r := range f.Require {
 		in.Required = append(in.Required, r.Mod)

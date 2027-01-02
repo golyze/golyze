@@ -33,7 +33,13 @@ func TestReadModuleInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mod := func(path, dir string, main bool) LocalModule { return LocalModule{path, at(dir)[0], main} }
+	mod := func(path, dir string, main bool) LocalModule {
+		m := LocalModule{Path: path, Dir: at(dir)[0], Main: main}
+		if main {
+			m.GoVersion = "1.27"
+		}
+		return m
+	}
 	for _, tc := range []struct {
 		name         string
 		dir          string
