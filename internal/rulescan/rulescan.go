@@ -162,6 +162,8 @@ type Result struct {
 	// Located says what can tell the rules where their source was when they were
 	// compiled, one line for each place.
 	Located []string
+	// Exits are the places in the modules of the rules where one can end the process.
+	Exits []string
 }
 
 // Scan reads the rules in the packages that o.Patterns name. An error leaves all
@@ -218,8 +220,11 @@ func read(o load.Options) (*checked, error) {
 
 // reached starts a scan of the packages.
 func (c *checked) reached(roots []*load.Package) *scan {
-	s := &scan{fset: c.fset, modcache: c.modcache, seen: map[*load.Package]bool{}}
+	s := &scan{fset: c.fset, modcache: c.modcache, seen: map[*load.Package]bool{}, own: map[string]bool{}}
 	for _, p := range roots {
+		if p.Module != nil {
+			s.own[p.Module.Path] = true
+		}
 		s.reach(p)
 	}
 	return s
@@ -233,13 +238,14 @@ func (c *checked) scan(packages []*load.Package) (Result, error) {
 	}
 	slices.Sort(s.reasons)
 	slices.Sort(s.places)
+	slices.Sort(s.exits)
 	slices.Sort(s.follows.Names)
 	s.follows.Names = slices.Compact(s.follows.Names)
 	if s.follows.imported {
 		s.follows.imported = false
 		s.follows.Facts = s.follows.Facts || s.follows.Imports || len(s.follows.Names) > 0
 	}
-	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened, Located: slices.Compact(s.places)}, nil
+	return Result{Follows: s.follows, Held: slices.Compact(s.reasons), Stateful: s.state, Opening: s.opened, Located: slices.Compact(s.places), Exits: slices.Compact(s.exits)}, nil
 }
 
 func (s *scan) read(units map[*load.Package]*check.Unit, packages []*load.Package) error {
@@ -292,6 +298,8 @@ type scan struct {
 	state    []Stateful
 	opened   []Opening
 	places   []string
+	exits    []string
+	own      map[string]bool // the modules of the rules, by path
 }
 
 // reach marks p and what it imports, up to the packages known to be
@@ -350,6 +358,7 @@ func (s *scan) region(r region) {
 		case *ast.Ident:
 			if obj := u.Info.Uses[n]; obj != nil {
 				s.use(n, obj)
+				s.exit(u, n, obj)
 				s.lookup(u.Info, n, obj, stack)
 			}
 		case *ast.SelectorExpr:

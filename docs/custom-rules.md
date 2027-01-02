@@ -198,6 +198,8 @@ What a rule prints to standard output, such as with a `fmt.Println` left in, goe
 
 When a rule panics, golyze prints the stack once, with the number of other packages it panicked in, and exits with code 2. A rule that returns an error ends the run the same way. To go on without the rule, set it to `off` in `.golyze.yaml`.
 
+A rule runs in the process of golyze, so one that calls `os.Exit` or `log.Fatal` would end the run without a report, and with `os.Exit(0)` as if it had passed. golyze does not build rules whose module uses such a function in code that a rule can run, and names the place. It does not look for them in the modules that your rules import.
+
 A rule with facts also runs on the packages that yours import, those of other modules and the standard library included, and one that fails there ends the run too: without its facts, findings in your packages would be missing. The exception are packages of the standard library that use cgo, such as `plugin`. golyze does not run cgo on them, so expressions with `C` have no type there, and golyze ignores a failure.
 
 When a rule has not returned from a package after 10 seconds, `golyze run` says so on standard error and keeps waiting. It sets no time limit:
