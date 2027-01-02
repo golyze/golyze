@@ -40,6 +40,14 @@ func TestHashInputs(t *testing.T) {
 	write("lib/deep/deep.go", "package deep\n\nimport _ \"embed\"\n\n//go:embed deep.txt\nvar deep string\n")
 	write("lib/deep/deep.txt", "a\n")
 	write("app/app.go", "package app\n")
+	// These Go versions select other files than golyze's.
+	write("lib/later.go", "//go:build go1.999\n\npackage lib\n\nimport _ \"example.com/m/later\"\n")
+	write("lib/later_windows.go", "//go:build go1.999\n\npackage lib\n")
+	write("lib/experiment.go", "//go:build goexperiment.none\n\npackage lib\n\nimport _ \"embed\"\n\n//go:embed experiment.txt\nvar text string\n")
+	write("lib/experiment.txt", "a\n")
+	write("lib/stub.go", "//go:build !cgo\n\npackage lib\n")
+	write("lib/gen.go", "//go:build ignore\n\npackage main\n")
+	write("later/later.go", "package later\n")
 	key := func() [32]byte {
 		t.Helper()
 		h := sha256.New()
@@ -69,6 +77,13 @@ func TestHashInputs(t *testing.T) {
 		{"file that package embeds", "lib/deep/deep.txt", "b\n", true},
 		{"go.mod of a replaced module", "go.mod", "module example.com/m\n\ngo 1.27\n", true},
 		{"test in it", "lib/lib_test.go", "package lib\n\nvar T int\n", false},
+		{"file for a later Go", "lib/later.go", "//go:build go1.999\n\npackage lib\n\nimport _ \"example.com/m/later\"\n\nvar L int\n", true},
+		{"package that only it imports", "later/later.go", "package later\n\nvar X int\n", true},
+		{"file for an experiment", "lib/experiment.go", "//go:build goexperiment.none\n\npackage lib\n\nimport _ \"embed\"\n\n//go:embed experiment.txt\nvar text []byte\n", true},
+		{"file that it embeds", "lib/experiment.txt", "b\n", true},
+		{"file for a build without cgo", "lib/stub.go", "//go:build !cgo\n\npackage lib\n\nvar S int\n", true},
+		{"file for a later Go on another system", "lib/later_windows.go", "//go:build go1.999\n\npackage lib\n\nvar W int\n", false},
+		{"program that no build has", "lib/gen.go", "//go:build ignore\n\npackage main\n\nvar X int\n", false},
 		{"package of a replaced module no rule uses", "app/app.go", "package app\n\nvar X int\n", false},
 	} {
 		write(tc.file, tc.content)
