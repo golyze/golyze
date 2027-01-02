@@ -205,7 +205,7 @@ const moduleName = "example.com/m"
 
 // write makes a module of the cases, each in a directory of its own.
 func (t *tools) write(cases []fileCase) (dir string, env []string, err error) {
-	dir, err = os.MkdirTemp(t.work, "files-*") //golyze:ignore local/tempdir it is in the one that run removes
+	dir, err = os.MkdirTemp(t.work, "files-*")
 	if err != nil {
 		return "", nil, err
 	}

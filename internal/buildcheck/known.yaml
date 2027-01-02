@@ -97,3 +97,13 @@
   class: passes
   inputs:
     - src/cmd/go/testdata/script/mod_dot.txt
+
+- why: The linker does not find what the script leaves out, which golyze does not run (docs/design.md, "Code that does not compile").
+  class: passes
+  inputs:
+    - src/cmd/go/testdata/script/cgo_undef.txt
+
+- why: The go command stops at an error in a function body of a dependency, which golyze does not read. It reports another error in the package that imports it.
+  class: elsewhere
+  inputs:
+    - src/cmd/go/testdata/script/mod_overlay.txt

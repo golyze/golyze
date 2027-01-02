@@ -39,7 +39,7 @@ func runScript(t *tools, root, name string) []difference {
 	if err != nil {
 		return failed(err)
 	}
-	work, err := os.MkdirTemp(t.work, "script-*") //golyze:ignore local/tempdir it is in the one that run removes
+	work, err := os.MkdirTemp(t.work, "script-*")
 	if err != nil {
 		return failed(err)
 	}
@@ -410,7 +410,7 @@ func (s *script) compareAsWorkspace() {
 	if err != nil || !s.isNew(src, env, nil) {
 		return
 	}
-	to, err := os.MkdirTemp(s.t.work, "workspace-*") //golyze:ignore local/tempdir it is in the one that run removes
+	to, err := os.MkdirTemp(s.t.work, "workspace-*")
 	if err != nil {
 		return
 	}
