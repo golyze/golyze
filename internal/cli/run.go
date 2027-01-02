@@ -389,6 +389,9 @@ func (r *running) write() (code int, err error) {
 			r.cmp.writeText(notes, rel)
 		}
 	}
+	if !r.fixes.diff {
+		r.writeRecordLeftOut(notes)
+	}
 	writeNotNeeded(r.stderr, r.res.NotNeeded, rel)
 	writeUnusedConfigs(r.stderr, r.lookup, r.res, rel)
 	if (r.cmp == nil || r.fixes.safe) && !r.asJSON() && !r.fixes.diff {

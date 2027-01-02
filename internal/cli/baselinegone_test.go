@@ -306,3 +306,40 @@ func TestRunOfADirectoryNamedWork(t *testing.T) {
 	wantSinceHead(t, 0, "0 new since HEAD (0 existing not shown)\n", "work")
 	wantRun(t, "the module", 0, "2 recorded findings are gone; run: golyze baseline update\n", "./...")
 }
+
+// A record that is not checked out is not an empty one: golyze baseline update would write
+// one with the findings of the files that are there alone.
+func TestRecordLeftOutOfASparseCheckout(t *testing.T) {
+	recordedRepo(t, remove("A", "a"), 1)
+	put(t, map[string]string{"app/app.go": "package app\n", "app/a.go": "package app\n\nimport \"errors\"\n" + remove("B", "b")})
+	updated(t, lowered+"1 more\n")
+	commitAll(t)
+	const leftOut = "golyze: git has %s, which the working tree leaves out, as in a sparse checkout, so the recorded findings are not known here: run %s\n"
+	top := fmt.Sprintf(leftOut, ".golyze/baseline/govet/unusedresult.yaml", "git sparse-checkout add .golyze")
+	refuses := func(want string) {
+		t.Helper()
+		for _, command := range [][]string{{"baseline", "update"}, {"baseline", "update", "--base=HEAD", "--rules=govet/unusedresult"}, {"baseline"}} {
+			if code, stdout, stderr := run(command...); code != 2 || stdout != "" || stderr != want {
+				t.Errorf("%q: exit %d, stdout %q, stderr %q, want %q", command, code, stdout, stderr, want)
+			}
+		}
+	}
+	git(t, "sparse-checkout", "set", "--cone", "app")
+	refuses(top)
+	wantRun(t, "without the record", 1, "app/a.go:6 govet/unusedresult\n"+top)
+	git(t, "sparse-checkout", "add", ".golyze")
+	const all = "app:B@a.go:govet/unusedresult 1\nlib:A@lib.go:govet/unusedresult 1\n"
+	updates(t, 0, matches, all)
+	wantRun(t, "with the record", 0, "0 findings (1 in the baseline not shown)\n")
+
+	// One file of the record, and a linked working tree.
+	linked := filepath.Join(t.TempDir(), "linked")
+	git(t, "worktree", "add", "-q", "--detach", linked)
+	t.Chdir(linked)
+	wantRun(t, "a linked working tree", 0, "0 findings (1 in the baseline not shown)\n")
+	git(t, "sparse-checkout", "set", "--no-cone", "/*", "!/.golyze/baseline/govet/")
+	refuses(top)
+	wantRun(t, "without the record in a linked working tree", 1, "app/a.go:6 govet/unusedresult\nlib/lib.go:8 govet/unusedresult\n"+top)
+	t.Chdir("app")
+	refuses(fmt.Sprintf(leftOut, "../.golyze/baseline/govet/unusedresult.yaml", "git -C .. sparse-checkout add .golyze"))
+}
