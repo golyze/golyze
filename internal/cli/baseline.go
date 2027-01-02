@@ -180,7 +180,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		records := map[string]*baseline.Record{}
 		for _, l := range lefts {
-			whole := slices.Contains(targets.Patterns(), "work") || slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, l.module) })
+			whole := targets.CoversAllOf(l.module) || slices.ContainsFunc(named, func(d string) bool { return pathname.Same(d, l.module) })
 			records[l.module] = l.comparable(only, whole)
 		}
 		o.Absent = absent

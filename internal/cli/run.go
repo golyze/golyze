@@ -239,7 +239,7 @@ func (r *running) profile() (stop func(), err error) {
 
 // lint sets res, and cmp with --new. ok is false when it has printed what is wrong.
 func (r *running) lint(scope []string) (ok bool, err error) {
-	r.options.Fewer = !r.fixes.on() && !r.left && r.format == "text" && r.only == nil && coversRecord(r.dir, scope)
+	r.options.Fewer = !r.fixes.on() && !r.left && r.format == "text" && r.only == nil && coversRecord(r.options, scope)
 	if r.since.set {
 		if r.cmp, err = runChanged(r.options, r.since, r.format == "json"); err == nil {
 			r.res = r.cmp.result()

@@ -1100,38 +1100,20 @@ func writeOlder(w io.Writer, n int, command string) {
 }
 
 // coversRecord reports whether a run with these targets lints a whole module that has
-// a record: the one that dir is in, or one that a target names.
-func coversRecord(dir string, targets []string) bool {
-	real, err := filepath.EvalSymlinks(dir)
-	if err != nil {
+// a record.
+func coversRecord(o engine.Options, targets []string) bool {
+	_, modules := changed.Workspace(o.Dir)
+	if module, err := baseline.ModuleRoot(o.Dir); err == nil {
+		modules = append(modules, module)
+	}
+	modules = slices.DeleteFunc(modules, func(module string) bool { return !config.Exists(baseline.Path(module)) })
+	if len(modules) == 0 {
 		return false
 	}
-	recorded := func(module string) bool {
-		_, err := os.Stat(baseline.Path(module))
-		return err == nil
-	}
-	module, err := baseline.ModuleRoot(real)
-	inModule := err == nil && recorded(module)
-	if len(targets) == 0 {
-		return inModule && module == real
-	}
-	return slices.ContainsFunc(targets, func(p string) bool {
-		if p == "work" {
-			// golyze takes the word for a path when there is one.
-			if _, err := os.Stat(filepath.Join(real, p)); err == nil {
-				return false
-			}
-			if root, modules := changed.Workspace(real); root != "" {
-				return slices.ContainsFunc(modules, recorded)
-			}
-			return inModule
-		}
-		from, rest := splitPattern(real, p)
-		if rest != "/..." {
-			return false
-		}
-		return inModule && pathname.Within(from, module) || load.IsModuleRoot(from) && recorded(from)
-	})
+	o.Patterns = targets
+	// The run says what is wrong with the targets.
+	named, err := engine.ResolveTargets(o)
+	return err == nil && slices.ContainsFunc(modules, named.CoversAllOf)
 }
 
 // openForBase finds the code before the change for the record. A repository without a

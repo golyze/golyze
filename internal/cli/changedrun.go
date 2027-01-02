@@ -183,7 +183,7 @@ func (r *changedRun) lintNow() error {
 	r.now, r.c.now, r.c.options = now, now, r.o
 	r.c.whole = func(module string) bool {
 		m := pathname.Real(module)
-		if slices.Contains(linted, m) {
+		if slices.Contains(linted, m) || targets.CoversAllOf(m) {
 			return true
 		}
 		// Without a module of its own, dir has those below it.
