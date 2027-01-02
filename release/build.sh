@@ -35,21 +35,26 @@ for target in "$@"; do
   os=${target%/*} arch=${target#*/}
   dir=$work/$os-$arch
   mkdir "$dir"
+  export GOOS=$os GOARCH=$arch CGO_ENABLED=0
   # The flags are PrebuiltFlags of internal/worker. Besides what golyze needs, the
-  # archive has what rules often import.
+  # archive has what rules often import. Without -o, the go command discards what it
+  # links, so this leaves out the commands of x/tools, which no rule can import.
+  compile=(-trimpath "-gcflags=all=-dwarf=false")
   (
     cd "$work/main"
-    export GOOS=$os GOARCH=$arch CGO_ENABLED=0 GOCACHE=$dir/cache GOWORK=$work/main/go.work GOFLAGS=-mod=readonly
-    flags=(-buildvcs=false -trimpath "-gcflags=all=-dwarf=false" "-pgo=$root/cmd/golyze/default.pgo")
-    go build "${flags[@]}" -ldflags '-s -w' -o "$dir/unused" .
-    go build "${flags[@]}" std golang.org/x/tools/go/{analysis,ast,cfg,ssa,types}/...
+    export GOCACHE=$dir/cache GOWORK=$work/main/go.work GOFLAGS=-mod=readonly
+    packages=$(go list -f '{{if and .GoFiles (ne .Name "main")}}{{.ImportPath}}{{end}}' std golang.org/x/tools/go/{analysis,ast,cfg,ssa,types}/...)
+    # shellcheck disable=SC2086 # one argument for each package
+    go build -buildvcs=false "${compile[@]}" "-pgo=$root/cmd/golyze/default.pgo" -ldflags '-s -w' . $packages
   )
   prebuilt=dist/golyze_${os}_$arch.gocache
   "$work/gocache" "$dir/cache" "$prebuilt" "$epoch"
   sum=$(sha256sum "$prebuilt" | cut -d ' ' -f 1)
+  # Set by the linker, the checksum changes none of the packages in the archive. Those
+  # are what golyze is linked from: without -dwarf=false, they would all be compiled
+  # again, for debug information that -w leaves out.
+  GOCACHE=$dir/cache go build "${compile[@]}" -ldflags "-s -w -X github.com/golyze/golyze/internal/worker.prebuiltSum=$sum" -o "$dir/golyze" ./cmd/golyze
   rm -rf "$dir/cache"
-  # Set by the linker, the checksum changes none of the packages in the archive.
-  GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X github.com/golyze/golyze/internal/worker.prebuiltSum=$sum" -o "$dir/golyze" ./cmd/golyze
   cp LICENSE README.md docs/third-party-licenses.md "$dir"
   tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX -C "$dir" -cf - golyze LICENSE README.md third-party-licenses.md |
     gzip -9n > "dist/golyze_${os}_$arch.tar.gz"

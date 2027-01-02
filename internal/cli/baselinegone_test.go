@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -75,6 +76,41 @@ func TestBaselineUpdateInASparseCheckout(t *testing.T) {
 	// What is checked out is lowered as ever.
 	put(t, map[string]string{"app/b.go": "package app\n"})
 	updates(t, 0, lowered+"1 fewer\n"+matches, strings.Replace(all, "app:C@b.go:govet/unusedresult 1\n", "", 1))
+}
+
+var refusedByGit = regexp.MustCompile(`(?m)^\tgit rev-parse: fatal: detected dubious ownership .*\n(\t.*\n|\n)*`)
+
+// When git refuses to say what it leaves out, as it does for the repository of another
+// user in a container, a file that is not there may be left out.
+func TestBaselineUpdateWhereGitDoesNotAnswer(t *testing.T) {
+	recordedRepo(t, remove("A", "a"), 1)
+	put(t, map[string]string{"app/app.go": "package app\n", "app/a.go": "package app\n\nimport \"errors\"\n" + remove("B", "b")})
+	updated(t, lowered+"1 more\n")
+	commitAll(t)
+	git(t, "update-index", "--skip-worktree", "lib/lib.go")
+	if err := os.Remove("lib/lib.go"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, map[string]string{"app/a.go": "package app\n"})
+	step := func(want, entries, left string) {
+		t.Helper()
+		wantOutput(t, func(out string) string { return refusedByGit.ReplaceAllString(out, "REASON\n") }, 0, want+matches, "baseline", "update")
+		if got := written(loadRecord(t).Violations); got != entries {
+			t.Errorf("record\n%swant\n%s", got, entries)
+		}
+		wantOutput(t, places, 0, left, "baseline")
+	}
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	wantOutput(t, places, 0, "govet/unusedresult  1\n1 recorded finding is gone; run: golyze baseline update\n", "baseline")
+	step(lowered+"1 fewer\n"+
+		"kept 1 recorded finding in files that are not there, since git does not tell whether a sparse checkout leaves them out: lib/lib.go\n"+
+		"REASON\nnext: make git work here, and run this command again\n",
+		"lib:A@lib.go:govet/unusedresult 1\n", "govet/unusedresult  1\n")
+	// Without a repository, nothing is left out of it.
+	if err := os.Rename(".git", "git"); err != nil {
+		t.Fatal(err)
+	}
+	step(lowered+"no recorded violations left\n", "", "no recorded violations\n")
 }
 
 // golyze run names what is gone by the same files, so that golyze baseline update clears

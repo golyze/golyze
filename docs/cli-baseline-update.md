@@ -17,7 +17,7 @@ It makes the [record of existing findings](configuration.md#old-findings) match 
 - **It records** the findings at `error` and `warning` that are above the record and not in new code. That covers a rule that was turned on, an upgrade of golyze that finds more, an API that became deprecated, and a function that was renamed or moved, also to another file.
 - **It lowers** the numbers of the declarations that the change edited, removed or moved, and those that the change itself recorded. When no Go or assembly file differs from the code before, it lowers those of the whole module. Elsewhere, a number stays when the record had it before the change too. The last line then says how many of them are too high: `golyze: pass: recorded what the change did; 1 recorded finding is gone from other code`. There is nothing to do about them on that branch. The file of a rule without findings goes, and so does one of a `local/` rule that does not exist.
 - **It refuses** a finding in new code, also when it would fit in the recorded number. Code that [a revert](new-findings.md#reverts-of-a-fix) brings back with its entries is not new. It writes the rest, lists what it refused, with the revision that it compared with, and exits with 1. When that is the merge base with the default branch and your change started from another commit, as on a release branch, pass that commit with `--base`: what the release branch added before is old code then.
-- **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule. Commit what `--base` recorded before the next update without it: the record alone does not show who wrote an entry, so the update takes out one that no commit has, and says so: `1 taken out that was not committed`.
+- **It keeps** what the commits of the branch have recorded, as on a release branch with code of its own, while the code is as it was in the last commit that changed the record of the rule. While a merge is in progress, that includes the commits of the branch that is merged. Commit what `--base` recorded before the next update without it: the record alone does not show who wrote an entry, so the update takes out one that no commit has, and says so: `1 taken out that was not committed`.
 - **It drops** the entries of a directory that has its own `go.mod` now. The module there has a record of its own.
 
 A finding is in new code when the code before the change did not have it, and the change wrote or edited the declaration or import that it is in. An old finding stays old when its line is edited. A function that was renamed or moved, with the same text or most of its lines, brings its findings along, except those on lines that the change also rewrote. A finding that it did not have under its old name is in new code.
@@ -51,6 +51,13 @@ A finding is in new code when the code before the change did not have it, and th
   not compared: cmd/app/env.go (git ignores it, by the pattern app in .gitignore:1, so the 2 findings recorded in it now can be new): see golyze baseline --findings cmd/app/env.go
   ```
 - **What the run cannot see keeps its number:** rules that are off or whose [premise](custom-rules.md#premises) does not hold, packages that do not type-check and those that import them, files that are ignored or generated, functions in files that the build leaves out, such as `x_linux.go` on macOS, and code that git tracks but that is not checked out, as in a sparse checkout. `golyze run` does not call such code gone either.
+- **When git does not answer**, as in the repository of another user in a container, or where git is not installed, golyze cannot tell a file that was deleted from one that is not checked out. It keeps the numbers of files that are not there, and gives git's reason:
+
+  ```text
+  kept 1 recorded finding in files that are not there, since git does not tell whether a sparse checkout leaves them out: lib/lib.go
+  	exec: "git": executable file not found in $PATH
+  next: make git work here, and run this command again
+  ```
 - **A rule that this golyze does not have** keeps its file, since a newer version may have recorded it, and an older one cannot tell that from a rule that golyze removed. The output names the version and the file. If golyze removed the rule, delete the file. When the file is in the conflict of a merge, the command exits with 2 and writes nothing: use a version that has the rule, or remove the file with `git rm`.
 
   ```text

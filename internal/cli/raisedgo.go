@@ -11,6 +11,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/changed"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/report"
 )
 
@@ -150,7 +151,7 @@ type raisedLine struct {
 	report.RaisedGo
 	module  string
 	found   []report.Issue
-	command string // the one in Text, if there is one
+	command escape.Command // the one in Text, if there is one
 }
 
 // shows divides the findings that only the raised lines show by line, without those of
@@ -183,8 +184,8 @@ func (c *comparison) describeRaisedGo(updates *updateCommands) {
 }
 
 // inOldCode says of findings that the code before the change has, but no run on it
-// would have shown, how many there are and which command records them, or "".
-func inOldCode(now *engine.Result, found []report.Issue, update *moduleRecording) (counts []report.RuleCount, text, command string) {
+// would have shown, how many there are and which command records them, if one does.
+func inOldCode(now *engine.Result, found []report.Issue, update *moduleRecording) (counts []report.RuleCount, text string, command escape.Command) {
 	does, byRule := "lists", map[string]int{}
 	for _, is := range found {
 		if is.Level == "error" {
@@ -208,10 +209,10 @@ func inOldCode(now *engine.Result, found []report.Issue, update *moduleRecording
 		if update.elsewhere {
 			text += "; " + baseline.RecordsWhenSame(them)
 		}
-		return counts, text, ""
+		return counts, text, escape.Command{}
 	}
 	command = update.command(filesOf(found))
-	return counts, text + command + " records " + them, command
+	return counts, text + command.Raw() + " records " + them, command
 }
 
 // orGoTest continues inOldCode after a change of the build: go test runs some of the checks

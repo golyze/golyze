@@ -18,13 +18,16 @@ import (
 // addCompilerReasons reports what only the compiler and go test refuse in u, in
 // their words: neither go/types nor go list looks for it. It covers what a
 // change of ordinary code runs into, not every directive of the compiler.
-func (u *Unit) addCompilerReasons(fset *token.FileSet) {
+func (u *Unit) addCompilerReasons(o Options) {
+	fset := o.Fset
 	if u.Mode != ModeFull || u.Trimmed || !u.Pkg.Reported || u.Pkg.Standard || len(u.ParseErrors) > 0 {
 		return
 	}
 	add := func(pos token.Pos, format string, args ...any) {
 		u.GoErrors = append(u.GoErrors, types.Error{Fset: fset, Pos: pos, Msg: fmt.Sprintf(format, args...)})
 	}
+	u.checkGoDebug(o, add)
+	u.checkCgoAssembly(o, add)
 	if u.Pkg.ForTest != "" {
 		for _, f := range u.Files {
 			if strings.HasSuffix(fset.PositionFor(f.Package, false).Filename, "_test.go") {

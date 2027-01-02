@@ -26,12 +26,20 @@ import (
 	"github.com/golyze/golyze/internal/third_party/staticcheck/buildir"
 )
 
-// TestNeedsKeepFindings runs each check that says which functions it needs on the IR of all
-// functions, and looks for findings in those that needs.go leaves out for it.
-func TestNeedsKeepFindings(t *testing.T) {
+// TestSkippedBodies compares what the checks find with and without the IR of the bodies
+// that they get none of.
+func TestSkippedBodies(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs the checks on all test data")
 	}
+	pkgs := needsPackages(t)
+	t.Run("generated", func(t *testing.T) { testGenerated(t, pkgs) })
+	t.Run("needs", func(t *testing.T) { testNeeds(t, pkgs) })
+}
+
+// testNeeds runs each check that says which functions it needs on the IR of all
+// functions, and looks for findings in those that needs.go leaves out for it.
+func testNeeds(t *testing.T, pkgs []*packages.Package) {
 	told := []*analysis.Analyzer{purity.Lazy}
 	for _, a := range slices.Concat(staticcheck.Analyzers, simple.Analyzers, stylecheck.Analyzers, quickfix.Analyzers) {
 		if l := readersFor(a.Analyzer); len(l) > 0 && !slices.ContainsFunc(l, func(r *analysis.Analyzer) bool { return !buildir.Told(r) }) {
@@ -41,8 +49,6 @@ func TestNeedsKeepFindings(t *testing.T) {
 	if len(told) < 20 {
 		t.Fatalf("%d checks say what they need", len(told))
 	}
-	pkgs := needsPackages(t)
-
 	roots := map[*types.Package]bool{}
 	for _, p := range pkgs {
 		roots[p.Types] = true

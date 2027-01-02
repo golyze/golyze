@@ -1133,6 +1133,52 @@ func TestRunChangedMovesAWorkspace(t *testing.T) {
 	wantSinceHead(t, 0, none)
 }
 
+// An ignored go.work can replace one version of a module and, by an absolute path, all
+// others. Each replacement stays what it is in the old code.
+func TestRunChangedWithAnAbsoluteReplaceBesideOneOfAVersion(t *testing.T) {
+	const (
+		mod    = "module example.com/x\n\ngo 1.25\n"
+		plain  = "package x\n\nfunc E() {}\n"
+		marked = "package x\n\n// Deprecated: gone.\nfunc E() {}\n"
+		caller = "package m\n\nimport \"example.com/x\"\n\nfunc A() { x.E() }\n"
+	)
+	for name, test := range map[string]struct {
+		one, all string // the code of the replacements before
+		after    map[string]string
+		code     int
+		want     string
+	}{
+		"a new finding": {
+			one: plain, all: marked,
+			after: map[string]string{"one/x.go": marked},
+			code:  1,
+			want: "a.go:5:12: SA1019: example.com/x.E is deprecated: gone. (staticcheck/SA1019)\n" +
+				"1 finding is in code that this change did not edit (a.go:5): fix it if you can; to accept it as an existing finding instead, run this and commit the files that it changes: golyze baseline update\n1 new since HEAD (0 existing not shown)\n",
+		},
+		"an old finding": {
+			one: marked, all: plain,
+			after: map[string]string{"a.go": caller + "\nfunc B() {}\n"},
+			want:  "0 new since HEAD (1 existing not shown)\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			initGit(t, map[string]string{
+				".gitignore": "go.work\n", ".golyze.yaml": callerRules,
+				"go.mod": "module example.com/m\n\ngo 1.25\n\nrequire example.com/x v1.0.0\n", "a.go": caller,
+				"one/go.mod": mod, "one/x.go": test.one, "all/go.mod": mod, "all/x.go": test.all,
+			})
+			dir, err := os.Getwd()
+			if err != nil {
+				t.Fatal(err)
+			}
+			put(t, map[string]string{"go.work": "go 1.25\n\nuse .\n\nreplace (\n\texample.com/x v1.0.0 => ./one\n\texample.com/x => " + filepath.ToSlash(dir) + "/all\n)\n"})
+			commitAll(t)
+			put(t, test.after)
+			wantSinceHead(t, test.code, test.want)
+		})
+	}
+}
+
 func TestRunChangedFromAModuleWithoutPackages(t *testing.T) {
 	changedRepo(t)
 	git(t, "rm", "-qr", "app", "lib")

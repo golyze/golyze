@@ -87,7 +87,14 @@ var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "o
 		}
 	}
 
-	modcache := t.TempDir()
+	// A build without -trimpath finds only what was compiled from the same directory, so
+	// CI has one that stays the same from run to run.
+	modcache := os.Getenv("GOLYZE_TEST_MODCACHE")
+	if modcache == "" {
+		modcache = t.TempDir()
+	} else if err := os.Mkdir(modcache, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	env := append(os.Environ(), "GOLYZE_CACHE="+t.TempDir(), "GOMODCACHE="+modcache, "GONOSUMDB="+modulePath, "GOWORK=", "GOFLAGS=", "TMPDIR="+filepath.Join(mod, "tmp", "t"),
 		// As where a release cannot be reached. Nobody asked for it, so golyze does not say so.
 		urlEnv+"=file://"+filepath.ToSlash(proxy)+"/none")

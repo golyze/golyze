@@ -53,7 +53,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		for _, arg := range inv.args {
 			if _, err := os.Stat(arg); err != nil && !strings.ContainsAny(arg, "./") && !namesPackages(dir, arg) {
-				return fail(fmt.Errorf(`unknown baseline command "%s", and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code`, escape.Text(arg), baseline.UpdateCommand))
+				return fail(fmt.Errorf(`unknown baseline command "%s", and there is no such path: golyze baseline lists the recorded violations, and %s makes the record match the code`, escape.Text(arg), baseline.UpdateCommand()))
 			}
 		}
 		// Targets can name the modules of a workspace from above them.

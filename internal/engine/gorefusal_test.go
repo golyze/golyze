@@ -166,6 +166,19 @@ var d embed.FS
 				"a/b_test.go:5:6 golyze/typecheck multiple definitions of TestMain",
 			},
 		},
+		"wrong //go:debug lines": {
+			files: map[string]string{
+				"a/a.go":      "//go:debug panicnil=1\n//go:debug nosuch=1\npackage a\n\nfunc F(s string) { s = s }\n",
+				"a/a_test.go": "//go:debug panicnil=0\npackage a\n",
+				"a/x_test.go": "//go:debug\n\npackage a_test\n",
+				"b/b.go":      "// Right, or nothing to go.\n//\n//go:debug default=go1.21\n//go:debugger x\npackage b\n\n//go:debug nosuch=1\n",
+			},
+			want: []string{
+				"a/a.go:2:1 golyze/typecheck invalid //go:debug: unknown //go:debug setting \"nosuch\"", "a/a.go:5:20 govet/assign",
+				"a/a_test.go:1:1 golyze/typecheck repeated //go:debug for panicnil",
+				"a/x_test.go:1:1 golyze/typecheck invalid //go:debug: missing key=value",
+			},
+		},
 		"C files without cgo": {
 			files: map[string]string{
 				"a/a.go": "package a\n\nimport _ \"example.com/m/b\"\n\nfunc F(s string) { s = s }\n", "a/native.c": "int f(void) { return 0; }\n",
@@ -190,6 +203,15 @@ var d embed.FS
 				"b/a.go": "package b\n", "b/b.go": "package b\n\n// #cgo FOO: -lx\nimport \"C\"\n",
 			},
 			want: []string{"b/b.go:4:8 golyze/typecheck invalid #cgo verb: #cgo FOO: -lx"},
+		},
+		"Go assembly beside cgo": {
+			files: map[string]string{
+				"a/a.go":   "package a\n",
+				"a/cgo.go": "package a\n\nimport \"fmt\"\n\n// int one(void) { return 1; }\nimport \"C\"\n\nfunc F(s string) { s = s; fmt.Println(C.one()) }\n",
+				"a/c.s":    "// TEXT of C's assembler\n", "a/go.s": "// Go's\n\nTEXT ·g(SB), 4, $0-0\n\tRET\n",
+				"b/b.go": "package b\n\nfunc g()\n", "b/go.s": "TEXT ·g(SB), 4, $0-0\n\tRET\n", // without cgo
+			},
+			want: []string{"a/cgo.go:6:8 golyze/typecheck package using cgo has Go assembly file go.s", "a/cgo.go:8:20 govet/assign"},
 		},
 		"an import in two spellings": {
 			files: map[string]string{

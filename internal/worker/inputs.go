@@ -12,38 +12,55 @@ import (
 	"strings"
 
 	"github.com/golyze/golyze/internal/load"
+	"github.com/golyze/golyze/internal/pathname"
 )
 
 // ruleModule is a module of Go rules.
 type ruleModule struct{ path, dir string }
 
-// hashInputs hashes what a build of the rule modules reads outside the module
+// inputs are the files of a build outside the module cache, as they were when the key
+// was made of them.
+type inputs struct {
+	text map[string][]byte // by path
+	// compiled has the path in text of the files that the compiler reads, by the path
+	// that the go command has for them. Files of packages with cgo or assembly are
+	// missing.
+	compiled map[string]string
+}
+
+// readInputs reads what a build of the rule modules reads outside the module
 // cache: the modules themselves, the files their packages embed, and the
 // packages they import from modules that a replace directive takes from a
-// directory, given in replaced by module path.
+// directory, given in replaced by module path. Unless seen is nil, it gets the stamps of
+// the files and of their directories.
 //
-// It hashes the packages used and not the whole directory: a rule module can
+// It reads the packages used and not the whole directory: a rule module can
 // import a package of the repository it checks, and a key over the
 // repository would build golyze again after every edit.
-func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, settings goSettings) error {
-	src := map[string][]byte{}
+func readInputs(rules []ruleModule, replaced map[string]string, settings goSettings, seen *stamps) (*inputs, error) {
+	in := &inputs{text: map[string][]byte{}, compiled: map[string]string{}}
 	read := func(name string) error {
-		if _, ok := src[name]; ok {
+		if _, ok := in.text[name]; ok {
 			return nil
 		}
+		if seen != nil {
+			seen.add(name)
+		}
 		b, err := os.ReadFile(name)
-		src[name] = b
+		in.text[name] = b
 		return err
 	}
 	var queue []string
+	real := map[string]string{} // the directories of the modules without links
 	for _, m := range rules {
-		names, err := ruleFiles(m.dir)
+		real[m.dir] = pathname.Real(m.dir)
+		names, err := ruleFiles(m.dir, seen)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, n := range names {
 			if err := read(n); err != nil {
-				return err
+				return nil, err
 			}
 			if strings.HasSuffix(n, ".go") {
 				queue = append(queue, filepath.Dir(n))
@@ -51,21 +68,29 @@ func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, set
 		}
 	}
 	ctxt := buildContext(settings)
-	seen := map[string]bool{}
+	done := map[string]bool{}
 	for len(queue) > 0 {
 		dir := queue[len(queue)-1]
 		queue = queue[:len(queue)-1]
-		if seen[dir] {
+		if done[dir] {
 			continue
 		}
-		seen[dir] = true
-		more, imports := packageInputs(ctxt, dir)
-		for _, n := range more {
+		done[dir] = true
+		if seen != nil {
+			seen.addGoFiles(dir)
+		}
+		p := packageInputs(ctxt, dir)
+		for _, n := range slices.Concat(p.compiled, p.others) {
 			if err := read(n); err != nil {
-				return err
+				return nil, err
 			}
 		}
-		for _, path := range imports {
+		if len(p.others) == 0 {
+			for _, n := range p.compiled {
+				in.compiled[goName(n, real)] = n
+			}
+		}
+		for _, path := range p.imports {
 			// A package behind a symbolic link, which ruleFiles does not
 			// follow: the link can lead to the whole repository.
 			for _, m := range rules {
@@ -79,16 +104,32 @@ func hashInputs(h io.Writer, rules []ruleModule, replaced map[string]string, set
 			}
 			gomod := filepath.Join(to, "go.mod")
 			if err := read(gomod); err != nil {
-				return fmt.Errorf("module %s: %w", mod, err)
+				return nil, fmt.Errorf("module %s: %w", mod, err)
 			}
 			queue = append(queue, packageDir(path, mod, to))
 		}
 	}
-	for _, n := range slices.Sorted(maps.Keys(src)) {
-		fmt.Fprintf(h, "%s\x00%d\x00", n, len(src[n]))
-		_, _ = h.Write(src[n])
+	return in, nil
+}
+
+// goName is the name that the go command has for a file of a package: go.work has the
+// directories of the rule modules without links, which real has.
+func goName(name string, real map[string]string) string {
+	to := name
+	// A module below another one sorts behind it.
+	for _, dir := range slices.Sorted(maps.Keys(real)) {
+		if rel, ok := pathname.Below(dir, name); ok {
+			to = filepath.Join(real[dir], rel)
+		}
 	}
-	return nil
+	return to
+}
+
+func (in *inputs) hash(h io.Writer) {
+	for _, n := range slices.Sorted(maps.Keys(in.text)) {
+		fmt.Fprintf(h, "%s\x00%d\x00", n, len(in.text[n]))
+		_, _ = h.Write(in.text[n])
+	}
 }
 
 // buildContext selects files as the go command does for a build with settings on
@@ -102,24 +143,32 @@ func buildContext(settings goSettings) *build.Context {
 	return &ctxt
 }
 
-// packageInputs returns the files a build of the package in dir reads, and
-// the import paths in them. A directory the go command would refuse gives
-// what can be told: the build reports the error.
-func packageInputs(ctxt *build.Context, dir string) (files, imports []string) {
+// packageFiles are the files that a build of a package reads, and what it imports.
+type packageFiles struct {
+	compiled []string // Go files without cgo, and embedded ones
+	others   []string
+	imports  []string
+}
+
+// packageInputs returns the files of the package in dir. A directory the go command
+// would refuse gives what can be told: the build reports the error.
+func packageInputs(ctxt *build.Context, dir string) packageFiles {
 	p, _ := ctxt.ImportDir(dir, 0)
 	if p == nil {
-		return nil, nil
+		return packageFiles{}
 	}
-	for _, names := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.InvalidGoFiles} {
-		for _, n := range names {
-			files = append(files, filepath.Join(dir, n))
+	at := func(names ...[]string) (files []string) {
+		for _, n := range slices.Concat(names...) {
+			files = append(files, filepath.Join(dir, filepath.FromSlash(n)))
 		}
+		return files
 	}
 	embedded, _ := load.ResolveEmbed(dir, p.EmbedPatterns)
-	for _, n := range embedded {
-		files = append(files, filepath.Join(dir, filepath.FromSlash(n)))
+	return packageFiles{
+		compiled: at(p.GoFiles, p.InvalidGoFiles, embedded),
+		others:   at(p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles),
+		imports:  p.Imports,
 	}
-	return files, p.Imports
 }
 
 // moduleOf finds the replaced module that provides the import path, and its

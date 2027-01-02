@@ -6,11 +6,13 @@ import (
 	"go/types"
 	"slices"
 
+	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/cfg"
 	xtypeutil "golang.org/x/tools/go/types/typeutil"
 	"honnef.co/go/tools/analysis/facts/purity"
 	"honnef.co/go/tools/staticcheck/sa1023"
 	"honnef.co/go/tools/staticcheck/sa1025"
+	"honnef.co/go/tools/staticcheck/sa2002"
 	"honnef.co/go/tools/staticcheck/sa2003"
 	"honnef.co/go/tools/staticcheck/sa4005"
 	"honnef.co/go/tools/staticcheck/sa4008"
@@ -19,6 +21,7 @@ import (
 	"honnef.co/go/tools/staticcheck/sa5000"
 	"honnef.co/go/tools/staticcheck/sa5005"
 	"honnef.co/go/tools/staticcheck/sa5007"
+	"honnef.co/go/tools/staticcheck/sa5012"
 	"honnef.co/go/tools/staticcheck/sa9008"
 
 	"github.com/golyze/golyze/internal/third_party/staticcheck/buildir"
@@ -62,6 +65,70 @@ func init() {
 			return ok
 		}
 	})
+}
+
+func init() {
+	buildir.ReadsCallees(sa2002.Analyzer, endsTest)
+	buildir.ReadsCallees(sa5012.Analyzer, needsEven)
+}
+
+// endsTest is of SA2002, which reports a go statement when the function that it starts
+// calls a method of testing.T that only the goroutine of the test may.
+func endsTest(pass *analysis.Pass) func(*ast.FuncDecl) bool {
+	var calls []token.Pos
+	for id, obj := range pass.TypesInfo.Uses {
+		fn, ok := obj.(*types.Func)
+		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "testing" {
+			continue
+		}
+		switch fn.Name() {
+		case "FailNow", "Fatal", "Fatalf", "SkipNow", "Skip", "Skipf":
+			calls = append(calls, id.Pos())
+		}
+	}
+	return func(fd *ast.FuncDecl) bool {
+		return slices.ContainsFunc(calls, func(pos token.Pos) bool { return fd.Pos() <= pos && pos < fd.End() })
+	}
+}
+
+// needsEven is of SA5012, which reports a call with an odd number of elements when the
+// function panics for one, or passes its parameter on to one that does.
+func needsEven(pass *analysis.Pass) func(*ast.FuncDecl) bool {
+	isSlice := func(e ast.Expr) bool {
+		t := pass.TypesInfo.TypeOf(e)
+		if t == nil {
+			return false
+		}
+		_, ok := t.Underlying().(*types.Slice)
+		return ok
+	}
+	return func(fd *ast.FuncDecl) (found bool) {
+		if !slices.ContainsFunc(fd.Type.Params.List, func(p *ast.Field) bool {
+			_, variadic := p.Type.(*ast.Ellipsis)
+			return variadic || isSlice(p.Type)
+		}) {
+			return false
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BinaryExpr:
+				found = found || n.Op == token.REM
+			case *ast.AssignStmt:
+				found = found || n.Tok == token.REM_ASSIGN
+			case *ast.CallExpr:
+				if tv := pass.TypesInfo.Types[n.Fun]; !tv.IsBuiltin() && !tv.IsType() {
+					found = found || slices.ContainsFunc(n.Args, func(e ast.Expr) bool {
+						_, ok := ast.Unparen(e).(*ast.Ident)
+						return ok && isSlice(e)
+					})
+				}
+			}
+			return !found
+		})
+		return found
+	}
 }
 
 // defersLock is of SA2003, which looks for a deferred call of Lock or RLock.

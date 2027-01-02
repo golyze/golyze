@@ -74,7 +74,7 @@ func noteLeftOut(issues []report.Issue, tags []string, rel func(string) string, 
 // tagsForRun returns how to have the runs of res build with these tags.
 func tagsForRun(res *engine.Result, rel func(string) string) func(tags []string) string {
 	return func(tags []string) string {
-		once := "run golyze with " + goFlagsSetting(tags)
+		once := "run golyze with " + buildSetting(nil, tags).Raw()
 		// A -tags in GOFLAGS counts in place of builds. A new .golyze.yaml with only
 		// builds would turn off the rules that apply without one.
 		if len(res.Configs) == 0 || load.GoFlagsSetTags() {

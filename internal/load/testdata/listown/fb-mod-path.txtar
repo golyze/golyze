@@ -1,0 +1,10 @@
+go allows no import path that starts with mod/, which the packages of a module named
+mod have (mod_import_mod).
+want: fallback: import path mod/a, which go does not allow
+envs: linux/amd64/0
+-- go.mod --
+module mod
+
+go 1.27
+-- a/a.go --
+package a

@@ -86,10 +86,13 @@ type Unit struct {
 	Refers     []types.Object
 	DotImports []string
 	// BrokenImports are the issues at imports that lead to a package with
-	// syntax errors, or to one that go cannot build.
+	// syntax errors, to one that go cannot build, or to a type error that no target
+	// reports.
 	BrokenImports []ImportError
 	// broken has what the imported packages pass on, by their ID.
 	broken map[string]unreported
+	// wrong has the type errors that they pass on, by their ID.
+	wrong map[string]string
 }
 
 // Import records on u the errors of dep, a package it imports. It comes
@@ -109,6 +112,12 @@ func (u *Unit) Import(dep *Unit) {
 			u.broken = map[string]unreported{}
 		}
 		u.broken[dep.Pkg.ID] = b
+	}
+	if why := dep.TypeErrorPassedOn(); why != "" {
+		if u.wrong == nil {
+			u.wrong = map[string]string{}
+		}
+		u.wrong[dep.Pkg.ID] = why
 	}
 }
 
@@ -135,6 +144,9 @@ type Options struct {
 	Procs int
 	// ReadFile reads source; nil reads from disk.
 	ReadFile func(string) ([]byte, error)
+	// GoRoot and Toolchain are of the Go installation that builds the code. Without
+	// them, a //go:debug line with a setting that Go does not have is not reported.
+	GoRoot, Toolchain string
 	// Preparse, when set, holds files parsed for ModeFull units before
 	// go list answered.
 	Preparse *Preparse
@@ -424,7 +436,7 @@ func typecheck(o Options, u *Unit, lookup func(id string) *types.Package) {
 	}
 	u.addGoReasons(o.Fset)
 	u.addStrayTest(o)
-	u.addCompilerReasons(o.Fset)
+	u.addCompilerReasons(o)
 	u.placeCgoErrors(o.Fset)
 	u.addBrokenImports(o.Fset)
 	if pkg != nil && (o.Refers == nil || o.Refers(p)) {

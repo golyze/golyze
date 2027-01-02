@@ -97,7 +97,7 @@ func setupRuleStats(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleFor(dir, "rule stats")
+		root, err := moduleFor(dir, "rule", "stats")
 		if err != nil {
 			return fail(err)
 		}
@@ -304,12 +304,12 @@ func (j *judging) sayAgain(n ruleNumbers, again []engine.Finding, lost bool, cfg
 	if n.Findings == 0 {
 		return " The rule finds nothing now, so there is nothing to judge."
 	}
-	config := ""
+	var config escape.Command
 	if cfgPath != "" {
-		config = " --config " + shellWord(cfgPath)
+		config = config.Flag("--config", cfgPath)
 	}
 	if lost || slices.ContainsFunc(again, func(f engine.Finding) bool { return f.Sampled }) {
-		return fmt.Sprintf(" To judge the findings again, run golyze rule sample %s%s", shellWord(n.Rule), config)
+		return " To judge the findings again, run " + escape.NewCommand("golyze", "rule", "sample", n.Rule).With(config).String()
 	}
 	// From the working directory, as golyze feedback takes them.
 	rel := relativeTo(j.dir)
@@ -318,7 +318,7 @@ func (j *judging) sayAgain(n ruleNumbers, again []engine.Finding, lost bool, cfg
 		places = append(places, fmt.Sprintf("%s:%d", rel(f.Issue.Pos.Filename), f.Issue.Pos.Line))
 	}
 	at := escape.Text(some(places, "finding", "findings", func(p string) string { return p }))
-	return fmt.Sprintf(" golyze rule sample does not list the findings: %s. To judge them again, run golyze feedback %s <file>:<line>%s --useful, or --not-useful --reason \"...\"", at, shellWord(n.Rule), config)
+	return fmt.Sprintf(" golyze rule sample does not list the findings: %s. To judge them again, run %s --useful, or --not-useful --reason \"...\"", at, feedbackOn(n.Rule).With(config))
 }
 
 // shares reports whether two rules of the repository have the ID. It goes by the

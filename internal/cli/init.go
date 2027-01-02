@@ -117,7 +117,7 @@ func noModules(dir string) error {
 		if ignored, _ := repo.Ignored(mods); len(ignored) > 0 {
 			mod := ignored[0].Path
 			return fmt.Errorf("there is no go.mod in %s or above it, and Git ignores those below it, such as %s: to set one up all the same, run: %s",
-				dir, relativeTo(dir)(mod), baseline.CommandAt(dir, filepath.Dir(mod), "golyze init"))
+				dir, relativeTo(dir)(mod), baseline.CommandAt(dir, filepath.Dir(mod), escape.NewCommand("golyze", "init")).Raw())
 		}
 	}
 	// There can be some in a repository of its own, or in a directory such as testdata.
@@ -236,7 +236,7 @@ func (p initPlace) write() error {
 			if p.is == "the modules below" {
 				in = " in each of them"
 			}
-			return fmt.Errorf("%s applies to %s already: run %s%s to record what is there", rel(path), p.is, baseline.UpdateCommand, in)
+			return fmt.Errorf("%s applies to %s already: run %s%s to record what is there", rel(path), p.is, baseline.UpdateCommand(), in)
 		}
 		if found := config.MisnamedIn(dir); len(found) > 0 {
 			return errors.New(notRead(rel(found[0])) + ", or remove it")
@@ -275,20 +275,20 @@ func (p initPlace) report(w io.Writer) {
 		}
 		same += "\n"
 	}
-	write := func(title, command string) {
+	write := func(title string, command escape.Command) {
 		fmt.Fprintf(w, "%s:\n", title)
 		for _, c := range shown {
 			fmt.Fprintf(w, "  %s\n", c.with(p.dir, command))
 		}
 		fmt.Fprint(w, same)
 	}
-	write("To see what the code breaks, run", "golyze run")
+	write("To see what the code breaks, run", escape.NewCommand("golyze", "run"))
 	when := ""
 	// The update compares with a commit, to tell old findings from those of a change.
 	if repo, err := changed.Open(p.top); err != nil || !repo.IsRevision("HEAD") {
 		when = "commit the code to Git and "
 	}
-	write("To record what you do not fix now, "+when+"run", baseline.UpdateCommand)
+	write("To record what you do not fix now, "+when+"run", baseline.UpdateCommand())
 	fmt.Fprint(w, initSkills)
 }
 
@@ -312,18 +312,15 @@ func (p initPlace) describe() string {
 
 // initCommandFor is how to run a golyze command for some modules.
 type initCommandFor struct {
-	at      string // the directory to run it in, "" for the one of golyze init
-	env     string // goes before it
-	targets string // go after it
+	at      string         // the directory to run it in, "" for the one of golyze init
+	env     escape.Command // goes before it
+	targets []string       // go after it
 	// together says that it is for all modules of the workspace, and not for the one in at.
 	together bool
 }
 
-func (c initCommandFor) with(dir, command string) string {
-	command = c.env + command
-	if c.targets != "" {
-		command += " " + c.targets
-	}
+func (c initCommandFor) with(dir string, command escape.Command) escape.Command {
+	command = c.env.With(command).Paths(c.targets...)
 	if c.at == "" {
 		return command
 	}
@@ -351,7 +348,7 @@ func (p initPlace) commands() []initCommandFor {
 			continue
 		default:
 			// go loads a module that its workspace does not use only without it.
-			c.env = "GOWORK=off "
+			c.env = c.env.Set("GOWORK", "off")
 		}
 		out = append(out, c)
 	}

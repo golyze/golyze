@@ -50,7 +50,7 @@ func runChanged(o engine.Options, since newFlag, listShadow bool) (compared *com
 	defer func() {
 		if e, ok := errors.AsType[*engine.ConfigError](err); ok && !since.base {
 			if base := baseForConflict(dir, since.rev, repo, ref); base != "" {
-				baseline.ResolveWith(e.Err, shellArg(base))
+				baseline.ResolveWith(e.Err, base)
 			}
 		}
 	}()
@@ -459,9 +459,10 @@ func (r *changedRun) lintThen() (*comparing, error) {
 	return p, nil
 }
 
-// pair divides the findings now by whether before has them.
+// pair divides the findings now by whether before has them. before has to have the
+// suppressed ones too, or those of now would stand for others.
 func (p *comparing) pair(now, before []report.Issue) (added, existing []report.Issue, err error) {
-	return changed.Match(p.diff, p.c.edits, p.tree, now, before, p.c.unchecked, p.text)
+	return changed.Match(p.diff, p.c.edits, p.tree, slices.Concat(now, p.now.Suppressed), before, p.c.unchecked, p.text)
 }
 
 // toShow returns those of the findings that the targets and rules cover.
@@ -562,7 +563,7 @@ func (p *comparing) tellBefore() {
 	})
 	c.had = func(module string, e baseline.Entry) (bool, error) {
 		from, err := p.moduleBefore(module)
-		return old()[p.tree.Path(from)][e], err
+		return old()[p.tree.PathForGo(from)][e], err
 	}
 	p.back = p.records.broughtBack(repo, c.reference, p.added, c.edits, p.warn)
 	for _, is := range p.added {

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -371,7 +370,7 @@ func setupRuleSample(fs *flag.FlagSet) runFunc {
 		if err != nil {
 			return fail(err)
 		}
-		root, err := moduleFor(dir, "rule sample")
+		root, err := moduleFor(dir, "rule", "sample")
 		if err != nil {
 			return fail(err)
 		}
@@ -390,9 +389,6 @@ func setupRuleSample(fs *flag.FlagSet) runFunc {
 		return 0
 	}
 }
-
-// plainWord is an argument, such as a rule ID, that a shell takes as it is.
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./-]+$`)
 
 // moduleRootOf returns the directory of the module that dir is in.
 func moduleRootOf(dir string) (string, error) {
@@ -443,13 +439,18 @@ func (j *judging) writeSample(w io.Writer, judged [][]baseline.Judgment, cfgPath
 	}
 	fmt.Fprintf(w, "%d of %s, %d judged\n", sampled, count(len(j.findings), "finding"), read)
 	if read < sampled {
-		feedback := "      golyze feedback " + shellWord(j.rule) + " <file>:<line>"
+		feedback := feedbackOn(j.rule)
 		if cfgPath != "" {
-			feedback += " --config " + shellWord(cfgPath)
+			feedback = feedback.Flag("--config", cfgPath)
 		}
-		fmt.Fprintf(w, "next: for each finding, run\n%s --useful\n%s --not-useful --reason \"...\"\n", feedback, feedback)
+		fmt.Fprintf(w, "next: for each finding, run\n      %s --useful\n      %[1]s --not-useful --reason \"...\"\n", feedback)
 	}
 	return nil
+}
+
+// feedbackOn is a golyze feedback for somebody to put the place of a finding into.
+func feedbackOn(rule string) escape.Command {
+	return escape.NewCommand("golyze", "feedback", rule).Placeholder("<file>:<line>")
 }
 
 // commonIndent is the space that all lines with more than space start with.
