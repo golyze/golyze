@@ -41,7 +41,9 @@ which analyze nothing in 16ms, 6 to 9% slower in CPU time on the runners.
 (`methodImplementations`, a `satisfy.Finder` walk over every expression)
 only when an interface method is a wrapper candidate, the one case that
 reads them: 2.3% of the CPU time in the Linux runners' profile, for
-packages that almost never have such a method. When golyze analyzes a function
+packages that almost never have such a method. It goes through them as the source has them: the last one
+that is a wrapper decides the kind of the interface method, and the order of a map, as
+upstream has it, made findings come and go between runs. When golyze analyzes a function
 of another module for its fact (`importuse.Apart`), it checks no calls there. It asks
 for the fact of a called function only when the last parameter is an `...any`, as only
 those have one. Its fact type keeps the

@@ -5,13 +5,16 @@
 package printf
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -329,7 +332,7 @@ func findPrintLike(pass *analysis.Pass, res *Result) {
 		// An interface method has no body, but acts
 		// like an implicit call to each implementing method.
 		if !w.curBody.Valid() {
-			for impl := range impls[w.obj.(*types.Func)] {
+			for _, impl := range inOrder(impls[w.obj.(*types.Func)], wrappers) {
 				doCall(w, impl, nil)
 			}
 			continue // (no body)
@@ -1259,4 +1262,19 @@ func isHex(b byte) bool {
 	return '0' <= b && b <= '9' ||
 		'A' <= b && b <= 'F' ||
 		'a' <= b && b <= 'f'
+}
+
+// inOrder lists the implementations of a method: those of other packages by name, then
+// those of this one as the source has them. The last one that is a wrapper decides what
+// kind the method is, and upstream, which goes by the order of a map, has the same order
+// only when the interface is declared before its implementations.
+// golyze: new.
+func inOrder(impls map[*types.Func]bool, wrappers []*wrapper) []*types.Func {
+	at := map[types.Object]int{}
+	for i, w := range wrappers {
+		at[w.obj] = i + 1
+	}
+	return slices.SortedFunc(maps.Keys(impls), func(a, b *types.Func) int {
+		return cmp.Or(cmp.Compare(at[a], at[b]), strings.Compare(a.FullName(), b.FullName()))
+	})
 }

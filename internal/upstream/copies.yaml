@@ -327,7 +327,7 @@ copies:
           the internal packages.
       printf/printf.go:
         from: [go/analysis/passes/printf/printf.go]
-        change: Finds the implementations of interface methods only when a wrapper needs them, and checks no calls in a function that is analyzed for its fact. Asks for the fact of a function only when its last parameter is an ...any.
+        change: Finds the implementations of interface methods only when a wrapper needs them, and checks no calls in a function that is analyzed for its fact. Asks for the fact of a function only when its last parameter is an ...any. Goes through the implementations of an interface method in the order of the source.
       printf/types.go:
         from: [go/analysis/passes/printf/types.go]
         change: Imports the copy of typeparams.
@@ -345,6 +345,7 @@ copies:
       ignoredfiles/ignoredfiles.go: Parses the files that a build ignores, once.
       nilness/nilness_test.go: Runs upstream's test data through the copy, and its own on which upstream panics.
       nilness/testdata/src/a/a.go: Converts slices to named array pointer types and type parameters.
+      printf/order_test.go: Counts the findings of several runs on the same code.
       printf/printf_test.go: Runs upstream's test data through the copy.
       stdsymbols/stdsymbols.go: Finds the packages that export some names, for the imports that fixes add and names a package from its path.
       stdversion/memo.go: Keeps the symbols that are too new for the run.
