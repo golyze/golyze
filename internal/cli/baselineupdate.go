@@ -383,7 +383,10 @@ func (u *recordUpdate) checkRules(dir string) error {
 // numbers finds what to record, and what not.
 func (u *moduleUpdate) numbers() error {
 	if u.change != nil {
-		committed := u.committed()
+		committed, err := u.committed()
+		if err != nil {
+			return err
+		}
 		for _, is := range u.change.wrote {
 			module, e, ok := u.now.EntryOf(is)
 			if !ok || module != u.dir {
@@ -492,26 +495,43 @@ func (u *moduleUpdate) numbers() error {
 		}
 	}
 	maps.DeleteFunc(u.want, func(_ baseline.Entry, n int) bool { return n == 0 })
-	u.uncommitted = u.takenOut(refused)
-	return nil
+	var err error
+	u.uncommitted, err = u.takenOut(refused)
+	return err
 }
 
 // takenOut returns, by rule, how many of the refused violations the record had and the
-// one in the last commit does not, as after golyze baseline update --base on a release
-// branch. Once committed, they would have been kept.
-func (u *moduleUpdate) takenOut(refused baseline.Counts) map[string]int {
+// one in the last commit, or in those of a merge in progress, does not, as after golyze
+// baseline update --base on a release branch. Once committed, they would have been kept.
+func (u *moduleUpdate) takenOut(refused baseline.Counts) (map[string]int, error) {
 	out := baseline.Counts{}
-	head := sync.OnceValue(func() baseline.Counts { return u.change.edits.RecordIn("HEAD", u.dir) })
+	var commits []baseline.Counts
 	for e, n := range refused {
 		had := u.record.Violations[e]
-		if had <= u.want[e] || head() == nil {
+		if had <= u.want[e] {
 			continue
 		}
-		if n = min(n, had-max(u.want[e], head()[e])); n > 0 {
+		if commits == nil {
+			heads, err := u.change.repo.Heads()
+			if err != nil {
+				return nil, err
+			}
+			for _, head := range heads {
+				commits = append(commits, u.change.edits.RecordIn(head, u.dir))
+			}
+		}
+		if slices.ContainsFunc(commits, func(c baseline.Counts) bool { return c == nil }) {
+			break // it cannot be told
+		}
+		kept := u.want[e]
+		for _, in := range commits {
+			kept = max(kept, in[e])
+		}
+		if n = min(n, had-kept); n > 0 {
 			out[e] = n
 		}
 	}
-	return out.Totals()
+	return out.Totals(), nil
 }
 
 // resolvable returns an error when a file in the conflict of a merge is of a rule that
@@ -530,23 +550,44 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 }
 
 // committed returns a function that reports whether the commits of the change have
-// recorded a finding that the change wrote, as on a release branch: its entry got a
+// recorded a finding that the change wrote, as on a release branch. In a merge that is not
+// committed yet, those of each side count: the merge commit will have them all.
+func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, error) {
+	heads, err := u.change.repo.Heads()
+	if err != nil {
+		return nil, err
+	}
+	var sides []func(baseline.Entry, report.Issue) bool
+	for _, head := range heads {
+		sides = append(sides, u.committedIn(head))
+	}
+	return func(e baseline.Entry, is report.Issue) bool {
+		in := false
+		for _, side := range sides {
+			// All count it, since the same finding can be in several.
+			in = side(e, is) || in
+		}
+		return in
+	}, nil
+}
+
+// committedIn is committed for the commits up to head: the entry of a finding got a
 // higher number in them, and its code is as it was in the last one that changed the
 // record of its rule. When its declaration was renamed or moved since then, that is the
 // entry from before. It takes one from the number for each finding.
-func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
+func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) bool {
 	repo, ref := u.change.repo, u.change.reference
 	own := sync.OnceValue(func() baseline.Counts {
-		before, head := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn("HEAD", u.dir)
+		before, record := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn(head, u.dir)
 		if before == nil {
 			return nil
 		}
-		for e := range head {
-			if head[e] -= before[e]; head[e] <= 0 {
-				delete(head, e)
+		for e := range record {
+			if record[e] -= before[e]; record[e] <= 0 {
+				delete(record, e)
 			}
 		}
-		return head
+		return record
 	})
 	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
 	return func(e baseline.Entry, is report.Issue) bool {
@@ -555,7 +596,7 @@ func (u *moduleUpdate) committed() func(baseline.Entry, report.Issue) bool {
 		}
 		edits, ok := since[e.Rule]
 		if !ok {
-			edits = repo.EditsSinceLast(ref, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			edits = repo.EditsSinceLast(ref, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {

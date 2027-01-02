@@ -742,14 +742,14 @@ func (e *Edits) recordAt(ref Reference, module string, renames map[string]string
 	return record.Violations
 }
 
-// EditsSinceLast returns what changed since the last commit after ref that changed a
-// file, or nil without one.
-func (r *Repo) EditsSinceLast(ref Reference, file string) *Edits {
+// EditsSinceLast returns what changed since the last commit after ref, up to head, that
+// changed a file, or nil without one.
+func (r *Repo) EditsSinceLast(ref Reference, head, file string) *Edits {
 	name, ok := r.Rel(file)
 	if !ok {
 		return nil
 	}
-	last := r.ask("log", "-1", "--format=%H", ref.Commit+"..HEAD", "--", ":(top,literal)"+name)
+	last := r.ask("log", "-1", "--format=%H", ref.Commit+".."+head, "--", ":(top,literal)"+name)
 	if last == "" {
 		return nil
 	}
