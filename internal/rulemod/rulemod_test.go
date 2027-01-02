@@ -39,9 +39,13 @@ var published = map[string]string{
 	"copy/copy.go":     declare("copy", "var Analyzer = renamed()\n\nfunc renamed() *analysis.Analyzer {\n\ta := *base\n\ta.Name = \"real\"\n\treturn &a\n}\n\nvar base = ANALYZER"),
 	"many/many.go":     declare("many", "var A = ANALYZER\n\nvar B = ANALYZER"),
 	"hidden/hidden.go": declare("hidden", "import \"strings\"\n\nvar Analyzer = &analysis.Analyzer{Name: strings.ToLower(\"X\"), Doc: \"d\", Run: func(*analysis.Pass) (any, error) { return nil, nil }}"),
+	"moved/moved.go":   "package moved\n\nimport \"example.com/lints/internal/in\"\n\nvar Analyzer = in.Analyzer\n",
+	"calls/calls.go":   declare("calls", "import \"example.com/lints/internal/in\"\n\nfunc New() *analysis.Analyzer { return in.New() }"),
+	"needs/needs.go":   declare("needs", "import \"example.com/lints/one\"\n\nvar Analyzer = build()\n\nfunc build() *analysis.Analyzer {\n\ta := ANALYZER\n\ta.Requires = append(a.Requires, one.Analyzer)\n\treturn a\n}"),
+	"named/named.go":   "package named\n\nimport (\n\t\"example.com/lints/internal/in\"\n\t\"example.com/lints/one\"\n)\n\nvar Analyzer = in.Named(\"x\", one.Analyzer)\n",
 	"none/none.go":     "package none\n\nfunc F() {}\n",
 	"broken/broken.go": declare("broken", "var Analyzer = ANALYZER\n\nvar x int = \"\""),
-	"internal/in/i.go": declare("in", "var Analyzer = ANALYZER"),
+	"internal/in/i.go": declare("in", "var Analyzer = ANALYZER\n\nfunc New() *analysis.Analyzer { return Analyzer }\n\nfunc Named(name string, needs *analysis.Analyzer) *analysis.Analyzer {\n\treturn &analysis.Analyzer{Name: name, Doc: \"d\", Requires: []*analysis.Analyzer{needs}, Run: func(*analysis.Pass) (any, error) { return nil, nil }}\n}"),
 }
 
 // rootless has no package at its root, and its analyzer is what an unexported
@@ -277,6 +281,22 @@ func TestAdd(t *testing.T) {
 		"a name that the source does not show": {
 			query: "example.com/lints/hidden",
 			want:  Added{File: "rules.go", Expr: "hidden.Analyzer", Version: "v1.1.0"},
+		},
+		"an analyzer of another package": {
+			query: "example.com/lints/moved",
+			want:  Added{File: "rules.go", Expr: "moved.Analyzer", Version: "v1.1.0", Name: "in_rule"},
+		},
+		"a function that calls one of another package": {
+			query: "example.com/lints/calls",
+			want:  Added{File: "rules.go", Expr: "calls.New()", Version: "v1.1.0", Name: "in_rule"},
+		},
+		"an analyzer that requires one of another package": {
+			query: "example.com/lints/needs",
+			want:  Added{File: "rules.go", Expr: "needs.Analyzer", Version: "v1.1.0", Name: "needs_rule"},
+		},
+		"a name that is an argument, beside an analyzer": {
+			query: "example.com/lints/named",
+			want:  Added{File: "rules.go", Expr: "named.Analyzer", Version: "v1.1.0"},
 		},
 		"a name that a copy gets": {
 			query: "example.com/lints/copy",
@@ -718,6 +738,26 @@ func TestBesideASharedList(t *testing.T) {
 		if !slices.Contains(got, name) {
 			t.Errorf("no %s in %q", name, got)
 		}
+	}
+}
+
+// The names that are taken include those that a package takes from another.
+func TestNamesOfAnotherPackage(t *testing.T) {
+	proxy(t)
+	dir := filepath.Join(t.TempDir(), "rules")
+	change, added, refused, err := Add(Module{Dir: dir, Path: "example.com/m/rules", Tools: "v0.54.0"},
+		[]string{"example.com/lints/one", "example.com/lints/moved", "example.com/lints/calls"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(added) != 2 || len(refused) != 1 || refused[0].Query != "example.com/lints/calls" {
+		t.Errorf("added %v, refused %v", added, refused)
+	}
+	if err := Write(filepath.Dir(dir), dir, change); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := Names([]string{dir}); err != nil || !slices.Equal(names, []string{"in_rule", "one_rule"}) {
+		t.Errorf("the names are %q, %v", names, err)
 	}
 }
 
