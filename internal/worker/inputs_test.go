@@ -27,10 +27,12 @@ func TestHashInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("rules/go.mod", "module example.com/rules\n\nreplace (\n\texample.com/m => ..\n\texample.com/m/near => ../elsewhere\n)\n")
+	write("rules/go.mod", "module example.com/rules\n\nreplace (\n\texample.com/m => ..\n\texample.com/m/near v1.0.0 => ../elsewhere\n\texample.com/m/near v1.1.0 => ../gone\n\texample.com/m/near => ../any\n)\n")
 	write("rules/rules.go", "package rules\n\nimport (\n\t_ \"example.com/m/lib\"\n\t_ \"example.com/m/near/x\"\n\t_ \"example.com/rules/words\"\n)\n")
 	write("elsewhere/go.mod", "module example.com/m/near\n")
 	write("elsewhere/x/x.go", "package x\n")
+	write("any/go.mod", "module example.com/m/near\n")
+	write("any/x/x.go", "package x\n")
 	write("rules/words/words.go", "package words\n\nimport _ \"embed\"\n\n//go:embed list.txt extra\nvar list string\n")
 	write("rules/words/list.txt", "a\n")
 	write("rules/words/extra/one.txt", "a\n")
@@ -77,6 +79,7 @@ func TestHashInputs(t *testing.T) {
 		{"file that package embeds", "lib/deep/deep.txt", "b\n", true},
 		{"go.mod of a replaced module", "go.mod", "module example.com/m\n\ngo 1.27\n", true},
 		{"package of a module with a longer path", "elsewhere/x/x.go", "package x\n\nvar X int\n", true},
+		{"package of it for any other version", "any/x/x.go", "package x\n\nvar X int\n", true},
 		{"test in it", "lib/lib_test.go", "package lib\n\nvar T int\n", false},
 		{"file for a later Go", "lib/later.go", "//go:build go1.999\n\npackage lib\n\nimport _ \"example.com/m/later\"\n\nvar L int\n", true},
 		{"package that only it imports", "later/later.go", "package later\n\nvar X int\n", true},
