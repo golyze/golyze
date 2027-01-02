@@ -151,11 +151,15 @@ func checkWants(t *testing.T, found map[string]map[string]int) {
 	}
 }
 
-// needsPackages loads testdata/needs and the upstream test data of all checks, without the
-// packages that need others than the standard library.
+// needsPackages loads testdata/needs and the test data of all checks, upstream's and that
+// of golyze, without the packages that need others than the standard library.
 func needsPackages(t *testing.T) (out []*packages.Package) {
 	tmp := t.TempDir()
 	dirs, err := filepath.Glob(filepath.Join(upstreamDir(t), "*", "*", "testdata", "go1*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own, err := filepath.Glob(filepath.Join("testdata", "*", "go1*"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +169,13 @@ func needsPackages(t *testing.T) (out []*packages.Package) {
 		versions[version] = true
 		check := filepath.Base(filepath.Dir(filepath.Dir(dir)))
 		if err := os.CopyFS(filepath.Join(tmp, version, check), os.DirFS(dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range own {
+		version := filepath.Base(dir)
+		versions[version] = true
+		if err := os.CopyFS(filepath.Join(tmp, version, "golyze", filepath.Base(filepath.Dir(dir))), os.DirFS(dir)); err != nil {
 			t.Fatal(err)
 		}
 	}

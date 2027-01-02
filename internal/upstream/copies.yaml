@@ -261,6 +261,7 @@ copies:
       testdata/redundanttype/go1.27/GenericMethod/generic.go.golden: Its fixes.
       testdata/s1008/go1.0/IgnoreComment/ignore.go: Test data of S1008 for a `//golyze:ignore` comment.
       testdata/sa4023/go1.18/Generics/generics.go: Test data for SA4023 on calls of unexported generic functions.
+      testdata/sa5012/go1.0/EarlyReturn/early.go: Test data for SA5012 on functions that return before they pass a slice on.
       testdata/sa5012/go1.0/Statements/statements.go: Test data for SA5012 on which upstream panics.
       testdata/st1018/CheckInvisibleCharacters.go: Test data of ST1018 in place of upstream's, with raw strings.
       testdata/st1018/CheckInvisibleCharacters.go.golden: Its fixes.

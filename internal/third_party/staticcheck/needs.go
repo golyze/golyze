@@ -109,7 +109,11 @@ func needsEven(pass *analysis.Pass) func(*ast.FuncDecl) bool {
 		}) {
 			return false
 		}
+		left := mayHaveLeft(pass, fd.Body)
 		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			if n != nil && left.IsValid() && n.Pos() >= left {
+				return false
+			}
 			switch n := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -628,4 +632,49 @@ func empty(s ast.Stmt) bool {
 		return s.Comm == nil && all(s.Body)
 	}
 	return false
+}
+
+// mayHaveLeft returns the end of the first statement of body after which the function may have
+// returned, as in if len(s) == 0 { return }. It returns no position when there is none that
+// is certain to be one in the IR too. SA5012 looks only at what runs whenever the function
+// returns, so nothing further down.
+func mayHaveLeft(pass *analysis.Pass, body *ast.BlockStmt) token.Pos {
+	for _, s := range body.List {
+		switch s := s.(type) {
+		case *ast.LabeledStmt:
+			return token.NoPos // a goto can lead back
+		case *ast.IfStmt:
+			if pass.TypesInfo.Types[s.Cond].Value == nil && returns(pass, s.Body) {
+				return s.End()
+			}
+		}
+	}
+	return token.NoPos
+}
+
+// returns reports whether b ends with a return that is certain to be reached.
+func returns(pass *analysis.Pass, b *ast.BlockStmt) bool {
+	for _, s := range b.List {
+		switch s.(type) {
+		case *ast.ExprStmt:
+		case *ast.ReturnStmt:
+			return !callsByName(pass, b)
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// callsByName reports whether n has a call of anything but an interface method. Some
+// functions do not return, and the IR knows which when a call names one.
+func callsByName(pass *analysis.Pass, n ast.Node) (found bool) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			fn, ok := xtypeutil.Callee(pass.TypesInfo, call).(*types.Func)
+			found = found || !ok || fn.Signature().Recv() == nil || !types.IsInterface(fn.Signature().Recv().Type())
+		}
+		return !found
+	})
+	return found
 }
