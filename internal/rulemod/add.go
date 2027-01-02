@@ -220,7 +220,7 @@ func (a *adder) try(query string) (Added, *source, error) {
 		}
 		pkgPath = ""
 	}
-	if found := analyzerNames(pkgs, p, chosen); len(found) == 1 {
+	if found := analyzerNames(pkgs, p, chosen, a.d.loadSome); len(found) == 1 {
 		one.Name = found[0]
 	}
 	object := objectID(p.PkgPath, chosen.name)
@@ -259,20 +259,22 @@ func (a *adder) try(query string) (Added, *source, error) {
 // sharedRules lists the rules that the module has from other lists. It has none
 // for a module that does not build, which finish reports.
 func (d *draft) sharedRules() []sharedRule {
-	load := func(paths []string) loaded {
-		pkgs, err := d.load("readonly", paths...)
-		if err != nil {
-			return nil
-		}
-		return pkgs
-	}
-	pkgs := load([]string{"."})
+	pkgs := d.loadSome([]string{"."})
 	for _, p := range pkgs {
 		if brokenError(p) == nil {
-			return sharedRules(p, pkgs, load)
+			return sharedRules(p, pkgs, d.loadSome)
 		}
 	}
 	return nil
+}
+
+// loadSome loads packages to look for names in, which can do without them.
+func (d *draft) loadSome(paths []string) loaded {
+	pkgs, err := d.load("readonly", paths...)
+	if err != nil {
+		return nil
+	}
+	return pkgs
 }
 
 func moduleOf(p *packages.Package) string {
@@ -536,8 +538,8 @@ func byHand(p *packages.Package, all []offer, src *source, in stepsIn) (steps st
 	return b.String(), written
 }
 
-func analyzerNames(pkgs loaded, p *packages.Package, o offer) []string {
-	return (&names{pkgs: pkgs, seen: seenObjects{}}).object(p.Types.Scope().Lookup(o.name))
+func analyzerNames(pkgs loaded, p *packages.Package, o offer, load func(paths []string) loaded) []string {
+	return (&names{pkgs: pkgs, seen: seenObjects{}, load: load}).object(p.Types.Scope().Lookup(o.name))
 }
 
 // Names returns the names of the rules that the modules in dirs have, as far
@@ -583,13 +585,14 @@ func Names(dirs []string) ([]string, error) {
 					}
 				}
 			}
-			out = append(out, (&names{pkgs: pkgs, seen: seenObjects{}}).of(p, list)...)
 			var failed error
-			shared := sharedRules(p, pkgs, func(paths []string) loaded {
+			load := func(paths []string) loaded {
 				more, err := loadPackages(dir, []string{"-mod=readonly"}, nil, paths)
 				failed = errors.Join(failed, err)
 				return more
-			})
+			}
+			out = append(out, (&names{pkgs: pkgs, seen: seenObjects{}, load: load}).of(p, list)...)
+			shared := sharedRules(p, pkgs, load)
 			if failed != nil {
 				return nil, failed
 			}

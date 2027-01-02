@@ -289,7 +289,7 @@ func isIdent(e ast.Expr, name string) bool {
 type names struct {
 	pkgs loaded
 	seen seenObjects
-	// load, when set, loads the packages that the search leads to.
+	// load loads the packages that the search leads to, and returns what it can.
 	load func(paths []string) loaded
 }
 
@@ -298,9 +298,6 @@ type seenObjects map[types.Object]bool
 // fetch loads the packages of the analyzers that an expression names, all at
 // once, since each load runs the go command.
 func (n *names) fetch(pkg *packages.Package, e ast.Expr) {
-	if n.load == nil {
-		return
-	}
 	var missing []string
 	ast.Inspect(e, func(node ast.Node) bool {
 		id, ok := node.(*ast.Ident)
@@ -343,7 +340,17 @@ func hasAnalyzers(obj types.Object) bool {
 // far as the source of the loaded packages shows. An empty one stands for a name
 // that it does not show.
 func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
+	// Most analyzers show their name in their own package, and name others only as
+	// what they require.
+	if found := n.shown(pkg, e); len(found) > 0 {
+		return found
+	}
 	n.fetch(pkg, e)
+	return n.shown(pkg, e)
+}
+
+// shown is of with the packages loaded so far.
+func (n *names) shown(pkg *packages.Package, e ast.Expr) []string {
 	var out []string
 	ast.Inspect(e, func(node ast.Node) bool {
 		switch node := node.(type) {
@@ -362,9 +369,11 @@ func (n *names) of(pkg *packages.Package, e ast.Expr) []string {
 				} else if i > 0 { // Name is the first field
 					break
 				}
+				name := ""
 				if v := pkg.TypesInfo.Types[value].Value; v != nil && v.Kind() == constant.String {
-					out = append(out, constant.StringVal(v))
+					name = constant.StringVal(v)
 				}
+				out = append(out, name)
 			}
 			// Requires names other analyzers.
 			return false
@@ -392,11 +401,11 @@ func (n *names) object(obj types.Object) []string {
 	if !ofPackage(obj) || n.seen[obj] {
 		return nil
 	}
-	n.seen[obj] = true
 	pkg := n.pkgs[obj.Pkg().Path()]
 	if pkg == nil {
 		return nil
 	}
+	n.seen[obj] = true
 	// What another package imported comes from export data, so a declaration
 	// is found by its name.
 	value, f := declaration(pkg, obj.Name())
