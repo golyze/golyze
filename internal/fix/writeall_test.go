@@ -40,6 +40,8 @@ func TestWriteAll(t *testing.T) {
 	}{
 		{"all", func(*testing.T, func(string) string) {}, ""},
 		{"an edited file", func(t *testing.T, at func(string) string) { write(t, at("a/a.go"), "x") }, "changed while golyze ran"},
+		{"an edited file that golyze leaves as it is", func(t *testing.T, at func(string) string) { write(t, at("same"), "x") }, "changed while golyze ran"},
+		{"a file to remove in a directory that nobody can write", func(t *testing.T, at func(string) string) { closeDir(t, at("old")) }, "permission denied"},
 		{"a new file that is there", func(t *testing.T, at func(string) string) { write(t, at("n/m/new"), "x") }, "exists already"},
 		{"a file for a directory", func(t *testing.T, at func(string) string) { write(t, at("n"), "x") }, "is no directory"},
 		{"a link to a directory", func(t *testing.T, at func(string) string) {
@@ -64,12 +66,17 @@ func TestWriteAll(t *testing.T) {
 			at := func(name string) string { return filepath.Join(dir, filepath.FromSlash(name)) }
 			write(t, at("a/a.go"), "a")
 			write(t, at("b.go"), "b")
-			write(t, at("gone"), "g")
+			write(t, at("old/gone"), "g")
+			write(t, at("same"), "s")
+			if err := os.Link(at("same"), at("linked")); err != nil {
+				t.Skip(err)
+			}
 			tc.spoil(t, at)
 			before := contents(t, dir)
 			err := WriteAll(Batch{Top: dir, Files: []File{
 				{Name: at("b.go"), Before: []byte("b"), After: []byte("B")},
-				{Name: at("gone"), Before: []byte("g"), Remove: true},
+				{Name: at("same"), Before: []byte("s"), After: []byte("s")},
+				{Name: at("old/gone"), Before: []byte("g"), Remove: true},
 				{Name: at("a/a.go"), Before: []byte("a"), After: []byte("A")},
 				{Name: at("n/m/new"), After: []byte("N")},
 			}})
@@ -83,8 +90,15 @@ func TestWriteAll(t *testing.T) {
 				return
 			}
 			dirs := os.ModeDir.String()
-			if after, want := contents(t, dir), map[string]string{".": dirs, "a": dirs, "n": dirs, "n/m": dirs, "a/a.go": "A", "b.go": "B", "n/m/new": "N"}; err != nil || !maps.Equal(after, want) {
+			if after, want := contents(t, dir), map[string]string{".": dirs, "a": dirs, "n": dirs, "n/m": dirs, "old": dirs, "a/a.go": "A", "b.go": "B", "linked": "s", "n/m/new": "N", "same": "s"}; err != nil || !maps.Equal(after, want) {
 				t.Errorf("%v, files %q, want %q", err, after, want)
+			}
+			same, err := os.Stat(at("same"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if linked, err := os.Stat(at("linked")); err != nil || !os.SameFile(same, linked) {
+				t.Errorf("the file without a change is no longer a link to the other: %v", err)
 			}
 		})
 	}
@@ -145,7 +159,12 @@ func TestWriteAll(t *testing.T) {
 		}})
 		left, ok := errors.AsType[*LeftError](err)
 		if !ok || !slices.Equal(left.Files, []string{at("b"), at("new")}) {
-			t.Errorf("error %v, left %v", err, left)
+			t.Fatalf("error %v, left %v", err, left)
+		}
+		for _, name := range []string{"b", "new", "c"} {
+			if !strings.Contains(err.Error(), at(name)+" changed") {
+				t.Errorf("error %v does not say that %s changed", err, name)
+			}
 		}
 		if got, want := contents(t, dir), map[string]string{".": os.ModeDir.String(), "a": "a", "b": "saved", "c": "saved too", "new": "saved new"}; !maps.Equal(got, want) {
 			t.Errorf("files %q, want %q", got, want)

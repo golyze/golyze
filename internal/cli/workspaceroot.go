@@ -216,10 +216,17 @@ func moduleFor(dir string, command ...string) (string, error) {
 	for _, m := range modulesWithCode(dir) {
 		names = append(names, relativeTo(dir)(m))
 	}
+	where := "of the workspace"
+	if len(names) == 0 {
+		where = "below it"
+		for _, m := range notIgnored(dir, engine.NearestModules(dir, most)) {
+			names = append(names, relativeTo(dir)(m))
+		}
+	}
 	if len(names) == 0 {
 		return "", err
 	}
-	return "", fmt.Errorf("%w: run %s in a module of the workspace, such as %s", err, buildOfThisRun(dir).Words("golyze").Words(command...).Raw(), list(names[:min(most, len(names))], "or"))
+	return "", fmt.Errorf("%w: run %s in a module %s, such as %s", err, buildOfThisRun(dir).Words("golyze").Words(command...).Raw(), where, list(names[:min(most, len(names))], "or"))
 }
 
 // outsideWorkspace reports whether a module is below a go.work that does not use it. The

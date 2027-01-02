@@ -89,11 +89,10 @@ func (d *objectDigests) takeEntries(a *analysis.Analyzer, facts []gobFact) error
 	for _, gf := range facts {
 		entries := reflect.ValueOf(gf.Fact).Elem()
 		add := func(name string, fn *types.Func) error {
-			// An instance of a generic function belongs to no package in go/ssa.
-			if !fn.Exported() || isGeneric(fn) {
+			if !fn.Exported() {
 				return nil
 			}
-			// FullName is the name in go/ssa of any other.
+			// FullName is the name in go/ssa, of a generic function too.
 			v := entries.MapIndex(reflect.ValueOf(fn.FullName()))
 			if !v.IsValid() {
 				return nil

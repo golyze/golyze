@@ -189,7 +189,9 @@ func (c *computation) run() error {
 		StdFacts: func(p *load.Package) ([]byte, bool) { return c.std.factsOf(p, c.roots[p]) },
 		Shipped:  c.std.has,
 		Facts: func(p *load.Package) ([]byte, bool) {
-			if st := c.state[p]; st != nil && st.decided && st.outcome.Standing != unreferenced {
+			// With its facts at hand, a dependency is checked without function bodies. A type
+			// error in one, which an earlier wave saw, would then not reach the importers.
+			if st := c.state[p]; st != nil && st.decided && st.wrong == "" && st.outcome.Standing != unreferenced {
 				return st.facts.Encoded, true
 			}
 			return nil, false
@@ -591,8 +593,9 @@ func (c *computation) keeps(p *load.Package, f finished, out outcome) bool {
 		return false
 	}
 	// Whether a package outside the lint passes a type error on depends on the
-	// targets, except for one in the module cache, which is never a target.
-	if _, fixed := c.cut.frozen.key(p); !fixed && !c.roots[p] && (len(f.Unit.TypeErrors) > 0 || f.Unit.ImportsTypeError()) {
+	// targets, except for one in the module cache, which is never a target. An entry
+	// does not say that it passes one on.
+	if _, fixed := c.cut.frozen.key(p); !c.roots[p] && (st.wrong != "" || !fixed && (len(f.Unit.TypeErrors) > 0 || f.Unit.ImportsTypeError())) {
 		return false
 	}
 	// What cgo needs can appear where no key looks, such as a header

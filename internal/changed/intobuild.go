@@ -96,7 +96,7 @@ func (t *Tree) IntoBuild(diff *Diff, read []string, builds func() func(name stri
 		if !ok {
 			continue
 		}
-		current, err := os.ReadFile(t.repo.path(now))
+		current, err := t.repo.read(now)
 		if err != nil {
 			continue
 		}
@@ -128,7 +128,7 @@ func (t *Tree) IntoBuild(diff *Diff, read []string, builds func() func(name stri
 			continue
 		}
 		if now := became[name]; now != "" && path.Dir(now) == dir {
-			if current, err := os.ReadFile(t.repo.path(now)); err == nil && in(now, current) {
+			if current, err := t.repo.read(now); err == nil && in(now, current) {
 				continue
 			}
 		}

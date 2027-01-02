@@ -107,9 +107,10 @@ type comparison struct {
 	// ignoredByHand returns those of some files with findings that are hand-written and
 	// that git ignores. It is set with compared.
 	ignoredByHand func(files []string) ([]changed.Ignored, error)
-	// unchecked are the changed files that are generated, and those that the
-	// build leaves out, also outside the targets, by their name in the repository.
-	unchecked []string
+	// unchecked reports whether the run has no findings in a file whatever its code:
+	// it is generated, no run of these modules lints it, or the change touched it and
+	// the build leaves it out. It takes the name in the repository.
+	unchecked func(name string) bool
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
 	unknown []string
@@ -311,24 +312,38 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			top = filepath.Dir(top)
 		}
 	}
+	fileOf := func(name string) string { return filepath.Join(top, filepath.FromSlash(repo.NameForGo(name))) }
+	lints := func(name string) (module string, ok bool) {
+		file := fileOf(name)
+		module, ok = moduleIn(file)
+		return module, ok && targets.Lints(module, file, isLinted[path.Dir(name)])
+	}
 	var all, lintable, files []string
 	dirs := map[string][]string{} // the directories, by module
 	generated := (&report.Processor{}).IsGenerated
-	for _, name := range diff.Changed() {
-		file := filepath.Join(top, filepath.FromSlash(repo.NameForGo(name)))
+	touched := diff.Changed()
+	unchecked := make(map[string]bool, len(touched))
+	for _, name := range touched {
+		unchecked[name] = false
+	}
+	for _, name := range touched {
+		file := fileOf(name)
 		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") && !report.IsAssembly(file) {
 			continue
 		}
 		if !report.IsAssembly(file) { // where no comment suppresses
 			all = append(all, file)
 		}
-		// A run drops the findings of such a file, but its code is still there.
-		// Lints is false for it, so the listing below does not add it again.
-		if !report.IsAssembly(file) && generated(file) {
-			c.unchecked = append(c.unchecked, name)
+		module, ok := lints(name)
+		switch {
+		case !report.IsAssembly(file) && generated(file):
+			unchecked[name] = true
+		case !ok:
+			// A new one, as in testdata, can be a copy of code that moved elsewhere:
+			// which of the two is the original cannot be told.
+			unchecked[name] = diff.Old(name) == name
 		}
-		module, ok := moduleIn(file)
-		if !ok || !targets.Lints(module, file, isLinted[path.Dir(name)]) {
+		if !ok {
 			continue
 		}
 		lintable = append(lintable, file)
@@ -357,13 +372,21 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 			}
 			for _, f := range excluded {
 				if name, ok := repo.Rel(f); ok && slices.Contains(lintable, f) {
-					c.unchecked = append(c.unchecked, name)
+					unchecked[name] = true
 				}
 				if slices.Contains(files, f) {
 					c.notChecked = append(c.notChecked, f)
 				}
 			}
 		}
+	}
+	c.unchecked = func(name string) bool {
+		is, known := unchecked[name]
+		if !known {
+			_, ok := lints(name)
+			is = !ok
+		}
+		return is
 	}
 	slices.Sort(c.notChecked)
 	files = slices.DeleteFunc(files, report.IsAssembly)

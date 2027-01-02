@@ -328,7 +328,7 @@ func (c *Configs) copyIgnored(files []string, there map[string]bool) error {
 		if !read[name] {
 			continue
 		}
-		data, err := os.ReadFile(c.repo.path(name))
+		data, err := c.repo.read(name)
 		if err != nil {
 			return err
 		}

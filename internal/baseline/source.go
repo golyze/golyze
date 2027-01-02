@@ -39,13 +39,8 @@ func ReadSource(module, name string) *Source {
 	if !lettercase.Exact(module, name) || !InModule(module, name) {
 		return s
 	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || filepath.Ext(name) != ".go" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
-			continue
-		}
-		s.Files = append(s.Files, ParseSource(filepath.Join(dir, name), nil))
+	for _, file := range load.GoFilesIn(dir) {
+		s.Files = append(s.Files, ParseSource(file, nil))
 	}
 	return s
 }

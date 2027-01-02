@@ -18,7 +18,10 @@ func Committed(dir string, want func(file string) bool) (top string, files map[s
 	if err != nil {
 		return "", nil, err
 	}
-	head := r.commit("HEAD")
+	head, err := r.commit("HEAD")
+	if err != nil {
+		return "", nil, err
+	}
 	if head == "" {
 		return r.Root, nil, nil // no commit yet
 	}

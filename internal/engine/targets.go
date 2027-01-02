@@ -330,6 +330,9 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 	}
 	msgs, unmatched := t.standard(o, g)
 	for _, p := range g.Unmatched {
+		if i := slices.IndexFunc(patterns, func(pat string) bool { return listedAs(pat) == p }); i >= 0 {
+			p = patterns[i]
+		}
 		msgs = append(msgs, t.noPackages(o, g, p, ""))
 		unmatched = append(unmatched, p)
 	}
@@ -351,8 +354,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 		}
 		asPattern := false
 		for _, pat := range patterns {
-			// go lists it in JSON, with U+FFFD for each byte that is not UTF-8.
-			if path.Clean(p.ID) != path.Clean(string([]rune(pat))) {
+			if path.Clean(p.ID) != path.Clean(listedAs(pat)) {
 				continue
 			}
 			asPattern = true
@@ -382,7 +384,7 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 		if asPattern || p.Dir != "" || module.CheckImportPath(p.ID) != nil {
 			continue
 		}
-		if inMain := func(m load.LocalModule) bool { return m.Main && strings.HasPrefix(p.ID, m.Path+"/") }; slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, inMain) {
+		if inMain := func(m load.LocalModule) bool { return m.Main && strings.HasPrefix(p.ID+"/", m.Path+"/") }; slices.ContainsFunc(load.ReadModuleInputs(o, g.GoEnv).Modules, inMain) {
 			refused = append(refused, p.ID+": "+strings.Join(p.Errors, "; "))
 		}
 	}
@@ -393,6 +395,17 @@ func (t *targets) unmatched(o load.Options, g *load.Graph, l *config.Lookup, nam
 		return nil
 	}
 	return &UsageError{Err: errors.New(strings.Join(msgs, "\n")), Patterns: unmatched}
+}
+
+// listedAs returns the name that go has in its listing for a pattern that it cannot find.
+// It takes a word with an @ for a path and a version and cleans the path alone, so that
+// a/@b is a@b, and has U+FFFD for each byte that is not UTF-8.
+func listedAs(pattern string) string {
+	pattern = string([]rune(pattern))
+	if i := strings.IndexByte(pattern, '@'); i >= 0 && !isDirPattern(pattern) {
+		return path.Clean(pattern[:i]) + pattern[i:]
+	}
+	return pattern
 }
 
 // unbuiltTarget reports whether the build leaves out every Go file of the

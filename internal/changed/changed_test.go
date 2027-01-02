@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -221,6 +222,38 @@ func TestDiffSeesAnEditRightAfterTheIndexWasWritten(t *testing.T) {
 	}
 	if got := d.OldLine("a.go", 1); got != 0 {
 		t.Errorf("the edited line maps to %d", got)
+	}
+}
+
+// golyze lints the file as it is, whatever git was told of it.
+func TestDiffSeesAnEditThatGitWasToldToIgnore(t *testing.T) {
+	for _, flag := range []string{"assume-unchanged", "skip-worktree"} {
+		t.Run(flag, func(t *testing.T) {
+			r := newRepo(t, map[string]string{"a.go": "1\n2\n", "same.go": "1\n", "left out.go": "1\n"})
+			r.run("update-index", "--"+flag, "a.go", "same.go", "left out.go")
+			r.write(map[string]string{"a.go": "1\n3\n", "new.go": "1\n"})
+			if err := os.Remove(filepath.Join(r.Root, "left out.go")); err != nil {
+				t.Fatal(err)
+			}
+			was := r.run("ls-files", "-v")
+			d, err := r.Diff(r.ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := d.Changed(); !slices.Equal(got, []string{"a.go", "new.go"}) {
+				t.Errorf("changed %q", got)
+			}
+			if one, two := d.OldLine("a.go", 1), d.OldLine("a.go", 2); one != 1 || two != 0 {
+				t.Errorf("the lines were %d and %d, want 1 and 0", one, two)
+			}
+			// As of a sparse checkout.
+			if !d.hidden(r.Repo, "left out.go") {
+				t.Error("the file that is not there counts as removed")
+			}
+			if now := r.run("ls-files", "-v"); now != was {
+				t.Errorf("the index has\n%swant\n%s", now, was)
+			}
+		})
 	}
 }
 
@@ -549,7 +582,7 @@ func TestMatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	added, existing, err := Match(diff, edits, tree, issues(r.Root, now), before, nil, same)
+	added, existing, err := Match(diff, edits, tree, issues(r.Root, now), before, func(string) bool { return false }, same)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -770,6 +803,38 @@ func TestSettingsDoNotChangeTheDiff(t *testing.T) {
 			}
 			if _, err := r.ignored([]string{"d/a2.go"}); err != nil {
 				t.Error(err)
+			}
+		})
+	}
+}
+
+// Which lines a change edited is the same for everyone who runs golyze on it.
+func TestSettingsDoNotChangeTheEditedLines(t *testing.T) {
+	const (
+		calls = "func A() {\n\tp()\n\tp()\n\tp()\n\tp()\n}\n"
+		loop  = "\tfor {\n\t\tp()\n\t}\n"
+	)
+	r := newRepo(t, map[string]string{"swap.go": "func F() {\n\tx := 1\n\tq(x)\n}\n" + calls, "loop.go": loop})
+	r.write(map[string]string{"swap.go": calls + "func F() {\n\tx := 2\n\tq(x)\n}\n", "loop.go": "\tfor {\n\t\tq()\n\t}\n\n" + loop})
+	files := func() map[string]*fileDiff {
+		t.Helper()
+		d, err := r.Diff(r.ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.files
+	}
+	want := files()
+	for _, set := range [][2]string{{"diff.algorithm", "patience"}, {"diff.indentHeuristic", "false"}, {"diff.context", "3"}, {"GIT_DIFF_OPTS", "-u3"}} {
+		t.Run(set[0], func(t *testing.T) {
+			if strings.HasPrefix(set[0], "GIT_") {
+				t.Setenv(set[0], set[1])
+			} else {
+				r.run("config", set[0], set[1])
+				defer r.run("config", "--unset", set[0])
+			}
+			if got := files(); !reflect.DeepEqual(got, want) {
+				t.Errorf("swap.go %v, loop.go %v, want %v and %v", got["swap.go"], got["loop.go"], want["swap.go"], want["loop.go"])
 			}
 		})
 	}

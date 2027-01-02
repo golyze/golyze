@@ -30,7 +30,11 @@ func (r *Repo) Fork(ref Reference) (*Fork, error) {
 	if err != nil {
 		return nil, err
 	}
-	bases := strings.Fields(r.ask(append([]string{"merge-base", "--all", ref.Commit}, change...)...))
+	found, err := r.ask(append([]string{"merge-base", "--all", ref.Commit}, change...)...)
+	if err != nil {
+		return nil, err
+	}
+	bases := strings.Fields(found)
 	if len(bases) != 1 || bases[0] == ref.Commit {
 		return nil, nil
 	}

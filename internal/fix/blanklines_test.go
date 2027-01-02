@@ -85,6 +85,11 @@ func TestApplyBlankLines(t *testing.T) {
 			want:  "package a\n\nfunc f() {\n\t\nh()\n}\n",
 			fixes: [][]change{{{"\t", "g()\n\t", ""}, {"g()\n\t", "", "\n"}}},
 		},
+		"text above the first line": {
+			text:  "package a\n",
+			want:  "// A.\n\npackage a\n",
+			fixes: [][]change{{{"", "", "// A.\n\n"}}},
+		},
 		"other text": {
 			text:  "package a\n\nfunc f() {\n\tg()\n}\n",
 			want:  "package a\n\nfunc f() {\n\tg()\n\th()\n}\n",

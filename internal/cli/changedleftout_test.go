@@ -147,3 +147,34 @@ func TestRunChangedCopyOfCodeThatBecomesGenerated(t *testing.T) {
 		})
 	}
 }
+
+// Code in a directory that the module no longer has did not move either.
+func TestRunChangedCopyOfCodeThatLeavesTheModule(t *testing.T) {
+	const (
+		copied = "import \"errors\"\n\nfunc F() {\n\terrors.New(\"a\")\n}\n"
+		more   = "\nfunc G() {}\n"
+		mod    = "module example.com/m/a\n\ngo 1.25\n"
+		added  = "b/b.go:6 govet/unusedresult\n1 new since HEAD (1 existing not shown)\n"
+		moved  = "0 new since HEAD (2 existing not shown)\n"
+	)
+	for _, test := range []struct {
+		name    string
+		changes map[string]string
+		code    int
+		want    string
+	}{
+		{"copy", map[string]string{"a/go.mod": mod, "b/b.go": "package b\n\n" + copied}, 1, added},
+		{"copy, the original's file edited", map[string]string{"a/go.mod": mod, "a/a.go": "package a\n\n" + copied + more, "b/b.go": "package b\n\n" + copied}, 1, added},
+		{"copy, the directory ignored", map[string]string{"go.mod": goMod + "\nignore ./a\n", "b/b.go": "package b\n\n" + copied}, 1, added},
+		{"moved", map[string]string{"a/go.mod": mod, "a/a.go": "package a\n" + more, "b/b.go": "package b\n\n" + copied}, 0, moved},
+		{"moved, with a copy in testdata", map[string]string{"a/go.mod": mod, "a/a.go": "package a\n" + more, "a/testdata/a.go": "package a\n\n" + copied, "b/b.go": "package b\n\n" + copied}, 0, moved},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			changedRepo(t)
+			put(t, map[string]string{"a/a.go": "package a\n\n" + copied, "b/b.go": "package b\n"})
+			commitAll(t)
+			put(t, test.changes)
+			wantSinceHead(t, test.code, test.want)
+		})
+	}
+}

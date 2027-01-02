@@ -108,7 +108,7 @@ The agent sees only the findings it added, and asks you before it adds a suppres
 
 ## Run it in CI
 
-This GitHub Actions workflow fails a pull request that adds new findings, and passes over those that the code already has. Keep `fetch-depth: 0`, since golyze compares the change with the branch that it goes into. [Pull requests in CI](new-findings.md#pull-requests-in-ci) covers workspaces, other CI systems and pushes to the default branch.
+This GitHub Actions workflow fails a pull request that adds new findings, and passes over those that the code already has. Keep `fetch-depth: 0`, since golyze compares the change with the branch that it goes into. Keep `GOTOOLCHAIN: auto` too: golyze needs Go 1.27 or later to build [Go rules](custom-rules.md#how-they-run), and `actions/setup-go` otherwise keeps the `go` command from downloading it. [Pull requests in CI](new-findings.md#pull-requests-in-ci) covers workspaces, other CI systems and pushes to the default branch.
 
 ### Homebrew
 
@@ -135,6 +135,8 @@ jobs:
           brew install golyze/tap/golyze
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
       - run: golyze run --new="origin/$GITHUB_BASE_REF"
+        env:
+          GOTOOLCHAIN: auto # for Go rules, which can need a later Go than go.mod
 ```
 
 ### mise
@@ -159,6 +161,8 @@ jobs:
           go-version-file: go.mod
       - uses: jdx/mise-action@v5
       - run: golyze run --new="origin/$GITHUB_BASE_REF"
+        env:
+          GOTOOLCHAIN: auto # for Go rules, which can need a later Go than go.mod
 ```
 
 ### Nix
@@ -184,6 +188,8 @@ jobs:
       - uses: cachix/install-nix-action@v32
       - run: nix profile add github:golyze/golyze/nix
       - run: golyze run --new="origin/$GITHUB_BASE_REF"
+        env:
+          GOTOOLCHAIN: auto # for Go rules, which can need a later Go than go.mod
 ```
 
 ## Where to go next

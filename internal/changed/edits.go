@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"go/parser"
 	"go/token"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -127,7 +126,7 @@ func (r *Repo) Edits(ref Reference, diff *Diff, text func(name string, data []by
 		if !isGo(name) {
 			continue
 		}
-		data, err := os.ReadFile(r.path(name))
+		data, err := r.read(name)
 		if err != nil {
 			continue // such as a link to nothing, which has no finding
 		}
@@ -186,10 +185,13 @@ func outside(file string, test bool) baseline.Entry {
 // still has the code of a finding of the reference: its declaration, or outside of
 // all declarations, its line in the same file. A declaration that another file had
 // too, as one for another platform has, does not count there.
-func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte) bool {
+func (e *Edits) kept(unchecked func(name string) bool) func(file string, at place, line []byte) bool {
 	decls := map[place][]string{} // the old names of the files, by what they declare
 	lines := map[string]map[string]bool{}
-	for _, name := range unchecked {
+	for _, name := range e.diff.Changed() {
+		if !unchecked(name) {
+			continue
+		}
 		old := e.diff.Old(name)
 		for _, u := range e.now[name] {
 			was, renamed := e.was[u.old]
@@ -198,14 +200,24 @@ func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte
 			}
 			decls[was] = append(decls[was], old)
 		}
-		if data, err := os.ReadFile(e.repo.path(name)); err == nil && old != "" {
+		if data, err := e.repo.read(name); err == nil && old != "" {
 			lines[old] = map[string]bool{}
 			for line := range strings.SplitSeq(string(e.text(data)), "\n") {
 				lines[old][strings.TrimSpace(line)] = true
 			}
 		}
 	}
+	whole := map[string]bool{} // whether a file is as it was, and not checked now
 	return func(file string, at place, line []byte) bool {
+		is, known := whole[file]
+		if !known {
+			// As of a directory that became a module of its own.
+			is = e.diff.same(file) && unchecked(file)
+			whole[file] = is
+		}
+		if is {
+			return true
+		}
 		if strings.HasPrefix(at.decl, baseline.FileMark) {
 			return lines[file][string(bytes.TrimSpace(line))]
 		}
@@ -739,25 +751,21 @@ func (e *Edits) recordAt(ref Reference, module string, renames map[string]string
 
 // EditsSinceLast returns what changed since the last commit after ref, up to head, that
 // changed a file, or nil without one.
-func (r *Repo) EditsSinceLast(ref Reference, head, file string) *Edits {
+func (r *Repo) EditsSinceLast(ref Reference, head, file string) (*Edits, error) {
 	name, ok := r.Rel(file)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	last := r.ask("log", "-1", "--format=%H", ref.Commit+".."+head, "--", ":(top,literal)"+name)
-	if last == "" {
-		return nil
+	last, err := r.ask("log", "-1", "--format=%H", ref.Commit+".."+head, "--", ":(top,literal)"+name)
+	if err != nil || last == "" {
+		return nil, err
 	}
 	at := Reference{Commit: last, Name: last}
 	diff, err := r.Diff(at)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	edits, err := r.Edits(at, diff, func(_ string, data []byte) []byte { return data })
-	if err != nil {
-		return nil
-	}
-	return edits
+	return r.Edits(at, diff, func(_ string, data []byte) []byte { return data })
 }
 
 // MovedFrom returns the entry that one of a module was before its declaration was

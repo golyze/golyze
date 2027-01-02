@@ -10,12 +10,15 @@ import (
 	"strings"
 )
 
-// Ignored is a file that git leaves out of a commit, and the pattern that says so.
+// Ignored is a file that git leaves out of a commit, and why.
 type Ignored struct {
 	Path string
-	// Source is the file that has the pattern, and Line where.
+	// Source is the file that has the pattern that says so, and Line where.
 	Source, Pattern string
 	Line            int
+	// Repository is the directory of another git repository that has the file, which
+	// this one does not have as a submodule. The rest is empty then.
+	Repository string
 }
 
 // Ignored returns those of the files that git ignores. A file that git tracks
@@ -68,7 +71,8 @@ func (r *Repo) Named(name string) ([]string, error) {
 }
 
 // Ignored returns those of the files of the working tree that git ignores and that
-// the tree therefore has as they are now, with the paths as they were given.
+// the tree therefore has as they are now, with the paths as they were given. Those in
+// another repository that is no submodule are among them, since git leaves them out too.
 func (t *Tree) Ignored(files []string) ([]Ignored, error) {
 	copied := map[string]bool{}
 	for _, extra := range t.state.Extra {
@@ -94,6 +98,7 @@ func (t *Tree) Ignored(files []string) ([]Ignored, error) {
 			if slices.ContainsFunc(names, func(n string) bool { return n == name || strings.HasSuffix(n, "/") && strings.HasPrefix(name, n) }) {
 				paths = append(paths, t.repo.path(name))
 				asked[t.repo.path(name)] = given[name]
+				delete(given, name)
 			}
 		}
 	}
@@ -101,5 +106,26 @@ func (t *Tree) Ignored(files []string) ([]Ignored, error) {
 	for i := range found {
 		found[i].Path = asked[found[i].Path]
 	}
-	return found, err
+	if err != nil || len(given) == 0 {
+		return found, err
+	}
+	// Asked for a file in another repository, git names nothing.
+	out, err := t.repo.git(call{}, "ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, err
+	}
+	var others []string
+	for name := range strings.SplitSeq(string(out), "\x00") {
+		if strings.HasSuffix(name, "/") {
+			others = append(others, name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(given)) {
+		for _, other := range others {
+			if strings.HasPrefix(name, other) {
+				found = append(found, Ignored{Path: given[name], Repository: t.repo.path(other)})
+			}
+		}
+	}
+	return found, nil
 }

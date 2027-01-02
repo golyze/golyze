@@ -185,7 +185,7 @@ func TestTargetPathThroughLinks(t *testing.T) {
 		{entry, "./...", "./..."},
 		{filepath.Join(repo, "al", "a"), "...", "..."},
 	} {
-		if got := targetPath(tc.dir, tc.arg); got != tc.want {
+		if got := targetPaths(tc.dir, []string{tc.arg})[0]; got != tc.want {
 			t.Errorf("in %s, %q: got %q, want %q", tc.dir, tc.arg, got, tc.want)
 		}
 	}
@@ -297,6 +297,10 @@ func TestModuleThatGoWorkNamesByALink(t *testing.T) {
 	t.Chdir(filepath.Join(workingDir(t), "l"))
 	if code, stdout, stderr := run("baseline", "update"); code != 0 {
 		t.Errorf("the command: exit %d\n%s%s", code, stdout, stderr)
+	}
+	put(t, map[string]string{"x_plan9.go": "package m\n"})
+	if _, stdout, stderr := run("run", "--new=HEAD"); !strings.Contains(stdout, "not checked: x_plan9.go (excluded by its build constraints)\n") {
+		t.Errorf("nothing about a file that this build leaves out:\n%s%s", stdout, stderr)
 	}
 }
 

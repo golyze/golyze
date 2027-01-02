@@ -380,5 +380,17 @@ func TestRecordLeftOutOfASparseCheckout(t *testing.T) {
 	refuses(top)
 	wantRun(t, "without the record in a linked working tree", 1, "app/a.go:6 govet/unusedresult\nlib/lib.go:8 govet/unusedresult\n"+top)
 	t.Chdir("app")
-	refuses(fmt.Sprintf(leftOut, "../.golyze/baseline/govet/unusedresult.yaml", "git -C .. sparse-checkout add .golyze"))
+	below := fmt.Sprintf(leftOut, "../.golyze/baseline/govet/unusedresult.yaml", "git -C .. sparse-checkout add .golyze")
+	refuses(below)
+	wantRun(t, "without the record below the top of the module", 1, "a.go:6 govet/unusedresult\n"+below, ".")
+
+	module(t, map[string]string{"mod/go.mod": goMod, "mod/.golyze.yaml": dropped, "mod/p/a.go": removeA})
+	git(t, "init", "-q", "-b", "main")
+	commitAll(t)
+	t.Chdir("mod")
+	succeed(t, "baseline", "update")
+	commitAll(t)
+	git(t, "sparse-checkout", "set", "--cone", "p")
+	wantRun(t, "without the record of a module below the top", 1, "p/a.go:6 govet/unusedresult\np/a.go:7 govet/unusedresult\n"+
+		fmt.Sprintf(leftOut, ".golyze/baseline/govet/unusedresult.yaml", "git -C .. sparse-checkout add mod/.golyze"))
 }

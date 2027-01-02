@@ -2,7 +2,6 @@ package worker
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"maps"
 	"os"
@@ -28,8 +27,10 @@ func TestHashInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("rules/go.mod", "module example.com/rules\n")
-	write("rules/rules.go", "package rules\n\nimport (\n\t_ \"example.com/m/lib\"\n\t_ \"example.com/rules/words\"\n)\n")
+	write("rules/go.mod", "module example.com/rules\n\nreplace (\n\texample.com/m => ..\n\texample.com/m/near => ../elsewhere\n)\n")
+	write("rules/rules.go", "package rules\n\nimport (\n\t_ \"example.com/m/lib\"\n\t_ \"example.com/m/near/x\"\n\t_ \"example.com/rules/words\"\n)\n")
+	write("elsewhere/go.mod", "module example.com/m/near\n")
+	write("elsewhere/x/x.go", "package x\n")
 	write("rules/words/words.go", "package words\n\nimport _ \"embed\"\n\n//go:embed list.txt extra\nvar list string\n")
 	write("rules/words/list.txt", "a\n")
 	write("rules/words/extra/one.txt", "a\n")
@@ -48,15 +49,14 @@ func TestHashInputs(t *testing.T) {
 	write("lib/stub.go", "//go:build !cgo\n\npackage lib\n")
 	write("lib/gen.go", "//go:build ignore\n\npackage main\n")
 	write("later/later.go", "package later\n")
-	key := func() [32]byte {
+	cacheDir := t.TempDir()
+	key := func() string {
 		t.Helper()
-		h := sha256.New()
-		in, err := readInputs([]ruleModule{{"example.com/rules", filepath.Join(root, "rules")}}, map[string]string{"example.com/m": root}, nil, nil)
+		b, err := identified(Options{RuleDirs: []string{filepath.Join(root, "rules")}, CacheDir: cacheDir}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		in.hash(h)
-		return [32]byte(h.Sum(nil))
+		return b.fullKey
 	}
 	last := key()
 	if key() != last {
@@ -66,7 +66,7 @@ func TestHashInputs(t *testing.T) {
 		name, file, content string
 		changes             bool
 	}{
-		{"rule", "rules/rules.go", "package rules\n\nimport (\n\t_ \"example.com/m/lib\"\n\t_ \"example.com/rules/words\"\n)\n\nvar X int\n", true},
+		{"rule", "rules/rules.go", "package rules\n\nimport (\n\t_ \"example.com/m/lib\"\n\t_ \"example.com/m/near/x\"\n\t_ \"example.com/rules/words\"\n)\n\nvar X int\n", true},
 		{"embedded file", "rules/words/list.txt", "b\n", true},
 		{"file in an embedded directory", "rules/words/extra/one.txt", "b\n", true},
 		{"file added to an embedded directory", "rules/words/extra/two.txt", "a\n", true},
@@ -76,6 +76,7 @@ func TestHashInputs(t *testing.T) {
 		{"package it imports", "lib/deep/deep.go", "package deep\n\nimport _ \"embed\"\n\n//go:embed deep.txt\nvar deep []byte\n", true},
 		{"file that package embeds", "lib/deep/deep.txt", "b\n", true},
 		{"go.mod of a replaced module", "go.mod", "module example.com/m\n\ngo 1.27\n", true},
+		{"package of a module with a longer path", "elsewhere/x/x.go", "package x\n\nvar X int\n", true},
 		{"test in it", "lib/lib_test.go", "package lib\n\nvar T int\n", false},
 		{"file for a later Go", "lib/later.go", "//go:build go1.999\n\npackage lib\n\nimport _ \"example.com/m/later\"\n\nvar L int\n", true},
 		{"package that only it imports", "later/later.go", "package later\n\nvar X int\n", true},
@@ -125,15 +126,14 @@ func TestHashInputsThroughLinks(t *testing.T) {
 	link("shared", "other")
 	link("../words", "shared/words")
 	link("..", "shared/repository")
-	key := func(dir string) [32]byte {
+	cacheDir := t.TempDir()
+	key := func(dir string) string {
 		t.Helper()
-		h := sha256.New()
-		in, err := readInputs([]ruleModule{{"example.com/rules", filepath.Join(root, dir)}}, nil, nil, nil)
+		b, err := identified(Options{RuleDirs: []string{filepath.Join(root, dir)}, CacheDir: cacheDir}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		in.hash(h)
-		return [32]byte(h.Sum(nil))
+		return b.fullKey
 	}
 	last := key("rules")
 	if key("rules") != last {

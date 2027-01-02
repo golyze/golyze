@@ -134,12 +134,21 @@ func (r *Repo) git(c call, args ...string) ([]byte, error) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			err = errors.New(msg)
+			err = &failure{msg, err}
 		}
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return stdout.Bytes(), nil
 }
+
+// failure is a git command that failed, with what it printed as the message.
+type failure struct {
+	msg string
+	err error
+}
+
+func (e *failure) Error() string { return e.msg }
+func (e *failure) Unwrap() error { return e.err }
 
 // command is the one that git runs.
 func (r *Repo) command(c call, args ...string) *exec.Cmd {
@@ -147,6 +156,8 @@ func (r *Repo) command(c call, args ...string) *exec.Cmd {
 		"-c", "log.showSignature=false", "-c", "log.follow=false", "-c", "log.diffMerges=first-parent"}, slices.Concat(c.config, args)...)...)
 	cmd.Dir = r.Root
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0",
+		// It wins over --unified, and lines of context count as edited.
+		"GIT_DIFF_OPTS=",
 		"GIT_LITERAL_PATHSPECS=0", "GIT_GLOB_PATHSPECS=0", "GIT_NOGLOB_PATHSPECS=0", "GIT_ICASE_PATHSPECS=0")
 	if r.gitDir != "" {
 		// A hook's environment can name both relative to its directory.
@@ -157,25 +168,41 @@ func (r *Repo) command(c call, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// ask runs a git command whose failure means that there is no answer.
-func (r *Repo) ask(args ...string) string {
+// ask returns the answer of a git command, "" when git says that there is none, with exit
+// code 1. Any other failure is an error: taken for a no, it can change what is compared.
+func (r *Repo) ask(args ...string) (string, error) {
 	out, err := r.git(call{}, args...)
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() == 1 {
+		return "", nil
+	}
 	if err != nil {
-		return ""
+		return "", err
 	}
-	return strings.TrimSpace(string(out))
+	return strings.TrimSpace(string(out)), nil
 }
 
-func (r *Repo) commit(rev string) string {
-	c := r.ask("rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
+// tryAsk is ask for what golyze can do without, such as for a message: a failure is no
+// answer too.
+func (r *Repo) tryAsk(args ...string) string {
+	answer, _ := r.ask(args...)
+	return answer
+}
+
+// commit returns the commit that rev names, or "".
+func (r *Repo) commit(rev string) (string, error) {
+	c, err := r.ask("rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
 	if strings.HasPrefix(c, "^") {
-		return "" // rev excludes a commit
+		return "", nil // rev excludes a commit
 	}
-	return c
+	return c, err
 }
 
-// IsRevision reports whether rev names a commit.
-func (r *Repo) IsRevision(rev string) bool { return r.commit(rev) != "" }
+// IsRevision reports whether rev names a commit, as far as git can tell: it also fails
+// for a word of the user, such as HEAD@{9} without so many entries.
+func (r *Repo) IsRevision(rev string) bool {
+	c, _ := r.commit(rev)
+	return c != ""
+}
 
 // ErrNoRemote is what Reference returns for a repository that has no remote, whose
 // default branch the change would start from.
@@ -215,8 +242,8 @@ const fetchHistory = "fetch the history first (in GitHub Actions, set fetch-dept
 // resolve is Reference for a repository that can have commits.
 func (r *Repo) resolve(rev string) (Reference, error) {
 	if rev != "" {
-		c := r.commit(rev)
-		if c == "" {
+		c, err := r.commit(rev)
+		if err != nil || c == "" {
 			return Reference{}, r.unknown(rev)
 		}
 		return Reference{Commit: c, Name: rev}, nil
@@ -225,7 +252,10 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 	if err != nil {
 		return Reference{}, err
 	}
-	name := r.defaultBranch(remote)
+	name, err := r.defaultBranch(remote)
+	if err != nil {
+		return Reference{}, err
+	}
 	if name == "" && r.hasOther(remote) {
 		return Reference{}, refErrorf("%s cannot tell which branch of the remote %q is its default branch: run git remote set-head %s --auto, or pass %[1]s=%[2]s/<branch>", r.flag, remote, remote)
 	}
@@ -237,7 +267,10 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 		return Reference{}, err
 	}
 	// git takes the arguments after the first as merged with each other.
-	base := r.ask(append([]string{"merge-base", "refs/remotes/" + name, "HEAD"}, merged...)...)
+	base, err := r.ask(append([]string{"merge-base", "refs/remotes/" + name, "HEAD"}, merged...)...)
+	if err != nil {
+		return Reference{}, err
+	}
 	if base == "" {
 		return Reference{}, refErrorf("%s finds no merge base of HEAD and %s in this clone: %s, or pass %[1]s=REV", r.flag, name, fetchHistory)
 	}
@@ -253,7 +286,7 @@ func (r *Repo) unknown(rev string) error {
 		return refErrorf("%s=%s: the all-zero ID names no commit, as there is none before the first push of a branch: %s", r.flag, rev, r.withoutRevision())
 	}
 	remote, err := r.remote()
-	if err != nil || r.ask("rev-parse", "--is-shallow-repository") != "false" {
+	if err != nil || r.tryAsk("rev-parse", "--is-shallow-repository") != "false" {
 		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetchHistory)
 	}
 	// No branch has the commit before a force push, so fetching the whole history does
@@ -270,8 +303,9 @@ func (r *Repo) withoutRevision() string {
 		return "leave out --base"
 	}
 	ref, err := r.resolve("")
+	head, _ := r.commit("HEAD")
 	switch {
-	case errors.Is(err, ErrNoRemote), err == nil && ref.Commit == r.commit("HEAD"):
+	case errors.Is(err, ErrNoRemote), err == nil && ref.Commit == head:
 		// --new alone would find nothing to compare, and check nothing.
 		return "run golyze run without --new, which checks all of the code"
 	case err != nil:
@@ -298,7 +332,11 @@ func (r *Repo) merging() ([]string, error) {
 	var out []string
 	for line := range strings.FieldsSeq(string(data)) {
 		// A merged tag is named by its own object.
-		if c := r.commit(line); c != "" {
+		c, err := r.commit(line)
+		if err != nil {
+			return nil, err
+		}
+		if c != "" {
 			out = append(out, c)
 		}
 	}
@@ -306,17 +344,25 @@ func (r *Repo) merging() ([]string, error) {
 }
 
 // CherryPicking reports whether a cherry-pick is not committed yet. In a rebase, which
-// picks commits too, HEAD is only a part of the change.
-func (r *Repo) CherryPicking() bool {
-	there := func(name string) bool {
+// picks commits too, HEAD is only a part of the change. CHERRY_PICK_HEAD is no file in a
+// repository with reftable.
+func (r *Repo) CherryPicking() (bool, error) {
+	picked, err := r.ask("rev-parse", "--verify", "--quiet", "CHERRY_PICK_HEAD")
+	if err != nil || picked == "" {
+		return false, err
+	}
+	for _, name := range []string{"rebase-merge", "rebase-apply"} {
 		file, err := r.gitPath(name)
 		if err != nil {
-			return false
+			return false, err
 		}
-		_, err = os.Stat(file)
-		return err == nil
+		if _, err = os.Stat(file); err == nil {
+			return false, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
 	}
-	return there("CHERRY_PICK_HEAD") && !there("rebase-merge") && !there("rebase-apply")
+	return true, nil
 }
 
 // gitPath returns where git keeps name for this working tree.
@@ -335,7 +381,11 @@ func (r *Repo) gitPath(name string) (string, error) {
 // remote returns origin, or the only remote, or the one the current branch
 // follows.
 func (r *Repo) remote() (string, error) {
-	remotes := strings.Fields(r.ask("remote"))
+	names, err := r.ask("remote")
+	if err != nil {
+		return "", err
+	}
+	remotes := strings.Fields(names)
 	switch {
 	case slices.Contains(remotes, "origin"):
 		return "origin", nil
@@ -344,7 +394,7 @@ func (r *Repo) remote() (string, error) {
 	case len(remotes) == 0:
 		return "", noRemote{&ReferenceError{r.flag + " compares with the merge base with the remote's default branch, and this repository has no remote: pass " + r.flag + "=REV"}}
 	}
-	if name := r.ask("config", "branch."+r.ask("symbolic-ref", "--quiet", "--short", "HEAD")+".remote"); slices.Contains(remotes, name) {
+	if name := r.tryAsk("config", "branch."+r.tryAsk("symbolic-ref", "--quiet", "--short", "HEAD")+".remote"); slices.Contains(remotes, name) {
 		return name, nil
 	}
 	return "", refErrorf("%s cannot tell which of the remotes %s to compare with: pass %[1]s=REV", r.flag, strings.Join(remotes, ", "))
@@ -353,26 +403,35 @@ func (r *Repo) remote() (string, error) {
 // defaultBranch returns the remote's default branch, such as origin/main. A
 // repository that was not cloned with git clone, as in GitHub Actions, has
 // no record of it; asking the remote would need the network.
-func (r *Repo) defaultBranch(remote string) string {
-	if ref, ok := strings.CutPrefix(r.ask("symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD"), "refs/remotes/"); ok && r.commit("refs/remotes/"+ref) != "" {
-		return ref
+func (r *Repo) defaultBranch(remote string) (string, error) {
+	head, err := r.ask("symbolic-ref", "--quiet", "refs/remotes/"+remote+"/HEAD")
+	if err != nil {
+		return "", err
 	}
-	for _, b := range []string{"main", "master"} {
-		if name := remote + "/" + b; r.commit("refs/remotes/"+name) != "" {
-			return name
+	candidates := []string{remote + "/main", remote + "/master"}
+	if ref, ok := strings.CutPrefix(head, "refs/remotes/"); ok {
+		candidates = slices.Insert(candidates, 0, ref)
+	}
+	for _, name := range candidates {
+		c, err := r.commit("refs/remotes/" + name)
+		if err != nil {
+			return "", err
+		}
+		if c != "" {
+			return name, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // hasOther reports whether the clone has the history of a branch of the remote
 // other than the current one, so that only the name of the default branch is missing.
 func (r *Repo) hasOther(remote string) bool {
-	if r.ask("rev-parse", "--is-shallow-repository") != "false" {
+	if r.tryAsk("rev-parse", "--is-shallow-repository") != "false" {
 		return false
 	}
-	current := r.ask("symbolic-ref", "--quiet", "--short", "HEAD")
-	refs := strings.Fields(r.ask("for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/"+remote+"/"))
+	current := r.tryAsk("symbolic-ref", "--quiet", "--short", "HEAD")
+	refs := strings.Fields(r.tryAsk("for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes/"+remote+"/"))
 	return slices.ContainsFunc(refs, func(b string) bool { return b != current && b != "HEAD" })
 }
 
@@ -393,7 +452,7 @@ func (r *Repo) Diff(ref Reference) (*Diff, error) {
 
 // diffTree is Diff with every rename that git finds.
 func (r *Repo) diffTree(ref Reference) (*Diff, error) {
-	untracked, err := r.git(call{}, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, goFiles...)...)
+	files, err := r.git(call{}, append([]string{"ls-files", "-v", "-z", "--cached", "--others", "--exclude-standard", "--"}, goFiles...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -402,25 +461,58 @@ func (r *Repo) diffTree(ref Reference) (*Diff, error) {
 		return nil, err
 	}
 	defer remove()
-	if len(untracked) > 0 {
-		// git diff sees a new file, and what was renamed to it, only when the
-		// index names it.
-		// git add --intent-to-add would write an object to the repository.
-		var entries bytes.Buffer
-		for name := range strings.SplitSeq(strings.TrimSuffix(string(untracked), "\x00"), "\x00") {
+	// git diff sees a new file, and what was renamed to it, only when the
+	// index names it.
+	// git add --intent-to-add would write an object to the repository.
+	var untracked bytes.Buffer
+	var hidden []string
+	for entry := range strings.SplitSeq(string(files), "\x00") {
+		tag, name, _ := strings.Cut(entry, " ")
+		switch {
+		case tag == "?":
 			// In a directory that git has under another spelling, it is with the others.
-			fmt.Fprintf(&entries, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), r.spelled(name))
+			fmt.Fprintf(&untracked, "100644 %s 0\t%s\x00", emptyBlob(ref.Commit), r.spelled(name))
+		case tag == "S" || tag != strings.ToUpper(tag):
+			hidden = append(hidden, name)
 		}
-		if _, err := r.git(call{env: c.env, stdin: &entries}, "update-index", "-z", "--index-info"); err != nil {
+	}
+	if untracked.Len() > 0 {
+		if _, err := r.git(call{env: c.env, stdin: &untracked}, "update-index", "-z", "--index-info"); err != nil {
 			return nil, err
 		}
+	}
+	if err := r.unhide(c, hidden); err != nil {
+		return nil, err
 	}
 	return r.diff(c, ref.Commit)
 }
 
+// unhide makes git look at files of the index of a call that the user told it to take for
+// unchanged, by --assume-unchanged or --skip-worktree. The run lints them as they are. One
+// that is not there is left out of a sparse checkout.
+func (r *Repo) unhide(c call, names []string) error {
+	names = slices.DeleteFunc(names, func(name string) bool {
+		_, err := os.Lstat(r.path(name))
+		return err != nil
+	})
+	if len(names) == 0 {
+		return nil
+	}
+	for _, flag := range []string{"--no-assume-unchanged", "--no-skip-worktree"} { // git takes one at a time
+		list := strings.NewReader(strings.Join(names, "\x00") + "\x00")
+		if _, err := r.git(call{env: c.env, stdin: list}, "update-index", flag, "-z", "--stdin"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // diff compares a commit with the working tree, or with another commit.
 func (r *Repo) diff(c call, commits ...string) (*Diff, error) {
+	// The algorithm decides which of two swapped functions counts as edited, so that of
+	// the user's settings would let the same change pass here and fail in CI.
 	args := slices.Concat([]string{"diff", "--raw", "--patch", "-z", "--find-renames", "--unified=0", "--inter-hunk-context=0",
+		"--diff-algorithm=default", "--indent-heuristic",
 		"--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--no-color", "--text", "--no-relative", "--ignore-submodules=all"}, commits, []string{"--"}, goFiles)
 	out, err := r.git(c, args...)
 	if err != nil {
@@ -444,7 +536,10 @@ func (r *Repo) Unchanged(ref Reference) bool {
 	defer remove()
 	// This reads files that are no Go files, whose clean filters can write to
 	// the repository, as that of Git LFS does, or fail.
-	filters := r.ask("config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
+	filters, err := r.ask("config", "--name-only", "--get-regexp", `^filter\..*\.(clean|process|required)$`)
+	if err != nil {
+		return false
+	}
 	for key := range strings.SplitSeq(filters, "\n") {
 		if key == "" {
 			continue
@@ -528,5 +623,5 @@ func emptyBlob(commit string) string {
 // Has reports whether git has a file at ref, given relative to the working
 // tree's top.
 func (r *Repo) Has(ref Reference, name string) bool {
-	return r.ask("cat-file", "-t", ref.Commit+":"+name) == "blob"
+	return r.tryAsk("cat-file", "-t", ref.Commit+":"+name) == "blob"
 }

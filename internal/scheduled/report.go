@@ -1,6 +1,7 @@
 // Package scheduled holds what the scheduled checks of the repository share.
 // A check writes a Report, a job that does nothing else turns it into issues
-// (Sync), and CI of pull requests warns when a check stopped running (LastRun).
+// (Sync). CI of pull requests warns when the last run of a scheduled workflow
+// failed, or when one stopped running (LastRun).
 //
 // The package and its commands import only the standard library, so the job that
 // may write issues runs no code of the linters.

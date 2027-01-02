@@ -91,6 +91,11 @@ func run(pass *analysis.Pass) (any, error) {
 							// can test this check.
 							continue
 						}
+						// golyze: the comment that suppresses the finding would take it
+						// away, and golyze would ask to remove the comment as unused.
+						if strings.HasPrefix(cmt.Text, "//golyze:ignore") {
+							continue
+						}
 						return true
 					}
 				}

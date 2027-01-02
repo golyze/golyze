@@ -112,6 +112,19 @@ func (i namedInfo) Name() string { return i.name }
 // to /dev/zero: go stops at the first NUL of a Go file.
 func Endless(fi fs.FileInfo) bool { return fi.Mode()&(fs.ModeNamedPipe|fs.ModeDevice) != 0 }
 
+// ReadFile is os.ReadFile, but an Endless file is an error. It is for files whose names come
+// from a directory or from git, and not from the packages that go lists.
+func ReadFile(name string) ([]byte, error) {
+	fi, err := os.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if Endless(fi) {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: errors.New("not a regular file")}
+	}
+	return os.ReadFile(name)
+}
+
 // refuseDenied gives the packages with a Go file that golyze has no permission to read
 // the error that go has for them. go takes a package that was not edited in the last
 // seconds from its index and opens none of its files, so it does not notice, and the
@@ -156,9 +169,11 @@ func dropEndless(all []*listed, modcache ModCache) {
 			fi, err := os.Stat(filepath.Join(l.Dir, name))
 			return err == nil && Endless(fi)
 		}
-		// The variants of a package can share the slice.
-		if slices.ContainsFunc(l.IgnoredGoFiles, is) {
-			l.IgnoredGoFiles = slices.DeleteFunc(slices.Clone(l.IgnoredGoFiles), is)
+		for _, files := range []*[]string{&l.IgnoredGoFiles, &l.IgnoredOtherFiles} {
+			// The variants of a package can share the slice.
+			if slices.ContainsFunc(*files, is) {
+				*files = slices.DeleteFunc(slices.Clone(*files), is)
+			}
 		}
 	}
 }

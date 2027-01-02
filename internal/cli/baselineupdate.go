@@ -246,6 +246,8 @@ type moduleUpdate struct {
 	record  *baseline.Record
 	want    baseline.Counts
 	refused []report.Issue
+	// unprintable are the other findings whose entry no record can have.
+	unprintable []report.Issue
 	// dropped are the numbers that dropOff took out, by rule, and unknown those of
 	// rules that this golyze does not have.
 	dropped, unknown map[string]int
@@ -397,7 +399,12 @@ func (u *moduleUpdate) numbers() error {
 			}
 			if ok, err := u.covers(e); err != nil {
 				return err
-			} else if ok && !committed(e, is) {
+			} else if !ok {
+				continue
+			}
+			if ok, err := committed(e, is); err != nil {
+				return err
+			} else if !ok {
 				u.refused = append(u.refused, is)
 			}
 		}
@@ -406,7 +413,12 @@ func (u *moduleUpdate) numbers() error {
 	found, there := u.now.Entries()[u.dir], u.now.StillThere()[u.dir]
 	u.want = maps.Clone(u.record.Violations)
 	for e, n := range found {
-		u.want[e] = max(u.want[e], n-refused[e])
+		if e.Printable() {
+			u.want[e] = max(u.want[e], n-refused[e])
+		}
+	}
+	if err := u.findUnprintable(); err != nil {
+		return err
 	}
 	totals, missing := there.Totals(), u.now.Missing(u.dir)
 	whole := u.change == nil || u.change.diff.Empty()
@@ -503,6 +515,23 @@ func (u *moduleUpdate) numbers() error {
 	return err
 }
 
+// findUnprintable finds the findings that are not recorded only because of the name of
+// their file.
+func (u *moduleUpdate) findUnprintable() error {
+	for _, is := range report.Distinct(u.now.Issues) {
+		module, e, ok := u.now.EntryOf(is)
+		if !ok || module != u.dir || is.Suppressed || e.Printable() || slices.Contains(u.refused, is) {
+			continue
+		}
+		if ok, err := u.covers(e); err != nil {
+			return err
+		} else if ok {
+			u.unprintable = append(u.unprintable, is)
+		}
+	}
+	return nil
+}
+
 // takenOut returns, by rule, how many of the refused violations the record had and the
 // one in the last commit, or in those of a merge in progress, does not, as after golyze
 // baseline update --base on a release branch. Once committed, they would have been kept.
@@ -555,65 +584,88 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 // committed returns a function that reports whether the commits of the change have
 // recorded a finding that the change wrote, as on a release branch. In a merge that is not
 // committed yet, those of each side count: the merge commit will have them all.
-func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, error) {
+func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) (bool, error), error) {
 	heads, err := u.change.repo.Heads()
 	if err != nil {
 		return nil, err
 	}
-	var sides []func(baseline.Entry, report.Issue) bool
+	var sides []func(baseline.Entry, report.Issue) (bool, error)
 	for _, head := range heads {
 		sides = append(sides, u.committedIn(head))
 	}
-	return func(e baseline.Entry, is report.Issue) bool {
+	return func(e baseline.Entry, is report.Issue) (bool, error) {
 		in := false
 		for _, side := range sides {
 			// All count it, since the same finding can be in several.
-			in = side(e, is) || in
+			ok, err := side(e, is)
+			if err != nil {
+				return false, err
+			}
+			in = in || ok
 		}
-		return in
+		return in, nil
 	}, nil
 }
 
-// committedIn is committed for the commits up to head: the entry of a finding got a
-// higher number in them, and its code is as it was in the last one that changed the
-// record of its rule. When its declaration was renamed or moved since then, that is the
-// entry from before. It takes one from the number for each finding.
-func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) bool {
-	repo, ref := u.change.repo, u.change.reference
-	own := sync.OnceValue(func() baseline.Counts {
-		before, record := u.change.edits.RecordBefore(u.dir), u.change.edits.RecordIn(head, u.dir)
-		if before == nil {
-			return nil
-		}
-		for e := range record {
-			if record[e] -= before[e]; record[e] <= 0 {
-				delete(record, e)
+// committedIn is committed for the commits up to head: they left the entry of a finding
+// with a number that neither the code before the change nor the old findings of the entry
+// account for, and the code is as it was in the last of them that changed the record of
+// the rule. When its declaration was renamed or moved since then, that is the entry from
+// before. It takes one from the number for each finding.
+func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) (bool, error) {
+	type numbers struct {
+		before, record, old, taken baseline.Counts
+		raised                     map[string]bool // the rules with a higher number
+	}
+	all := sync.OnceValue(func() numbers {
+		n := numbers{before: u.change.edits.RecordBefore(u.dir), record: u.change.edits.RecordIn(head, u.dir), old: u.oldFindings(), taken: baseline.Counts{}, raised: map[string]bool{}}
+		for e := range n.record {
+			if n.before != nil && n.record[e] > n.before[e] {
+				n.raised[e.Rule] = true
 			}
 		}
-		return record
+		return n
 	})
-	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
-	return func(e baseline.Entry, is report.Issue) bool {
-		if own().Totals()[e.Rule] == 0 {
-			return false
+	since := map[string]*changed.Edits{} // by rule, nil without such a commit
+	return func(e baseline.Entry, is report.Issue) (bool, error) {
+		n := all()
+		if !n.raised[e.Rule] {
+			return false, nil
 		}
 		edits, ok := since[e.Rule]
 		if !ok {
-			edits = repo.EditsSinceLast(ref, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			var err error
+			if edits, err = u.change.repo.EditsSinceLast(u.change.reference, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml")); err != nil {
+				return false, err
+			}
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {
-			return false
+			return false, nil
 		}
-		if was, ok := edits.MovedFrom(u.dir, e); ok && own()[e] == 0 {
-			e = was
+		in := e
+		if was, ok := edits.MovedFrom(u.dir, e); ok && n.record[e] <= n.before[e] {
+			in = was
 		}
-		if own()[e] == 0 {
-			return false
+		// An update records the old findings of an entry also when it refuses a new one
+		// beside them, as of a rule that the change turned on. Without them, the higher
+		// number would be taken for that of the refused one.
+		if n.record[in]-max(n.before[in], n.old[e])-n.taken[in] <= 0 {
+			return false, nil
 		}
-		own()[e]--
-		return true
+		n.taken[in]++
+		return true, nil
 	}
+}
+
+// oldFindings counts, by entry, the findings in the code that the change did not write.
+func (u *moduleUpdate) oldFindings() baseline.Counts {
+	wrote := (&engine.Result{Kept: engine.Kept{Issues: u.change.wrote, ModuleDirs: u.now.ModuleDirs}}).Entries()[u.dir]
+	old := baseline.Counts{}
+	for e, n := range u.now.Entries()[u.dir] {
+		old[e] = n - wrote[e]
+	}
+	return old
 }
 
 // leftOut returns the files that git tracks and the working tree does not have, as in
@@ -814,14 +866,27 @@ func (u *recordUpdate) write(w io.Writer, dir string, done updateResult) int {
 	for i, is := range refused {
 		why := "since the code is new or edited since " + escape.Text(u.change.reference.Name)
 		next := "fix the code, or add a //golyze:ignore comment with a reason"
-		if report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression {
+		switch {
+		case report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression:
 			next = "fix the code"
+		case !report.CanIgnore(is.Pos.Filename):
+			next = "fix the code, or turn the rule off for the file under overrides in .golyze.yaml, since no comment suppresses there"
 		}
 		if l, ok := lost[is]; ok {
 			why += ", but the record had it for the same code until " + l.until
 			next = "if this change reverts " + l.until + ", " + l.edit + ", and run this command again; if not, " + next
 		}
 		refused[i].AddNote("not recorded, " + why + "\nnext: " + next)
+	}
+	for _, m := range u.modules {
+		for _, is := range m.unprintable {
+			next := "rename the file, fix the code, or add a //golyze:ignore comment with a reason"
+			if report.AboutGolyze(is.Linter, is.Rule) && is.Rule != linters.ForeignSuppression {
+				next = "rename the file, or fix the code"
+			}
+			is.AddNote("not recorded, since the name of the file has a character that cannot be printed\nnext: " + next)
+			refused = append(refused, is)
+		}
 	}
 	refused = append(refused, done.outside...)
 	report.WriteText(w, refused, rel)
@@ -1214,7 +1279,13 @@ func openForBase(dir, rev string) (*changed.Repo, changed.Reference, error) {
 		return nil, changed.Reference{}, err
 	}
 	// The branch that a commit is picked for has numbers of its own.
-	if rev == "" && repo.CherryPicking() {
+	picking := false
+	if rev == "" {
+		if picking, err = repo.CherryPicking(); err != nil {
+			return nil, changed.Reference{}, err
+		}
+	}
+	if picking {
 		rev = "HEAD"
 	}
 	ref, err := repo.Reference(rev)
