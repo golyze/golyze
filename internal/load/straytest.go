@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -60,15 +60,7 @@ func (p *Package) UnreadTests() []string {
 	if !p.Untested {
 		return nil
 	}
-	entries, _ := os.ReadDir(p.Dir)
-	var out []string
-	for _, e := range entries {
-		name := e.Name()
-		if strings.HasSuffix(name, "_test.go") && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") && !EndlessGoFile(p.Dir, e) {
-			out = append(out, filepath.Join(p.Dir, name))
-		}
-	}
-	return out
+	return slices.DeleteFunc(GoFilesIn(p.Dir), func(file string) bool { return !strings.HasSuffix(file, "_test.go") })
 }
 
 // AcceptsTest reports whether a file with the text of one of UnreadTests is no reason for

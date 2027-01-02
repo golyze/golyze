@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/token"
 	"io"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -122,7 +121,7 @@ func (e *Edits) asIn(name string, at token.Position, older []byte) bool {
 	older = lines(e.comparable(name, older))
 	u, ok := e.unitAt(name, at)
 	if !ok {
-		now, err := os.ReadFile(e.repo.path(name))
+		now, err := e.repo.read(name)
 		return err == nil && len(older) > 0 && bytes.Equal(lines(now), older)
 	}
 	// Most of a long history has another text, and needs no parsing to tell.

@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+
+	"github.com/golyze/golyze/internal/load"
 )
 
 // Suspects returns the directories whose files that are there only to
@@ -56,14 +58,9 @@ func (t *Tree) Suspects(untyped []string) ([]string, error) {
 	for len(next) > 0 {
 		dir := next[0]
 		next = next[1:]
-		in := filepath.Join(t.Path(t.repo.Root), dir)
-		entries, _ := os.ReadDir(in)
-		for _, e := range entries {
-			if path.Ext(e.Name()) != ".go" {
-				continue
-			}
+		for _, file := range load.GoFilesIn(filepath.Join(t.Path(t.repo.Root), dir)) {
 			// With an error it still has what it read.
-			f, _ := parser.ParseFile(token.NewFileSet(), filepath.Join(in, e.Name()), nil, parser.ImportsOnly)
+			f, _ := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
 			if f == nil {
 				continue
 			}

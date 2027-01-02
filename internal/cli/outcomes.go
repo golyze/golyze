@@ -18,6 +18,7 @@ import (
 	"github.com/golyze/golyze/internal/baseline"
 	"github.com/golyze/golyze/internal/config"
 	"github.com/golyze/golyze/internal/engine"
+	"github.com/golyze/golyze/internal/load"
 	"github.com/golyze/golyze/internal/outcomes"
 	"github.com/golyze/golyze/internal/pathname"
 	"github.com/golyze/golyze/internal/report"
@@ -446,7 +447,7 @@ func (n *noting) text(file string) *sourceText {
 			t.err = err
 		} else if fi.ModTime().After(n.start) {
 			t.err = fmt.Errorf("%s changed during the run", file)
-		} else if t.src, t.err = os.ReadFile(file); t.err == nil {
+		} else if t.src, t.err = load.ReadFile(file); t.err == nil {
 			t.lines = outcomes.NewText(t.src)
 		}
 		n.texts[file] = t
@@ -499,7 +500,7 @@ func (n *noting) find(module string, e baseline.Entry, was string) declPlace {
 	var others []string
 	for _, entry := range entries {
 		switch file := filepath.Join(dir, entry.Name()); {
-		case path.Ext(entry.Name()) != ".go" || strings.HasPrefix(entry.Name(), "_") || strings.HasPrefix(entry.Name(), ".") || file == files[0]:
+		case path.Ext(entry.Name()) != ".go" || strings.HasPrefix(entry.Name(), "_") || strings.HasPrefix(entry.Name(), ".") || file == files[0] || load.EndlessGoFile(dir, entry):
 		case n.linted[file]:
 			files = append(files, file)
 		default:
