@@ -276,6 +276,8 @@ func TestCachedPermissions(t *testing.T) {
 		// dependency: path is in a package that the run only imports, so
 		// it reports the import.
 		dependency bool
+		// indexed: go has the files in the index of its build cache, and opens none.
+		indexed bool
 	}{
 		{name: "directory", files: dir, path: "m/aaa"},
 		{name: "directory without search permission", files: dir, path: "m/aaa", mode: 0o444},
@@ -285,12 +287,14 @@ func TestCachedPermissions(t *testing.T) {
 		{name: "directory without search permission with a module pattern", files: dir, args: "example.com/m/...", path: "m/aaa", mode: 0o444},
 		{name: "directory in testdata that the pattern starts in", files: cachetest.Files{"m/testdata/s/a/a.go": added, "m/testdata/s/b/b.go": added}, args: "./testdata/s/...", path: "m/testdata/s/b"},
 		{name: "one file of a package", files: cachetest.Files{"m/aaa/a.go": "package added\n", "m/aaa/added.go": added}, path: "m/aaa/added.go"},
+		{name: "one file of a package in go's index", files: cachetest.Files{"m/aaa/a.go": "package added\n", "m/aaa/added.go": added}, path: "m/aaa/added.go", indexed: true},
 		{name: "directory with _", files: cachetest.Files{"m/_aaa/added.go": added}, path: "m/_aaa", read: true},
 		{name: "directory with .", files: cachetest.Files{"m/.aaa/added.go": added}, path: "m/.aaa", read: true},
 		{name: "testdata", files: cachetest.Files{"m/testdata/aaa/added.go": added}, path: "m/testdata", read: true},
 		{name: "directory in a nested module", files: cachetest.Files{"m/aaa/go.mod": "module example.com/aaa\n\ngo 1.27\n", "m/aaa/b/added.go": added}, path: "m/aaa/b", read: true},
 		{name: "directory of a dependency", files: user, args: "./c", path: "m/b", dependency: true},
 		{name: "file of a dependency", files: user, args: "./c", path: "m/b/b.go", dependency: true},
+		{name: "file of a dependency in go's index", files: user, args: "./c", path: "m/b/b.go", dependency: true, indexed: true},
 		{name: "directory of a dependency in a replaced module", files: replaced, path: "lib/sub", dependency: true},
 		{name: "file of a dependency in a replaced module", files: replaced, path: "lib/sub/s.go", dependency: true},
 	} {
@@ -320,6 +324,24 @@ func TestCachedPermissions(t *testing.T) {
 				t.Helper()
 				if diff := runs.Diff(); !runs.Ended() || diff != "" {
 					t.Errorf("%s: the cache changes what golyze reports\n%s", step, diff)
+				}
+			}
+			if tc.indexed {
+				// go indexes no package with a file that is two seconds old or less.
+				dir, old := filepath.Dir(path), time.Now().Add(-time.Hour)
+				entries, err := os.ReadDir(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range entries {
+					if err := os.Chtimes(filepath.Join(dir, e.Name()), old, old); err != nil {
+						t.Fatal(err)
+					}
+				}
+				list := exec.Command("go", "list", ".")
+				list.Dir = dir
+				if out, err := list.CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, out)
 				}
 			}
 			// The first run on the cache is one that cannot read, then one that can.

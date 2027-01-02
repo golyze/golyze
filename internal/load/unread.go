@@ -112,6 +112,38 @@ func (i namedInfo) Name() string { return i.name }
 // to /dev/zero: go stops at the first NUL of a Go file.
 func Endless(fi fs.FileInfo) bool { return fi.Mode()&(fs.ModeNamedPipe|fs.ModeDevice) != 0 }
 
+// refuseDenied gives the packages with a Go file that golyze has no permission to read
+// the error that go has for them. go takes a package that was not edited in the last
+// seconds from its index and opens none of its files, so it does not notice, and the
+// permissions change no time of the file.
+func refuseDenied(all []*listed, o Options, env map[string]string) {
+	modcache := ModCacheOf(env)
+	for _, l := range all {
+		if l.Standard || l.Error != nil || modcache.Holds(l.Dir) {
+			continue
+		}
+		var files []string
+		refused := func(name string) bool {
+			path := name // that of a test main is absolute
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(l.Dir, name)
+			}
+			if o.Edited[path] != "" || !denied(path) {
+				return false
+			}
+			files = append(files, name)
+			if l.Error == nil {
+				err := &fs.PathError{Op: "open", Path: path, Err: fs.ErrPermission}
+				l.Error = &struct{ Pos, Err string }{Err: err.Error()}
+			}
+			return true
+		}
+		l.GoFiles = slices.DeleteFunc(slices.Clone(l.GoFiles), refused)
+		l.CgoFiles = slices.DeleteFunc(slices.Clone(l.CgoFiles), refused)
+		l.InvalidGoFiles = append(slices.Clip(l.InvalidGoFiles), files...)
+	}
+}
+
 // dropEndless takes the Endless files that the build leaves out from a listing.
 // go never opens them, but golyze hashes such files and analyzers read them.
 // The module cache holds regular files only.
