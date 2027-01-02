@@ -1,0 +1,22 @@
+go compares no go line before 1.21 with that of go.mod, and takes a newer one of
+a module that it needs.
+want: same
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.19
+
+require example.com/lib v1.0.0
+
+replace example.com/lib => ./lib
+-- m.go --
+package m
+
+import _ "example.com/lib"
+-- lib/go.mod --
+module example.com/lib
+
+go 1.20
+-- lib/lib.go --
+package lib

@@ -311,7 +311,7 @@ golyze lists packages in process, and runs `go list -deps -test -json` (without 
 - the `./...` walk, with nested modules, `testdata`, `_` and `.` directories, vendor and `ignore` directives;
 - file selection through go/build's `Context`, embed patterns, cgo's implicit imports, and the test variants and recompiled copies of `-test`.
 
-Everything else goes to `go list`, and the log has the reason: go lines before 1.17, a module that provides a package and has a newer `go` line than `go.mod`, `exclude` in a workspace module, a main package with a `default.pgo`, import paths that go rejects, and any package that go would report with an error. Matching errors byte for byte would mean reproducing the go command's diagnostics. `GOLYZE_LISTER=go` lists with `go list` alone.
+Everything else goes to `go list`, and the log has the reason: go lines before 1.17, a module that provides a package and has a newer `go` line than `go.mod`, from Go 1.21 on, `exclude` in a workspace module, a main package with a `default.pgo`, import paths that go rejects, and any package that go would report with an error. Matching errors byte for byte would mean reproducing the go command's diagnostics. `GOLYZE_LISTER=go` lists with `go list` alone.
 
 - `bench listdiff` compares the two listings field by field, and `internal/load/testdata/listown` holds fixtures from cmd/go's script tests. A difference is a bug in the lister, or a case to add to the fallback.
 - One difference is deliberate: `go list` leaves `testdata`, `_` and `.` directories out of a wildcard even when it starts in one. golyze takes `./testdata/...` for the packages below, as `golyze run testdata/x` lints one of them ([#344](https://github.com/golyze/golyze/issues/344)).
