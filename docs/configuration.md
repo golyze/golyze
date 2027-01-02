@@ -244,7 +244,7 @@ rules:
 - **A mistake** in any configuration that applies to a linted file exits with code 2, names the file and shows no findings.
 - **Rules of the repository** run only on the files of the configurations that see and enable them. Two directories can each have a rule with the same `local/` ID. See [how they run](custom-rules.md#how-they-run).
 - **The options that must be the same in every file**, listed under [Options per file](#options-per-file), must be the same in all configurations of a run that turn the rule on. The options of a Go rule can differ between configurations that see different rule modules.
-- **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each. A `-tags` in `GOFLAGS` replaces the tags of them all, and golyze does not compare them.
+- **`builds`** must set the same tags in all configurations of a run. Otherwise golyze exits with code 2 and names two files that differ. Run golyze once for each. A `-tags` in `GOFLAGS` replaces the tags of them all, and golyze does not compare them. `golyze run --new`, `golyze baseline` and `golyze baseline update` need it also for a target such as `./e2e`, since they lint all of the module to compare. The error has the command.
 
 ## Editor completion
 

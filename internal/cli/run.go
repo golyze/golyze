@@ -244,6 +244,7 @@ func (r *running) lint(scope []string) (ok bool, err error) {
 		if r.cmp, err = runChanged(r.options, r.since, r.format == "json"); err == nil {
 			r.res = r.cmp.result()
 		}
+		err = inBuildOfTargets(err, r.options, []string{"run"}, r.flags, r.args)
 	} else {
 		r.options.Patterns, r.options.Baseline, r.options.Listed = scope, true, r.fixes.recorded && !r.left
 		r.res, err = engine.Run(r.options)
