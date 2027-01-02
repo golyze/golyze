@@ -274,7 +274,7 @@ func TestBaselineUpdateWithoutHistory(t *testing.T) {
 	t.Chdir(t.TempDir())
 	git(t, "clone", "-q", "--depth=1", "--branch=topic", "file://"+dir, "clone")
 	t.Chdir("clone")
-	refused("a shallow clone", "fetch the history first")
+	refused("a shallow clone", "run git remote set-branches origin '*' && git fetch --unshallow origin, or pass --base=REV")
 	if code, stdout, stderr := run("baseline", "update", "--base=HEAD"); code != 0 || stdout != lowered+"3 more\n"+matches {
 		t.Errorf("with --base: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
