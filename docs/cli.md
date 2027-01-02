@@ -122,7 +122,7 @@ With `golyze run --deny-warnings`, a finding at the `warning` level also exits w
 
 golyze parses and type-checks code with the Go that it was built with, which cannot read all of a later release. `golyze run` then exits with 2, reports no findings, and names what it cannot do, when:
 
-- the `go` line of a module of the run, or the build constraint of one of its files, asks for a later release than golyze was built with;
+- the `go` line of a module of the run, or the build constraint of one of its files that the installed Go builds, asks for a later release than golyze was built with. A file that the installed Go leaves out, such as one with `//go:build go1.28` under Go 1.27, is not checked and does not fail the run, like one for another `GOOS`;
 - the installed Go is of a later release, and a package of its standard library that the run needs does not parse or type-check. Much of a newer standard library can still be read, so a module with the `toolchain` line of a newer release is linted as long as nothing it imports is out of reach.
 
 Install a golyze built with that Go, or build golyze with it. For the standard library, you can also run golyze with the Go it has, such as with `GOTOOLCHAIN=go1.27.5`. With [Go rules](custom-rules.md#analyzers), golyze builds them outside your module, where its `go` and `toolchain` lines do not count. So the message says to set the `go` line in the `go.mod` of the rules, which has golyze build them again with that Go.
