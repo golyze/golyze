@@ -9,6 +9,11 @@ import (
 
 func TestAddToAnalyzers(t *testing.T) {
 	const imports = "import (\n\t\"go/ast\"\n\n\t\"example.com/a\"\n\t\"golang.org/x/tools/go/analysis\"\n)\n\n"
+	const (
+		list = "import \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer"
+		head = "package r\n\n" + list
+		with = "package r\n\nimport \"example.com/x/nilerr\"\n" + list
+	)
 	for name, tc := range map[string]struct{ in, want string }{
 		"nothing": {
 			in: "",
@@ -30,6 +35,30 @@ func TestAddToAnalyzers(t *testing.T) {
 		"an empty list over lines": {
 			in:   "package r\n\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{\n}\n",
 			want: "package r\n\nimport \"example.com/x/nilerr\"\nimport \"golang.org/x/tools/go/analysis\"\n\nvar Analyzers = []*analysis.Analyzer{\n\tnilerr.Analyzer,\n}\n",
+		},
+		"a comma before the brace": {
+			in:   head + "{\n\tA,}\n",
+			want: with + "{\n\tA, nilerr.Analyzer}\n",
+		},
+		"a comment that ends before the brace": {
+			in:   head + "{\n\tA,\n\t/* B,\n\tis too noisy */}\n",
+			want: with + "{\n\tA,\n\t/* B,\n\tis too noisy */nilerr.Analyzer}\n",
+		},
+		"a comment after an element without a comma": {
+			in:   head + "{A /* B, C */}\n",
+			want: with + "{A /* B, C */, nilerr.Analyzer}\n",
+		},
+		"only a comment": {
+			in:   head + "{ /* none\n\tyet */}\n",
+			want: with + "{ /* none\n\tyet */\n\tnilerr.Analyzer,\n}\n",
+		},
+		"CRLF": {
+			in:   strings.ReplaceAll(head+"{\n\tA, // first\n}\n", "\n", "\r\n"),
+			want: strings.ReplaceAll(with+"{\n\tA, // first\n\tnilerr.Analyzer,\n}\n", "\n", "\r\n"),
+		},
+		"a file that is not formatted": {
+			in:   "package r\n\n" + imports + "var Analyzers = []*analysis.Analyzer{\n  A,   // first\n}\n\nvar   x  =  1\n",
+			want: "package r\n\n" + strings.Replace(imports, "\t\"golang", "\t\"example.com/x/nilerr\"\n\t\"golang", 1) + "var Analyzers = []*analysis.Analyzer{\n  A,   // first\n\tnilerr.Analyzer,\n}\n\nvar   x  =  1\n",
 		},
 		"the list of another package": {
 			in:   "package r\n\nimport \"example.com/shared\"\n\n// The team has these.\nvar Analyzers = shared.Analyzers // all\n",
