@@ -28,7 +28,7 @@ func TestFactsOnDemand(t *testing.T) {
 		writeFile(t, filepath.Join(dir, "dep", name), src)
 	}
 	writeFile(t, filepath.Join(dir, "asker", "go.mod"), "module example.com/asker\n\ngo 1.27\n\nrequire example.com/m v0.0.0\n\nreplace example.com/m => ../dep\n")
-	writeFile(t, filepath.Join(dir, "asker", "a.go"), "package asker\n\nimport (\n\t_ \"example.com/m/below\"\n\t_ \"example.com/m/dot\"\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n")
+	writeFile(t, filepath.Join(dir, "asker", "a.go"), "package asker\n\nimport (\n\t_ \"example.com/m/below\"\n\t_ \"example.com/m/dot\"\n\t_ \"example.com/m/onlyvar\"\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n")
 	want, _ := factsOf(t, filepath.Join(dir, "dep"), "./...", false)
 
 	for _, shipped := range []bool{true, false} {
@@ -130,7 +130,7 @@ func testFactsOnDemand(t *testing.T, dir string, want map[string]map[string]bool
 		t.Errorf("%d facts were compared, want 60 or more", n)
 	}
 	slices.Sort(asked)
-	if want := []string{"example.com/m/below", "example.com/m/dot", "example.com/m/printer", "example.com/m/shapes"}; !slices.Equal(asked, want) {
+	if want := []string{"example.com/m/below", "example.com/m/dot", "example.com/m/onlyvar", "example.com/m/printer", "example.com/m/shapes"}; !slices.Equal(asked, want) {
 		t.Errorf("the entry of the asker depends on the bodies of %q, want %q", asked, want)
 	}
 }
@@ -160,9 +160,14 @@ func objectsOf(pkg *types.Package) []types.Object {
 				for m := range named.Methods() {
 					function(m)
 				}
-				if it, ok := named.Underlying().(*types.Interface); ok {
-					for m := range it.ExplicitMethods() {
+				switch t := named.Underlying().(type) {
+				case *types.Interface:
+					for m := range t.ExplicitMethods() {
 						function(m)
+					}
+				case *types.Struct:
+					for f := range t.Fields() {
+						found[f] = true
 					}
 				}
 			}
