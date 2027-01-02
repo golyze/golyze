@@ -305,8 +305,9 @@ func fetch(ctx context.Context, from, to, sum string, wait patience) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	var body io.ReadCloser
+	var size int64
 	if u.Scheme == "file" {
-		if body, err = os.Open(filepath.FromSlash(u.Path)); err != nil {
+		if body, size, err = openFile(ctx, filepath.FromSlash(u.Path)); err != nil {
 			return err
 		}
 	} else {
@@ -326,22 +327,22 @@ func fetch(ctx context.Context, from, to, sum string, wait patience) error {
 		if err != nil {
 			return err
 		}
-		body = res.Body
-		if wait.after > 0 {
-			counted := &countingBody{ReadCloser: body}
-			body = counted
-			defer time.AfterFunc(wait.after, func() {
-				if n := counted.n.Load(); float64(n)*float64(wait.all) < float64(res.ContentLength)*float64(wait.after) {
-					cancel(fmt.Errorf("it would take longer than %s: %d of %d bytes came in %s", wait.all, n, res.ContentLength, wait.after))
-				}
-			}).Stop()
-		}
+		body, size = res.Body, res.ContentLength
 		if res.StatusCode != http.StatusOK {
 			_ = body.Close()
 			return fmt.Errorf("%s: %s", u.Redacted(), res.Status)
 		}
 	}
 	defer func() { _ = body.Close() }()
+	if wait.after > 0 {
+		counted := &countingBody{ReadCloser: body}
+		body = counted
+		defer time.AfterFunc(wait.after, func() {
+			if n := counted.n.Load(); float64(n)*float64(wait.all) < float64(size)*float64(wait.after) {
+				cancel(fmt.Errorf("it would take longer than %s: %d of %d bytes came in %s", wait.all, n, size, wait.after))
+			}
+		}).Stop()
+	}
 	f, err := os.Create(to)
 	if err != nil {
 		return err
@@ -358,6 +359,41 @@ func fetch(ctx context.Context, from, to, sum string, wait patience) error {
 		return fmt.Errorf("%s has the checksum %s, not %s", u.Redacted(), got, sum)
 	}
 	return nil
+}
+
+// openFile opens a file for as long as ctx lasts, and returns its size. Nothing ends a
+// system call that waits for a network share or a named pipe, so a goroutine makes
+// these calls, and is left behind when ctx ends first.
+func openFile(ctx context.Context, name string) (io.ReadCloser, int64, error) {
+	r, w := io.Pipe()
+	context.AfterFunc(ctx, func() { _ = r.CloseWithError(context.Cause(ctx)) })
+	type result struct {
+		size int64
+		err  error
+	}
+	opened := make(chan result, 1)
+	go func() {
+		f, err := os.Open(name)
+		if err != nil {
+			opened <- result{err: err}
+			return
+		}
+		defer func() { _ = f.Close() }()
+		fi, err := f.Stat()
+		if err != nil {
+			opened <- result{err: err}
+			return
+		}
+		opened <- result{size: fi.Size()}
+		_, err = io.Copy(w, f)
+		_ = w.CloseWithError(err)
+	}()
+	select {
+	case o := <-opened:
+		return r, o.size, o.err
+	case <-ctx.Done():
+		return nil, 0, fmt.Errorf("%s: %w", name, context.Cause(ctx))
+	}
 }
 
 // countingBody counts what is read of a download.
