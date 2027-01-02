@@ -92,7 +92,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		}
 		recorded := map[string]int{}
 		for _, m := range named {
-			record, err := baseline.Load(m)
+			record, err := loadWholeRecord(dir, m)
 			if err != nil {
 				return fail(err)
 			}
@@ -135,7 +135,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 			if !reached {
 				continue
 			}
-			record, err := baseline.Load(m)
+			record, err := loadWholeRecord(dir, m)
 			if err != nil {
 				return fail(err)
 			}

@@ -87,7 +87,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 		named := targetModules(start, u.targets)
 		records := map[string]*baseline.Record{}
 		for _, module := range named {
-			if records[module], err = loadToUpdate(module, len(inv.args) == 0 && only == nil); err != nil {
+			if records[module], err = loadToUpdate(dir, module, len(inv.args) == 0 && only == nil); err != nil {
 				return fail(err)
 			}
 		}
@@ -113,7 +113,7 @@ func setupBaselineUpdate(fs *flag.FlagSet) runFunc {
 			fmt.Fprintln(inv.stderr, "golyze: the record is as it was, because findings can be missing")
 			return 2
 		}
-		if err := u.findModules(records, modulesOfRun(start, inv.args, u.now), len(inv.args) == 0); err != nil {
+		if err := u.findModules(dir, records, modulesOfRun(start, inv.args, u.now), len(inv.args) == 0); err != nil {
 			return fail(err)
 		}
 		if err := u.checkRules(dir); err != nil {
@@ -160,10 +160,13 @@ func moduleDirs(modules []*moduleUpdate) []string {
 
 // loadToUpdate reads the record of a module, also one with files in the conflict of a
 // merge when all of the module is updated: with targets or --rules, the numbers that
-// the change lowered elsewhere would be lost.
-func loadToUpdate(module string, whole bool) (*baseline.Record, error) {
+// the change lowered elsewhere would be lost. dir is where golyze runs.
+func loadToUpdate(dir, module string, whole bool) (*baseline.Record, error) {
 	var unmerged []string
 	if repo, err := changed.OpenForBase(module); err == nil { // or there is no git
+		if err := recordCheckedOut(repo, dir, module); err != nil {
+			return nil, err
+		}
 		if unmerged, err = repo.Unmerged(baseline.Path(module)); err != nil {
 			return nil, err
 		}
@@ -314,8 +317,8 @@ func (u *recordUpdate) writeUnmatched(rel func(string) string) error {
 }
 
 // findModules finds which of modules to update, and their numbers. records are those
-// that were read already, and all of them are updated with every.
-func (u *recordUpdate) findModules(records map[string]*baseline.Record, modules []string, every bool) error {
+// that were read already, and all of them are updated with every. from is where golyze runs.
+func (u *recordUpdate) findModules(from string, records map[string]*baseline.Record, modules []string, every bool) error {
 	for _, dir := range modules {
 		var record *baseline.Record
 		for named, r := range records {
@@ -335,7 +338,7 @@ func (u *recordUpdate) findModules(records map[string]*baseline.Record, modules 
 			if !in {
 				continue
 			}
-			if record, err = baseline.Load(dir); err != nil {
+			if record, err = loadToUpdate(from, dir, false); err != nil {
 				return err
 			}
 		}
