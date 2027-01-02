@@ -23,9 +23,9 @@ import (
 
 // ownData has the directories in testdata with what upstream's data of a check lacks:
 // a generic instantiation that only the declared type completes, a call with "...", calls in
-// defer and go statements, calls of generic functions that are not exported, and golyze's
-// own comments.
-var ownData = map[string]string{"QF1011": "redundanttype", "ST1023": "redundanttype", "QF1012": "qf1012", "S1008": "s1008", "SA4023": "sa4023", "SA5012": "sa5012"}
+// defer and go statements, calls of generic functions that are not exported, a break in the
+// last else, and golyze's own comments.
+var ownData = map[string]string{"QF1011": "redundanttype", "ST1023": "redundanttype", "QF1003": "qf1003", "QF1012": "qf1012", "S1008": "s1008", "SA4023": "sa4023", "SA5012": "sa5012"}
 
 // replacedData has the directories of upstream's data in whose place those in testdata
 // are, since golyze's copy leaves out some fixes: of SA1016, those that act on signals

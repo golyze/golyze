@@ -91,7 +91,12 @@ nodeLoop:
 			switch els := item.Else.(type) {
 			case *ast.IfStmt:
 				item = els
-			case *ast.BlockStmt, nil:
+			case *ast.BlockStmt:
+				if breaks(els) {
+					continue nodeLoop
+				}
+				item = nil
+			case nil:
 				item = nil
 			default:
 				panic(fmt.Sprintf("unreachable: %T", els))
@@ -177,6 +182,22 @@ nodeLoop:
 			report.ShortRange())
 	}
 	return nil, nil
+}
+
+// breaks reports whether a break in the block leaves a statement around it, which would
+// be the switch.
+func breaks(block *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(block, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt, *ast.FuncLit:
+			return false
+		case *ast.BranchStmt:
+			found = found || n.Tok == token.BREAK && n.Label == nil
+		}
+		return true
+	})
+	return found
 }
 
 func findSwitchPairs(pass *analysis.Pass, expr ast.Expr, pairs *[]*ast.BinaryExpr) bool {
