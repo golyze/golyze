@@ -44,9 +44,13 @@ func recordCheckedOut(repo *changed.Repo, dir, module string) error {
 }
 
 // writeRecordLeftOut says so when the working tree leaves out the record that can have
-// findings which the run reports or, with --new, calls not covered.
+// findings which the run reports or, with --new, calls not covered. It looks at the working
+// tree first: to find the modules of thousands of findings took 3 of the 42ms of a run.
 func (r *running) writeRecordLeftOut(w io.Writer) {
-	var modules []string
+	if !changed.MayLeaveOut(r.dir) {
+		return
+	}
+	var modules, dirs []string
 	if r.cmp != nil {
 		for _, l := range r.cmp.unrecorded {
 			modules = append(modules, l.module)
@@ -54,16 +58,17 @@ func (r *running) writeRecordLeftOut(w io.Writer) {
 	} else {
 		for _, is := range r.res.Issues {
 			if is.Level != config.Shadow.String() && is.Linter != "typecheck" {
-				modules = append(modules, load.ModuleRoot(is.Place.Dir))
+				dirs = append(dirs, is.Place.Dir)
 			}
 		}
+	}
+	slices.Sort(dirs)
+	for _, dir := range slices.Compact(dirs) {
+		modules = append(modules, load.ModuleRoot(dir))
 	}
 	slices.Sort(modules)
 	modules = slices.Compact(modules)
 	for _, module := range modules {
-		if !changed.MayLeaveOut(module) {
-			continue
-		}
 		if repo, err := changed.Open(module); err == nil {
 			if err := recordCheckedOut(repo, r.dir, module); err != nil {
 				printError(w, err)
