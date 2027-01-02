@@ -1,7 +1,6 @@
 package lsp
 
 import (
-	"cmp"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+	modpath "golang.org/x/mod/module"
 
 	"github.com/golyze/golyze/internal/load"
 )
@@ -37,7 +37,7 @@ func readFile(path string) ([]byte, error) {
 // symbolic links, and the directories that go.work replaces modules with. Outside of a
 // workspace, found is false. It reads the files itself, because no process
 // may start for a module that is not trusted.
-func workspaceOf(dir string) (dirs []string, replaced map[string]string, found bool) {
+func workspaceOf(dir string) (dirs []string, replaced map[modpath.Version]string, found bool) {
 	file := load.WorkFile(dir)
 	if file == "" {
 		return nil, nil, false
@@ -55,7 +55,7 @@ func workspaceOf(dir string) (dirs []string, replaced map[string]string, found b
 			dirs = append(dirs, at)
 		}
 	}
-	replaced = map[string]string{}
+	replaced = map[modpath.Version]string{}
 	replacements(filepath.Dir(file), work.Replace, replaced)
 	return dirs, replaced, true
 }
@@ -70,34 +70,41 @@ func located(base, path string) (string, bool) {
 	return at, err == nil
 }
 
-// replacements adds the modules that are replaced with a directory.
-func replacements(base string, directives []*modfile.Replace, into map[string]string) {
+// replacements adds the modules that are replaced with a directory. One path can have a
+// directory for each version, and one for all others.
+func replacements(base string, directives []*modfile.Replace, into map[modpath.Version]string) {
 	for _, r := range directives {
 		if r.New.Version != "" {
 			continue
 		}
 		if at, ok := located(base, r.New.Path); ok {
-			into[r.Old.Path] = at
+			into[r.Old] = at
 		}
 	}
 }
 
 // modulesFor returns the modules that go takes from directories for a check of the
 // module in root, a path without symbolic links: the main ones, which are those of its
-// workspace or it alone, and by path those that a replace directive of one names.
+// workspace or it alone, and those that a replace directive of one names. Of several for
+// one path, go takes one, and only a run of go tells which.
 // Without root among the main ones, go does not load it.
-func modulesFor(root string) (mains []string, replaced map[string]string) {
+func modulesFor(root string) (mains []string, replaced map[modpath.Version]string) {
 	mains, ofWork, found := workspaceOf(root)
 	if !found {
 		mains = []string{root}
 	}
-	replaced = map[string]string{}
+	replaced = map[modpath.Version]string{}
 	for _, dir := range mains {
 		if mod := goMod(dir); mod != nil {
 			replacements(dir, mod.Replace, replaced)
 		}
 	}
-	maps.Copy(replaced, ofWork) // which wins over go.mod
+	// go.work wins over go.mod, for every version when it names none.
+	maps.DeleteFunc(replaced, func(old modpath.Version, _ string) bool {
+		_, all := ofWork[modpath.Version{Path: old.Path}]
+		return all
+	})
+	maps.Copy(replaced, ofWork)
 	return mains, replaced
 }
 
@@ -126,7 +133,7 @@ func dependencies(root string, edited map[string][]byte, scanned map[string][]st
 	if !slices.Contains(mains, root) || len(mains) == 1 && len(replaced) == 0 {
 		return found
 	}
-	paths, requires := map[string]string{}, map[string][]string{}
+	paths, requires := map[string][]string{}, map[string][]string{}
 	read := func(dir string) (path string) {
 		mod := goMod(dir)
 		if mod == nil {
@@ -141,23 +148,26 @@ func dependencies(root string, edited map[string][]byte, scanned map[string][]st
 	}
 	for _, dir := range mains {
 		if path := read(dir); path != "" {
-			paths[path] = dir
+			paths[path] = []string{dir}
 		}
 	}
-	for path, dir := range replaced {
-		if paths[path] == "" { // go takes a main module over a replaced one
-			paths[path] = dir
+	for old, dir := range replaced {
+		// go takes a main module over a replaced one.
+		if dirs := paths[old.Path]; len(dirs) == 0 || !slices.Contains(mains, dirs[0]) {
+			paths[old.Path] = append(dirs, dir)
 			read(dir)
 		}
 	}
 	queue := []string{root}
 	add := func(imported string) {
-		if dir := provider(paths, imported); dir != "" && dir != root && !found[dir] {
-			found[dir] = true
-			queue = append(queue, dir)
+		for _, dir := range provider(paths, imported) {
+			if dir != root && !found[dir] {
+				found[dir] = true
+				queue = append(queue, dir)
+			}
 		}
 	}
-	for i := 0; i < len(queue) && len(found) < len(paths); i++ {
+	for i := 0; i < len(queue); i++ {
 		dir := queue[i]
 		for _, path := range requires[dir] {
 			add(path)
@@ -177,21 +187,22 @@ func dependencies(root string, edited map[string][]byte, scanned map[string][]st
 	return found
 }
 
-// provider returns the module of paths that has the imported package: of those
+// provider returns the directories of the module that has the imported package: of those
 // whose path it starts with, the longest that has its directory, or else the
 // longest, whose package can be gone.
-func provider(paths map[string]string, imported string) string {
-	longest := ""
+func provider(paths map[string][]string, imported string) []string {
+	var longest []string
 	for p := imported; p != "." && p != "/"; p = path.Dir(p) {
-		dir, ok := paths[p]
-		if !ok {
-			continue
+		dirs := paths[p]
+		for _, dir := range dirs {
+			at := filepath.Join(dir, strings.TrimPrefix(imported, p))
+			if info, err := os.Stat(at); err == nil && info.IsDir() && load.ModuleRoot(at) == dir {
+				return dirs
+			}
 		}
-		at := filepath.Join(dir, strings.TrimPrefix(imported, p))
-		if info, err := os.Stat(at); err == nil && info.IsDir() && load.ModuleRoot(at) == dir {
-			return dir
+		if longest == nil {
+			longest = dirs
 		}
-		longest = cmp.Or(longest, dir)
 	}
 	return longest
 }

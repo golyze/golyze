@@ -1130,6 +1130,35 @@ func TestLSPReplacedModules(t *testing.T) {
 	e.quit()
 }
 
+// go builds with the directory for the version that go.mod requires, and the one for all
+// others comes last in the file.
+func TestLSPModuleReplacedForAVersion(t *testing.T) {
+	t.Setenv("GOWORK", "")
+	files := maps.Clone(workspaceFiles)
+	delete(files, "go.work")
+	files["two/go.mod"] += "\nrequire example.com/one v0.0.0\n\nreplace (\n\texample.com/one v0.0.0 => ../one\n\texample.com/one => ../three\n)\n"
+	module(t, files)
+	dir := workingDir(t)
+	at := func(name string) string { return filepath.Join(dir, name) }
+	e := startEditor(t, "", false, dir)
+	for _, name := range []string{"one", "two"} {
+		e.opens(at(name+"/a.go"), files[name+"/a.go"])
+		e.settle()
+	}
+	e.wantRuns(dir, nil, "one", "two")
+	line, before := len(e.logged), e.shows()
+	e.saves(at("one/a.go"), "package one\n\nfunc A() error { return nil }\n")
+	e.settle()
+	e.wantRuns(dir, nil, "one", "two")
+	if slices.Equal(e.shows(), before) {
+		t.Errorf("still shows %q", before)
+	}
+	if got := e.checkedSince(line); !slices.Contains(got, "two") {
+		t.Errorf("checked %q, want two as well", got)
+	}
+	e.quit()
+}
+
 // A module of the workspace that depends on the saved one, but is not trusted.
 func TestLSPWorkspaceTrust(t *testing.T) {
 	module(t, workspaceFiles)
