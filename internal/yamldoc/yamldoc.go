@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"sort"
 	"strconv"
-	"sync"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // Decoder reads the documents of a file.
@@ -109,33 +109,27 @@ func checkKeys(n *yaml.Node) error {
 	return nil
 }
 
-// expression compiles one when it is first needed: only a syntax error needs those here,
-// and every run would pay for them.
-func expression(s string) func() *regexp.Regexp {
-	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(s) })
-}
-
 var (
-	message = expression(`(?s)^yaml: (?:line (\d+): )?(.*)$`)
+	message = lazyregexp.New(`(?s)^yaml: (?:line (\d+): )?(.*)$`)
 	// fromZero has the mistakes that the library's parser finds, whose lines it counts
 	// from 0. It counts those of its scanner from 1.
-	fromZero = expression(`^(did not find expected (<document start>|node content|',' or .*)|found (undefined tag handle|duplicate %(YAML|TAG) directive|incompatible YAML document))$`)
+	fromZero = lazyregexp.New(`^(did not find expected (<document start>|node content|',' or .*)|found (undefined tag handle|duplicate %(YAML|TAG) directive|incompatible YAML document))$`)
 	// around has those for which it names the line where the mapping, list or text
 	// around the mistake starts.
-	around = expression(`^(did not find expected (key|'-' indicator)|found a tab character that violates indentation)$`)
+	around = lazyregexp.New(`^(did not find expected (key|'-' indicator)|found a tab character that violates indentation)$`)
 )
 
 // located returns a syntax error of data with the line of the mistake.
 func located(data []byte, err error) error {
-	m := message().FindStringSubmatch(err.Error())
+	m := message.Get().FindStringSubmatch(err.Error())
 	if m == nil {
 		return err
 	}
 	line, _ := strconv.Atoi(m[1])
 	switch {
-	case line == 0 || around().MatchString(m[2]):
+	case line == 0 || around.Get().MatchString(m[2]):
 		line = firstWith(m[2], bytes.SplitAfter(data, []byte("\n")))
-	case fromZero().MatchString(m[2]):
+	case fromZero.Get().MatchString(m[2]):
 		// What is not closed is missed behind the last line.
 		line = min(line+1, 1+bytes.Count(bytes.TrimRight(data, "\r\n"), []byte("\n")))
 	}
@@ -164,7 +158,7 @@ func syntaxError(data []byte) string {
 		if err := dec.Decode(new(yaml.Node)); errors.Is(err, io.EOF) {
 			return ""
 		} else if err != nil {
-			if m := message().FindStringSubmatch(err.Error()); m != nil {
+			if m := message.Get().FindStringSubmatch(err.Error()); m != nil {
 				return m[2]
 			}
 			return err.Error()
