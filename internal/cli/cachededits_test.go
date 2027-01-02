@@ -382,6 +382,8 @@ func TestCachedEnvironment(t *testing.T) {
 		{name: "file that pkg-config reads", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number",
 			edit: cachetest.Edit{Write: cachetest.Files{"number/some": "-DPOINTER\n"}}},
 		{name: "pkg-config fails for an import", files: cgo("#cgo pkg-config: some"), before: "PKG_CONFIG_PATH=DIR/number", after: "PKG_CONFIG_PATH=DIR/nowhere", args: "./importer"},
+		{name: "CPATH", files: cgo("#include <some.h>"), before: "CPATH=DIR/number", after: "CPATH=DIR/pointers"},
+		{name: "C_INCLUDE_PATH", files: cgo("#include <some.h>"), before: "C_INCLUDE_PATH=DIR/number", after: "C_INCLUDE_PATH=DIR/pointers"},
 		{name: "file that -modfile names", files: cachetest.Files{"other.mod": module["m/go.mod"]},
 			edit:   cachetest.Edit{Write: cachetest.Files{"other.mod": strings.Replace(module["m/go.mod"], "../lib", "../lib2", 1)}},
 			before: "GOFLAGS=-modfile=DIR/other.mod"},
@@ -393,13 +395,15 @@ func TestCachedEnvironment(t *testing.T) {
 			t.Parallel()
 			dir, cache := t.TempDir(), t.TempDir()
 			for _, files := range []cachetest.Files{module, {
-				"m/.golyze.yaml": cachetest.Config(cachetest.Deprecated),
-				"cc":             "#!/bin/sh\nexec " + cc + " -DPOINTER \"$@\"\n",
-				"no-flags":       "#!/bin/sh\n",
-				"pointer":        "#!/bin/sh\ncase $1 in --cflags) echo -DPOINTER ;; esac\n",
-				"from-path":      "#!/bin/sh\ncase $1 in --cflags) cat \"$PKG_CONFIG_PATH/some\" ;; esac\n",
-				"number/some":    "\n",
-				"pointers/some":  "-DPOINTER\n",
+				"m/.golyze.yaml":  cachetest.Config(cachetest.Deprecated),
+				"cc":              "#!/bin/sh\nexec " + cc + " -DPOINTER \"$@\"\n",
+				"no-flags":        "#!/bin/sh\n",
+				"pointer":         "#!/bin/sh\ncase $1 in --cflags) echo -DPOINTER ;; esac\n",
+				"from-path":       "#!/bin/sh\ncase $1 in --cflags) cat \"$PKG_CONFIG_PATH/some\" ;; esac\n",
+				"number/some":     "\n",
+				"pointers/some":   "-DPOINTER\n",
+				"number/some.h":   "\n",
+				"pointers/some.h": "#define POINTER\n",
 			}, tc.files} {
 				if err := files.Write(dir); err != nil {
 					t.Fatal(err)
@@ -407,6 +411,13 @@ func TestCachedEnvironment(t *testing.T) {
 			}
 			for _, name := range []string{"cc", "no-flags", "pointer", "from-path"} {
 				if err := os.Chmod(filepath.Join(dir, name), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// golyze keeps no result of a header that was written just before the run.
+			old := time.Now().Add(-time.Hour)
+			for _, name := range []string{"number/some.h", "pointers/some.h"} {
+				if err := os.Chtimes(filepath.Join(dir, name), old, old); err != nil {
 					t.Fatal(err)
 				}
 			}
