@@ -481,6 +481,9 @@ func (b *builder) compile() (key string, err error) {
 				return "", err
 			}
 		}
+		if err := needsLaterGo("building golyze with the Go rules of "+strings.Join(b.o.RuleDirs, ", "), said); err != nil {
+			return "", err
+		}
 		return "", fmt.Errorf("building golyze with the Go rules of %s failed:\n%s%s", strings.Join(b.o.RuleDirs, ", "), strings.TrimSpace(said), ownCopy(b.golyze, b.files, said))
 	}
 	<-scanned

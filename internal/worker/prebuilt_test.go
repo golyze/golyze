@@ -413,7 +413,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 			t.Errorf("exit code %d, want %q:\n%s", code, want, out)
 		}
 		out, code, _ = run(t, dir, cacheDir(t), user...)
-		if code != 2 || !strings.Contains(out, "golyze needs Go ") || strings.Contains(out, "GOPROXY") {
+		if code != 2 || !strings.Contains(out, " needs Go ") || strings.Contains(out, "GOPROXY") {
 			t.Errorf("exit code %d:\n%s", code, out)
 		}
 	})

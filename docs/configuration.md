@@ -402,6 +402,8 @@ jobs:
           go-version-file: go.mod
       # Install golyze here, as the job that runs `golyze run` does.
       - run: golyze rule demote | tee "$RUNNER_TEMP/demoted.txt"
+        env:
+          GOTOOLCHAIN: auto # for Go rules, which can need a later Go than go.mod
       - name: Open or update the pull request
         env:
           GH_TOKEN: ${{ github.token }}

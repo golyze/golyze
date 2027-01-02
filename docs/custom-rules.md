@@ -178,6 +178,8 @@ func init() {
 
 golyze builds itself once more with your analyzers in it, and again when a rule, a dependency or golyze changes, or one of the settings that the `go` command builds with, such as `GOEXPERIMENT` or `CGO_ENABLED`, in the environment or with `go env -w`. What you save while it builds takes effect with the next run. golyze keeps [the last ten binaries](cli.md#cache). The analyzers then share golyze's type checking and cache with the built-in rules. If the build fails, golyze prints the compiler's output and exits with code 2.
 
+The build needs Go 1.27 or later, or what the `go.mod` of the rules asks for, also when your module has an older `go` line. The `go` command downloads it by itself unless `GOTOOLCHAIN` is `local` or names one version. `actions/setup-go` sets `local`, and so do the `golang` images of Docker: there, set `GOTOOLCHAIN=auto` for the command that runs golyze, as the [workflow for CI](getting-started.md#run-it-in-ci) does.
+
 When the `.golyze.yaml` files of a run see different rule modules, golyze builds itself once for each set of modules and runs these builds together. A rule that does not build stops only the runs that lint a file it applies to.
 
 **The rules can change built-in rules.** golyze and your analyzers share one version of each module, the newest that either requires. So a dependency of the rules, or an update of one, can raise a module that golyze links, such as that of a built-in linter, and change what built-in rules report. To check, compare the versions that golyze has with those of the rules:
