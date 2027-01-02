@@ -739,25 +739,21 @@ func (e *Edits) recordAt(ref Reference, module string, renames map[string]string
 
 // EditsSinceLast returns what changed since the last commit after ref, up to head, that
 // changed a file, or nil without one.
-func (r *Repo) EditsSinceLast(ref Reference, head, file string) *Edits {
+func (r *Repo) EditsSinceLast(ref Reference, head, file string) (*Edits, error) {
 	name, ok := r.Rel(file)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	last := r.ask("log", "-1", "--format=%H", ref.Commit+".."+head, "--", ":(top,literal)"+name)
-	if last == "" {
-		return nil
+	last, err := r.ask("log", "-1", "--format=%H", ref.Commit+".."+head, "--", ":(top,literal)"+name)
+	if err != nil || last == "" {
+		return nil, err
 	}
 	at := Reference{Commit: last, Name: last}
 	diff, err := r.Diff(at)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	edits, err := r.Edits(at, diff, func(_ string, data []byte) []byte { return data })
-	if err != nil {
-		return nil
-	}
-	return edits
+	return r.Edits(at, diff, func(_ string, data []byte) []byte { return data })
 }
 
 // MovedFrom returns the entry that one of a module was before its declaration was

@@ -397,7 +397,12 @@ func (u *moduleUpdate) numbers() error {
 			}
 			if ok, err := u.covers(e); err != nil {
 				return err
-			} else if ok && !committed(e, is) {
+			} else if !ok {
+				continue
+			}
+			if ok, err := committed(e, is); err != nil {
+				return err
+			} else if !ok {
 				u.refused = append(u.refused, is)
 			}
 		}
@@ -555,22 +560,26 @@ func (u *moduleUpdate) resolvable(totals map[string]int) error {
 // committed returns a function that reports whether the commits of the change have
 // recorded a finding that the change wrote, as on a release branch. In a merge that is not
 // committed yet, those of each side count: the merge commit will have them all.
-func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, error) {
+func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) (bool, error), error) {
 	heads, err := u.change.repo.Heads()
 	if err != nil {
 		return nil, err
 	}
-	var sides []func(baseline.Entry, report.Issue) bool
+	var sides []func(baseline.Entry, report.Issue) (bool, error)
 	for _, head := range heads {
 		sides = append(sides, u.committedIn(head))
 	}
-	return func(e baseline.Entry, is report.Issue) bool {
+	return func(e baseline.Entry, is report.Issue) (bool, error) {
 		in := false
 		for _, side := range sides {
 			// All count it, since the same finding can be in several.
-			in = side(e, is) || in
+			ok, err := side(e, is)
+			if err != nil {
+				return false, err
+			}
+			in = in || ok
 		}
-		return in
+		return in, nil
 	}, nil
 }
 
@@ -579,7 +588,7 @@ func (u *moduleUpdate) committed() (func(baseline.Entry, report.Issue) bool, err
 // account for, and the code is as it was in the last of them that changed the record of
 // the rule. When its declaration was renamed or moved since then, that is the entry from
 // before. It takes one from the number for each finding.
-func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) bool {
+func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issue) (bool, error) {
 	type numbers struct {
 		before, record, old, taken baseline.Counts
 		raised                     map[string]bool // the rules with a higher number
@@ -593,19 +602,22 @@ func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issu
 		}
 		return n
 	})
-	since := map[string]*changed.Edits{} // by rule, nil when git cannot tell
-	return func(e baseline.Entry, is report.Issue) bool {
+	since := map[string]*changed.Edits{} // by rule, nil without such a commit
+	return func(e baseline.Entry, is report.Issue) (bool, error) {
 		n := all()
 		if !n.raised[e.Rule] {
-			return false
+			return false, nil
 		}
 		edits, ok := since[e.Rule]
 		if !ok {
-			edits = u.change.repo.EditsSinceLast(u.change.reference, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml"))
+			var err error
+			if edits, err = u.change.repo.EditsSinceLast(u.change.reference, head, filepath.Join(baseline.Path(u.dir), filepath.FromSlash(e.Rule)+".yaml")); err != nil {
+				return false, err
+			}
 			since[e.Rule] = edits
 		}
 		if edits == nil || edits.Wrote(is) {
-			return false
+			return false, nil
 		}
 		in := e
 		if was, ok := edits.MovedFrom(u.dir, e); ok && n.record[e] <= n.before[e] {
@@ -615,10 +627,10 @@ func (u *moduleUpdate) committedIn(head string) func(baseline.Entry, report.Issu
 		// beside them, as of a rule that the change turned on. Without them, the higher
 		// number would be taken for that of the refused one.
 		if n.record[in]-max(n.before[in], n.old[e])-n.taken[in] <= 0 {
-			return false
+			return false, nil
 		}
 		n.taken[in]++
-		return true
+		return true, nil
 	}
 }
 
@@ -1230,7 +1242,13 @@ func openForBase(dir, rev string) (*changed.Repo, changed.Reference, error) {
 		return nil, changed.Reference{}, err
 	}
 	// The branch that a commit is picked for has numbers of its own.
-	if rev == "" && repo.CherryPicking() {
+	picking := false
+	if rev == "" {
+		if picking, err = repo.CherryPicking(); err != nil {
+			return nil, changed.Reference{}, err
+		}
+	}
+	if picking {
 		rev = "HEAD"
 	}
 	ref, err := repo.Reference(rev)
