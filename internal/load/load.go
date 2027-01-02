@@ -62,7 +62,9 @@ type Package struct {
 	Refusals []Refusal
 	// errorAt is where go puts Errors[0] of a package without Sources.
 	errorAt token.Position
-	passes  passed
+	// undownloaded is the module of a package without Sources that go could not download.
+	undownloaded string
+	passes       passed
 	// StrayTest is set when Errors[0] is about a test file that a run without the
 	// tests does not read.
 	StrayTest *StrayTest
@@ -272,7 +274,7 @@ func Reload(b []byte, o Options) (*Graph, error) {
 		return nil, fmt.Errorf("listing made with tests=%v", l.Tests)
 	}
 	g := build(l.Packages, l.Tests, o.Edited)
-	g.placeErrors(o)
+	g.placeErrors(o, l.GoEnv)
 	g.GoEnv = l.GoEnv
 	return g, g.startCgo(o, nil)
 }
@@ -457,7 +459,7 @@ func Load(o Options) (*Graph, error) {
 	dropEndless(all, ModCacheOf(env))
 	refuseDenied(all, o, env)
 	g := build(all, o.Tests, o.Edited)
-	g.placeErrors(o)
+	g.placeErrors(o, env)
 	g.Unmatched = unmatched(listing.Stderr)
 	g.GoEnv = env
 	g.ListCPU = listing.CPU

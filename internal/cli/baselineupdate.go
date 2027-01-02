@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -738,6 +739,7 @@ func (c *comparison) undecided(module string, above baseline.Counts) []baseline.
 func (u *recordUpdate) allowed(rel func(string) string) error {
 	n := 0
 	var dirs []string // of the packages that were not compared
+	lacked := ""      // a module that one of them needs
 	for _, m := range u.modules {
 		above := m.record.Above(m.want)
 		if u.noBase != nil {
@@ -746,7 +748,9 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 		}
 		for _, e := range u.change.undecided(m.dir, above) {
 			n += above[e]
-			dirs = append(dirs, escape.Text(rel(filepath.Join(m.dir, filepath.FromSlash(e.Dir)))))
+			dir := filepath.Join(m.dir, filepath.FromSlash(e.Dir))
+			dirs = append(dirs, escape.Text(rel(dir)))
+			lacked = cmp.Or(lacked, u.change.lackedBefore(dir))
 		}
 	}
 	if n == 0 {
@@ -757,6 +761,9 @@ func (u *recordUpdate) allowed(rel func(string) string) error {
 		are = "is"
 	}
 	why := u.noBase
+	if why == nil && lacked != "" {
+		why = fmt.Errorf("go could not download %s, which the code at %s needs; run %s, and this command again", escape.Text(lacked), u.change.reference.Name, downloadOf(lacked))
+	}
 	if why == nil {
 		slices.Sort(dirs)
 		dirs = slices.Compact(dirs)

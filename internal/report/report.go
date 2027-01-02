@@ -38,6 +38,10 @@ type Issue struct {
 	// CgoFailed: the package was not analyzed because cgo failed on it or on one
 	// that it needs. No comparison with older code may leave the issue out.
 	CgoFailed bool
+	// Undownloaded is set on a type error at an import for which go needs a module that it
+	// could not download: that module, as path@version. No comparison with older code may
+	// leave the issue out either.
+	Undownloaded string `json:",omitempty"`
 	// WholeFile: the finding is about a comment of another tool that covers its
 	// whole file, so it covers other code in another one.
 	WholeFile bool

@@ -43,12 +43,14 @@ func (l issueList) GobEncode() ([]byte, error) {
 		for _, n := range issueNumbers(&l[i]) {
 			issues = binary.AppendVarint(issues, int64(*n))
 		}
-		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2|boolInt(l[i].Related)<<3|boolInt(l[i].Undefined != "")<<4|boolInt(l[i].Suppressed)<<5)
-		// Only type errors have it, so that the others need not say they do not.
-		if s := l[i].Undefined; s != "" {
-			issues = binary.AppendVarint(issues, int64(len(texts)))
-			issues = binary.AppendVarint(issues, int64(len(s)))
-			texts = append(texts, s...)
+		issues = binary.AppendVarint(issues, boolInt(l[i].Place.ExternalTest)|boolInt(l[i].CgoFailed)<<1|boolInt(l[i].WholeFile)<<2|boolInt(l[i].Related)<<3|boolInt(l[i].Undefined != "")<<4|boolInt(l[i].Suppressed)<<5|boolInt(l[i].Undownloaded != "")<<6)
+		// Only type errors have them, so that the others need not say they do not.
+		for _, s := range []string{l[i].Undefined, l[i].Undownloaded} {
+			if s != "" {
+				issues = binary.AppendVarint(issues, int64(len(texts)))
+				issues = binary.AppendVarint(issues, int64(len(s)))
+				texts = append(texts, s...)
+			}
 		}
 	}
 	out := binary.AppendVarint(nil, int64(len(l)))
@@ -100,7 +102,7 @@ func (l *issueList) GobDecode(data []byte) error {
 		}
 		flags := next()
 		out[i].Place.ExternalTest, out[i].CgoFailed, out[i].WholeFile, out[i].Related, out[i].Suppressed = flags&1 != 0, flags&2 != 0, flags&4 != 0, flags&8 != 0, flags&32 != 0
-		if flags&16 != 0 && !text(&out[i].Undefined) {
+		if flags&16 != 0 && !text(&out[i].Undefined) || flags&64 != 0 && !text(&out[i].Undownloaded) {
 			return errIssueList
 		}
 	}

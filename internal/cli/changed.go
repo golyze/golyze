@@ -101,6 +101,9 @@ type comparison struct {
 	unrecorded              []*unrecordedLine
 	suppressions            []changed.Suppression
 	notChecked, notCompared []string
+	// lacking says for which of notCompared, and of the packages that the targets leave
+	// out, go could not download a module.
+	lacking []lackingBefore
 	// ignored are the hand-written files that git ignores, whose findings are in
 	// neither added nor existing.
 	ignored []ignoredFile
@@ -167,13 +170,9 @@ func (c *comparison) result() *engine.Result {
 
 const excludedReason = "excluded by its build constraints"
 
-func (c *comparison) notComparedReason() string {
-	return "does not type-check at " + c.reference.Name
-}
-
 // writeUnchanged says that the run could not have found anything new, as after
-// a push to the default branch, whose merge base is the commit itself. A failure
-// of cgo is new also then.
+// a push to the default branch, whose merge base is the commit itself. What
+// aboutTheMachine reports is new also then.
 func (c *comparison) writeUnchanged(w io.Writer) {
 	if c.unchanged && len(c.added) == 0 {
 		file := "file"
@@ -208,8 +207,8 @@ func (c *comparison) writeText(w io.Writer, rel func(string) string) {
 	for _, f := range c.notChecked {
 		fmt.Fprintf(w, "not checked: %s (%s)\n", name(f), excludedReason)
 	}
-	for _, d := range c.notCompared {
-		fmt.Fprintf(w, "not compared: %s (%s)\n", name(d), c.notComparedReason())
+	for _, line := range c.notComparedLines(name) {
+		fmt.Fprintf(w, "not compared: %s\n", line)
 	}
 	writeIgnoredFiles(w, c.ignored, rel)
 	for _, r := range c.recorded {
@@ -262,7 +261,7 @@ func (c *comparison) changes(rel func(string) string) *report.Changes {
 		out.NotChecked = append(out.NotChecked, report.NotChecked{Filename: f, Reason: excludedReason})
 	}
 	for _, d := range c.notCompared {
-		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: c.notComparedReason()})
+		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: d, Reason: c.notComparedReason(d)})
 	}
 	for _, f := range c.ignored {
 		out.NotCompared = append(out.NotCompared, report.NotCompared{Dir: filepath.Dir(f.Path), Filename: f.Path, Reason: f.reason(rel)})
