@@ -123,7 +123,7 @@ func setupBaseline(fs *flag.FlagSet) runFunc {
 		o.Rules = slices.Sorted(maps.Keys(recorded))
 		res, _, err := lintWhole(o, whole, targets.Patterns())
 		if err != nil {
-			return fail(err)
+			return fail(inBuildOfTargets(err, o, []string{"baseline"}, inv.flags, inv.args))
 		}
 		writeMisnamed(inv.stderr, lookup, packageDirs(res), relativeTo(dir))
 		absent := changed.NewLeftOutFiles()

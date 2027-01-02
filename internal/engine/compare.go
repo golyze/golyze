@@ -2,6 +2,7 @@ package engine
 
 import (
 	"go/token"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -43,6 +44,32 @@ func ResolveTargets(o Options) (*Targets, error) {
 // Patterns are the package patterns to load for the targets; none when there
 // are no arguments, or only files that are never linted.
 func (t *Targets) Patterns() []string { return t.t.patterns }
+
+// BuildTags returns the build tags that all configurations of the targets set. It returns
+// false when they differ, and when no Go file is in the targets.
+func (t *Targets) BuildTags() ([]string, bool) {
+	o, lookup := load.Options{Dir: t.o.Dir, Patterns: t.Patterns()}, t.o.lookup()
+	if len(o.Patterns) == 0 {
+		return nil, false
+	}
+	var mu sync.Mutex
+	var tags []string
+	found, same := false, true
+	patternDirs(o, moduleAbove(o.Dir), func(dir string, entries []fs.DirEntry) {
+		if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool { return !e.IsDir() && strings.HasSuffix(e.Name(), ".go") }) {
+			return
+		}
+		c, err := lookup.In(dir)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil || found && !SameTags(c.BuildTags(), tags) {
+			same = false
+			return
+		}
+		found, tags = true, c.BuildTags()
+	})
+	return tags, found && same
+}
 
 // Unlinted says why each named file is not linted, when no package is.
 func (t *Targets) Unlinted() []report.Unlinted { return t.t.nothing() }

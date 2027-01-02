@@ -183,6 +183,41 @@ func buildOfThisRun(dir string) escape.Command {
 	return setHere(dir, "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOFLAGS", "GOWORK")
 }
 
+// inBuildOfTargets returns the error for a command that lints all of a module, whatever its
+// targets are, where configurations in it set different build tags. Fewer targets do not
+// help there, so it has the command with the tags of the targets for all files. It is err
+// where no such command works, and for any other error.
+func inBuildOfTargets(err error, o engine.Options, command, flags, targets []string) error {
+	what := ""
+	if wrong, ok := errors.AsType[*engine.ConfigError](err); ok {
+		if differ, ok := errors.AsType[*engine.DifferentBuildsError](wrong.Err); ok {
+			what = differ.Differ
+		}
+	} else if _, ok := errors.AsType[*engine.UsageError](err); ok {
+		what = err.Error() + " with the build tags of the rest of the module"
+	}
+	if what == "" || len(targets) == 0 || load.GoFlagsSetTags() {
+		return err
+	}
+	o.Patterns = targets
+	resolved, failed := engine.ResolveTargets(o)
+	if failed != nil {
+		return err
+	}
+	tags, ok := resolved.BuildTags()
+	if !ok || slices.ContainsFunc(resolved.Patterns(), func(p string) bool {
+		return len(load.Listed(load.Options{Dir: o.Dir, Patterns: []string{p}, Tags: tags, Tests: true})) == 0
+	}) {
+		return err
+	}
+	name := escape.NewCommand("golyze").Words(command...)
+	again := setHere(o.Dir, "GOOS", "GOARCH", "CGO_ENABLED", "GOEXPERIMENT", "GOWORK").Set("GOFLAGS", load.GoFlagsWithTags(tags)).With(name).Words(flags...).Paths(targets...)
+	if command[0] == "run" {
+		name = name.Words("--new")
+	}
+	return &engine.ConfigError{Err: fmt.Errorf("%s, and %s lints all of the module to compare: run %s, or give both the same tags", what, name.Raw(), again.Raw())}
+}
+
 // matchesNoneHere reports whether err only says that there is no package in dir and
 // below, as of golyze run ./...
 func matchesNoneHere(err error, dir string) bool {

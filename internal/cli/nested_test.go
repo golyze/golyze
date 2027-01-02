@@ -41,6 +41,43 @@ func TestEachFileHasItsNearestConfiguration(t *testing.T) {
 	}
 }
 
+// A command that compares lints all of the module, so that fewer targets do not help when
+// its directories have different build tags.
+func TestComparingWithBuildTagsOfADirectory(t *testing.T) {
+	changedRepo(t)
+	const config = "rules:\n  govet/unusedresult: error\n"
+	t.Setenv("GOFLAGS", "")
+	put(t, map[string]string{
+		".golyze.yaml": config, "a/a.go": "package a\n",
+		"e2e/.golyze.yaml": config + "builds:\n  default: { tags: [e2e] }\n", "e2e/e.go": "//go:build e2e\n\npackage e2e\n",
+	})
+	commitAll(t)
+	put(t, map[string]string{"a/new.go": "package a" + badF, "e2e/new.go": "//go:build e2e\n\npackage e2e" + badF})
+	for command, want := range map[string]string{
+		"run --new=HEAD --format=text ./e2e": "e2e/new.go:",
+		"run --new ./e2e/...":                "e2e/new.go:",
+		"run --new ./e2e/new.go":             "e2e/new.go:",
+		"run --new ./a":                      "a/new.go:",
+		"baseline ./e2e":                     "no recorded violations",
+		"baseline update --base=HEAD ./e2e":  "e2e/new.go:",
+	} {
+		code, stdout, stderr := run(strings.Fields(command)...)
+		_, rest, ok := strings.Cut(stderr, "lints all of the module to compare: run ")
+		advised, _, _ := strings.Cut(rest, ", or give both the same tags")
+		if code != 2 || !ok || !strings.HasSuffix(advised, " golyze "+command) {
+			t.Errorf("golyze %s: exit %d, %s%s", command, code, stdout, stderr)
+		} else if out := follow(t, advised); !strings.Contains(out, want) {
+			t.Errorf("%s: %s", advised, out)
+		}
+	}
+	// No tags are right for all of these.
+	for _, targets := range []string{"./...", "./e2e ./a", "./nosuch"} {
+		if code, _, stderr := run(append([]string{"run", "--new"}, strings.Fields(targets)...)...); code != 2 || strings.Contains(stderr, "GOFLAGS") {
+			t.Errorf("golyze run --new %s: exit %d, %s", targets, code, stderr)
+		}
+	}
+}
+
 // Both sides of a comparison have the configurations of the working tree, so
 // that a rule turned on, or a nested file added, makes nothing old new.
 func TestRunChangedUsesTheCurrentNestedConfigurations(t *testing.T) {
