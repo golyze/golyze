@@ -83,6 +83,7 @@ A finding is not new when the code before the change had:
 | The receiver of a method became a pointer, or no longer is one | Nothing new: it is the same declaration |
 | Code was moved here from another module | All of its findings, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](cli-baseline-update.md) in this module: it knows the moved code, and records what it had |
 | A function that was already too complex got worse | Nothing new, since numbers in messages are ignored |
+| An old finding got a [`//golyze:ignore`](configuration.md#suppressions) comment | Nothing of it, but another finding like it that the change added is new, in the same function too |
 | Other findings are now under an old `//nolint` | The comment is not new |
 | An old comment of golangci-lint or staticcheck, such as `//nolint`, was edited | The comment is not new when it names no linter or check that it did not cover before, and the code at it is the same. A new reason alone does not make it new |
 | A `//nolint` on a line of its own moved to another file | It goes with the line below it, also over empty lines. When only the end of a block or of the file follows, it is new there unless its declaration moved with it |

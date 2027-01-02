@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"io/fs"
 	"maps"
 	"os"
@@ -34,6 +35,8 @@ type stamps struct {
 	ways map[string]stamp
 	// doubt says why a change could go unseen.
 	doubt string
+	// wait is how long ago the last change has to be for the clock to tell a new one.
+	wait time.Duration
 }
 
 func newStamps() *stamps {
@@ -105,12 +108,22 @@ func (s *stamps) settled(path string, st stamp) {
 	}
 	if !time.Unix(0, st.change).Before(s.since.Add(-tick)) {
 		s.unsure(path + " changed right before the build")
+		s.wait = max(s.wait, tick)
 	}
 }
 
 func (s *stamps) unsure(why string) {
 	if s.doubt == "" {
 		s.doubt = why
+	}
+}
+
+// addGoFiles stamps the Go files in dir, also those that a constraint leaves out now.
+func (s *stamps) addGoFiles(dir string) {
+	s.add(dir)
+	files, _ := fs.Glob(os.DirFS(dir), "*.go")
+	for _, name := range files {
+		s.add(filepath.Join(dir, name))
 	}
 }
 
@@ -159,9 +172,11 @@ func (s *stamps) addPackage(dir, modDir string, embeds []string) {
 // touched says what may have changed since before was taken, and is empty when nothing
 // has.
 func (s *stamps) touched(before *stamps) string {
-	if before.doubt != "" {
-		return before.doubt
-	}
+	return cmp.Or(before.doubt, s.changed(before), s.doubt)
+}
+
+// changed is touched without the doubts.
+func (s *stamps) changed(before *stamps) string {
 	for _, m := range [][2]map[string]stamp{{before.of, s.of}, {before.ways, s.ways}} {
 		all := maps.Clone(m[0])
 		maps.Copy(all, m[1])
@@ -171,5 +186,5 @@ func (s *stamps) touched(before *stamps) string {
 			}
 		}
 	}
-	return s.doubt
+	return ""
 }

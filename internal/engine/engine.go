@@ -200,6 +200,9 @@ type Kept struct {
 	// Configs are the .golyze.yaml files that apply to a file that the run linted or
 	// to the go.mod of its module.
 	Configs []string
+	// Suppressed are the findings that a //golyze:ignore comment covers, of a run with
+	// Compare.
+	Suppressed issueList
 	// Suppressions are the //golyze:ignore comments, of a run with Compare.
 	Suppressions []Suppression
 	// Unshown are the findings at shadow, of a run with Compare, that golyze

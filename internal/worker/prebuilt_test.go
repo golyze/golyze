@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +28,10 @@ import (
 // not updated yet.
 const oldGo = "go1.27.0"
 
+// forked is a module of golyze that few of golyze's packages import, since a build
+// with another one compiles them again.
+const forked = "github.com/ldez/exptostd"
+
 // ruleModuleCase is a module of Go rules that can come out differently when golyze is
 // built from the packages of a release.
 type ruleModuleCase struct {
@@ -37,6 +42,7 @@ type ruleModuleCase struct {
 	files   map[string]string
 	gomod   string // added to go.mod
 	want    string // in the output of both builds
+	cgo     bool   // golyze is compiled with cgo
 	fails   bool   // the rules do not build
 }
 
@@ -54,14 +60,14 @@ func prebuiltCases(goroot, fork string) []ruleModuleCase {
 			want: "loaded sort",
 		},
 		{
-			name: "cgo with a stub", imports: `"example.com/m/rules/c"`, expr: "c.Which",
+			name: "cgo with a stub", cgo: true, imports: `"example.com/m/rules/c"`, expr: "c.Which",
 			files: map[string]string{
 				"c/cgo.go":  "package c\n\n// #define N 1\nimport \"C\"\n\nvar Which = map[bool]string{true: \"with cgo\"}[C.N == 1]\n",
 				"c/stub.go": "//go:build !cgo\n\npackage c\n\nvar Which = \"without cgo\"\n",
 			},
 		},
 		{
-			name: "build tag cgo", imports: `"example.com/m/rules/c"`, expr: "c.Which",
+			name: "build tag cgo", cgo: true, imports: `"example.com/m/rules/c"`, expr: "c.Which",
 			files: map[string]string{
 				"c/on.go":  "//go:build cgo\n\npackage c\n\nconst Which = \"tag on\"\n",
 				"c/off.go": "//go:build !cgo\n\npackage c\n\nconst Which = \"tag off\"\n",
@@ -81,9 +87,8 @@ func prebuiltCases(goroot, fork string) []ruleModuleCase {
 			}, want: "added (local/a)",
 		},
 		{
-			name: "replaced module of golyze", imports: `"go/ast"; "golang.org/x/tools/go/ast/astutil"`,
-			expr:  `map[bool]string{true: "the fork", false: "the original"}[astutil.UsesImport(&ast.File{Name: ast.NewIdent("p")}, "patched")]`,
-			gomod: "\nreplace golang.org/x/tools => " + quote(fork) + "\n", want: "the fork (local/a)",
+			name: "replaced module of golyze", imports: quote(forked), expr: "exptostd.NewAnalyzer().Doc",
+			gomod: "\nrequire " + forked + " v0.0.0\n\nreplace " + forked + " => " + quote(fork) + "\n", want: "the fork (local/a)",
 		},
 		{
 			name: "import cycle", imports: `"example.com/m/rules/b"`, expr: "b.S",
@@ -158,20 +163,20 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 	if err := os.Link(filepath.Join(dist, filepath.Base(archive)), archive); err != nil {
 		t.Fatal(err)
 	}
-	fork := filepath.Join(t.TempDir(), "tools")
-	if err := os.CopyFS(fork, os.DirFS(strings.TrimSpace(command(t, src, nil, "go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/tools")))); err != nil {
+	fork := filepath.Join(t.TempDir(), "fork")
+	if err := os.CopyFS(fork, os.DirFS(strings.TrimSpace(command(t, src, nil, "go", "list", "-m", "-f", "{{.Dir}}", forked)))); err != nil {
 		t.Fatal(err)
 	}
-	patched := filepath.Join(fork, "go", "ast", "astutil", "imports.go")
+	patched := filepath.Join(fork, "exptostd.go")
 	source, err := os.ReadFile(patched)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := regexp.MustCompile(`(?m)^func UsesImport\(.*\{$`)
-	if !first.Match(source) {
-		t.Fatal("astutil.UsesImport is not where the test patches it")
+	doc := regexp.MustCompile(`(?m)^(\s*Doc:\s*)".*",$`)
+	if len(doc.FindAll(source, -1)) != 1 {
+		t.Fatal("the documentation of the analyzer is not where the test patches it")
 	}
-	if err := os.WriteFile(patched, first.ReplaceAll(source, []byte("$0\n\tif path == \"patched\" {\n\t\treturn true\n\t}\n")), 0o644); err != nil {
+	if err := os.WriteFile(patched, doc.ReplaceAll(source, []byte(`${1}"the fork",`)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -219,9 +224,15 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 	}
 	const inFull = "golyze: compiled all of golyze "
 
+	// The second case with cgo finds what the first has compiled.
+	var cgo sync.Mutex
 	for _, c := range prebuiltCases(goroot, fork) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			if c.cgo {
+				cgo.Lock()
+				defer cgo.Unlock()
+			}
 			dir := c.write(t, tools, string(sum))
 			full, fullCode, _ := run(t, dir, cacheDir(t), buildEnv+"=full")
 			wantCode := 1
@@ -241,7 +252,7 @@ func testPrebuilt(t *testing.T, src, dist, bin, version string, env []string) {
 			if len(info.Compiled) == 0 {
 				t.Errorf("golyze was compiled as a whole")
 			}
-			if c.gomod != "" || strings.Contains(c.name, "cgo") {
+			if c.gomod != "" || c.cgo {
 				return // more than the rules is compiled
 			}
 			for _, path := range info.Compiled {

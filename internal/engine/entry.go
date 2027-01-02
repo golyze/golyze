@@ -14,12 +14,13 @@ import (
 
 // entryRest is what few packages have in their entry.
 type entryRest struct {
-	Shown    []shownDeclaration
-	Uses     []ruleUse
-	Foreign  []foreignComment
-	Unshown  []Unshown
-	TestMain token.Position
-	Headers  []load.Header
+	Shown      []shownDeclaration
+	Suppressed issueList
+	Uses       []ruleUse
+	Foreign    []foreignComment
+	Unshown    []Unshown
+	TestMain   token.Position
+	Headers    []load.Header
 }
 
 // encode writes the entry without gob, except for its entryRest. An edited run
@@ -33,7 +34,7 @@ func (e *pkgEntry) encode() ([]byte, error) {
 		return nil, err
 	}
 	var rest bytes.Buffer
-	if r := (entryRest{e.Shown, o.Uses, o.Foreign, o.Unshown, o.TestMain, e.Headers}); !reflect.ValueOf(r).IsZero() {
+	if r := (entryRest{e.Shown, o.Suppressed, o.Uses, o.Foreign, o.Unshown, o.TestMain, e.Headers}); !reflect.ValueOf(r).IsZero() {
 		if err := gob.NewEncoder(&rest).Encode(r); err != nil {
 			return nil, err
 		}
@@ -131,6 +132,6 @@ func (e *pkgEntry) decode(b []byte) error {
 	if err := gob.NewDecoder(bytes.NewReader(rest)).Decode(&r); err != nil {
 		return err
 	}
-	e.Shown, o.Uses, o.Foreign, o.Unshown, o.TestMain, e.Headers = r.Shown, r.Uses, r.Foreign, r.Unshown, r.TestMain, r.Headers
+	e.Shown, o.Suppressed, o.Uses, o.Foreign, o.Unshown, o.TestMain, e.Headers = r.Shown, r.Suppressed, r.Uses, r.Foreign, r.Unshown, r.TestMain, r.Headers
 	return nil
 }

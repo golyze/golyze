@@ -37,6 +37,135 @@ func TestBaselineUpdateKeepsWhatTheBranchCommitted(t *testing.T) {
 	}
 }
 
+// A number that the branch raised for an old finding is not one for a new finding beside
+// it, which the same update refused. Once committed, the record alone does not tell.
+func TestBaselineUpdateRefusesAgainAfterTheCommit(t *testing.T) {
+	const one, two, off = "govet/unusedresult 1\n", "govet/unusedresult 2\n", "rules:\n  govet/unusedresult: off\n"
+	code := func(name string, args ...string) string { return relHead + "\nvar x = 1\n" + remove(name, args...) }
+	for name, tc := range map[string]struct {
+		before, now      map[string]string // the files at the reference and after the change
+		recorded         bool              // at the reference
+		printed, at, has string
+	}{
+		"a rule that was turned on": {
+			map[string]string{".golyze.yaml": off, "lib/a.go": code("F", "a")},
+			map[string]string{".golyze.yaml": dropped, "lib/a.go": code("F", "a", "b")},
+			false, "1 more\n", "lib/a.go:9", "lib:F@a.go:",
+		},
+		"a renamed function": {
+			map[string]string{"lib/a.go": code("F", "a")},
+			map[string]string{"lib/a.go": code("G", "a", "b")},
+			true, "1 moved\n", "lib/a.go:9", "lib:G@a.go:",
+		},
+		"a renamed file": {
+			map[string]string{"lib/a.go": code("F", "a")},
+			map[string]string{"lib/b.go": code("F", "a", "b")},
+			true, "1 moved\n", "lib/b.go:9", "lib:F@b.go:",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			changedRepo(t)
+			removed(t, "lib/lib.go")
+			put(t, map[string]string{"app/app.go": "package app\n"})
+			put(t, tc.before)
+			commitAll(t)
+			git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+			if tc.recorded {
+				succeed(t, "baseline", "update")
+				commitAll(t)
+				git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+			}
+			removed(t, "lib/a.go")
+			put(t, tc.now)
+			refused := tc.at + " govet/unusedresult\n" + refusedSince("origin/main")
+			wantUpdated(t, 1, refused+lowered+tc.printed+refusedFindings(1), tc.has+one)
+			commitAll(t)
+			for range 2 { // the first one commits nothing that the second one could take for its own
+				wantUpdated(t, 1, refused+comparedWith(t, "origin/main")+refusedFindings(1), tc.has+one)
+			}
+			// What the branch records on purpose stays.
+			wantUpdated(t, 0, lowered+"1 more\n"+matches, tc.has+two, "--base=HEAD")
+			commitAll(t)
+			wantUpdated(t, 0, matches, tc.has+two)
+		})
+	}
+}
+
+// The same without a commit in between: the function got another name after the branch had
+// recorded its old finding.
+func TestBaselineUpdateRefusesTheNewNameOfAFunction(t *testing.T) {
+	const code, rule = "package lib\n\nfunc Good(x_a int) int {\n\treturn x_a\n}\n", "staticcheck/ST1003"
+	changedRepo(t)
+	put(t, map[string]string{".golyze.yaml": "rules:\n  " + rule + ": error\n", "app/app.go": "package app\n", "lib/lib.go": code})
+	commitAll(t)
+	git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+	succeed(t, "baseline", "update")
+	commitAll(t)
+	put(t, map[string]string{"lib/lib.go": strings.Replace(code, "Good", "Bad_name", 1)})
+	exit, stdout, stderr := run("baseline", "update")
+	if exit != 1 || !strings.HasPrefix(stdout, "lib/lib.go:3:6: ") || !strings.HasSuffix(stdout, refusedFindings(1)) {
+		t.Errorf("exit %d, stdout %q, stderr %q", exit, stdout, stderr)
+	}
+	if got, want := written(loadRecord(t).Violations), "lib:Bad_name@lib.go:"+rule+" 1\n"; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
+}
+
+// While a merge is in progress, what either side committed is committed.
+func TestBaselineUpdateKeepsWhatAMergedBranchCommitted(t *testing.T) {
+	const (
+		old     = "lib:Old@lib.go:govet/unusedresult 1\n"
+		release = "lib:Release@release.go:govet/unusedresult 1\n"
+		topic   = "lib:Topic@topic.go:govet/unusedresult 1\n"
+		still   = "lib:Still@still.go:govet/unusedresult 1\n"
+	)
+	file := func(name, fn string, args ...string) map[string]string {
+		return map[string]string{"lib/" + name + ".go": relHead + remove(fn, args...)}
+	}
+	recorded := func(files map[string]string) {
+		t.Helper()
+		put(t, files)
+		commitAll(t)
+		succeed(t, "baseline", "update", "--base=HEAD")
+		commitAll(t)
+	}
+	releaseRepo(t)
+	git(t, "branch", "-f", "release")
+	git(t, "switch", "-q", "-c", "topic")
+	recorded(file("topic", "Topic", "x"))
+	git(t, "switch", "-q", "release")
+	put(t, map[string]string{"app/more.go": "package app\n"})
+	commitAll(t)
+
+	git(t, "merge", "-q", "--no-ff", "--no-commit", "topic")
+	wantUpdated(t, 0, matches, old+release+topic)
+	wantUpdated(t, 0, matches, old+release+topic, "--base=HEAD")
+	// Both sides have the finding of the release branch, which makes no room for a second one.
+	put(t, file("release", "Release", "x", "y"))
+	refused := "lib/release.go:6 govet/unusedresult\n" + refusedSince("origin/main") + "lib/release.go:7 govet/unusedresult\n" + refusedSince("origin/main")
+	wantUpdated(t, 1, refused+lowered+"1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(2), old+topic)
+	put(t, file("release", "Release", "x"))
+	// What the merge itself edits is in no commit, and its entry was in one.
+	put(t, file("topic", "Topic", "z"))
+	wantUpdated(t, 1, "lib/topic.go:6 govet/unusedresult\n"+refusedSince("origin/main")+lowered+"1 more, 1 fewer\n"+comparedWith(t, "origin/main")+refusedFindings(1), old+release)
+	git(t, "checkout", "-q", ".")
+	git(t, "merge", "--abort")
+
+	recorded(file("still", "Still", "x"))
+	if err := gitFails("merge", "-q", "topic"); err == nil {
+		t.Fatal("no conflict")
+	}
+	code, stdout, stderr := run("baseline", "update")
+	if code != 0 || !strings.HasPrefix(stdout, lowered+"3 more\nresolved the conflict in the record: ") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if got, want := written(loadRecord(t).Violations), old+release+still+topic; got != want {
+		t.Errorf("record\n%swant\n%s", got, want)
+	}
+	commitAll(t)
+	wantUpdated(t, 0, matches, old+release+still+topic)
+}
+
 // git log prints what it found out about a signature before the commit that it was asked for.
 func TestBaselineUpdateWithSignedCommits(t *testing.T) {
 	releaseRepo(t)

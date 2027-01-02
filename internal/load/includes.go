@@ -156,6 +156,22 @@ func spelledOtherwise(content string) bool {
 	return false
 }
 
+// CompilerEnv returns the entries of env, or of the current environment when it is nil,
+// with which the C compiler finds other headers or takes more flags. Those of the go
+// command are in Graph.GoEnv.
+func CompilerEnv(env []string) []string {
+	var out []string
+	for _, kv := range envOrCurrent(env) {
+		name, value, _ := strings.Cut(kv, "=")
+		// The last two are of Nix's wrapper of the compiler and of clang.
+		if value != "" && (name == "CPATH" || name == "C_INCLUDE_PATH" || strings.HasPrefix(name, "NIX_CFLAGS_COMPILE") || name == "CCC_OVERRIDE_OPTIONS") {
+			out = append(out, kv)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // addsNoInclude reports whether the compiler searches the package directory and
 // its own directories alone. It knows the flags that add none, not those that do.
 func addsNoInclude(g *Graph, o Options, p *Package, flags []string) bool {
@@ -164,13 +180,8 @@ func addsNoInclude(g *Graph, o Options, p *Package, flags []string) bool {
 	default:
 		return false // another command can pass more flags on
 	}
-	env := envOrCurrent(o.Env)
-	for _, v := range env {
-		name, value, _ := strings.Cut(v, "=")
-		// The last two are of Nix's wrapper of the compiler and of clang.
-		if value != "" && (name == "CPATH" || name == "C_INCLUDE_PATH" || strings.HasPrefix(name, "NIX_CFLAGS_COMPILE") || name == "CCC_OVERRIDE_OPTIONS") {
-			return false
-		}
+	if len(CompilerEnv(o.Env)) > 0 {
+		return false
 	}
 	dir, err := os.Stat(p.Dir)
 	if err != nil {

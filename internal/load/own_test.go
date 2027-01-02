@@ -2,11 +2,13 @@ package load
 
 import (
 	"fmt"
+	gobuild "go/build"
 	"io"
 	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -30,6 +32,7 @@ var listEnvs = []string{"linux/amd64/0", "linux/amd64/1", "darwin/arm64/1", "win
 //	tags: a,b
 //	patterns: ./... ./x
 //	gowork: on
+//	nosum: <what the line of go.sum starts with>
 //
 // Files under modcache/<path>@<version>/ become that module in a fresh
 // module cache, with its hashes added to go.sum.
@@ -82,7 +85,8 @@ func TestOwnListerFixtures(t *testing.T) {
 						t.Errorf("%s: listings differ:\nmissing %v\nextra %v\n%s\norder %v", e, d.Missing, d.Extra, strings.Join(d.Fields, "\n"), d.Order)
 					}
 					o := fixtureOptions(work, modcache, dir, e, hdr)
-					sameWithKnown(t, o, fixtureEnvMap(work, modcache, dir, e, hdr), &Graph{listed: listWith(t, o, fixtureEnvMap(work, modcache, dir, e, hdr))}, nil)
+					env := fixtureEnvMap(work, modcache, dir, e, hdr)
+					sameWithKnown(t, o, env, &Graph{GoEnv: env, listed: listWith(t, o, env)}, nil)
 				case strings.HasPrefix(want, "fallback:"):
 					reason := strings.TrimSpace(strings.TrimPrefix(want, "fallback:"))
 					if !strings.Contains(d.Fallback, reason) {
@@ -231,6 +235,12 @@ func writeFixture(work, modcache string, ar *txtar.Archive) error {
 		}
 		sums = append(sums, fmt.Sprintf("%s %s %s\n%s %s/go.mod %s\n", path, v, h, path, v, mh))
 	}
+	if without := header(string(ar.Comment))["nosum"]; without != "" {
+		for i := range sums {
+			lines := strings.SplitAfter(sums[i], "\n")
+			sums[i] = strings.Join(slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, without+" ") }), "")
+		}
+	}
 	if len(sums) > 0 {
 		f, err := os.OpenFile(filepath.Join(work, "go.sum"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
@@ -337,6 +347,39 @@ func randomFile(r *rand.Rand, i int) (string, string) {
 		b.WriteString("int x;\n")
 	}
 	return name, b.String()
+}
+
+// A txtar has no such names where the file system does not tell a from A, and no
+// permissions.
+func TestOwnListerDeclinesDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		files []string
+		want  string // part of the reason, or ""
+	}{
+		{files: []string{"a.go", "b.go"}},
+		{files: []string{"a.go", "A.go"}, want: "case-insensitive file collision"},
+		{files: []string{"_cgo_a.go"}, want: "file name _cgo_a.go"},
+	} {
+		err := checkNames("example.com/m", "/m", &gobuild.Package{GoFiles: tc.files[:1], IgnoredGoFiles: tc.files[1:]}, nil)
+		if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: %v, want %q", tc.files, err, tc.want)
+		}
+	}
+
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("every directory can be read")
+	}
+	dir := realTempDir(t)
+	writeFiles(t, dir, map[string]string{"go.mod": "module example.com/m\n\ngo 1.22\n", "m.go": "package m\n", "sub/s.go": "package sub\n"})
+	sub := filepath.Join(dir, "sub")
+	if err := os.Chmod(sub, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(sub, 0o755) })
+	o := Options{Dir: dir, Env: append(os.Environ(), "GOWORK=off", "GOFLAGS=")}
+	if all, err := listOwn(o, ReadGoEnv(o)); err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("a directory that cannot be read: %d packages, %v", len(all), err)
+	}
 }
 
 // TestQuickDecline checks that the go.mod check made before go env runs

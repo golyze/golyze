@@ -124,7 +124,6 @@ import (
 	"testing"
 
 	"example.com/m/below"
-	. "example.com/m/dot"
 )
 
 func Panics() { panic(1) }
@@ -136,7 +135,6 @@ func Blocks() { select {} }
 func Below() { below.Stop() }
 func BelowUnexported() { below.Quits() }
 func BelowMethod(t *below.T) { t.Ends() }
-func Dot() { DotStop() }
 func Method(l *stdlog.Logger) { l.Fatalln() }
 func Test(t testing.TB) { t.FailNow() }
 func Embedded(s struct{ *below.T }) { s.Halt() }
@@ -149,6 +147,7 @@ func Leaves() { L: for { break L } }
 func Local() { quit() }
 func LocalPair() { ping() }
 func Shadow(os interface{ Exit(int) }) { os.Exit(1) }
+func ShadowedBy(strings *below.T) { strings.Halt() }
 func Deferred() { defer panic(1) }
 func Literal() { func() { panic(1) }() }
 func Either(x bool) { if x { panic(1) } else { os.Exit(1) } }
@@ -197,6 +196,19 @@ type Any = any
 var PrintVar = func(f string, a ...any) { fmt.Printf(f, a...) }
 
 var PrintSet, SetInside, SetInInit func(f string, a ...any)
+
+func PrintsByVar(f string, a ...any) { printVar(f, a...) }
+func PrintsByField(f string, a ...any) { printer.field(f, a...) }
+
+var printVar = func(f string, a ...any) { fmt.Printf(f, a...) }
+
+var printer struct{ field func(f string, a ...any) }
+
+func init() { printer.field = func(f string, a ...any) { fmt.Printf(f, a...) } }
+
+type Hook struct{ Print func(f string, a ...any) }
+
+func (h *Hook) Set() { h.Print = func(f string, a ...any) { fmt.Printf(f, a...) } }
 
 func SetsVar() { PrintSet = func(f string, a ...any) { fmt.Printf(f, a...) } }
 
@@ -284,6 +296,9 @@ var shapeFiles = map[string]string{
 	"shapes/s_test.go": "package shapes\n\nvar forTests int\n",
 	// It imports nothing, and calls what the types in s.go have from below.
 	"shapes/other.go": "package shapes\n\nfunc OtherFile() { hold.t.Halt() }\nfunc OtherFileCall() { fromBelow().Halt() }\nfunc (w Wrapped) OtherFile() { w.Halt() }\nfunc OtherFileNil(x bool) error { if x { return newErr() }; hold.t.Halt(); return nil }\n",
+	// Any function can be one of the package imported with a dot, so all bodies here are kept.
+	"shapes/dot.go": "package shapes\n\nimport . \"example.com/m/dot\"\n\nfunc Dot() { DotStop() }\n",
+	"onlyvar/v.go":  "package onlyvar\n\nimport \"fmt\"\n\nvar Printf = func(f string, a ...any) { inner(f, a...) }\n\nfunc inner(f string, a ...any) { fmt.Printf(f, a...) }\n",
 	"printer/p.go": `package printer
 
 import "fmt"
@@ -323,7 +338,7 @@ func (*T) Ends() { ends() }
 func ends() { quits() }
 `,
 	"dot/d.go":    "package dot\n\nfunc DotStop() { panic(1) }\n",
-	"cmd/main.go": "package main\n\nimport (\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
+	"cmd/main.go": "package main\n\nimport (\n\t_ \"example.com/m/onlyvar\"\n\t_ \"example.com/m/printer\"\n\t_ \"example.com/m/shapes\"\n)\n\nfunc main() {}\n",
 }
 
 // TestTrimmedFacts compares the facts about dependencies from the bodies that
