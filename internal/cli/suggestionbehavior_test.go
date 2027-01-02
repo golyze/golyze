@@ -39,6 +39,46 @@ func sum(a, b float64) float64 { return a + b }
 //go:fix inline
 func ratio(a, b int) int { return a / b }
 
+//go:fix inline
+func or(a, b int) int { return a | b }
+
+//go:fix inline
+func neg(a int) int { return -a }
+
+//go:fix inline
+func at(p *int) int { return *p }
+
+//go:fix inline
+func deref(p **int) *int { return *p }
+
+//go:fix inline
+func minus(a, b number) number { return a - b }
+
+//go:fix inline
+func join(a, b string) string { return a + b }
+
+//go:fix inline
+func next(c chan func() any) func() any { return <-c }
+
+//go:fix inline
+func take(c chan any) any { return <-c }
+
+type number int
+
+func (n number) twice() number { return n * 2 }
+
+func places() {
+	a, b, c := 64, 5, 3
+	s, t, p := "ab", "cd", &b
+	fmt.Println(^or(b, c), a<<sub(b, c), sub(b, c)<<1, a&^or(b, c), a == sub(b, c))
+	fmt.Println(a-neg(b), a - neg(b), -neg(b), a/at(p), *deref(&p))
+	fmt.Println(minus(5, 3).twice(), join(s, t)[1], join(s, t)[1:3])
+	functions, values := make(chan func() any, 1), make(chan any, 1)
+	functions <- func() any { return 9 }
+	values <- 8
+	fmt.Println(next(functions)(), take(values).(int))
+}
+
 func operators() {
 	a, b, c := 10, 5, 3
 	fmt.Println(a-sub(b, c), a-add(b, c), a+add(b, c), sub(b, c)-a, a/ratio(b, c), a*sub(b, c), ratio(a, sub(b, c)), -sub(b, c))
@@ -63,6 +103,30 @@ func loops() {
 			break
 		}
 		rounds--
+	}
+	fmt.Println(rounds)
+	d := math.NaN()
+	for {
+		if (d < 0.02) {
+			break
+		}
+		if rounds++; rounds == 3 {
+			break
+		}
+	}
+	fmt.Println(rounds)
+	for {
+		if (d < 0.03) || (d > 0.03) || rounds == 6 {
+			break
+		}
+		rounds++
+	}
+	fmt.Println(rounds)
+	for {
+		if !(d >= 0.04) || rounds == 9 {
+			break
+		}
+		rounds++
 	}
 	fmt.Println(rounds)
 }
@@ -109,6 +173,7 @@ func ownPointer() []byte {
 
 func main() {
 	operators()
+	places()
 	loops()
 	kept()
 	rounds()
@@ -142,6 +207,13 @@ func main() {
 		"x/((y+1)*(y+1)), 2*((y+1)*(y+1)*(y+1)), (y+1)*(y+1)/x, y-",
 		"for !(d < 0.01 || rounds == 3) {",
 		"for rounds >= 1 {",
+		"for !(d < 0.02) {",
+		"for !(d < 0.03) && !(d > 0.03) && rounds != 6 {",
+		"for (d >= 0.04) && rounds != 9 {",
+		"^(b | c), a<<(b-c), (b-c)<<1, a&^(b|c), a == b-c)",
+		"a-(-b), a - -b, -(-b), a/(*p), **&p)",
+		"(number(5) - number(3)).twice(), (s + t)[1], (s + t)[1:3])",
+		"(<-functions)(), (<-values).(int))",
 		"saved := []byte(buf.String())",
 		"fmt.Println(string(saved), buf.String())",
 		"all = append(all, []byte(buf.String()))",
@@ -150,7 +222,8 @@ func main() {
 		"fmt.Fprint(&buf, \"own\")\n\treturn buf.Bytes()",
 		"fmt.Fprint(buf, \"pointer\")\n\treturn buf.Bytes()",
 	} {
-		if !strings.Contains(string(data), want) {
+		// The condition in parentheses keeps the file from being formatted.
+		if !strings.Contains(strings.ReplaceAll(string(data), " ", ""), strings.ReplaceAll(want, " ", "")) {
 			t.Errorf("the code has no %q", want)
 		}
 	}

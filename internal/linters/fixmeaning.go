@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"slices"
@@ -52,33 +53,52 @@ func (r rewrite) withText(text func(analysis.TextEdit) []byte) []analysis.Sugges
 }
 
 // inParentheses: the sub(b, c) of `a - sub(b, c)` becomes `b - c`, and that needs
-// parentheses there.
+// parentheses there. So does the -b of `a-neg(b)`, since a--b does not compile. The inliner
+// adds those that other places need, such as an operand of - and the x of x.f.
 func (r rewrite) inParentheses() []analysis.SuggestedFix {
 	return r.withText(func(e analysis.TextEdit) []byte {
 		expr, err := parser.ParseExpr(string(e.NewText))
 		if err != nil {
 			return e.NewText // such as an import
 		}
-		inner, ok := expr.(*ast.BinaryExpr)
-		if !ok {
-			return e.NewText
-		}
 		path, _ := astutil.PathEnclosingInterval(r.file, e.Pos, e.End)
 		for i, n := range path[:max(0, len(path)-1)] {
-			outer, ok := path[i+1].(*ast.BinaryExpr)
-			if !ok || n.Pos() != e.Pos || n.End() != e.End {
+			if n.Pos() != e.Pos || n.End() != e.End {
 				continue
 			}
-			least := outer.Op.Precedence()
-			if outer.Y == n && (inner.Op != outer.Op || !r.isAssociative(outer)) {
-				least++
+			needed := false
+			switch outer := path[i+1].(type) {
+			case *ast.UnaryExpr:
+				needed = becomesOther(outer.Op, outer.OpPos, e)
+			case *ast.BinaryExpr:
+				needed = outer.Y == n && becomesOther(outer.Op, outer.OpPos, e)
+				if inner, ok := expr.(*ast.BinaryExpr); ok {
+					least := outer.Op.Precedence()
+					if outer.Y == n && (inner.Op != outer.Op || !r.isAssociative(outer)) {
+						least++
+					}
+					needed = needed || inner.Op.Precedence() < least
+				}
 			}
-			if inner.Op.Precedence() < least {
+			if needed {
 				return slices.Concat([]byte("("), e.NewText, []byte(")"))
 			}
 		}
 		return e.NewText
 	})
+}
+
+// becomesOther reports whether an operator and the text right after it start with another
+// token, such as -- or the /* of a comment.
+func becomesOther(op token.Token, pos token.Pos, e analysis.TextEdit) bool {
+	if pos+token.Pos(len(op.String())) != e.Pos {
+		return false
+	}
+	src := append([]byte(op.String()), e.NewText...)
+	var s scanner.Scanner
+	s.Init(token.NewFileSet().AddFile("", -1, len(src)), src, nil, scanner.ScanComments)
+	_, first, _ := s.Scan()
+	return first != op
 }
 
 // isAssociative reports whether a op (b op c) is the same as a op b op c.
@@ -96,19 +116,24 @@ func (r rewrite) isAssociative(e *ast.BinaryExpr) bool {
 // withNaN: `if d < 0.01 { break }` goes on for a NaN, and a loop `for d >= 0.01` ends.
 func (r rewrite) withNaN() []analysis.SuggestedFix {
 	branch, ok := find[*ast.IfStmt](r.path)
-	if !ok || !r.ordersFloats(branch.Cond) {
+	if !ok {
+		return r.d.SuggestedFixes
+	}
+	cond := ast.Unparen(branch.Cond)
+	if !r.ordersFloats(cond) {
 		return r.d.SuggestedFixes
 	}
 	return r.withText(func(e analysis.TextEdit) []byte {
 		if len(e.NewText) == 0 {
 			return nil
 		}
-		return []byte(" !(" + types.ExprString(branch.Cond) + ")")
+		return []byte(" !(" + types.ExprString(cond) + ")")
 	})
 }
 
 // ordersFloats reports whether the negation of a condition would negate a comparison
-// such as x < y of values that can be a NaN.
+// such as x < y of values that can be a NaN. That of !x is x, and that of an operand in
+// parentheses is !(x).
 func (r rewrite) ordersFloats(e ast.Expr) bool {
 	b, ok := e.(*ast.BinaryExpr)
 	if !ok {
