@@ -79,28 +79,57 @@ func (c *refCutoff) stillRead(e *cachedPackage) bool {
 	return ok && k == e.Bodies.Key
 }
 
+// knowsBodies reports whether stillRead can tell about e. A dependency that only bodies of
+// other modules refer to is not in the entries of its importers, which do not wait for it.
+func (c *refCutoff) knowsBodies(e *cachedPackage) bool {
+	from, ok := c.withIDs(e.Bodies.IDs)
+	return !ok || !slices.ContainsFunc(needed(from), func(p *load.Package) bool { return inMain(p) && !c.state[p].decided })
+}
+
 func (c *refCutoff) bodiesKey(ids []string) (cache.Key, bool) {
 	if len(ids) == 0 {
 		return cache.Key{}, true
 	}
-	var from []*load.Package
+	from, ok := c.withIDs(ids)
+	if !ok {
+		return cache.Key{}, false
+	}
+	return c.hashNeeded(from, true)
+}
+
+func (c *refCutoff) withIDs(ids []string) (from []*load.Package, ok bool) {
 	for _, id := range ids {
 		p := c.byID()[id]
 		if p == nil {
-			return cache.Key{}, false
+			return nil, false
 		}
 		from = append(from, p)
 	}
-	return c.sourcesKey(from)
+	return from, true
 }
+
+func inMain(p *load.Package) bool { return !p.Standard && p.Module != nil && p.Module.Main }
 
 // sourcesKey is a key of the sources of packages and of those of all that they import.
 func (c *refCutoff) sourcesKey(from []*load.Package) (cache.Key, bool) {
+	return c.hashNeeded(from, false)
+}
+
+// hashNeeded is a key of packages and of all that they import. With settled, one of the
+// main module counts by its API and facts, unless the run skipped it and knows neither: an
+// answer about another module comes from nothing else of it, and each edit of a package that
+// the other module imports would change the key otherwise.
+func (c *refCutoff) hashNeeded(from []*load.Package, settled bool) (cache.Key, bool) {
 	h := cache.NewHasher("bodies")
 	for _, p := range needed(from) {
-		k := c.state[p].key
+		st := c.state[p]
+		k := st.key
 		if p.Standard {
 			continue // the key of a run stands for the toolchain
+		}
+		if settled && inMain(p) && st.surface.API != (cache.Key{}) {
+			h.String(p.ID).Key(st.surface.API).Key(st.facts.Digest)
+			continue
 		}
 		if k == (cache.Key{}) {
 			return cache.Key{}, false

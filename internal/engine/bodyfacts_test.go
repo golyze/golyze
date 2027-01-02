@@ -282,6 +282,23 @@ func TestBodyFactsMatchUncached(t *testing.T) {
 	}
 }
 
+// TestEditBelowAnotherModule adds a comment to a package that a depends on only through
+// another module: the facts that a asked for there are the same.
+func TestEditBelowAnotherModule(t *testing.T) {
+	dir, cacheDir := t.TempDir(), t.TempDir()
+	files := wElsewhere(bodyTree)
+	writeTree(t, dir, files)
+	findingsIn(t, dir, cacheDir, "./...")
+	writeTree(t, dir, map[string]string{"x/x.go": files["x/x.go"] + "\n// edited\n"})
+	got, log := findingsIn(t, dir, cacheDir, "./...")
+	if !slices.Equal(got, bodyFindings) {
+		t.Errorf("got %q, want %q", got, bodyFindings)
+	}
+	if !strings.Contains(log, "wave 1: computed 1 packages") || strings.Contains(log, "wave 2") {
+		t.Errorf("more than x was computed:\n%s", log)
+	}
+}
+
 // TestTestsAddNoBodyFacts has a test that alone makes a method of an interface
 // and variables wrappers of Printf, also ones that only an exported
 // function calls. Importers do not see the test.

@@ -632,6 +632,21 @@ Each entry is one adopted change with numbers from the CPU profiler
 (`golyze run -cpuprofile`, pprof `Duration` is wall time of the profiled run,
 `Total samples` is CPU time).
 
+### 2027-01-02: an edit below a module that imports the main one back
+
+A package that asks about functions of another module depends on the sources of that module
+and of all that it imports. When the other module imports the main one, as
+FyshOS/fancyfs does with fyne, each edit of what it imports had the packages that asked checked again. They
+now depend on the API and the facts of such a package.
+
+A comment in the most imported package, 3 CPUs on darwin/arm64, medians of 4 (fyne) and 3
+interleaved runs of each binary:
+
+| Repository | rules | instructions (billions) | packages | memory |
+|---|---|---|---|---|
+| containerd | published | 7.8 to 2.9 | 3 to 1 | 449 to 153 MB |
+| fyne | recommended | 4.2 to 3.2 | 4 to 2 | 210 to 137 MB |
+
 ### 2026-12-30: an edit reads the types of other modules from the cache
 
 A run after an edit parsed and checked again the packages of other modules that the edited

@@ -226,6 +226,7 @@ func (c *computation) next(misses []*load.Package) []*load.Package {
 				ready = false
 			}
 		}
+		ready = ready && (st.entry == nil || c.cut.knowsBodies(st.entry))
 		switch {
 		case ready && (c.holds(p) || c.bringBack(p)):
 			st.decided = true
