@@ -50,7 +50,7 @@ func newModuleSet(repo *changed.Repo, dir string, args []string, targets []strin
 // uses reports whether the workspace has a module.
 func (m *moduleSet) uses(module string) bool {
 	rel, inRepo := m.repo.Rel(module)
-	return inRepo && slices.Contains(m.workspace, filepath.Join(m.repo.Root, rel))
+	return inRepo && slices.Contains(m.workspace, filepath.Join(m.repo.Root, filepath.FromSlash(m.repo.NameForGo(rel))))
 }
 
 // of returns the module of a file, and whether the run compares it.

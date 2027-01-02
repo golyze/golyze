@@ -315,7 +315,7 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 	dirs := map[string][]string{} // the directories, by module
 	generated := (&report.Processor{}).IsGenerated
 	for _, name := range diff.Changed() {
-		file := filepath.Join(top, filepath.FromSlash(name))
+		file := filepath.Join(top, filepath.FromSlash(repo.NameForGo(name)))
 		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") && !report.IsAssembly(file) {
 			continue
 		}

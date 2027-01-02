@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -146,10 +147,11 @@ func (m *moduleRecording) command(files []string) string {
 	}
 	command := updateFor(m.u.tags, files)
 	from, to := pathname.Real(m.u.dir), pathname.Real(m.module)
+	to = cmp.Or(byLinkOfWork(from, to), to)
 	if at := m.u.config; at != "" {
 		if elsewhere := baseline.CommandIn(from, to, "") != ""; elsewhere && !filepath.IsAbs(at) {
 			at = filepath.Join(from, at)
-			if rel, err := filepath.Rel(to, at); err == nil {
+			if rel, err := filepath.Rel(to, at); err == nil && filepath.Join(pathname.Real(to), rel) == at {
 				at = rel
 			}
 		}

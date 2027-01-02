@@ -142,7 +142,7 @@ func (u *nowUnrecorded) recordsBefore() (recorded map[string]baseline.Counts, mo
 		if err != nil {
 			return nil, nil, err
 		}
-		dir := u.tree.tree.Path(from)
+		dir := u.tree.tree.PathForGo(from)
 		modules[dir] = module
 		// Without asking git, for a repository that has none.
 		if !config.Exists(baseline.Path(dir)) {
