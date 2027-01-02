@@ -96,6 +96,7 @@ This is worth it for a linter that you cannot turn on because of old findings, o
 | `linters.settings` | [`options`](configuration.md#rules) of the rule, or [Go](#settings-with-several-entries) for several entries |
 | `linters.exclusions.paths` | [`ignores`](configuration.md#files), with globs instead of regular expressions: `(a\|b)` is `{a,b}`. golangci-lint matches an entry against the path of a file, so one such as `examples$`, as `golangci-lint migrate` writes, excludes no Go file: leave it out. `examples/` is `**/examples/**` |
 | `linters.exclusions.rules` with `path` and `linters` | [`overrides`](configuration.md#options-per-file) that turn the rule `off` |
+| `linters.exclusions.rules` with `path-except` and `linters` | The rule `off` under `rules`, and `overrides` that turn it on for the files that `path-except` matches |
 | `linters.exclusions.rules` with `text` or `source` | None. Use a comment, or leave the finding in the record |
 | `linters.exclusions.presets` | None |
 | `linters.exclusions.generated` | `strict`, the default: nothing, golyze skips these [generated files](configuration.md#files) too. `lax`: list in `ignores` the files that only `lax` skips. `disable`: none; golyze does not check a generated Go file |
