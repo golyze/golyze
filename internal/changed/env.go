@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/golyze/golyze/internal/gocmd"
+	"github.com/golyze/golyze/internal/lazyregexp"
 )
 
 // The settings with which the C compiler finds headers. An absolute path in
@@ -76,7 +76,7 @@ func sameWords(value string, words []string) bool {
 
 // pathStart matches what can stand in front of a path in a flag, as in -I/a,
 // -isystem=/a, -Wl,-rpath,/a and -DNAME="/a".
-var pathStart = regexp.MustCompile(`^(-[A-Za-z]+)?$|[=,:;"'@]$`)
+var pathStart = lazyregexp.New(`^(-[A-Za-z]+)?$|[=,:;"'@]$`)
 
 // moved returns a word with its absolute paths into the repository as paths into
 // the tree. A path ends where separators or a character of pathStart does.
@@ -91,7 +91,7 @@ func (t *Tree) moved(word, separators string) string {
 		before := out.String() + rest[:i]
 		end := i + strings.IndexAny(rest[i:]+",", `,:;"'`+separators)
 		path := rest[i:end]
-		if _, in := t.repo.Rel(path); in && pathStart.MatchString(before) {
+		if _, in := t.repo.Rel(path); in && pathStart.Get().MatchString(before) {
 			path = t.Path(path)
 		}
 		out.WriteString(rest[:i] + path)

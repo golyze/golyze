@@ -13,12 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/golyze/golyze/internal/lazyregexp"
 	"github.com/golyze/golyze/internal/tempdir"
 )
 
@@ -279,7 +279,7 @@ func (r *Repo) resolve(rev string) (Reference, error) {
 
 // unknown says what to do about a revision that names no commit here.
 func (r *Repo) unknown(rev string) error {
-	if !fullID.MatchString(rev) {
+	if !fullID.Get().MatchString(rev) {
 		return refErrorf("%s=%s: unknown revision; if it exists elsewhere, %s", r.flag, rev, fetchHistory)
 	}
 	if strings.Trim(rev, "0") == "" {
@@ -295,7 +295,7 @@ func (r *Repo) unknown(rev string) error {
 }
 
 // fullID matches the whole name of an object, in either of git's hash functions.
-var fullID = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
+var fullID = lazyregexp.New("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 // withoutRevision says what to do when there is no revision to pass.
 func (r *Repo) withoutRevision() string {
