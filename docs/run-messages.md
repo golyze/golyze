@@ -192,7 +192,7 @@ golyze: pass: 0 findings in 31 packages; new since origin/main (13 existing not 
 
 ## `the baseline no longer covers`
 
-The change took away entries of the baseline that old findings need, or renamed or moved the code of these findings. As with the line above, `golyze run` would fail on them after the merge:
+The change took away entries of the baseline that old findings need, renamed or moved the code of these findings, or made a directory with them a module of its own, which has its own baseline. As with the line above, `golyze run` would fail on them after the merge:
 
 ```text
 the baseline no longer covers 1 finding in code from before this change (govet/assign 1); golyze run fails on it until golyze baseline update records it
