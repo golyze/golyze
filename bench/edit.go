@@ -71,9 +71,11 @@ func appendComment(src []byte, nonce string) []byte {
 	return append(out, "// golyze-bench "+nonce+"\n"...)
 }
 
-// insertMiddle adds a comment line before the first top-level declaration in
-// the second half of the file, shifting the position of every later
-// declaration.
+// insertMiddle adds a comment line above the first top-level declaration in
+// the second half of the file and its doc comment, shifting the position of
+// every later declaration. Directly above the declaration, the line would be a
+// part of the doc comment. When that ends in a paragraph like "Since: 2.8",
+// golyze rightly checks the importers again, unlike after any other shift.
 func insertMiddle(src []byte, nonce string) []byte {
 	lines := strings.SplitAfter(string(src), "\n")
 	at := -1
@@ -94,7 +96,10 @@ func insertMiddle(src []byte, nonce string) []byte {
 	if at < 0 {
 		return appendComment(src, nonce)
 	}
-	out := slices.Concat(lines[:at], []string{"// golyze-bench " + nonce + "\n"}, lines[at:])
+	for at > 0 && strings.HasPrefix(lines[at-1], "//") {
+		at--
+	}
+	out := slices.Concat(lines[:at], []string{"// golyze-bench " + nonce + "\n", "\n"}, lines[at:])
 	return []byte(strings.Join(out, ""))
 }
 

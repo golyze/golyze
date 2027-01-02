@@ -81,8 +81,16 @@ func TestInsertMiddleShiftsLaterDeclarations(t *testing.T) {
 	if !ok {
 		t.Fatalf("marker missing:\n%s", got)
 	}
-	if !strings.Contains(before, "func A()") || !strings.HasPrefix(after, "type T") {
+	if !strings.Contains(before, "func A()") || !strings.HasPrefix(after, "\ntype T") {
 		t.Fatalf("marker not placed before the first declaration in the second half:\n%s", got)
+	}
+}
+
+func TestInsertMiddleKeepsDocComment(t *testing.T) {
+	const doc = "// T is a type.\n//\n// Since: 2.8\ntype T struct{}\n"
+	src := "package p\n\nfunc A() {}\n\n" + doc
+	if got, want := string(insertMiddle([]byte(src), "n3")), "package p\n\nfunc A() {}\n\n// golyze-bench n3\n\n"+doc; got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
 
