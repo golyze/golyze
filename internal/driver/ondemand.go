@@ -109,10 +109,12 @@ type asking struct {
 	got   map[askKey]*answer // of the stack
 }
 
+// eligible reports whether the facts of a about on come from questions. Of the main module they
+// do for a package that the run skipped, as only bodies of other modules refer to it.
 func (d *onDemand) eligible(a *analysis.Analyzer, on *node) bool {
 	p := on.unit.Pkg
 	return d != nil && !p.Standard && !on.root && on.source == nil && len(a.FactTypes) > 0 &&
-		d.exact.origOf[a] == nil && depTiers[factType(a)] == depSkip && !inMainModule(p) && !slices.Contains(on.run, a)
+		d.exact.origOf[a] == nil && depTiers[factType(a)] == depSkip && (!inMainModule(p) || on.facts[a] == nil) && !slices.Contains(on.run, a)
 }
 
 // fact answers a question of an analyzer about obj, which on declares. want is the fact

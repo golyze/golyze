@@ -203,6 +203,21 @@ func otherModule(files map[string]string, vendored bool) map[string]string {
 	return out
 }
 
+// wElsewhere returns files with the package w in a module of its own that imports x of the
+// main one.
+func wElsewhere(files map[string]string) map[string]string {
+	out := map[string]string{}
+	for name, src := range files {
+		if strings.HasPrefix(name, "w/") {
+			name = "dep/" + name
+		}
+		out[name] = strings.ReplaceAll(src, "example.com/m/w", "example.com/dep/w")
+	}
+	out["go.mod"] += "\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ./dep\n"
+	out["dep/go.mod"] = "module example.com/dep\n\ngo 1.27\n\nrequire example.com/m v1.0.0\n"
+	return out
+}
+
 // TestBodyFactsMatchUncached edits only function bodies, in a package that a
 // imports and in one that it does not, and alternates between a and the whole
 // module. Each run through the cache must report as one without.
@@ -217,6 +232,7 @@ func TestBodyFactsMatchUncached(t *testing.T) {
 		},
 		"in another module": func(files map[string]string) map[string]string { return otherModule(files, false) },
 		"vendored":          func(files map[string]string) map[string]string { return otherModule(files, true) },
+		"in another module that imports this one": wElsewhere,
 	} {
 		dir, cacheDir := t.TempDir(), t.TempDir()
 		for i, step := range []struct {
