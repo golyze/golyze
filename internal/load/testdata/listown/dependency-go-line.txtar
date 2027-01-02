@@ -1,0 +1,34 @@
+Newer go lines that go does not mind: of a module that provides no package, and
+of one that is older than the patch release in go.mod.
+want: same
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.24.1
+
+require (
+	example.com/lib v1.0.0
+	example.com/unused v1.0.0
+)
+
+replace (
+	example.com/lib => ./lib
+	example.com/unused => ./unused
+)
+-- m.go --
+package m
+
+import _ "example.com/lib"
+-- lib/go.mod --
+module example.com/lib
+
+go 1.24
+-- lib/lib.go --
+package lib
+-- unused/go.mod --
+module example.com/unused
+
+go 1.25.0
+-- unused/unused.go --
+package unused
