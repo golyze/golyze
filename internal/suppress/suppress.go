@@ -12,6 +12,9 @@ import (
 	"strings"
 )
 
+// Prefix starts every suppression comment.
+const Prefix = "//" + lineForm
+
 const (
 	lineForm = "golyze:ignore"
 	fileForm = "golyze:ignore-file"

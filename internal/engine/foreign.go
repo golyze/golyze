@@ -156,24 +156,30 @@ func (fc *foreignComment) about(is report.Issue) bool {
 }
 
 // reportedForeign lists the package's comments of other tools that no
-// //golyze:ignore covers.
-func (s *suppressions) reportedForeign(decls *declFinder) []foreignComment {
+// //golyze:ignore covers, and a finding for each of the others. That one has no text: a
+// comparison knows it by the comment.
+func (s *suppressions) reportedForeign(decls *declFinder) (out []foreignComment, suppressed []report.Issue) {
 	if len(s.unit.ParseErrors) > 0 {
-		return nil
+		return nil, nil
 	}
-	var out []foreignComment
 	for _, f := range s.files {
 		if !f.own {
 			continue // its package reports them, if the run lints it
 		}
 		for _, c := range f.foreign {
-			if !s.covers(report.Issue{Rule: linters.ForeignSuppression, Source: c.Pos}) {
-				c.Place, c.Untyped = decls.at(c.Pos), s.unit.Untyped()
+			covered := s.covers(report.Issue{Rule: linters.ForeignSuppression, Source: c.Pos})
+			c.Place, c.Untyped = decls.at(c.Pos), s.unit.Untyped()
+			if !covered {
 				out = append(out, c)
+				continue
 			}
+			level := s.config.LevelFor(linters.ForeignSuppression, c.Pos.Filename)
+			is := ownIssue(linters.ForeignSuppression, level, c.Pos, "")
+			is.Place, is.WholeFile, is.Suppressed = c.Place, c.File, true
+			suppressed = append(suppressed, is)
 		}
 	}
-	return out
+	return out, suppressed
 }
 
 // foreignSuppressions reports the comments of other tools, each with the
