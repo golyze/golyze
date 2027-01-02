@@ -230,17 +230,21 @@ func run(pass *analysis.Pass) (any, error) {
 	"farfact":         {src: head + "func f(pass *analysis.Pass) bool { return pass.ImportPackageFact(pass.Pkg.Imports()[0].Imports()[0], nil) }\n", follows: "imports facts"},
 	"namedfact":       {src: head + "func f(pass *analysis.Pass, o types.Object) bool { return pass.ImportObjectFact(o.Pkg().Scope().Lookup(\"X\"), nil) }\n", follows: "X facts"},
 	"objectfacts":     {src: head + "func f(pass *analysis.Pass) any { return pass.AllObjectFacts() }\n", follows: "imports facts"},
-	"passreadfile":    {src: head + "func f(pass *analysis.Pass) { pass.ReadFile(\"go.mod\") }\n", follows: "files"},
+	"passreadfile":    {src: head + "func f(pass *analysis.Pass) { pass.ReadFile(\"go.mod\") }\n", follows: "files go.mod"},
 	"dotimport":       {src: "package rule\n\nimport . \"go/types\"\n\nfunc f(p *Package) any { _, _ = Eval(nil, nil, 0, \"\"); return p.Path() }\n", want: "uses go/types.Eval"},
-	"os":              {src: "package rule\n\nimport \"os\"\n\nvar Read, _ = os.ReadFile(\"go.mod\")\n", follows: "files"},
+	"os":              {src: "package rule\n\nimport \"os\"\n\nvar Read, _ = os.ReadFile(\"go.mod\")\n", follows: "files go.mod"},
 	"unsafe":          {src: "package rule\n\nimport _ \"unsafe\"\n", follows: ""},
 	"parsefile":       {src: "package rule\n\nimport \"go/parser\"\n\nvar _, _ = parser.ParseFile(nil, \"x.go\", nil, 0)\n", follows: "files"},
+	"opensource":      {src: "package rule\n\nimport (\n\t\"os\"\n\n\t\"golang.org/x/tools/go/analysis\"\n)\n\nfunc f(pass *analysis.Pass) ([]byte, error) { return os.ReadFile(pass.Fset.File(pass.Files[0].Pos()).Name() + \"model\") }\n\nvar _ = f\n", follows: "files"},
+	"opensmod":        {src: "package rule\n\nimport \"os\"\n\nfunc f(name string) ([]byte, error) { return os.ReadFile(name + \".MOD\") }\n\nvar _, _ = f(\"go\")\n", follows: "files go.mod"},
+	"opensembedded":   {src: "package rule\n\nimport (\n\t_ \"embed\"\n\t\"os\"\n)\n\n//go:embed names.txt\nvar name string\n\nvar _, _ = os.ReadFile(name)\n", follows: "files go.mod"},
+	"namesgomod":      {src: "package rule\n\nvar X = \"go.mod\"\n"},
 	"glob":            {src: "package rule\n\nimport \"path/filepath\"\n\nvar _, _ = filepath.Glob(\"*\")\n", want: "uses path/filepath.Glob"},
 	"reflect":         {src: "package rule\n\nimport \"reflect\"\n\nfunc f(x any) any { return reflect.ValueOf(x).MethodByName(\"Scope\").Call(nil) }\n", want: "uses reflect.ValueOf"},
 	"template":        {src: "package rule\n\nimport \"text/template\"\n\nvar _ template.Template\n", want: "uses text/template.Template"},
 	"typeutilimports": {src: "package rule\n\nimport \"golang.org/x/tools/go/types/typeutil\"\n\nvar _ = typeutil.Dependencies\n", want: "uses golang.org/x/tools/go/types/typeutil.Dependencies"},
 	"objectpath":      {src: "package rule\n\nimport (\n\t\"go/types\"\n\n\t\"golang.org/x/tools/go/types/objectpath\"\n)\n\nfunc f(pkg *types.Package) { objectpath.Object(pkg, objectpath.Path(pkg.Name())) }\n", want: "with Lookup"},
-	"useshelper":      {src: "package rule\n\nimport \"example.com/rules/os\"\n\nvar _ = rule.Read\n", follows: "files"},
+	"useshelper":      {src: "package rule\n\nimport \"example.com/rules/os\"\n\nvar _ = rule.Read\n", follows: "files go.mod"},
 	"matchers": {src: lookup + `type matcher interface{ match(*types.Package) bool }
 
 type anyOf []string
@@ -526,6 +530,7 @@ func module(t *testing.T) string {
 	files["syntax/x.go"] = "package rule\n\nvar X int\n"
 	files["os/x.go"] = "package rule\n\nvar X int\n"
 	files["embedded/names.txt"] = "Handler\n"
+	files["opensembedded/names.txt"] = "go.mod"
 	files["nobody/x.s"] = "// a file that lets a function have no body\n"
 	for name, src := range files {
 		path := filepath.Join(dir, name)
@@ -565,7 +570,7 @@ func TestScan(t *testing.T) {
 					t.Errorf("held: %s", strings.Join(got, "\n"))
 				}
 				names := follows.Names
-				for word, set := range map[string]bool{"imports": follows.Imports, "facts": follows.Facts, "positions": follows.Positions, "files": follows.Files} {
+				for word, set := range map[string]bool{"imports": follows.Imports, "facts": follows.Facts, "positions": follows.Positions, "files": follows.Files, "go.mod": follows.GoMod} {
 					if set {
 						names = append(names, word)
 					}
