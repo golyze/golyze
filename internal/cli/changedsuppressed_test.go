@@ -85,6 +85,20 @@ func TestRunChangedWithSuppressedFindings(t *testing.T) {
 	}
 }
 
+// A suppressed finding that stays one is the same as before, and stands for no other one.
+// The code of Gone goes to another file, where only its text tells.
+func TestRunChangedBesideASuppressedFinding(t *testing.T) {
+	const (
+		head = "package lib\n\nimport \"errors\"\n\n"
+		kept = head + "func Old() {\n\terrors.New(\"a\") //golyze:ignore govet/unusedresult why\n}\n"
+	)
+	changedRepo(t)
+	put(t, map[string]string{"lib/lib.go": "package lib\n\nfunc Load() {}\n", "lib/a.go": kept + "\nfunc Gone() {\n\terrors.New(\"a\")\n}\n"})
+	commitAll(t)
+	put(t, map[string]string{"lib/a.go": kept, "lib/b.go": head + "func New(n int) {\n\tprint(n)\n\tprint(n + 1)\n\terrors.New(\"a\")\n\tprint(n + 2)\n}\n"})
+	wantSinceHead(t, 0, "0 new since HEAD (1 existing not shown)\n")
+}
+
 // The baseline counts by declaration, so golyze run passes when the finding that it has was
 // suppressed and another one came. The comparison is what tells.
 func TestBaselineDoesNotTakeAFindingForASuppressedOne(t *testing.T) {
