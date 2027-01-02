@@ -462,6 +462,14 @@ func Load(o Options) (*Graph, error) {
 	g.ListCPU = listing.CPU
 	g.EnvCPU = envCPU
 	g.OwnFallback = ownFallback
+	// The own lister declines every GOFLAGS with -overlay. The edited files have taken the
+	// place of the one there.
+	if len(o.Edited) == 0 {
+		if err := g.refuseOverlay(o); err != nil {
+			(<-specs).stop()
+			return nil, err
+		}
+	}
 	return g, g.startCgo(o, <-specs)
 }
 
