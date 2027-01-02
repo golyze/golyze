@@ -192,10 +192,10 @@ func (d *divergence) changeHad(c code) bool {
 // everIn reads the code that the change has or had in a directory.
 func (d *divergence) everIn(dir string) (map[code]bool, error) {
 	all := map[code]bool{}
+	reads := func(name string) bool {
+		return path.Ext(name) == ".go" || report.IsAssembly(name) || path.Base(name) == "go.mod"
+	}
 	add := func(name string, data []byte) {
-		if path.Ext(name) != ".go" && !report.IsAssembly(name) && path.Base(name) != "go.mod" {
-			return
-		}
 		all[code{in: wholeFile(name)}] = true
 		for line := range strings.Lines(string(data)) {
 			all[code{wholeFile(name), strings.TrimSpace(line)}] = true
@@ -211,7 +211,12 @@ func (d *divergence) everIn(dir string) (map[code]bool, error) {
 	in := d.repo.path(dir)
 	entries, _ := os.ReadDir(in) // the change can have removed it
 	for _, e := range entries {
-		if data, err := os.ReadFile(filepath.Join(in, e.Name())); err == nil {
+		file := filepath.Join(in, e.Name())
+		// A read of a named pipe waits for someone who writes.
+		if fi, err := os.Stat(file); !reads(e.Name()) || err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		if data, err := os.ReadFile(file); err == nil {
 			add(path.Join(dir, e.Name()), data)
 		}
 	}
@@ -226,7 +231,9 @@ func (d *divergence) everIn(dir string) (map[code]bool, error) {
 	}
 	defer blobs.close()
 	for _, v := range versions {
-		add(v.name, blobs.text(v.blob))
+		if reads(v.name) {
+			add(v.name, blobs.text(v.blob))
+		}
 	}
 	return all, nil
 }
