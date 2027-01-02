@@ -353,14 +353,13 @@ func sameDir(a, b string) bool { return a == b || pathname.Same(a, b) }
 // decode returns the one YAML document of a configuration file.
 func decode(path string, data []byte) (file, error) {
 	var f file
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
+	dec := yamldoc.NewDecoder(data)
 	switch err := dec.Decode(&f); {
 	case errors.Is(err, io.EOF):
 	case err != nil:
 		return f, explain(path, data, err)
 	default:
-		line, err := yamldoc.Second(dec)
+		line, err := dec.Second()
 		if err != nil {
 			return f, fmt.Errorf("%s: %v", path, err)
 		}
@@ -796,7 +795,9 @@ func atLine(line int) string {
 // globRegexp supports *, ** and ?, matched against slash-separated paths
 // relative to the directory of the file they are written in. A glob that ends
 // in a name without wildcards also matches the files below a directory of that
-// name, since no linted file has the name of a directory.
+// name, since no linted file has the name of a directory. A ** beside other
+// characters, as in gen**/a.go, goes on over slashes too, but the slash behind
+// it stays: only a ** that is a whole part can stand for no directory.
 func globRegexp(p string) (*regexp.Regexp, error) {
 	slash := strings.HasSuffix(p, "/")
 	p = strings.TrimRight(p, "/")
@@ -807,8 +808,9 @@ func globRegexp(p string) (*regexp.Regexp, error) {
 		switch ch := p[i]; ch {
 		case '*':
 			if i+1 < len(p) && p[i+1] == '*' {
+				starts := i == 0 || p[i-1] == '/'
 				i++
-				if i+1 < len(p) && p[i+1] == '/' {
+				if starts && i+1 < len(p) && p[i+1] == '/' {
 					i++
 					b.WriteString("(?:.*/)?")
 				} else {

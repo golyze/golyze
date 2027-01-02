@@ -6,12 +6,14 @@ import (
 	"slices"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 // Extends lists the entries of `extends` in the content of a configuration file.
 func Extends(data []byte) []string {
 	var f struct{ Extends []string }
-	if yaml.Unmarshal(data, &f) != nil {
+	if yamldoc.Unmarshal(data, &f) != nil {
 		return nil
 	}
 	return f.Extends
@@ -45,7 +47,7 @@ func LoadWithout(path string, at func(path string) string, without map[string][]
 			return data, err
 		}
 		var doc map[string]any
-		if err := yaml.Unmarshal(data, &doc); err != nil {
+		if err := yamldoc.Unmarshal(data, &doc); err != nil {
 			return nil, err
 		}
 		doc["extends"] = slices.DeleteFunc(Extends(data), func(e string) bool { return slices.Contains(without[p], e) })

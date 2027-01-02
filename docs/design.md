@@ -900,6 +900,8 @@ Weak points:
 
 - An `overrides` entry has `files` (globs) and `rules`, nothing else. ESLint's `extends` inside `overrides` was, in its authors' words, "confusing even to us", and build conditions apply to a whole package, which a glob can split.
 - Globs support `!` for negation. A glob that ends in a name without wildcards also matches what is below a directory of that name, and `./`, `//`, `x/../` and the last slash of `**/` mean nothing: people write these forms for a directory, and nothing said that they matched no file ([#420](https://github.com/golyze/golyze/issues/420)). A glob that starts with `/`, and a list that starts with `!`, are errors for the same reason.
+- A `**` beside other characters, as in `gen**/*.go`, goes on over slashes as it does alone, but the slash behind it stays: without it, the glob also hid the findings in `generic.go`.
+  - Rejected: reading it as `*`, as bash and git do. `gen**` and `**.go` would leave out fewer files than today, without a word.
 - `{a,b}` in a glob stands for one glob for each case, in the order of bash, and is expanded before anything else, so the other rules hold for each case. Of 300 Go repositories, 25 use such alternatives inside a path in the configuration of golangci-lint. A mistake is an error where bash takes the brace for a part of a name, and a glob can stand for at most 100.
   - Rejected: a glob library, `github.com/gobwas/glob` or `github.com/bmatcuk/doublestar`. golyze would still have to expand, and of 13 mistakes with globs that were fixed, doublestar would have avoided three. Most were in which path of a file a glob is matched against.
 - A glob with `[` or `]` is an error ([#982](https://github.com/golyze/golyze/issues/982)). With support, a real name such as `api/[id].go` would mean `api/i.go` and `api/d.go`. `{a,b}` can say the same, and `?` stands for the character.
@@ -1146,7 +1148,7 @@ Built in [#678](https://github.com/golyze/golyze/issues/678) (the list of `--new
 "internal/db [test]:TestOpen@client_test.go": 1
 ```
 
-- **An entry** is a package directory, a declaration and its file, with the number of violations. Entries are sorted, one a line, so that a change is easy to review.
+- **An entry** is a package directory, a declaration and its file, with the number of violations. Entries are sorted, one a line, so that a change is easy to review. A name of more than 1,024 characters takes two lines, with a `?` in front, since YAML does not read such a key on one. golyze reads what it is about to write, and writes nothing that it could not read again.
   - The directory is the one from the module root, and `.` for the root package. ` [test]` marks the external test package, since Go's own `internal/db_test` could also be a directory.
   - Declared names are written as in the source, without type parameters of receivers. A declaration of several names goes by the first. In a group, a comment at the end of a line counts for the declaration that ends there ([#1089](https://github.com/golyze/golyze/issues/1089)): by the first name of the group, a removed comment made room for a new one on another line. Rejected: reading an old entry for the new name, which keeps that room.
   - `@<file>` names the file of the declaration. A finding outside a declaration has only `@<file>`, and one in `go.mod` has `@go.mod`.

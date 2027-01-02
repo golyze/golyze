@@ -17,11 +17,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/golyze/golyze/internal/escape"
 	"github.com/golyze/golyze/internal/linters"
+	"github.com/golyze/golyze/internal/yamldoc"
 )
 
 const (
@@ -394,16 +396,15 @@ func parse(data []byte) (Counts, error) {
 	if hasConflict(data) {
 		return nil, errConflict
 	}
-	var doc yaml.Node
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	err := dec.Decode(&doc)
+	dec := yamldoc.NewDecoder(data)
+	doc, err := dec.Tree()
 	if errors.Is(err, io.EOF) {
 		return nil, errors.New("the file is empty")
 	}
 	if err != nil {
 		return nil, printable(err)
 	}
-	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+	if _, err := dec.Tree(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("more than one YAML document")
 	}
 	if top := doc.Content[0]; top.Kind == yaml.MappingNode {
@@ -472,10 +473,18 @@ func format(violations Counts) []byte {
 	return b.Bytes()
 }
 
-// Line returns the line of an entry in the file of its rule.
+// longestKey is how many characters a key can have in YAML without a ? in front.
+const longestKey = 1024
+
+// Line returns the line of an entry in the file of its rule. One with a very long name
+// takes two, since YAML has no form for it on one.
 func Line(e Entry, n int) string {
 	e.Rule = ""
-	return fmt.Sprintf("%s: %d", strconv.Quote(e.String()), n)
+	key := strconv.Quote(e.String())
+	if utf8.RuneCountInString(key) > longestKey {
+		return fmt.Sprintf("? %s\n: %d", key, n)
+	}
+	return fmt.Sprintf("%s: %d", key, n)
 }
 
 // createIn writes a new file with a random name under a directory of the .golyze of root.

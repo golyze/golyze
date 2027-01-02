@@ -329,6 +329,7 @@ func TestRecordThatCannotBeRead(t *testing.T) {
 		{"l/c.yaml", "\"a:@../../x/b.s\": 1\n", "has a path after @"},
 		{"l/c.yaml", "\"a:@/b.s\": 1\n", "has a path after @"},
 		{"l/c.yaml", "\"a:F\": 1\n---\n\"a:F\": 1\n", "more than one"},
+		{"l/c.yaml", "<<: {\"a:F\": 1}\n{}: 1\n", "line 2: a mapping or a list cannot be a key"},
 		{"l/c.yml", "\"a:F\": 1\n", "rename it"},
 		{"c.yaml", "\"a:F\": 1\n", "the name is no rule ID"},
 	} {
