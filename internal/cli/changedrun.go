@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -481,6 +482,7 @@ func (p *comparing) match() error {
 		return err
 	}
 	c.edits.Checked = p.before.checked(p.tree)
+	c.unchecked = append(c.unchecked, p.leftUnchecked()...)
 	if p.added, p.existing, err = p.pair(now.Issues, p.before.Issues); err != nil {
 		return err
 	}
@@ -510,6 +512,27 @@ func (p *comparing) match() error {
 	}
 	c.compared, c.everyAdded = true, slices.Clone(p.added)
 	return nil
+}
+
+// leftUnchecked returns the files with old findings that the change left alone and whose
+// directory the run no longer lints, as below a go.mod that the change added.
+func (p *comparing) leftUnchecked() []string {
+	linted, changes := map[string]bool{}, map[string]bool{}
+	for _, d := range p.now.Linted {
+		if name, ok := p.repo.Rel(filepath.Join(d, "go.mod")); ok {
+			linted[path.Dir(name)] = true
+		}
+	}
+	for _, name := range slices.Concat(p.diff.Changed(), p.diff.Removed()) {
+		changes[name] = true
+	}
+	var out []string
+	for _, file := range filesOf(p.before.Issues) {
+		if name, ok := p.repo.Rel(p.tree.Original(file)); ok && !changes[name] && !linted[path.Dir(name)] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // leaveOutUntyped takes from added what the state before cannot be asked about.

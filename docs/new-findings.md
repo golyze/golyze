@@ -78,7 +78,7 @@ A finding is not new when the code before the change had:
 
 | What changed | What golyze reports |
 |---|---|
-| Code was copied | The findings of the copy are new. A finding did not move when a changed file that is generated or that the build leaves out still has its code, since `golyze run` cannot see whether the original is fixed |
+| Code was copied | The findings of the copy are new. A finding did not move when a file that the run does not check still has its code, such as a generated one, one that the build leaves out, or one that is now in `testdata` or below a new `go.mod`, since `golyze run` cannot see whether the original is fixed |
 | A declaration, a package or the module was renamed or moved | Nothing new: the old name or import path counts as the new one. A finding that only the new name causes is new, as when a good name became a bad one |
 | The receiver of a method became a pointer, or no longer is one | Nothing new: it is the same declaration |
 | Code was moved here from another module | All of its findings, in a run of this module alone. In a `go.work` workspace, name both modules as targets, such as `golyze run --new ./lib/... ./app/...`, and nothing is new. Without one, run [`golyze baseline update`](cli-baseline-update.md) in this module: it knows the moved code, and records what it had |

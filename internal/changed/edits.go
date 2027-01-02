@@ -189,8 +189,13 @@ func outside(file string, test bool) baseline.Entry {
 func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte) bool {
 	decls := map[place][]string{} // the old names of the files, by what they declare
 	lines := map[string]map[string]bool{}
+	same := map[string]bool{}
 	for _, name := range unchecked {
 		old := e.diff.Old(name)
+		if e.diff.files[name] == nil && e.now[name] == nil {
+			same[name] = true
+			continue
+		}
 		for _, u := range e.now[name] {
 			was, renamed := e.was[u.old]
 			if !renamed {
@@ -206,6 +211,9 @@ func (e *Edits) kept(unchecked []string) func(file string, at place, line []byte
 		}
 	}
 	return func(file string, at place, line []byte) bool {
+		if same[file] {
+			return true
+		}
 		if strings.HasPrefix(at.decl, baseline.FileMark) {
 			return lines[file][string(bytes.TrimSpace(line))]
 		}

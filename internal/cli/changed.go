@@ -107,8 +107,8 @@ type comparison struct {
 	// ignoredByHand returns those of some files with findings that are hand-written and
 	// that git ignores. It is set with compared.
 	ignoredByHand func(files []string) ([]changed.Ignored, error)
-	// unchecked are the changed files that are generated, and those that the
-	// build leaves out, also outside the targets, by their name in the repository.
+	// unchecked are the files that the run does not check, also outside the targets, by
+	// their name in the repository: the changed ones, and others that had findings.
 	unchecked []string
 	// unknown are the directories with findings at shadow of which golyze could
 	// not tell whether the change added them.
@@ -313,7 +313,6 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 	}
 	var all, lintable, files []string
 	dirs := map[string][]string{} // the directories, by module
-	generated := (&report.Processor{}).IsGenerated
 	for _, name := range diff.Changed() {
 		file := filepath.Join(top, filepath.FromSlash(repo.NameForGo(name)))
 		if fi, err := os.Stat(file); err != nil || !fi.Mode().IsRegular() || !strings.HasSuffix(file, ".go") && !report.IsAssembly(file) {
@@ -322,13 +321,10 @@ func (c *comparison) changedFiles(repo *changed.Repo, renamed func(name string, 
 		if !report.IsAssembly(file) { // where no comment suppresses
 			all = append(all, file)
 		}
-		// A run drops the findings of such a file, but its code is still there.
-		// Lints is false for it, so the listing below does not add it again.
-		if !report.IsAssembly(file) && generated(file) {
-			c.unchecked = append(c.unchecked, name)
-		}
 		module, ok := moduleIn(file)
 		if !ok || !targets.Lints(module, file, isLinted[path.Dir(name)]) {
+			// Such as a generated one. Its code is still there without a finding.
+			c.unchecked = append(c.unchecked, name)
 			continue
 		}
 		lintable = append(lintable, file)

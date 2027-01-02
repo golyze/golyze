@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// A finding moved only when its old code is gone, not when the build leaves out
-// the file that still has it.
+// A finding moved only when its old code is gone, not when the build or the run leaves
+// out the file that still has it.
 func TestRunChangedCopyOfCodeThatTheBuildLeavesOut(t *testing.T) {
 	const (
 		tag     = "//go:build never\n\n"
@@ -34,6 +34,8 @@ func TestRunChangedCopyOfCodeThatTheBuildLeavesOut(t *testing.T) {
 		{"copy, original left out by its name", map[string]string{"a/a_plan9.go": "package a\n\n" + copied, "b/b.go": "package b\n\n" + copied}, true, 1, added + left("a/a_plan9.go") + one, nil},
 		{"original outside the targets", map[string]string{"a/a.go": tag + "package a\n\n" + copied, "b/b.go": "package b\n\n" + copied}, false, 1, added + "1 new since HEAD (0 existing not shown)\n", []string{"./b"}},
 		{"copy under another name, original renamed with it", map[string]string{"a/a.go": tag + "package a\n\n" + renamed, "b/b.go": "package b\n\n" + renamed}, false, 1, added + left("a/a.go") + one, nil},
+		{"copy, original in testdata", map[string]string{"a/testdata/a.go": "package a\n\n" + copied, "b/b.go": "package b\n\n" + copied}, true, 1, added + one, nil},
+		{"copy, original in a new module", map[string]string{"a/go.mod": "module a\n\ngo 1.25\n", "b/b.go": "package b\n\n" + copied}, false, 1, added + one, nil},
 		{"moved, original deleted", map[string]string{"b/b.go": "package b\n\n" + copied}, true, 0, moved, nil},
 		{"moved, original left out by a constraint", map[string]string{"a/a.go": tag + "package a\n", "b/b.go": "package b\n\n" + copied}, false, 0, left("a/a.go") + moved, nil},
 		{"moved, the rest left out by its name", map[string]string{"a/a_plan9.go": "package a\n", "b/b.go": "package b\n\n" + copied}, true, 0, left("a/a_plan9.go") + moved, nil},
