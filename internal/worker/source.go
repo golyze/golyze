@@ -153,11 +153,25 @@ func download(env []string, modules ...string) ([]string, error) {
 
 // tooOld matches what the go command says of a module that needs a later Go, when
 // GOTOOLCHAIN keeps it from getting one.
-var tooOld = regexp.MustCompile(`requires go >= (\S+) \(running go ([^\s;)]+)`)
+var tooOld = regexp.MustCompile(`requires go >= (\S+) \(running go ([^\s;)]+)(?:; GOTOOLCHAIN=([^\s)]+))?`)
+
+// needsLaterGo says what to do when the go command said that what needs a later Go, or
+// returns nil. What go itself names is a file of golyze, which the user does not know.
+func needsLaterGo(what, said string) error {
+	m := tooOld.FindStringSubmatch(said)
+	if m == nil {
+		return nil
+	}
+	keeps := ""
+	if m[3] != "" {
+		keeps = fmt.Sprintf(", and GOTOOLCHAIN=%s keeps it from downloading a later one", m[3])
+	}
+	return fmt.Errorf("%s needs Go %s or later: the go command is of Go %s%s. Set GOTOOLCHAIN=auto, or install a later Go. In GitHub Actions, actions/setup-go sets GOTOOLCHAIN=local for the steps after it, so set auto under env of the step that runs golyze", what, m[1], m[2], keeps)
+}
 
 func downloadError(reason string) error {
-	if m := tooOld.FindStringSubmatch(reason); m != nil {
-		return fmt.Errorf("golyze needs Go %s or later to build Go rules, and the go command is of Go %s:\n%s\nInstall a later Go, or let the go command download it with GOTOOLCHAIN=auto. For golyze from the archive of a release, %s=%s does so too", m[1], m[2], reason, buildEnv, BuildPrebuilt)
+	if err := needsLaterGo("building golyze with Go rules", reason); err != nil {
+		return fmt.Errorf("%w. For golyze from the archive of a release, %s=%s works too", err, buildEnv, BuildPrebuilt)
 	}
 	return fmt.Errorf("Go rules are built together with golyze's own source, and the go command could not download it:\n%s\nThe first run with Go rules needs access to %s through GOPROXY (see go env GOPROXY)", reason, modulePath) //golyze:ignore staticcheck/ST1005 Go is the name of the language
 }

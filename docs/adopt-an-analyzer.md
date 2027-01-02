@@ -12,6 +12,8 @@ added errcheck.Analyzer v1.30.0 to .golyze/rules/rules.go
 next: add local/errcheck: shadow under rules in .golyze.yaml
 ```
 
+From then on, golyze needs Go 1.27 or later to build the rule. The `go` command downloads it by itself, but not after `actions/setup-go`: in CI, set [`GOTOOLCHAIN: auto`](getting-started.md#run-it-in-ci) for the step that runs golyze.
+
 ## Look at what it finds
 
 At `shadow`, a rule fails nothing. [`golyze rule sample`](cli-rule-sample.md) prints its findings with their code, to judge whether they are worth fixing:
