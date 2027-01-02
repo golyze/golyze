@@ -84,8 +84,14 @@ func (s *server) start(m *module) {
 				for dir := range m.checking {
 					s.wait(m, dir)
 				}
+			case out.err == nil && out.res != nil && len(out.res.Gone) > 0 && !m.gone:
+				// Not left to the change of the files: not every editor sends those, and the
+				// findings that are missing now would stay away until the next save.
+				s.log(severityInfo, "golyze checks "+m.dir+" again, since files went away: "+strings.Join(out.res.Gone, "\n"))
+				m.gone = true
+				s.start(m)
 			default:
-				m.dependent = false
+				m.dependent, m.gone = false, false
 				s.finish(m, out)
 			}
 		}
@@ -373,12 +379,16 @@ func (s *server) finish(m *module, out outcome) {
 		for _, path := range out.res.LeftOut {
 			s.log(severityInfo, "golyze does not check "+path+", which is in no package of this build")
 		}
-		if n := out.res.Unanalyzed; n > 0 {
+		// Without a file, its package and those that import it are not analyzed either.
+		if unread := slices.Concat(out.res.Gone, out.res.Unread); len(unread) > 0 {
+			s.log(severityError, "golyze: "+strings.Join(unread, "\n"))
+			problems = append(problems, firstLines("golyze: findings are missing, because files could not be read:", unread))
+		} else if n := out.res.Unanalyzed; n > 0 {
 			problems = append(problems, notAnalyzed(m.dir, n))
 		}
 		if len(out.res.Failures) > 0 {
 			s.log(severityError, "golyze: "+strings.Join(out.res.Failures, "\n"))
-			problems = append(problems, failed(out.res.Failures))
+			problems = append(problems, firstLines("golyze: findings are missing, because rules failed:", out.res.Failures))
 		}
 		// Before what stays of earlier findings is added, which follows the text too.
 		s.followEdits(out.files)
@@ -425,10 +435,10 @@ func notAnalyzed(dir string, n int) string {
 	return fmt.Sprintf("golyze did not analyze %d packages of %s, because they or packages that they import do not compile.", n, dir)
 }
 
-// failed names the rules that failed, the first ones when there are many.
-func failed(failures []string) string {
+// firstLines is title with the failures below it, the first ones when there are many.
+func firstLines(title string, failures []string) string {
 	const limit = 5
-	lines := []string{"golyze: findings are missing, because rules failed:"}
+	lines := []string{title}
 	for _, f := range failures {
 		// The stack of a panic follows, which the log has.
 		line, _, _ := strings.Cut(f, "\n")

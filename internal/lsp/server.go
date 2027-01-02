@@ -81,6 +81,10 @@ type Result struct {
 	Untyped []string
 	// Failures say which rules failed, and in which packages.
 	Failures []string
+	// Gone and Unread say which source files the check could not read after it had
+	// listed them: those that were deleted meanwhile, as when the user switches to
+	// another branch, and all others.
+	Gone, Unread []string
 	// LeftOut are the files of Request.Edited that are in no package of the build.
 	LeftOut []string
 }
@@ -166,6 +170,8 @@ type module struct {
 	// another one after it.
 	cancel context.CancelFunc
 	again  bool
+	// gone is set while a check runs because files were gone during the one before.
+	gone bool
 	// docs are what the last check that began knew of, and others the unsaved
 	// text of other modules that the last one that ended read.
 	docs, others map[string]document

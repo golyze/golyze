@@ -367,12 +367,18 @@ func (e *execution) fail(err error) {
 	e.res.Errors = append(e.res.Errors, err)
 }
 
+// SourceError is a source file that could not be read.
+type SourceError struct{ Err error }
+
+func (e *SourceError) Error() string { return e.Err.Error() }
+func (e *SourceError) Unwrap() error { return e.Err }
+
 // readSource reads a file to compile. One that cannot be read is an error of the run and
 // not of the code: the package has no place to show it at, so it would only be missing.
 func (e *execution) readSource(name string) ([]byte, error) {
 	src, err := e.g.Sources.ReadFile(name)
 	if err != nil {
-		e.fail(err)
+		e.fail(&SourceError{err})
 	}
 	return src, err
 }
