@@ -7,6 +7,8 @@ import (
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/modernize"
+
+	"github.com/golyze/golyze/internal/suppress"
 )
 
 // The rule proposes to delete only the first of several +build lines. Formatting puts
@@ -19,7 +21,7 @@ func init() {
 		p.Report = func(d analysis.Diagnostic) {
 			if r, ok := rewriteOf(pass, d); ok {
 				fix := d.SuggestedFixes[0]
-				fix.TextEdits = withoutPlusBuild(r.file, d.Pos)
+				fix.TextEdits = withoutPlusBuild(pass.Fset.File(r.file.FileStart), r.file, d.Pos)
 				d.SuggestedFixes = []analysis.SuggestedFix{fix}
 				d.End = fix.TextEdits[len(fix.TextEdits)-1].End
 			}
@@ -30,7 +32,7 @@ func init() {
 }
 
 // withoutPlusBuild deletes the +build lines of a file from that at a position on.
-func withoutPlusBuild(f *ast.File, from token.Pos) []analysis.TextEdit {
+func withoutPlusBuild(file *token.File, f *ast.File, from token.Pos) []analysis.TextEdit {
 	var edits []analysis.TextEdit
 	for _, g := range f.Comments {
 		if g.Pos() > f.Package || g == f.Doc { // there it is no constraint
@@ -40,15 +42,15 @@ func withoutPlusBuild(f *ast.File, from token.Pos) []analysis.TextEdit {
 			if c.Pos() < from || !constraint.IsPlusBuild(c.Text) {
 				continue
 			}
-			start := c.Pos()
+			start, end := c.Pos(), suppress.CommentEnd(file, c)
 			if i > 0 {
-				start = g.List[i-1].End() // with the line break
+				start = suppress.CommentEnd(file, g.List[i-1]) // with the line break
 			}
 			if n := len(edits); n > 0 && edits[n-1].End == start {
-				edits[n-1].End = c.End()
+				edits[n-1].End = end
 				continue
 			}
-			edits = append(edits, analysis.TextEdit{Pos: start, End: c.End()})
+			edits = append(edits, analysis.TextEdit{Pos: start, End: end})
 		}
 	}
 	return edits

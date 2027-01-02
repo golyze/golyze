@@ -1110,6 +1110,7 @@ func TestRunFixDeletesPlusBuildLines(t *testing.T) {
 		"CRLF":                     {crlf(build + first + second + code), crlf(build + code)},
 		"below another comment":    {"// Copyright\n\n" + build + first + second + code, "// Copyright\n\n" + build + code},
 		"a comment between them":   {build + first + "// why\n" + second + code, build + "// why\n" + code},
+		"a block comment, CRLF":    {crlf(build + "/* a\n b\n c\n*/\n" + first + second + code), crlf(build + "/* a\n b\n c\n*/\n" + code)},
 		"a blank line between":     {build + first + "\n" + second + code, build + "\n\n" + code},
 		"one in the documentation": {build + first + second + "\n// +build is the old form.\npackage m\n", build + "\n// +build is the old form.\npackage m\n"},
 	} {
