@@ -21,8 +21,9 @@ func (t *targets) noPackages(o load.Options, g *load.Graph, pattern, reason stri
 		word = w
 	}
 	// go takes a word that is no path for an import path, and says where in the
-	// standard library it is not, or to get a module of that name.
-	if strings.Contains(reason, " is not in std") || strings.HasPrefix(reason, "no required module provides package ") {
+	// standard library it is not, or to get a module of that name, or that a vendor
+	// directory keeps it from looking for one.
+	if strings.Contains(reason, " is not in std") || strings.HasPrefix(reason, "no required module provides package ") || strings.Contains(reason, ": import lookup disabled by -mod=") {
 		reason = ""
 	}
 	before, _, _ := strings.Cut(pattern, "...")

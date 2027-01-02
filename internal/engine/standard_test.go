@@ -96,6 +96,18 @@ func TestStandardLibraryIsNoTarget(t *testing.T) {
 			}
 		})
 	}
+	t.Run("vendor", func(t *testing.T) {
+		m := t.TempDir()
+		writeTree(t, m, map[string]string{
+			"go.mod":             "module example.com/m\n\ngo 1.27\n\nrequire example.com/dep v1.0.0\n",
+			"m.go":               "package m\n\nimport _ \"example.com/dep\"\n",
+			"vendor/modules.txt": "# example.com/dep v1.0.0\n## explicit; go 1.27\nexample.com/dep\n", "vendor/example.com/dep/d.go": "package dep\n",
+		})
+		const want = "nosuch.go matches no packages: there is no such path (a target is a file, a directory, or a directory with /... for all below it)"
+		if got := text(lint(m, "nosuch.go")); got != want {
+			t.Errorf("got %q\nwant %q", got, want)
+		}
+	})
 	for _, tc := range []struct{ dir, pattern string }{
 		{src, "errors"}, {src, "container/heap"}, {filepath.Join(src, "container"), "errors"}, {filepath.Join(src, "container"), "./..."}, {cmd, "cmd/internal/bio"},
 	} {
