@@ -1,0 +1,16 @@
+An external test embeds a file that is not there.
+want: fallback: pattern none.txt: no matching files found
+envs: linux/amd64/0
+-- go.mod --
+module example.com/m
+
+go 1.22
+-- m.go --
+package m
+-- m_test.go --
+package m_test
+
+import _ "embed"
+
+//go:embed none.txt
+var s string
