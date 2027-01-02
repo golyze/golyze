@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -802,6 +803,38 @@ func TestSettingsDoNotChangeTheDiff(t *testing.T) {
 			}
 			if _, err := r.ignored([]string{"d/a2.go"}); err != nil {
 				t.Error(err)
+			}
+		})
+	}
+}
+
+// Which lines a change edited is the same for everyone who runs golyze on it.
+func TestSettingsDoNotChangeTheEditedLines(t *testing.T) {
+	const (
+		calls = "func A() {\n\tp()\n\tp()\n\tp()\n\tp()\n}\n"
+		loop  = "\tfor {\n\t\tp()\n\t}\n"
+	)
+	r := newRepo(t, map[string]string{"swap.go": "func F() {\n\tx := 1\n\tq(x)\n}\n" + calls, "loop.go": loop})
+	r.write(map[string]string{"swap.go": calls + "func F() {\n\tx := 2\n\tq(x)\n}\n", "loop.go": "\tfor {\n\t\tq()\n\t}\n\n" + loop})
+	files := func() map[string]*fileDiff {
+		t.Helper()
+		d, err := r.Diff(r.ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.files
+	}
+	want := files()
+	for _, set := range [][2]string{{"diff.algorithm", "patience"}, {"diff.indentHeuristic", "false"}, {"diff.context", "3"}, {"GIT_DIFF_OPTS", "-u3"}} {
+		t.Run(set[0], func(t *testing.T) {
+			if strings.HasPrefix(set[0], "GIT_") {
+				t.Setenv(set[0], set[1])
+			} else {
+				r.run("config", set[0], set[1])
+				defer r.run("config", "--unset", set[0])
+			}
+			if got := files(); !reflect.DeepEqual(got, want) {
+				t.Errorf("swap.go %v, loop.go %v, want %v and %v", got["swap.go"], got["loop.go"], want["swap.go"], want["loop.go"])
 			}
 		})
 	}
