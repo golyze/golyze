@@ -47,7 +47,7 @@ func (r *Repo) BroughtBack(ref Reference, edits *Edits, sought []Sought) (found 
 		sought[i] = s
 		source, ok := r.Rel(s.Issue.Written().Filename)
 		// By the module, since the directory of the record can be gone.
-		module, in := r.Rel(s.Module)
+		module, in := r.RelDir(s.Module)
 		record := r.spelled(path.Join(module, filepath.ToSlash(baseline.Path("")), s.Entry.Rule+".yaml"))
 		if ok && in && !strings.Contains(source+record, "\n") {
 			of[i] = files{source, record}

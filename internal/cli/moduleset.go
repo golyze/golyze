@@ -49,7 +49,7 @@ func newModuleSet(repo *changed.Repo, dir string, args []string, targets []strin
 
 // uses reports whether the workspace has a module.
 func (m *moduleSet) uses(module string) bool {
-	rel, inRepo := m.repo.Rel(module)
+	rel, inRepo := m.repo.RelDir(module)
 	return inRepo && slices.Contains(m.workspace, filepath.Join(m.repo.Root, filepath.FromSlash(m.repo.NameForGo(rel))))
 }
 
@@ -60,9 +60,9 @@ func (m *moduleSet) of(file string) (string, bool) {
 		return "", false
 	}
 	// By name in the repository: the case of the spellings can differ.
-	name, _ := m.repo.Rel(module)
+	name, _ := m.repo.RelDir(module)
 	if slices.ContainsFunc(m.all, func(w string) bool {
-		n, ok := m.repo.Rel(w)
+		n, ok := m.repo.RelDir(w)
 		return ok && n == name
 	}) {
 		return module, true
