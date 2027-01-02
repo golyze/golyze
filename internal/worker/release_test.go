@@ -95,7 +95,9 @@ var Analyzers = []*analysis.Analyzer{inamedparam.Analyzer, {Name: "own", Doc: "o
 	} else if err := os.Mkdir(modcache, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "GOLYZE_CACHE="+t.TempDir(), "GOMODCACHE="+modcache, "GONOSUMDB="+modulePath, "GOWORK=", "GOFLAGS=", "TMPDIR="+filepath.Join(mod, "tmp", "t"),
+	// go keeps an index of the files of each module by directory, and version has other
+	// files in every commit. goindex=0 makes it read the directory instead.
+	env := append(os.Environ(), "GODEBUG=goindex=0", "GOLYZE_CACHE="+t.TempDir(), "GOMODCACHE="+modcache, "GONOSUMDB="+modulePath, "GOWORK=", "GOFLAGS=", "TMPDIR="+filepath.Join(mod, "tmp", "t"),
 		// As where a release cannot be reached. Nobody asked for it, so golyze does not say so.
 		urlEnv+"=file://"+filepath.ToSlash(proxy)+"/none")
 	// The files in the module cache are read-only.
