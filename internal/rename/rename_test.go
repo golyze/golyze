@@ -19,6 +19,8 @@ func TestConfig(t *testing.T) {
 		},
 		{"characters of several bytes", "rules: {errcheck/é: {level: off, options: {a: 日本語 😀}}, local/old: error}\n", "rules: {errcheck/é: {level: off, options: {a: 日本語 😀}}, local/new: error}\n"},
 		{"other line ends", "rules:\r\n  a/b: off\r\n  local/old: error\r\n", "rules:\r\n  a/b: off\r\n  local/new: error\r\n"},
+		{"a byte order mark", "\ufeffrules: {local/old: error}\n", "\ufeffrules: {local/new: error}\n"},
+		{"a byte order mark and a long first line", "\ufeff# é\nrules: {a/b: off, local/old: error}\n", "\ufeff# é\nrules: {a/b: off, local/new: error}\n"},
 		{"no line end", "rules:\n  local/old: error", "rules:\n  local/new: error"},
 		{
 			"merged", "x: &x\n  local/old: error\nrules:\n  <<: *x\n  a/b: off\noverrides:\n  - {files: [a], rules: *x}\n  - files: [b]\n    rules: {<<: [*x, {vet/printf: off}]}\n",

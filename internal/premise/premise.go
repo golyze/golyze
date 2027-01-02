@@ -227,20 +227,51 @@ func resolve(n *yaml.Node) *yaml.Node {
 	return n
 }
 
+// entries returns those of a mapping and of the mappings that "<<" merges into it.
 func entries(n *yaml.Node) ([]entry, error) {
-	n = resolve(n)
-	if n.Kind != yaml.MappingNode {
-		return nil, errors.New("want a mapping")
-	}
 	var out []entry
-	seen := map[string]bool{}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		k := resolve(n.Content[i]).Value
-		if seen[k] {
-			return nil, fmt.Errorf("%q is written twice", k)
+	merged := map[*yaml.Node]bool{}
+	var add func(n *yaml.Node) error
+	add = func(n *yaml.Node) error {
+		n = resolve(n)
+		if n.Kind != yaml.MappingNode {
+			return errors.New("want a mapping")
 		}
-		seen[k] = true
-		out = append(out, entry{k, n.Content[i], n.Content[i+1]})
+		// Each once: an alias can merge a mapping into itself, and a few lines of
+		// aliases can merge one billions of times.
+		if merged[n] {
+			return nil
+		}
+		merged[n] = true
+		var more []*yaml.Node
+		seen := map[string]bool{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			at, value := n.Content[i], n.Content[i+1]
+			k := resolve(at).Value
+			if seen[k] {
+				return fmt.Errorf("%q is written twice", k)
+			}
+			seen[k] = true
+			if at.ShortTag() == "!!merge" {
+				if more = []*yaml.Node{value}; resolve(value).Kind == yaml.SequenceNode {
+					more = resolve(value).Content
+				}
+				continue
+			}
+			// The mapping itself wins over what it merges, and that over the next.
+			if !slices.ContainsFunc(out, func(e entry) bool { return e.key == k }) {
+				out = append(out, entry{k, at, value})
+			}
+		}
+		for _, m := range more {
+			if err := add(m); err != nil {
+				return fmt.Errorf("<<: %w", err)
+			}
+		}
+		return nil
+	}
+	if err := add(n); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
