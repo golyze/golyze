@@ -1,17 +1,15 @@
 package load
 
 import (
-	"cmp"
 	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/golyze/golyze/internal/gocmd"
 	"github.com/golyze/golyze/internal/tempdir"
 )
 
@@ -45,15 +43,7 @@ func runGroup(cmd *exec.Cmd) error {
 // it starts keep their temporary files there.
 func ownTemp(cmd *exec.Cmd) (string, error) {
 	env := cmd.Environ()
-	lookup := envLookup(Options{Env: env})
-	var set string
-	_, file := envFile(cmd.Dir)
-	for line := range strings.Lines(string(file)) {
-		if value, ok := strings.CutPrefix(line, "GOTMPDIR="); ok {
-			set = strings.TrimRight(value, "\r\n")
-		}
-	}
-	parent, err := filepath.Abs(cmp.Or(lookup("GOTMPDIR"), set, lookup("TMPDIR"), os.TempDir()))
+	parent, err := gocmd.TempParent(cmd.Dir, env)
 	if err != nil {
 		return "", err
 	}
