@@ -87,7 +87,7 @@ func newExecution(g *load.Graph, o Options) *execution {
 	}
 	e := &execution{
 		g: g, o: o,
-		copts:       check.Options{Fset: o.Fset, GoRoot: g.GoEnv["GOROOT"], Toolchain: g.Toolchain, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers, ReadFile: g.Sources.ReadFile},
+		copts:       check.Options{Fset: o.Fset, GoRoot: g.GoEnv["GOROOT"], Toolchain: g.Toolchain, Sizes: o.Sizes, Preparse: o.Preparse, Refers: o.Refers},
 		exact:       newExactCopies(nil),
 		owners:      map[factOwner]*analysis.Analyzer{},
 		enabled:     map[*analysis.Analyzer]bool{},
@@ -104,6 +104,7 @@ func newExecution(g *load.Graph, o Options) *execution {
 		res:         &Result{Units: map[*load.Package]*check.Unit{}, Spent: map[[2]string]time.Duration{}},
 	}
 	e.std.types = map[string]*types.Package{}
+	e.copts.ReadFile = e.readSource
 	for _, a := range Closure(o.GoRules) {
 		e.ofRules[a] = true
 	}
@@ -366,6 +367,16 @@ func (e *execution) fail(err error) {
 	e.res.Errors = append(e.res.Errors, err)
 }
 
+// readSource reads a file to compile. One that cannot be read is an error of the run and
+// not of the code: the package has no place to show it at, so it would only be missing.
+func (e *execution) readSource(name string) ([]byte, error) {
+	src, err := e.g.Sources.ReadFile(name)
+	if err != nil {
+		e.fail(err)
+	}
+	return src, err
+}
+
 // finish hands a package to Options.Finished once all of its analyzers have run.
 func (e *execution) finish(n *node) {
 	if e.o.Finished == nil || n.of != nil {
@@ -431,7 +442,7 @@ func (e *execution) parse(n *node) {
 	}
 	popts := copts
 	if n.unit.Mode == check.ModeDecl && n.deps.markers != nil {
-		srcs, read := readSources(p.Built().GoFiles, e.g.Sources.ReadFile)
+		srcs, read := readSources(p.Built().GoFiles, e.copts.ReadFile)
 		if n.deps.factless(srcs) {
 			n.unit.Mode, n.factless = check.ModeAPI, true
 		}
