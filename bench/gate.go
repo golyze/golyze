@@ -44,17 +44,26 @@ func gate(c *Corpus, w Workdir, repos []Repo, tools []linter, o gateOpts) (err e
 			return err
 		}
 	}
-	var open []*gateRow
+	var rows []*gateRow
+	// Not after the samples of each row: back at a text from before several edits,
+	// golyze checks most of the repository again, untimed, for the next row.
+	defer func() {
+		for _, r := range rows {
+			if r.original != nil {
+				err = errors.Join(err, os.WriteFile(r.target, r.original, 0o644))
+			}
+		}
+	}()
 	var failed []error
 	for _, r := range repos {
 		logf("prepare %s", r.Name)
-		rows, err := gateRows(c, w, r, tools, published, o)
+		more, err := gateRows(c, w, r, tools, published, o)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("%s: %w", r.Name, err))
 		}
-		open = append(open, rows...)
+		rows = append(rows, more...)
 	}
-	total := len(open)
+	open := rows
 	for _, l := range looks {
 		if l.samples < o.least {
 			continue
@@ -82,7 +91,7 @@ func gate(c *Corpus, w Workdir, repos []Repo, tools []linter, o gateOpts) (err e
 			}
 		}
 		open = next
-		logf("after %d samples: %d of %d rows look slower", l.samples, len(open), total)
+		logf("after %d samples: %d of %d rows look slower", l.samples, len(open), len(rows))
 		if len(open) == 0 {
 			break
 		}
@@ -106,10 +115,8 @@ type gateRow struct {
 
 // gateRows prepares a repository and returns its rows. With an error, those are
 // the ones of the configuration, with or without published analyzers, that did
-// not fail. The scenarios that share
-// a cache start with a full one, which the run of every tool leaves that its
-// first sample needs anyway: the first run of a binary is slower than those
-// after it, and reads the sources from the disk.
+// not fail. The scenarios that share a cache start with a full one. Filling it
+// also reads the sources from the disk, which would slow the first sample.
 func gateRows(c *Corpus, w Workdir, r Repo, tools, published []linter, o gateOpts) ([]*gateRow, error) {
 	if err := checkFreeSpace(w); err != nil {
 		return nil, err
@@ -147,11 +154,13 @@ func gateRows(c *Corpus, w Workdir, r Repo, tools, published []linter, o gateOpt
 		}
 		rows = append(rows, row)
 	}
+	warms := []gateRow{{m: pub, name: publishedPrefix + scenarioWarm, scenario: scenarioWarm}}
+	// The samples of dev-cold leave a full cache themselves.
+	if len(published) == 0 || o.scenarios[0] != scenarioDevCold {
+		warms = append(warms, gateRow{m: plain, name: scenarioWarm, scenario: scenarioWarm})
+	}
 	var failed []error
-	for _, warm := range []gateRow{
-		{m: plain, name: scenarioWarm, scenario: scenarioWarm},
-		{m: pub, name: publishedPrefix + scenarioWarm, scenario: scenarioWarm},
-	} {
+	for _, warm := range warms {
 		if err := warm.fillCaches(); err != nil {
 			failed = append(failed, err)
 			rows = slices.DeleteFunc(rows, func(r *gateRow) bool {
@@ -205,19 +214,18 @@ func (r *gateRow) take(n int) (out []Sample, err error) {
 		// A nonce that was never used: the cache has not seen the content.
 		return saveFile(r.target, edit(r.original, fmt.Sprintf("%d-%d-%s", time.Now().UnixNano(), i, t.name)))
 	}
-	if edit != nil {
-		// lerr: a new err here would hide the result that this sets.
-		defer func() {
-			if lerr := os.WriteFile(r.target, r.original, 0o644); err == nil {
-				err = lerr
-			}
-		}()
+	// The scenario before left the cache of other content.
+	untimed := 0
+	switch {
+	case edit != nil:
+		untimed = 1
+	case r.scenario == scenarioWarm:
+		// The run after one that fills a cache is slower too, by 1 to 4%, and the
+		// first sample is always golyze's.
+		untimed = 2
 	}
-	if edit != nil || r.scenario == scenarioWarm {
-		// The scenario before left the cache of other content, or of a file
-		// with another time. Twice, because the run after one that fills a cache
-		// is slower too, and the first sample is always golyze's.
-		for _, t := range slices.Repeat(r.m.tools, 2) {
+	for range untimed {
+		for _, t := range r.m.tools {
 			if edit != nil {
 				if err := save(t, -1); err != nil {
 					return nil, err
